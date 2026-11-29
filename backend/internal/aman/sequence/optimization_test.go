@@ -1,6 +1,7 @@
 package sequence_test
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -122,6 +123,274 @@ func TestStableSameSTARSlotExchange(t *testing.T) {
 				require.Equal(t, []aman.Callsign{"FIRST", "SECOND"}, entryIDs(result))
 			}
 			require.Equal(t, []time.Time{start, start.Add(90 * time.Second)}, entryTimes(result))
+		})
+	}
+}
+
+func TestStableSTARSlotExchangeAcrossInterveningTraffic(t *testing.T) {
+	start := testTime()
+	for _, scenario := range []string{
+		"other STARs", "movable other STAR", "frozen other STAR", "proven same-STAR crossing",
+		"unknown same-STAR order", "controller order", "holding priority",
+		"wake after earlier slot", "wake before later slot", "protected spacing across movable traffic",
+	} {
+		t.Run(scenario, func(t *testing.T) {
+			times := []time.Time{start, start.Add(90 * time.Second), start.Add(3 * time.Minute), start.Add(270 * time.Second)}
+			input := sequence.Input{Revision: 7, Policies: []sequence.Policy{continuousCPHPolicy(start)}, Flights: []sequence.Flight{
+				queueFlight("BACK", "A", times[3], "M", 1, times[0]),
+				queueFlight("MIDDLE", "A", times[1], "M", 2, times[1]),
+				queueFlight("OTHER", "A", times[2], "M", 3, times[2]),
+				queueFlight("FRONT", "A", times[0], "M", 4, times[3]),
+			}}
+			back, middle, other, front := &input.Flights[0], &input.Flights[1], &input.Flights[2], &input.Flights[3]
+			for i := range input.Flights {
+				input.Flights[i].ProtectCurrentSlot = true
+			}
+			back.SelectedSTARFamily, middle.SelectedSTARFamily, other.SelectedSTARFamily, front.SelectedSTARFamily = "MONAK", "TUDLO", "ERNOV", "MONAK"
+			back.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &times[3], TerminalDigest: "terminal"}
+			front.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &times[0], TerminalDigest: "terminal"}
+			switch scenario {
+			case "movable other STAR":
+				middle.State, middle.ProtectCurrentSlot = aman.StateUnstable, false
+			case "frozen other STAR", "proven same-STAR crossing":
+				middle.FreezeReason = aman.FreezeTMA
+				middle.CapturedSlot = cloneQueueSlot(middle.CurrentSlot)
+				if scenario == "proven same-STAR crossing" {
+					middle.SelectedSTARFamily = "MONAK"
+					middle.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &times[1], TerminalDigest: "terminal"}
+				}
+			case "unknown same-STAR order":
+				middle.SelectedSTARFamily = "MONAK"
+			case "controller order":
+				middle.ManualPosition = &aman.ManualSequencePosition{AfterCallsign: back.Callsign}
+			case "holding priority":
+				middle.HoldingQueueID, middle.ActiveHoldingSince = "TUDLO", &start
+				front.HoldingQueueID, front.ArrivalQueueTime = "MONAK", &times[1]
+			case "wake after earlier slot":
+				front.WakeCategory = "H"
+			case "wake before later slot":
+				back.WakeCategory = "L"
+			case "protected spacing across movable traffic":
+				middle.State, middle.ProtectCurrentSlot = aman.StateUnstable, false
+				other.State, other.ProtectCurrentSlot = aman.StateUnstable, false
+				back.WakeCategory, front.WakeCategory = "L", "H"
+				for i := range input.Policies[0].SeparationRules {
+					rule := &input.Policies[0].SeparationRules[i]
+					switch {
+					case rule.Leading == "H" && rule.Trailing == "L":
+						rule.Minimum = 5 * time.Minute
+					case rule.Leading == "H" && rule.Trailing == "M", rule.Leading == "M" && rule.Trailing == "L":
+						rule.Minimum = 90 * time.Second
+					}
+				}
+			}
+			result, promotions, err := sequence.GenerateWithVacancyPromotions(input, nil, times[3])
+			require.NoError(t, err)
+			require.False(t, result.HasConflicts())
+			require.Empty(t, promotions)
+			require.Equal(t, times, entryTimes(result))
+			switch scenario {
+			case "other STARs", "movable other STAR", "frozen other STAR", "proven same-STAR crossing":
+				require.Equal(t, []aman.Callsign{"FRONT", "MIDDLE", "OTHER", "BACK"}, entryIDs(result))
+				require.ElementsMatch(t, []sequence.Operation{{Callsign: "FRONT", Kind: "star_exchange"}, {Callsign: "BACK", Kind: "star_exchange"}}, result.Operations)
+				require.Len(t, result.Movements, 2)
+				repeated, err := sequence.Generate(commitManualCandidate(input, result))
+				require.NoError(t, err)
+				require.Equal(t, result.Entries, repeated.Entries)
+				require.Empty(t, repeated.Movements)
+			default:
+				require.Equal(t, []aman.Callsign{"BACK", "MIDDLE", "OTHER", "FRONT"}, entryIDs(result))
+				require.Empty(t, result.Movements)
+			}
+		})
+	}
+}
+
+func TestStableSTARExchangeAdvancesAcrossMultipleSlots(t *testing.T) {
+	start := testTime()
+	want := []aman.Callsign{"A", "B", "C", "D", "E", "F"}
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{continuousCPHPolicy(start)}}
+	var times []time.Time
+	for i, id := range []aman.Callsign{"B", "C", "D", "E", "F", "A"} {
+		slot := start.Add(time.Duration(i) * 90 * time.Second)
+		times = append(times, slot)
+		flight := queueFlight(id, "A", start, "M", i+1, slot)
+		flight.SelectedSTARFamily, flight.ProtectCurrentSlot = "MONAK", true
+		feederETA := start.Add(time.Duration(slices.Index(want, id)) * time.Minute)
+		flight.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &feederETA, TerminalDigest: "terminal"}
+		input.Flights = append(input.Flights, flight)
+	}
+
+	assertOrder := func(t *testing.T, result sequence.Result, err error) {
+		t.Helper()
+		require.NoError(t, err)
+		require.False(t, result.HasConflicts())
+		require.Equal(t, want, entryIDs(result))
+		require.Equal(t, times, entryTimes(result))
+		require.Len(t, result.Movements, 6)
+
+		committed := input
+		committed.Flights = slices.Clone(input.Flights)
+		repeated, err := sequence.Generate(commitManualCandidate(committed, result))
+		require.NoError(t, err)
+		require.Equal(t, result.Entries, repeated.Entries)
+		require.Empty(t, repeated.Movements)
+	}
+	t.Run("sequence generation", func(t *testing.T) {
+		result, err := sequence.Generate(input)
+		assertOrder(t, result, err)
+	})
+	t.Run("vacancy promotion", func(t *testing.T) {
+		result, promotions, err := sequence.GenerateWithVacancyPromotions(input, nil, times[len(times)-1])
+		assertOrder(t, result, err)
+		require.Empty(t, promotions)
+	})
+}
+
+func TestStableSTARExchangeChecksSeparationFromEarlierHold(t *testing.T) {
+	start := testTime()
+	for _, gap := range []time.Duration{3 * time.Minute, 4 * time.Minute} {
+		t.Run(gap.String(), func(t *testing.T) {
+			policy := continuousCPHPolicy(start)
+			for i := range policy.SeparationRules {
+				rule := &policy.SeparationRules[i]
+				rule.Minimum = 90 * time.Second
+				if rule.Leading == "H" && rule.Trailing == "L" {
+					rule.Minimum = gap
+				}
+			}
+			input := sequence.Input{Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{
+				queueFlight("HELD", "A", start, "H", 1, start),
+				queueFlight("BEFORE", "A", start, "M", 2, start.Add(90*time.Second)),
+				queueFlight("BACK", "A", start, "M", 3, start.Add(180*time.Second)),
+				queueFlight("BETWEEN", "A", start, "M", 4, start.Add(270*time.Second)),
+				queueFlight("FRONT", "A", start, "L", 5, start.Add(360*time.Second)),
+			}}
+			for i := range input.Flights {
+				input.Flights[i].ProtectCurrentSlot = true
+			}
+			held, back, front := &input.Flights[0], &input.Flights[2], &input.Flights[4]
+			held.HoldingQueueID, held.ActiveHoldingSince = "ERNOV", &start
+			back.SelectedSTARFamily, front.SelectedSTARFamily = "MONAK", "MONAK"
+			later := start.Add(time.Minute)
+			front.HoldingQueueID, front.ArrivalQueueTime = "MONAK", &later
+			back.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &later, TerminalDigest: "terminal"}
+			front.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &start, TerminalDigest: "terminal"}
+
+			result, err := sequence.Generate(input)
+			require.NoError(t, err)
+			require.False(t, result.HasConflicts())
+			if gap == 3*time.Minute {
+				require.Equal(t, []aman.Callsign{"HELD", "BEFORE", "FRONT", "BETWEEN", "BACK"}, entryIDs(result))
+			} else {
+				require.Equal(t, []aman.Callsign{"HELD", "BEFORE", "BACK", "BETWEEN", "FRONT"}, entryIDs(result))
+				require.Empty(t, result.Movements)
+			}
+		})
+	}
+}
+
+func TestStableSTARExchangeRechecksAfterNeighborChanges(t *testing.T) {
+	start := testTime()
+	policy := continuousCPHPolicy(start)
+	for i := range policy.SeparationRules {
+		rule := &policy.SeparationRules[i]
+		rule.Minimum = 90 * time.Second
+		switch {
+		case rule.Leading == "H" && rule.Trailing == "L":
+			rule.Minimum = 180 * time.Second
+		case rule.Leading == "H" && rule.Trailing == "M":
+			rule.Minimum = 120 * time.Second
+		}
+	}
+	input := sequence.Input{Policies: []sequence.Policy{policy}}
+	want := []aman.Callsign{"A", "B", "C", "D", "E"}
+	for i, elapsed := range []time.Duration{0, 90, 210, 390, 570} {
+		rank := len(want) - 1 - i
+		wake := []sequence.WakeCategory{"M", "L", "H", "L", "M"}
+		flight := queueFlight(want[rank], "A", start, wake[rank], i+1, start.Add(elapsed*time.Second))
+		flight.SelectedSTARFamily, flight.ProtectCurrentSlot = "MONAK", true
+		feederETA := start.Add(time.Duration(rank) * time.Minute)
+		flight.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &feederETA, TerminalDigest: "terminal"}
+		input.Flights = append(input.Flights, flight)
+	}
+	result, err := sequence.Generate(input)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, want, entryIDs(result))
+}
+
+func TestStableSTARExchangeReservesTrialsForLaterAdjacentPair(t *testing.T) {
+	start := testTime()
+	input := sequence.Input{Policies: []sequence.Policy{continuousCPHPolicy(start)}}
+	appendFlight := func(id aman.Callsign, family string, feederETA time.Time) {
+		index := len(input.Flights)
+		flight := queueFlight(id, "A", start, "M", index+1, start.Add(time.Duration(index)*90*time.Second))
+		flight.SelectedSTARFamily, flight.ProtectCurrentSlot = family, true
+		flight.STARProgress = &sequence.STARProgress{Fix: family, ETA: &feederETA, TerminalDigest: "terminal"}
+		input.Flights = append(input.Flights, flight)
+	}
+	const reversed = 17 // 136 inversions requiring interleaved exchanges.
+	for i := range reversed {
+		appendFlight(aman.Callsign(fmt.Sprintf("MONAK%02d", i)), "MONAK", start.Add(time.Duration(reversed-i)*time.Minute))
+		appendFlight(aman.Callsign(fmt.Sprintf("TUDLO%02d", i)), "TUDLO", start.Add(time.Duration(i)*time.Minute))
+	}
+	appendFlight("BACK", "MONAK", start.Add(20*time.Minute))
+	appendFlight("FRONT", "MONAK", start.Add(19*time.Minute))
+
+	result, err := sequence.Generate(input)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, []aman.Callsign{"FRONT", "BACK"}, entryIDs(result)[2*reversed:])
+}
+
+func TestBlockedStableSTARExchangesDoNotStarveIndependentCorrections(t *testing.T) {
+	start := testTime()
+	for _, scenario := range []string{"unreachable wider exchanges", "holding blocks wider exchanges"} {
+		t.Run(scenario, func(t *testing.T) {
+			input := sequence.Input{Policies: []sequence.Policy{continuousCPHPolicy(start)}}
+			appendFlight := func(id aman.Callsign, family string) *sequence.Flight {
+				slot := start.Add(time.Duration(len(input.Flights)) * 90 * time.Second)
+				flight := queueFlight(id, "A", slot, "M", len(input.Flights)+1, slot)
+				flight.SelectedSTARFamily, flight.ProtectCurrentSlot = family, true
+				input.Flights = append(input.Flights, flight)
+				return &input.Flights[len(input.Flights)-1]
+			}
+			const blocked = 17 // More than 128 possible exchanges.
+			for i := range blocked {
+				flight := appendFlight(aman.Callsign(fmt.Sprintf("BLOCKED%02d", i)), "MONAK")
+				feederETA := start.Add(time.Duration(blocked-i) * time.Minute)
+				flight.OperationalTETA = start
+				flight.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &feederETA, TerminalDigest: "terminal"}
+				if scenario == "unreachable wider exchanges" {
+					flight.PromotionNotBefore = &flight.CurrentSlot.Time
+				} else {
+					queueTime := start.Add(time.Minute)
+					flight.HoldingQueueID, flight.ArrivalQueueTime = "MONAK", &queueTime
+					held := appendFlight(aman.Callsign(fmt.Sprintf("HELD%02d", i)), "ERNOV")
+					held.HoldingQueueID, held.ActiveHoldingSince = "ERNOV", &start
+				}
+			}
+			back := appendFlight("BACK", "TUDLO")
+			backETA := back.CurrentSlot.Time.Add(time.Minute)
+			back.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &backETA, TerminalDigest: "terminal"}
+			frontETA := back.CurrentSlot.Time
+			appendFlight("BETWEEN", "ERNOV")
+			front := appendFlight("FRONT", "TUDLO")
+			front.OperationalTETA = frontETA
+			front.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &frontETA, TerminalDigest: "terminal"}
+
+			want := make([]aman.Callsign, len(input.Flights))
+			for i, flight := range input.Flights {
+				want[i] = flight.Callsign
+			}
+			first := slices.Index(want, aman.Callsign("BACK"))
+			want[first], want[len(want)-1] = want[len(want)-1], want[first]
+			result, err := sequence.Generate(input)
+			require.NoError(t, err)
+			require.False(t, result.HasConflicts())
+			require.Equal(t, want, entryIDs(result))
+			require.Len(t, result.Movements, 2)
 		})
 	}
 }

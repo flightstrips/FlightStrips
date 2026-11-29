@@ -11,7 +11,7 @@ import (
 // may pass it only when it cannot use this instant itself, either because it
 // cannot physically reach the runway or because runway/STAR spacing prevents
 // it. Allocation orders the hold first, so this insertion keeps its slot.
-func canFillHoldingGap(policy preparedPolicy, entries []allocatedEntry, older allocatedEntry, later preparedFlight, candidate time.Time) bool {
+func canFillHoldingGap(policy preparedPolicy, entries []allocatedEntry, older allocatedEntry, later preparedFlight, candidate time.Time, candidateIndex int) bool {
 	if !policy.AllowCrossFeederOvertake || !candidate.Before(older.time) ||
 		!canPassForGap(later, older.flight) || older.flight.ReleaseRank != nil || later.ReleaseRank != nil {
 		return false
@@ -24,7 +24,7 @@ func canFillHoldingGap(policy preparedPolicy, entries []allocatedEntry, older al
 	var leading, trailing *allocatedEntry
 	for i := range entries {
 		entry := &entries[i]
-		if entry.flight.Callsign == older.flight.Callsign {
+		if i == candidateIndex || entry.flight.Callsign == older.flight.Callsign {
 			continue
 		}
 		if entry.time.Before(candidate) {

@@ -64,43 +64,169 @@ func hasHoldingPriority(flight *preparedFlight) bool {
 		flight.HoldingQueueTime != nil || flight.ActiveHoldingSince != nil
 }
 
-// Stable arrivals may exchange existing slots only within the same explicitly
-// selected STAR family. Equal-delay exchanges can restore the physical arrival
-// order. Neither slot is compacted or taken from another flight.
+const (
+	stableSTARTrialLimit      = 128
+	stableSTARAdjacentReserve = 16
+)
+
+// Stable arrivals on the same explicitly selected STAR may exchange their
+// existing slots across intervening traffic to restore the physical order.
 func optimizeStableSameSTAR(policy preparedPolicy, entries []allocatedEntry) []allocatedEntry {
-	trials := 0
-	for i := 0; i+1 < len(entries); i++ {
-		left, right := entries[i], entries[i+1]
-		if !stableSwapEligible(left.flight) || !stableSwapEligible(right.flight) ||
-			positionPrecedes(left.flight, right.flight) ||
-			left.reason != ReasonStable || right.reason != ReasonStable ||
-			left.flight.SelectedSTARFamily == "" || left.flight.SelectedSTARFamily != right.flight.SelectedSTARFamily {
-			continue
+	// Exchanges preserve the STAR at every slot, so the predecessor index
+	// stays valid even as the aircraft at those slots change.
+	previous := make([]int, len(entries))
+	lastBySTAR := make(map[string]int)
+	for i := range entries {
+		previous[i] = -1
+		if family := entries[i].flight.SelectedSTARFamily; family != "" {
+			if j, ok := lastBySTAR[family]; ok {
+				previous[i] = j
+			}
+			lastBySTAR[family] = i
 		}
-		if trials == 128 {
+	}
+
+	trialsBySTAR := make(map[string]int)
+	// An exchange can change another pair's spacing, including on a different
+	// STAR. Repeat only after a successful exchange, which consumes a trial.
+	for {
+		changed := false
+		for slot := 1; slot < len(entries); slot++ {
+			family := entries[slot].flight.SelectedSTARFamily
+			trials := trialsBySTAR[family]
+			for later := slot; previous[later] >= 0 && trials < stableSTARTrialLimit; {
+				earlier, used := tryEarlierStableSTARSlot(policy, entries, previous, later, stableSTARTrialLimit-trials)
+				trials += used
+				if earlier < 0 {
+					break
+				}
+				changed = true
+				// Keep following the advancing aircraft from its newly
+				// assigned slot before processing the next runway slot.
+				later = earlier
+			}
+			trialsBySTAR[family] = trials
+		}
+		if !changed {
 			break
 		}
-		trials++
-		trialLeft, trialRight := right, left
-		trialLeft.time, trialRight.time = left.time, right.time
-		beforeDelay := sequenceDelay([]allocatedEntry{left, right})
-		afterDelay := sequenceDelay([]allocatedEntry{trialLeft, trialRight})
-		precedes, comparable := starPrecedes(&right.flight, &left.flight)
-		if !automaticTargetReachable(policy, trialLeft) || !automaticTargetReachable(policy, trialRight) ||
-			!comparable || !precedes || afterDelay > beforeDelay ||
-			!adjacentValid(policy, trialLeft, trialRight) ||
-			(i > 0 && !adjacentValid(policy, entries[i-1], trialLeft)) ||
-			(i+2 < len(entries) && !adjacentValid(policy, trialRight, entries[i+2])) {
-			continue
-		}
-		entries[i], entries[i+1] = trialLeft, trialRight
-		noteOperation(&entries[i].flight, "star_exchange")
-		noteOperation(&entries[i+1].flight, "star_exchange")
-		// Revisit the preceding pair so an inversion spanning several adjacent
-		// arrivals can be corrected in the same calculation.
-		i = max(-1, i-2)
 	}
 	return entries
+}
+
+// tryEarlierStableSTARSlot returns the new slot index or -1, and the number
+// of exchange trials used. Once a slot is too early or a crossing is blocked,
+// every earlier candidate is also unavailable.
+func tryEarlierStableSTARSlot(policy preparedPolicy, entries []allocatedEntry, previous []int, later, trialsRemaining int) (int, int) {
+	front := &entries[later]
+	if !stableSwapEligible(front) || front.flight.STARProgress == nil {
+		return -1, 0
+	}
+	earliest := automaticTargetNotBefore(policy, &front.flight)
+	checked := later
+	trials := 0
+	for earlier := previous[later]; earlier >= 0 && trials < trialsRemaining; earlier = previous[earlier] {
+		// Keep part of the existing STAR budget available for adjacent runway
+		// corrections, even if a wider exchange appears earlier in the queue.
+		if earlier+1 != later && trialsRemaining-trials <= stableSTARAdjacentReserve {
+			break
+		}
+		back := &entries[earlier]
+		if back.time.Before(earliest) || !stableExchangeMayReverse(policy, &back.flight, &front.flight) {
+			break
+		}
+		// Each preceding slot would cross these same intervening aircraft.
+		// Check each relationship once for this search.
+		for k := checked - 1; k > earlier; k-- {
+			if !stableExchangeMayReverse(policy, &entries[k].flight, &front.flight) {
+				return -1, trials
+			}
+		}
+		checked = earlier
+		if !stableSwapEligible(back) || !automaticTargetReachable(policy, &back.flight, front.time) {
+			continue
+		}
+		trials++
+		if tryStableSTARExchange(policy, entries, earlier, later) {
+			return earlier, trials
+		}
+	}
+	return -1, trials
+}
+
+func tryStableSTARExchange(policy preparedPolicy, entries []allocatedEntry, i, j int) bool {
+	left, right := entries[i], entries[j]
+	trialLeft, trialRight := right, left
+	trialLeft.time, trialRight.time = left.time, right.time
+	if sequenceDelay([]allocatedEntry{trialLeft, trialRight}) > sequenceDelay([]allocatedEntry{left, right}) {
+		return false
+	}
+	for k := i + 1; k < j; k++ {
+		// The search already checked the advancing aircraft's crossings.
+		if !stableExchangeMayReverse(policy, &left.flight, &entries[k].flight) {
+			return false
+		}
+	}
+	entries[i], entries[j] = trialLeft, trialRight
+	if !stableExchangeSpacingValid(policy, entries, i) || !stableExchangeSpacingValid(policy, entries, j) ||
+		!stableExchangeHoldingValid(policy, entries, i, j) {
+		entries[i], entries[j] = left, right
+		return false
+	}
+	noteOperation(&entries[i].flight, "star_exchange")
+	noteOperation(&entries[j].flight, "star_exchange")
+	return true
+}
+
+func stableExchangeHoldingValid(policy preparedPolicy, entries []allocatedEntry, i, j int) bool {
+	for _, index := range [2]int{i, j} {
+		entry := &entries[index]
+		if entry.time.Before(holdingPlacementNotBefore(policy, entries, &entry.flight, entry.time, index)) {
+			return false
+		}
+	}
+	delayed := &entries[j].flight
+	// Actual holding traffic is ineligible for the exchange. A ranked flight
+	// can still set a bound for an unchanged follower after it moves later.
+	if delayed.ReleaseRank != nil {
+		for index := range entries {
+			entry := &entries[index]
+			if policy.holdingPrecedes(delayed.Flight, entry.flight.Flight) &&
+				entry.time.Before(holdingPlacementNotBefore(policy, entries, &entry.flight, entry.time, index)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func stableExchangeMayReverse(policy preparedPolicy, leading, trailing *preparedFlight) bool {
+	if positionPrecedes(*leading, *trailing) || policy.holdingPrecedes(leading.Flight, trailing.Flight) {
+		return false
+	}
+	if !sameSelectedSTAR(leading, trailing) {
+		return true
+	}
+	precedes, _ := starPrecedes(trailing, leading)
+	return precedes
+}
+
+func stableExchangeSpacingValid(policy preparedPolicy, entries []allocatedEntry, index int) bool {
+	// Check the live neighbors and the protected neighbors that final
+	// protected-slot validation compares across movable arrivals.
+	for _, step := range []int{-1, 1} {
+		for neighbor := index + step; neighbor >= 0 && neighbor < len(entries); neighbor += step {
+			protected := entries[neighbor].reason != ReasonRateWTC
+			if (neighbor == index+step || protected) &&
+				!adjacentValid(policy, entries[min(index, neighbor)], entries[max(index, neighbor)]) {
+				return false
+			}
+			if protected {
+				break
+			}
+		}
+	}
+	return true
 }
 
 // These read-only comparisons take pointers to avoid repeatedly copying the
@@ -228,16 +354,26 @@ func starInversions(entries []allocatedEntry) int {
 	return inversions
 }
 
-func stableSwapEligible(flight preparedFlight) bool {
-	return flight.State == aman.StateStable && flight.ProtectCurrentSlot &&
-		flight.FreezeReason == aman.FreezeNone && flight.ManualOrder == nil && !hasHoldingPriority(&flight)
+func stableSwapEligible(entry *allocatedEntry) bool {
+	flight := &entry.flight
+	return entry.reason == ReasonStable && flight.SelectedSTARFamily != "" &&
+		flight.State == aman.StateStable && flight.ProtectCurrentSlot &&
+		flight.FreezeReason == aman.FreezeNone && flight.ManualOrder == nil && !hasHoldingPriority(flight)
 }
 
-func automaticTargetReachable(policy preparedPolicy, entry allocatedEntry) bool {
-	flight := entry.flight
-	return !entry.time.Before(flight.OperationalTETA.Add(-policy.EarlyTolerance)) &&
-		(flight.SlotNotBefore == nil || !entry.time.Before(*flight.SlotNotBefore)) &&
-		(flight.PromotionNotBefore == nil || !entry.time.Before(*flight.PromotionNotBefore))
+func automaticTargetReachable(policy preparedPolicy, flight *preparedFlight, target time.Time) bool {
+	return !target.Before(automaticTargetNotBefore(policy, flight))
+}
+
+func automaticTargetNotBefore(policy preparedPolicy, flight *preparedFlight) time.Time {
+	earliest := flight.OperationalTETA.Add(-policy.EarlyTolerance)
+	if flight.SlotNotBefore != nil && flight.SlotNotBefore.After(earliest) {
+		earliest = *flight.SlotNotBefore
+	}
+	if flight.PromotionNotBefore != nil && flight.PromotionNotBefore.After(earliest) {
+		earliest = *flight.PromotionNotBefore
+	}
+	return earliest
 }
 
 func sequenceDelay(entries []allocatedEntry) time.Duration {

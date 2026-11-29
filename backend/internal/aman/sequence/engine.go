@@ -916,55 +916,66 @@ func placementWithStableOrder(policy preparedPolicy, entries []allocatedEntry, f
 			}
 		}
 	}
-	if flight.HoldingQueueTime != nil || flight.ArrivalQueueTime != nil || flight.ReleaseRank != nil {
-		for _, entry := range entries {
-			older := entry.flight
-			if !policy.holdingPrecedes(older.Flight, flight.Flight) {
-				continue
-			}
-			if canFillHoldingGap(policy, entries, entry, flight, candidate) {
-				continue
-			}
-			// Holding admission can be discovered after both targets have been
-			// committed. An earlier vacancy keeps that established order; do not
-			// impose the opposite holding order retroactively and deadlock both
-			// aircraft. Fresh automatic inbound timing must follow the occupied
-			// hold rather than turn its earlier reservation into a queue jump.
-			if !flight.HoldingPriorityExchange && flight.stableOrder != nil && flight.CurrentSlot != nil && older.CurrentSlot != nil &&
-				candidate.Before(flight.CurrentSlot.Time) && flight.CurrentSlot.Time.Before(older.CurrentSlot.Time) &&
-				flight.CurrentSlot.Sequence < older.CurrentSlot.Sequence {
-				continue
-			}
-			// An explicit controller order overrides automatic holding priority;
-			// the protected slot and runway separation checks still apply.
-			if (flight.ReleaseRank == nil || older.ReleaseRank == nil) &&
-				(orderPrecedes(flight, older) || (flight.ManualOrder != nil && (older.ManualOrder == nil || *flight.ManualOrder < *older.ManualOrder))) {
-				continue
-			}
-			// A new aircraft cannot pass one already in this hold. Different
-			// physical transit times also require more than runway separation
-			// when the later slot would otherwise yield an earlier release.
-			minimum := entry.time.Add(requiredGap(policy, older, flight, candidate))
-			if older.ReleaseRank != nil && flight.ReleaseRank != nil && older.HoldingTransit > 0 && flight.HoldingTransit > 0 {
-				minimum = entry.time.Add(flight.HoldingTransit - older.HoldingTransit)
-			}
-			if older.HoldingQueueID == flight.HoldingQueueID && older.HoldingTransit > 0 && flight.HoldingTransit > 0 {
-				// EAT is published as HHMM, so successive releases need a
-				// visible minute of separation.
-				releaseMinimum := entry.time.Add(flight.HoldingTransit - older.HoldingTransit + time.Minute)
-				if releaseMinimum.After(minimum) {
-					minimum = releaseMinimum
-				}
-			}
-			if candidate.Before(minimum) {
-				valid = false
-				if minimum.After(later) {
-					later = minimum
-				}
-			}
+	if minimum := holdingPlacementNotBefore(policy, entries, &flight, candidate, -1); candidate.Before(minimum) {
+		valid = false
+		if minimum.After(later) {
+			later = minimum
 		}
 	}
 	return valid, earlier, later
+}
+
+// holdingPlacementNotBefore includes separation from every priority hold.
+// candidateIndex identifies an exchange candidate already present in entries,
+// or is -1 when the candidate is being inserted.
+func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, flight *preparedFlight, candidate time.Time, candidateIndex int) time.Time {
+	bound := candidate
+	if flight.HoldingQueueTime == nil && flight.ArrivalQueueTime == nil && flight.ReleaseRank == nil {
+		return bound
+	}
+	for i := range entries {
+		entry := &entries[i]
+		older := &entry.flight
+		if !policy.holdingPrecedes(older.Flight, flight.Flight) ||
+			canFillHoldingGap(policy, entries, *entry, *flight, candidate, candidateIndex) {
+			continue
+		}
+		// Holding admission can be discovered after both targets have been
+		// committed. An earlier vacancy keeps that established order; do not
+		// impose the opposite holding order retroactively and deadlock both
+		// aircraft. Fresh automatic inbound timing must follow the occupied
+		// hold rather than turn its earlier reservation into a queue jump.
+		if !flight.HoldingPriorityExchange && flight.stableOrder != nil && flight.CurrentSlot != nil && older.CurrentSlot != nil &&
+			candidate.Before(flight.CurrentSlot.Time) && flight.CurrentSlot.Time.Before(older.CurrentSlot.Time) &&
+			flight.CurrentSlot.Sequence < older.CurrentSlot.Sequence {
+			continue
+		}
+		// An explicit controller order overrides automatic holding priority;
+		// the protected slot and runway separation checks still apply.
+		if (flight.ReleaseRank == nil || older.ReleaseRank == nil) &&
+			(orderPrecedes(*flight, *older) || (flight.ManualOrder != nil && (older.ManualOrder == nil || *flight.ManualOrder < *older.ManualOrder))) {
+			continue
+		}
+		// A new aircraft cannot pass one already in this hold. Different
+		// physical transit times also require more than runway separation
+		// when the later slot would otherwise yield an earlier release.
+		minimum := entry.time.Add(requiredGap(policy, *older, *flight, candidate))
+		if older.ReleaseRank != nil && flight.ReleaseRank != nil && older.HoldingTransit > 0 && flight.HoldingTransit > 0 {
+			minimum = entry.time.Add(flight.HoldingTransit - older.HoldingTransit)
+		}
+		if older.HoldingQueueID == flight.HoldingQueueID && older.HoldingTransit > 0 && flight.HoldingTransit > 0 {
+			// EAT is published as HHMM, so successive releases need a
+			// visible minute of separation.
+			releaseMinimum := entry.time.Add(flight.HoldingTransit - older.HoldingTransit + time.Minute)
+			if releaseMinimum.After(minimum) {
+				minimum = releaseMinimum
+			}
+		}
+		if minimum.After(bound) {
+			bound = minimum
+		}
+	}
+	return bound
 }
 
 // Only the ordered gap-fill pass may relax cross-hold admission priority after

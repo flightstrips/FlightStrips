@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.3](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.7.2...plugin/v2.7.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* **loader:** target Windows 7 and log DLL load errors ([#1236](https://github.com/flightstrips/FlightStrips/issues/1236)) ([752a61b](https://github.com/flightstrips/FlightStrips/commit/752a61b8f2d8c71db4b83b5d981f5b46b5403c9d))
+
 ## [2.7.2](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.7.1...plugin/v2.7.2) (2026-11-25)
 
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.12.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.11.1...backend/v3.12.0) (2026-11-29)
+
+
+### Features
+
+* **aman:** add FORCE FMP and let controllers sequence their STAR families ([#1210](https://github.com/flightstrips/FlightStrips/issues/1210)) ([ecc67cb](https://github.com/flightstrips/FlightStrips/commit/ecc67cbaed38378dd6a2d2abac2b06dba16ee4d8))
+* **stand:** serve every GSX profile the same stand and pushback data ([3dd185a](https://github.com/flightstrips/FlightStrips/commit/3dd185a9c15f52f52ccb6ea3d9d83419871975a4))
+
 ## [3.11.1](https://github.com/flightstrips/FlightStrips/compare/backend/v3.11.0...backend/v3.11.1) (2026-11-24)
 
 

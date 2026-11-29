@@ -4,6 +4,9 @@ package frontend
 // weather observations, source generations or immutable airport definitions.
 func (hub *Hub) RemoveSession(session int32) {
 	hub.removedSessions.Store(session, struct{}{})
+	hub.amanTimelineMu.Lock()
+	delete(hub.amanTimelineFamilies, session)
+	hub.amanTimelineMu.Unlock()
 	hub.msgMu.Lock()
 	delete(hub.messages, session)
 	hub.msgMu.Unlock()

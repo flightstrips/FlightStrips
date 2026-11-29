@@ -20,7 +20,16 @@ type CommandContext struct {
 	Airport    string
 	Actor      string
 	Role       string
+	Controller ControllerID
 	ReceivedAt time.Time
+	// FMPAuthority grants FMP coordination rights to a non-FMP role: a
+	// controller who forced FMP while no FMP position is online.
+	FMPAuthority bool
+}
+
+// HasFMPAuthority reports whether the actor may act as the FMP.
+func (c CommandContext) HasFMPAuthority() bool {
+	return c.FMPAuthority || aman.IsFMPRole(c.Role)
 }
 
 type SubmitCommand struct {
@@ -84,7 +93,7 @@ func (s *Service) Snapshot(ctx context.Context, auth CommandContext) (TransferRe
 	if err != nil {
 		return TransferResult{}, err
 	}
-	projected, err := Project(requests, Audience{Controller: ControllerID(auth.Role), Role: auth.Role})
+	projected, err := Project(requests, Audience{Controller: auth.Controller, Role: auth.Role, FMPAuthority: auth.FMPAuthority})
 	return TransferResult{Requests: projected, Revision: coordinationRevision(requests)}, err
 }
 
@@ -119,10 +128,14 @@ func (s *Service) decide(ctx context.Context, auth CommandContext, command Decis
 	if recipient == "" || recipient != request.RecipientController {
 		return CommitResult{}, ErrWrongRecipient
 	}
-	if auth.Role != string(recipient) {
+	if !matchesRecipient(recipient, auth.Controller, auth.Role) {
 		return CommitResult{}, ErrUnauthorized
 	}
-	decision := Decision{CommandID: command.CommandID, Airport: auth.Airport, Actor: auth.Actor, Role: auth.Role,
+	role := auth.Role
+	if role == "" {
+		role = string(auth.Controller)
+	}
+	decision := Decision{CommandID: command.CommandID, Airport: auth.Airport, Actor: auth.Actor, Role: role,
 		AuthoritativeRecipient: recipient, RequestID: request.ID, RequestKind: request.Kind,
 		BeforeState: StatePending, AfterState: state, Reason: command.Reason, ReceivedAt: auth.ReceivedAt}
 	return s.repository.Decide(ctx, request.ID, decision, command.ExpectedRevision)
@@ -133,8 +146,9 @@ func (s *Service) validateContext(auth CommandContext) error {
 		return errors.New("coordination request service is not configured")
 	}
 	if auth.Airport == "" || auth.Airport != strings.TrimSpace(auth.Airport) || auth.Actor == "" || auth.Actor != strings.TrimSpace(auth.Actor) ||
-		auth.Role == "" || auth.Role != strings.TrimSpace(auth.Role) || auth.ReceivedAt.IsZero() || auth.ReceivedAt.Location() != time.UTC {
-		return errors.New("server-derived airport, actor, role, and UTC receipt time are required")
+		(auth.Role == "" && auth.Controller == "") || auth.Role != strings.TrimSpace(auth.Role) ||
+		string(auth.Controller) != strings.TrimSpace(string(auth.Controller)) || auth.ReceivedAt.IsZero() || auth.ReceivedAt.Location() != time.UTC {
+		return errors.New("server-derived airport, actor, controller identity, and UTC receipt time are required")
 	}
 	return nil
 }
@@ -160,7 +174,7 @@ func (s *Service) Submit(ctx context.Context, auth CommandContext, command Submi
 	if err := s.validateContext(auth); err != nil {
 		return CommitResult{}, err
 	}
-	if !aman.IsFMPRole(auth.Role) {
+	if !auth.HasFMPAuthority() {
 		return CommitResult{}, ErrUnauthorized
 	}
 	recipient, err := s.owners.TrackingController(ctx, auth.Airport, command.Callsign)

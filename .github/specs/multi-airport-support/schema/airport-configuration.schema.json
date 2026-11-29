@@ -1103,6 +1103,38 @@
     "serviceAMAN": {
       "type": "object",
       "properties": {
+        "controllerSequencingFamilies": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["families"],
+              "additionalProperties": false,
+              "properties": {
+                "families": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {"type": "string", "pattern": "^[A-Z0-9]+$"}
+                },
+                "any_offline": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {"type": "string"}
+                },
+                "all_offline": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {"type": "string"}
+                }
+              }
+            }
+          }
+        },
         "availability": {
           "$ref": "#/$defs/availability"
         },

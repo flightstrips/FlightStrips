@@ -152,9 +152,15 @@ type AirportTextPilot struct {
 	LayoutData     *AirportResource `yaml:"layout_data,omitempty"`
 }
 type AirportAMAN struct {
-	AirportService `yaml:",inline"`
-	Terminal       *AirportResource `yaml:"terminal,omitempty"`
-	Boundary       *AirportResource `yaml:"boundary,omitempty"`
+	AirportService               `yaml:",inline"`
+	Terminal                     *AirportResource                            `yaml:"terminal,omitempty"`
+	Boundary                     *AirportResource                            `yaml:"boundary,omitempty"`
+	ControllerSequencingFamilies map[string][]ControllerSequencingFamilyRule `yaml:"controllerSequencingFamilies,omitempty"`
+}
+type ControllerSequencingFamilyRule struct {
+	Families   []string `yaml:"families"`
+	AnyOffline []string `yaml:"any_offline,omitempty"`
+	AllOffline []string `yaml:"all_offline,omitempty"`
 }
 type AirportPDC struct {
 	AirportService `yaml:",inline"`

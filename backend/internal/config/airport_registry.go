@@ -157,6 +157,46 @@ func (d *AirportDefinition) PreemptHigherPriority() bool {
 	return d.document.Master.PreemptHigherPriority
 }
 
+// PositionForFrequency resolves a normalized frequency to an airport position.
+// Ambiguous frequencies confer no position authority.
+func (d *AirportDefinition) PositionForFrequency(frequency string) Position {
+	frequency = vatsim.NormalizeFrequency(frequency)
+	if d == nil || frequency == "" {
+		return Position{}
+	}
+	var resolved Position
+	for _, position := range d.document.Positions {
+		if vatsim.NormalizeFrequency(position.Frequency) != frequency {
+			continue
+		}
+		if resolved.Name != "" {
+			return Position{}
+		}
+		resolved = position
+	}
+	return resolved
+}
+
+// ControllerSequencingFamilies returns the policy's families for a configured
+// position given the positions currently staffed in the same session.
+func (d *AirportDefinition) ControllerSequencingFamilies(position string, online map[string]bool) []string {
+	if d == nil || d.document.Services.AMAN == nil {
+		return nil
+	}
+	isOnline := func(neighbor string) bool { return neighbor == position || online[neighbor] }
+	isOffline := func(neighbor string) bool { return !isOnline(neighbor) }
+	var families []string
+	for _, rule := range d.document.Services.AMAN.ControllerSequencingFamilies[position] {
+		if len(rule.AnyOffline) > 0 && !slices.ContainsFunc(rule.AnyOffline, isOffline) {
+			continue
+		}
+		if !slices.ContainsFunc(rule.AllOffline, isOnline) {
+			families = append(families, rule.Families...)
+		}
+	}
+	return families
+}
+
 // MasterPriority uses bound startup data and existing frequency normalization.
 func (d *AirportDefinition) MasterPriority(callsign, frequency string) int {
 	callsign = strings.ToUpper(strings.TrimSpace(callsign))

@@ -35,6 +35,7 @@ export default function AMAN() {
   const error = useWebSocketStore((value) => value.amanError);
   const connectionState = useWebSocketStore((value) => value.amanConnectionState);
   const hasFMPAuthority = useWebSocketStore((value) => value.amanFMPAuthority);
+  const controllerSequencingFamilies = useWebSocketStore((value) => value.amanForcedFMP?.controller_sequencing_families);
   const warnings = useWebSocketStore((value) => value.amanWarnings);
   const transitionAltitude = useWebSocketStore((value) => value.transitionAltitude);
   const readOnly = useWebSocketStore((value) => value.readOnly);
@@ -121,7 +122,13 @@ export default function AMAN() {
   ];
   const activeTmtTab = accActive || !tmtTabs.some(tab => tab.id === tmtTab) ? "holdings" : tmtTab;
   const mutationBlockReason = getAMANMutationBlockReason({state, connection_state: connectionState, read_only: readOnly, has_fmp_authority: hasFMPAuthority});
-  const swapBlockReason = getAMANSwapBlockReason(dialogFlight, mutationBlockReason);
+  const sequencingFamilies = new Set(controllerSequencingFamilies);
+  const canSequence = (flight: typeof dialogFlight | undefined) => accActive && flight?.star_family != null && sequencingFamilies.has(flight.star_family);
+  const sequenceBlockFor = (flight: typeof dialogFlight | undefined) => canSequence(flight)
+    ? getAMANMutationBlockReason({state, connection_state: connectionState, read_only: readOnly, has_fmp_authority: true})
+    : mutationBlockReason;
+  const sequenceBlockReason = sequenceBlockFor(dialogFlight);
+  const swapBlockReason = getAMANSwapBlockReason(dialogFlight, sequenceBlockReason);
 
   const navigateToWarningFlight = (callsign: string): boolean => {
     if (!state?.flights.some((flight) => flight.callsign === callsign)) return false;
@@ -138,6 +145,7 @@ export default function AMAN() {
     setCoordinationOpen(false);
     setQuickGapOpen(false);
     setSwapOpen(false);
+    setInsertCallsign(null);
   }, [dialogBoardIdentity, readOnly]);
 
   useLayoutEffect(() => {
@@ -301,13 +309,17 @@ export default function AMAN() {
               }} type="button"><span>{label}</span>{child && <span aria-hidden="true">▶</span>}</button>
             ))}
             <div className="mx-1 my-0.5 border-t-2 border-white" />
-            <button className="min-h-5 px-3 text-left hover:bg-[#6685c2] disabled:opacity-40" disabled={mutationBlockReason !== null || !canInsertAMANFlight(dialogFlight)} onClick={() => { setFlightActionsOpen(false); setInsertCallsign(dialogCallsign); }} type="button">Insert behind…</button>
+            <button className="min-h-5 px-3 text-left hover:bg-[#6685c2] disabled:opacity-40" disabled={sequenceBlockReason !== null || !canInsertAMANFlight(dialogFlight)} onClick={() => { setFlightActionsOpen(false); setInsertCallsign(dialogCallsign); }} type="button">Insert behind…</button>
             <button aria-describedby={swapBlockReason ? "aman-swap-menu-reason" : undefined} className="min-h-5 px-3 text-left hover:bg-[#6685c2] disabled:opacity-40" disabled={swapBlockReason !== null} onClick={() => {
               setFlightActionsOpen(false);
               setSwapCommandID(null);
               setSwapOpen(true);
             }} type="button">Swap sequence</button>
             {swapBlockReason && <p className="px-3 pb-2 text-[10px] font-normal leading-snug" id="aman-swap-menu-reason" role="status">Swap unavailable: {swapBlockReason}</p>}
+            <button className="min-h-5 px-3 text-left hover:bg-[#6685c2] disabled:opacity-40" disabled={sequenceBlockReason !== null || dialogFlight === null || dialogFlight.freeze_reason === "tma" || Object.values(pendingCommands).some(command => command.callsign === dialogCallsign && (command.type === "aman.lock_flight" || command.type === "aman.unlock_flight"))} onClick={() => {
+              if (dialogFlight) sendCommand({type: dialogFlight.freeze_reason === "manual" ? "aman.unlock_flight" : "aman.lock_flight", callsign: dialogFlight.callsign});
+              setFlightActionsOpen(false);
+            }} type="button">{dialogFlight?.freeze_reason === "manual" ? "Release manual freeze" : "Apply manual freeze"}</button>
             <button className="min-h-5 px-3 text-left hover:bg-[#6685c2]" onClick={() => {
               setFlightActionsOpen(false);
               setCoordinationOpen(true);
@@ -336,7 +348,7 @@ export default function AMAN() {
           {mutationBlockReason !== null && <p className="sr-only">Operational changes are currently unavailable: {mutationBlockReason.replaceAll("_", " ")}.</p>}
         </DialogContent>
       </Dialog>
-      {insertFlight && state && <AMANInsertBehindDialog key={insertFlight.callsign} flight={insertFlight} state={state} disabled={mutationBlockReason !== null} pendingCommands={pendingCommands} commandRejections={commandRejections} onCommand={sendCommand} onClose={() => setInsertCallsign(null)} />}
+      {insertFlight && state && <AMANInsertBehindDialog key={insertFlight.callsign} flight={insertFlight} state={state} allowedFamilies={hasFMPAuthority ? undefined : sequencingFamilies} disabled={sequenceBlockFor(insertFlight) !== null} pendingCommands={pendingCommands} commandRejections={commandRejections} onCommand={sendCommand} onClose={() => setInsertCallsign(null)} />}
       <AMANQuickGapDialog
         busy={Object.values(pendingCommands).some((command) => command.type === "aman.create_gap" || command.type === "aman.remove_gap")}
         disabled={mutationBlockReason !== null || dialogFlight === null}
@@ -353,9 +365,9 @@ export default function AMAN() {
       {swapOpen && dialogFlight !== null && <AMANSwapDialog
         key={dialogFlight.callsign}
         busy={Object.values(pendingCommands).some((command) => command.type === "aman.swap_flights" || command.type === "aman.move_flight" || command.type === "aman.rebuild_arrival_sequence")}
-        mutationBlockReason={mutationBlockReason}
+        mutationBlockReason={sequenceBlockReason}
         flight={dialogFlight}
-        flights={state?.flights ?? []}
+        flights={state?.flights.filter(flight => hasFMPAuthority || canSequence(flight)) ?? []}
         onClose={() => setSwapOpen(false)}
         onCommand={(intent) => setSwapCommandID(sendCommand(intent))}
         rejection={swapCommandID ? commandRejections[swapCommandID]?.message ?? null : null}

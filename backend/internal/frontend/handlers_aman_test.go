@@ -112,10 +112,10 @@ func TestAMANCoordinationDecisionUsesAuthoritativeControllerContext(t *testing.T
 	require.Empty(t, (<-client.send).(frontendEvents.AMANCoordinationStateEvent).Requests)
 }
 
-func TestAMANCoordinationSnapshotAuthorizesFMPCallsignAtUnlistedFrequency(t *testing.T) {
+func TestAMANCoordinationSnapshotAuthorizesConfiguredFMPFrequency(t *testing.T) {
 	now := time.Date(2026, 9, 13, 18, 51, 37, 0, time.UTC)
 	request, err := coordinationrequest.New(
-		"submit", "EKCH", "flight-1", "EKDK_FMP", "7654321", "EKDK_FMP",
+		"submit", "EKCH", "flight-1", "EKCH_W_APP", "7654321", "EKDK_FMP",
 		coordinationrequest.KindSpeed,
 		coordinationrequest.Payload{Speed: &coordinationrequest.SpeedPayload{Requested: "220 KT"}},
 		now.Add(-time.Minute),
@@ -124,14 +124,21 @@ func TestAMANCoordinationSnapshotAuthorizesFMPCallsignAtUnlistedFrequency(t *tes
 	repository := &coordinationRecorder{request: request}
 	hub, client := newAMANCommandTestClient(&recordingAMANCommandService{}, now)
 	hub.amanCoordination = coordinationrequest.NewService(repository, coordinationOwner{})
-	hub.amanRoleForPosition = func(string) string { return "" }
-	client.position = "131.040"
+	hub.amanRoleForPosition = nil
+	hub.airports = loadEKCHSequencingConfig(t)
+	client.position = "122.800"
 	client.callsign = "EKDK_FMP"
 	client.session = 42
 
 	hub.sendAMANCoordinationSnapshot(context.Background(), client)
-
 	event := (<-client.send).(frontendEvents.AMANCoordinationStateEvent)
+	require.Empty(t, event.Requests)
+	require.False(t, hub.hasAMANFMPAuthority(client))
+
+	client.position = "131.04"
+	client.callsign = "ALTERNATE_APP"
+	hub.sendAMANCoordinationSnapshot(context.Background(), client)
+	event = (<-client.send).(frontendEvents.AMANCoordinationStateEvent)
 	require.Equal(t, []coordinationrequest.Request{request}, event.Requests)
 	require.Equal(t, client.session, repository.snapshotSession)
 	require.True(t, hub.hasAMANFMPAuthority(client))

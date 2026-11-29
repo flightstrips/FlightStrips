@@ -81,13 +81,13 @@ type Hub struct {
 	send          chan internalMessage
 	layoutUpdates chan layoutUpdateMessage
 
-	register      chan *Client
+	register         chan *Client
 	snapshotRequests chan *Client
-	unregister    chan *Client
-	cidOnline     chan cidOnlineMessage
-	cidDisconnect chan cidDisconnectMessage
-	sessionSynced chan int32
-	amanRefresh   chan string
+	unregister       chan *Client
+	cidOnline        chan cidOnlineMessage
+	cidDisconnect    chan cidDisconnectMessage
+	sessionSynced    chan int32
+	amanRefresh      chan string
 	// amanAuthorityRefresh carries sessions whose FMP authority changed.
 	amanAuthorityRefresh *sessionRefreshQueue
 
@@ -237,7 +237,6 @@ func NewHub(deps HubDependencies) (*Hub, error) {
 		amanCoordination:      deps.AMANCoordination,
 		amanMutations:         deps.AMANMutations,
 		amanNow:               deps.Now,
-		amanRoleForPosition:   configuredAMANRole,
 		messages:              make(map[int32][]frontend.MessageReceivedEvent),
 		messageDeliveries:     make(map[int32]map[int64]messageDelivery),
 		metarCache:            make(map[int32]string),
@@ -558,16 +557,18 @@ func (hub *Hub) sendInitialEvent(ctx context.Context, client *Client) {
 	}
 	client.boardReady = event.OwnPluginReady
 	client.initialPending = false
+	var availableFamilies map[string]bool
 	if hub.amanStateProvider != nil {
 		amanState, stateErr := hub.amanStateProvider.CurrentAMANState(aman.WithSession(ctx, client.session), client.airport)
 		if stateErr != nil {
 			slog.Error("Failed to load initial AMAN state", slog.Any("error", stateErr), slog.String("airport", client.airport))
 		} else {
 			client.Enqueue(amanState)
+			availableFamilies = availableSTARFamilies(amanState.Data)
 		}
 	}
 	if hub.amanCommandService != nil {
-		hub.sendAMANFMPAuthority(ctx, client)
+		hub.sendAMANFMPAuthority(ctx, client, availableFamilies)
 	}
 	if hub.amanCoordination != nil {
 		hub.sendAMANCoordinationSnapshot(ctx, client)
@@ -581,7 +582,7 @@ func (hub *Hub) sendAMANCoordinationSnapshot(ctx context.Context, client *Client
 	identity := client.messageIdentity(ctx)
 	result, err := hub.amanCoordination.Snapshot(ctx, coordinationrequest.CommandContext{
 		SessionID: identity.session, Airport: identity.airport, Actor: client.GetCid(), Role: hub.amanRoleForIdentity(identity), ReceivedAt: hub.amanNow().UTC(),
-		FMPAuthority: hub.holdsForcedFMP(identity),
+		Controller: coordinationrequest.ControllerID(strings.TrimSpace(identity.callsign)), FMPAuthority: hub.holdsForcedFMP(identity),
 	})
 	if err != nil {
 		slog.Error("Failed to project AMAN coordination", slog.Any("error", err))
@@ -1157,7 +1158,9 @@ func (hub *Hub) setClxOverride(session int32, overrideKey string) {
 }
 
 func (hub *Hub) SendControllerOnline(session int32, callsign string, position string, identifier string, ownedSectors []string) {
-	hub.resetForcedFMPOnControllerOnline(session, callsign, position)
+	if hub.amanCommandService != nil {
+		hub.resetForcedFMPOnControllerOnline(session, callsign, position)
+	}
 	hub.broadcastController(session, frontend.ControllerOnlineEvent{
 		Controller: hub.controllerPayload(session, callsign, position, identifier, ownedSectors),
 	})
@@ -1236,7 +1239,9 @@ func (hub *Hub) broadcastController(session int32, event frontend.OutgoingMessag
 }
 
 func (hub *Hub) SendControllerOffline(session int32, callsign string, position string, identifier string) {
-	hub.resetForcedFMPOnControllerOffline(session, callsign)
+	if hub.amanCommandService != nil {
+		hub.resetForcedFMPOnControllerOffline(session, callsign)
+	}
 	section := ""
 	if pos, err := config.GetPositionBasedOnFrequency(position); err == nil {
 		section = pos.Section

@@ -72,6 +72,7 @@ import {
   isAMANCommandRejectedEvent,
   isAMANArrivalSequenceRebuiltEvent,
   isAMANFMPAuthorityEvent,
+  isAMANForcedFMPResultEvent,
   createAMANForcedFMPCommand,
   type AMANFMPAuthority,
   type AMANRebuildResult,
@@ -642,7 +643,7 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
      })),
      setAMANForcedFMP: (force) => {
        const state = get();
-       if (state.amanConnectionState !== "connected" || state.readOnly) return false;
+       if (state.amanConnectionState !== "connected" || state.readOnly || state.amanForceFMPCommandID !== null) return false;
        const commandID = globalThis.crypto?.randomUUID?.() ?? `aman-force-fmp-${Date.now()}`;
        const message = createAMANForcedFMPCommand(force ? "aman.force_fmp" : "aman.release_forced_fmp", commandID);
        if (disposed || wsClient.send(message) === false) return false;
@@ -2232,8 +2233,12 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
     store.setState({
       amanFMPAuthority: event.data.has_fmp_authority,
       amanForcedFMP: event.data,
-      amanForceFMPCommandID: null,
     });
+  });
+  on(EventType.FrontendAMANForcedFMPResult, (event) => {
+    if (isAMANForcedFMPResultEvent(event) && store.getState().amanForceFMPCommandID === event.data.command_id) {
+      store.setState({amanForceFMPCommandID: null});
+    }
   });
 
   on(EventType.FrontendAMANCoordinationState, (event) => {

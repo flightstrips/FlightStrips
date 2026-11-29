@@ -9,6 +9,21 @@ const anchor = {callsign: "ANCHOR", lifecycle_state: "stable", data_status: "fre
 const state = {revision: 7, generated_at: "2026-11-11T12:00:00.000Z", active_runway_groups: ["22"], runway_groups: [{id: "22"}], flights: [target, anchor], insertion_star_families: {"22": ["TESPI", "MONAK"]}} as unknown as AMANState;
 
 describe("insert behind", () => {
+  it("offers controllers only assigned STARs and eligible anchors on the target runway", () => {
+    const flight = {...target, star_family: "TESPI", star_selection_required: true, runway_group_id: "22"};
+    const otherFamily = {...anchor, callsign: "OTHER-STAR", star_family: "MONAK"};
+    const otherRunway = {...anchor, callsign: "OTHER-RUNWAY", runway_group_id: "04", slot: {...anchor.slot!, runway_group_id: "04"}};
+    const board = {...state, flights: [flight, anchor, otherFamily, otherRunway], active_runway_groups: ["22", "04"], runway_groups: [...state.runway_groups, {...state.runway_groups[0], id: "04"}]};
+    const onCommand = vi.fn();
+    render(<AMANInsertBehindDialog flight={flight} state={board} allowedFamilies={new Set(["TESPI"])} disabled={false} pendingCommands={{}} commandRejections={{}} onCommand={onCommand} onClose={vi.fn()} />);
+    expect(screen.queryByRole("option", {name: /OTHER-/})).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Behind aircraft"), {target: {value: anchor.callsign}});
+    expect(screen.queryByRole("option", {name: "MONAK"})).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("STAR entry"), {target: {value: "TESPI"}});
+    fireEvent.click(screen.getByRole("button", {name: "Insert behind ANCHOR"}));
+    expect(onCommand).toHaveBeenCalledExactlyOnceWith({type: "aman.insert_flight_after", callsign: "TARGET", after_callsign: "ANCHOR", star_family: "TESPI"});
+  });
+
   it("allows STAR recovery with stale guidance and fresh surveillance", () => {
     const recovering = {...target, data_status: "stale" as const, surveillance_fresh: true, star_selection_required: true};
     const onCommand = vi.fn().mockReturnValue("insert-recovery");

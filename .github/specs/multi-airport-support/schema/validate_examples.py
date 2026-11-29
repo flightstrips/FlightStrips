@@ -202,6 +202,16 @@ def validate_airport(document, environment=None):
     roles = {d['name'] for d in duties} | {d.get('key', d['name']) for d in duties}
     def position(value): require(value in positions, f'unknown position: {value}')
     def runway(value): require(selector_text(value).zfill(2) in runways, f'unknown runway: {value}')
+    frequencies = {p['name']: p['frequency'] for p in document['positions']}
+    for owner, rules in document['services'].get('aman', {}).get('controllerSequencingFamilies', {}).items():
+        referenced = {owner}
+        for rule in rules:
+            referenced.update(rule.get('any_offline', []))
+            referenced.update(rule.get('all_offline', []))
+        for name in referenced:
+            position(name)
+            require(list(frequencies.values()).count(frequencies[name]) == 1,
+                    f'sequencing position {name} must have a unique frequency')
     for key in document['geography']['initial_cfl_ft']:
         runway(key)
     # Disabled capabilities do not acquire or require their optional assets.
@@ -346,10 +356,12 @@ def legacy_from_airport(new):
     }
 
 
-def production_ekch():
+def production_ekch(sequencing_families):
     document = migrated_ekch()
     document['$schema'] = '../../internal/config/airport-configuration.schema.json'
     document['services']['text_pilot']['layout_data']['repo_path'] = 'backend/config/ekch/text-pilot-layouts.json'
+    if sequencing_families is not None:
+        document['services']['aman']['controllerSequencingFamilies'] = sequencing_families
     return document
 
 
@@ -415,8 +427,12 @@ def main():
     if ARGS.refresh_ekch:
         write_yaml(ekch_path, migrated_ekch())
     production_path = ROOT / 'backend/config/airports/ekch.airport.yaml'
+    # Sequencing policy is authored in the combined definition.
+    production = load(production_path) if production_path.exists() else {}
+    sequencing_families = production.get('services', {}).get('aman', {}).get('controllerSequencingFamilies')
+    expected_production = production_ekch(sequencing_families)
     if ARGS.refresh_production_ekch:
-        write_yaml(production_path, production_ekch())
+        write_yaml(production_path, expected_production)
         production_path.write_text(production_path.read_text(encoding='utf-8').replace(
             '# Worked proposal example; not loaded by the current application.',
             '# Production EKCH combined definition; selected explicitly by deployment.'), encoding='utf-8')
@@ -429,7 +445,7 @@ def main():
     old = load(ROOT / 'backend/config/ekch.yaml')
     require(legacy_from_airport(airport) == old, 'EKCH roundtrip lost, changed, or omitted current YAML settings')
     require(airport == migrated_ekch(), 'EKCH example differs from current sources and code-derived constants')
-    require(load(production_path) == production_ekch(), 'production EKCH definition differs from current migration sources')
+    require(load(production_path) == expected_production, 'production EKCH definition differs from current migration sources')
     validate_airport(load(production_path))
     negatives = []
     parity_cases = []

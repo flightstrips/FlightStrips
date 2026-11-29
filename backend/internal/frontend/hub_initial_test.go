@@ -1,7 +1,6 @@
 package frontend
 
 import (
-	"FlightStrips/internal/config"
 	internalModels "FlightStrips/internal/models"
 	"FlightStrips/internal/shared"
 	"FlightStrips/internal/testutil"
@@ -131,11 +130,11 @@ func TestOnRegister_DerivesAMANFMPCapabilityFromAuthenticatedServerRole(t *testi
 	}
 }
 
-func TestOnRegister_DerivesAMANFMPCapabilityFromCallsignAtPrimedFrequency(t *testing.T) {
-	t.Cleanup(config.SetPositionsForTest([]config.Position{{Name: "EKDK_FMP", Frequency: "131.040"}}))
+func TestOnRegister_DerivesAMANFMPCapabilityFromConfiguredFrequency(t *testing.T) {
 	hub := newAMANInitialTestHub(t, nil)
+	hub.airports = loadEKCHSequencingConfig(t)
 	client := startQueuedTestClient(&Client{
-		hub: hub, session: 42, position: "131.040", airport: "EKCH", callsign: "EKDK_FMP",
+		hub: hub, session: 42, position: "131.04", airport: "EKCH", callsign: "ALTERNATE_APP",
 		user: validFrontendUser("1234567"), send: make(chan events.OutgoingMessage, 2),
 	})
 

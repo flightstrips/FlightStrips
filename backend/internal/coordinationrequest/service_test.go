@@ -105,6 +105,13 @@ func TestServiceDecisionUsesAuthoritativeRecipientAndTrustedContext(t *testing.T
 	require.Equal(t, ControllerID("EKCH_APP"), repository.decision.AuthoritativeRecipient)
 	require.Equal(t, StateRejected, repository.decision.AfterState)
 
+	auth.Controller = "EKCH_APP"
+	auth.Role = "EKCH_W_APP"
+	_, err = service.Accept(context.Background(), auth, DecisionCommand{CommandID: "alternate", RequestID: request.ID})
+	require.NoError(t, err)
+	require.Equal(t, "EKCH_W_APP", repository.decision.Role)
+
+	auth.Controller = ""
 	auth.Role = "EKCH_DEP"
 	_, err = service.Accept(context.Background(), auth, DecisionCommand{CommandID: "spoof", RequestID: request.ID})
 	require.ErrorIs(t, err, ErrUnauthorized)

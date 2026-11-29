@@ -3,9 +3,10 @@ import type {AMANCommandIntent, AMANCommandRejection, AMANFlight, AMANPendingCom
 import {canInsertAMANFlight, getActiveAMANRunwayGroups} from "@/api/aman";
 import {Dialog, DialogContent, DialogTitle} from "@/components/ui/dialog";
 
-export function AMANInsertBehindDialog({flight, state, disabled, pendingCommands, commandRejections, onCommand, onClose}: {
+export function AMANInsertBehindDialog({flight, state, allowedFamilies, disabled, pendingCommands, commandRejections, onCommand, onClose}: {
   flight: AMANFlight;
   state: AMANState;
+  allowedFamilies?: ReadonlySet<string>;
   disabled: boolean;
   pendingCommands: Record<string, AMANPendingCommand>;
   commandRejections: Record<string, AMANCommandRejection>;
@@ -17,17 +18,23 @@ export function AMANInsertBehindDialog({flight, state, disabled, pendingCommands
   const [submission, setSubmission] = useState<{id: string; revision: number; anchor: string} | null>(null);
   const active = new Set(getActiveAMANRunwayGroups(state).map(group => group.id));
   const family = flight.star_selection_required ? null : flight.controller_star_family ?? flight.star_family;
+  const optionsForRunway = (runway: string) => state.insertion_star_families?.[runway] ?? [];
+  const allowedOptions = (runway: string) => optionsForRunway(runway).filter(option => !allowedFamilies || allowedFamilies.has(option));
+  const needsSTARForRunway = (runway: string) => !family || Boolean(allowedFamilies && !allowedFamilies.has(family))
+    || optionsForRunway(runway).length > 0 && !optionsForRunway(runway).includes(family);
   const anchors = state.flights.filter(other => other.callsign !== flight.callsign && other.slot
     && active.has(other.slot.runway_group_id) && other.lifecycle_state !== "landed" && other.lifecycle_state !== "removed"
     && other.sequence_disposition !== "desequenced" && !other.expedited
     && Date.parse(other.slot.time) >= Date.parse(state.generated_at)
-    && (!flight.slot || flight.runway_group_id === other.slot.runway_group_id)
-    && (!family || !(state.insertion_star_families?.[other.slot.runway_group_id]?.length)
-      || state.insertion_star_families[other.slot.runway_group_id].includes(family)))
+    && (!(flight.slot || allowedFamilies) || flight.runway_group_id === other.slot.runway_group_id)
+    && (allowedFamilies
+      ? other.star_family != null && allowedFamilies.has(other.star_family)
+        && (!needsSTARForRunway(other.slot.runway_group_id) || allowedOptions(other.slot.runway_group_id).length > 0)
+      : !family || !needsSTARForRunway(other.slot.runway_group_id)))
     .sort((a, b) => a.slot!.runway_group_id.localeCompare(b.slot!.runway_group_id) || a.slot!.sequence - b.slot!.sequence);
   const anchor = anchors.find(other => other.callsign === anchorCallsign);
-  const options = anchor ? state.insertion_star_families?.[anchor.slot!.runway_group_id] ?? [] : [];
-  const needsSTAR = !family || options.length > 0 && !options.includes(family);
+  const options = anchor ? allowedOptions(anchor.slot!.runway_group_id) : [];
+  const needsSTAR = anchor ? needsSTARForRunway(anchor.slot!.runway_group_id) : false;
   const selectedSTAR = options.includes(starFamily) ? starFamily : "";
   const pending = submission !== null && pendingCommands[submission.id] !== undefined;
   const rejection = submission ? commandRejections[submission.id]?.message : undefined;

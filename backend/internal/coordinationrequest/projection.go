@@ -15,6 +15,10 @@ type Audience struct {
 	FMPAuthority bool
 }
 
+func matchesRecipient(recipient, controller ControllerID, role string) bool {
+	return recipient != "" && (recipient == controller || recipient == ControllerID(role))
+}
+
 // Project returns the request read model visible to one audience. Controllers
 // receive only pending requests assigned to them. The originating FMP position
 // retains every state so supersession and later decisions remain observable.
@@ -29,7 +33,7 @@ func Project(requests []Request, audience Audience) ([]Request, error) {
 		request.RecipientStatus = request.effectiveRecipientStatus()
 		forOriginatingFMP := authorizedFMP && request.SubmittedRole == audience.Role
 		forRecipient := request.State == StatePending && request.RecipientStatus != RecipientUnassigned &&
-			request.RecipientController == audience.Controller
+			matchesRecipient(request.RecipientController, audience.Controller, audience.Role)
 		if forOriginatingFMP || forRecipient {
 			projected = append(projected, request)
 		}

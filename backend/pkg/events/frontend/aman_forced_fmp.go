@@ -9,6 +9,8 @@ const (
 	// AMANFMPAuthorityType tells one client its FMP authority and who, if
 	// anyone, currently holds forced FMP in its session.
 	AMANFMPAuthorityType EventType = "aman.fmp_authority"
+	// AMANForcedFMPResultType acknowledges a successful force or release.
+	AMANForcedFMPResultType EventType = "aman.forced_fmp_result"
 )
 
 type AMANForcedFMPRequest struct {
@@ -21,8 +23,8 @@ type AMANForcedFMPMessage struct {
 	Data    AMANForcedFMPRequest `json:"data"`
 }
 
-// AMANFMPAuthorityEvent is computed per client: HasFMPAuthority and Forced
-// describe the receiving client, the other fields describe its session.
+// AMANFMPAuthorityEvent describes the receiving client's authority and
+// the session's FMP presence.
 type AMANFMPAuthorityEvent struct {
 	Type    EventType        `json:"type"`
 	Version int              `json:"version"`
@@ -38,8 +40,17 @@ type AMANFMPAuthority struct {
 	// FMPOnline is true when an FMP position is logged on in the session.
 	FMPOnline bool `json:"fmp_online"`
 	// CanForce is true when the client may force FMP now.
-	CanForce bool `json:"can_force"`
+	CanForce                     bool     `json:"can_force"`
+	ControllerSequencingFamilies []string `json:"controller_sequencing_families"`
 }
 
 func (e AMANFMPAuthorityEvent) Marshal() ([]byte, error) { return marshall(e) }
 func (AMANFMPAuthorityEvent) GetType() EventType         { return AMANFMPAuthorityType }
+
+type AMANForcedFMPResultEvent struct {
+	Version int                  `json:"version"`
+	Data    AMANForcedFMPRequest `json:"data"`
+}
+
+func (e AMANForcedFMPResultEvent) Marshal() ([]byte, error) { return marshall(e) }
+func (AMANForcedFMPResultEvent) GetType() EventType         { return AMANForcedFMPResultType }

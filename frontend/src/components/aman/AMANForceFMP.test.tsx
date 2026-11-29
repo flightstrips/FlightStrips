@@ -17,7 +17,7 @@ const state = {
 } as unknown as AMANState;
 
 const status = (overrides: Partial<AMANFMPAuthority> = {}): AMANFMPAuthority => ({
-  has_fmp_authority: false, forced: false, forced_holder: null, fmp_online: false, can_force: true, ...overrides,
+  has_fmp_authority: false, forced: false, forced_holder: null, fmp_online: false, can_force: true, controller_sequencing_families: [], ...overrides,
 });
 
 function renderHeader(forcedFMP: AMANFMPAuthority | null, onForceFMP = vi.fn()) {

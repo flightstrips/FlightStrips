@@ -46,7 +46,8 @@ func sendSequence(t *testing.T, hub *Hub, client *Client, eventType frontendEven
 	require.NoError(t, hub.handlers.Handle(context.Background(), client, Message{Type: eventType, Message: []byte(payload)}))
 }
 
-func TestControllerSequencingFamiliesFollowACCView(t *testing.T) {
+func TestControllerSequencingFamiliesFollowAirportConfig(t *testing.T) {
+	hub := &Hub{airports: loadEKCHSequencingConfig(t)}
 	available := map[string]bool{"TUDLO": true, "MONAK": true, "TESPI": true, "TIDVU": true, "ERNOV": true}
 	all := map[string]bool{"EKDK_B_CTR": true, "EKDK_D_CTR": true, "EKDK_E_CTR": true, "EKDK_I_CTR": true}
 	tests := []struct {
@@ -58,22 +59,17 @@ func TestControllerSequencingFamiliesFollowACCView(t *testing.T) {
 		{"EKDK_D_CTR", map[string]bool{}, []string{"MONAK", "TESPI", "TUDLO"}},
 		{"EKCH_W_APP", map[string]bool{}, []string{"ERNOV", "TESPI", "TUDLO"}},
 		{"EKDK_UC_CTR", map[string]bool{}, []string{"MONAK", "TESPI", "TUDLO"}},
-		{"EKCH_P_APP", map[string]bool{}, []string{"ERNOV", "MONAK", "TESPI", "TIDVU", "TUDLO"}},
 		{"EKCH_A_TWR", map[string]bool{}, nil},
 	}
 	for _, test := range tests {
-		got := controllerSequencingFamilies(test.position, test.online, available)
-		families := []string{}
-		for family := range got {
-			families = append(families, family)
-		}
-		require.ElementsMatch(t, test.want, families, test.position)
+		identity := clientIdentity{airport: "EKCH", position: sequencingTestFrequency(hub, test.position)}
+		require.ElementsMatch(t, test.want, hub.controllerSequencingFamilies(identity, test.online, available), test.position)
 	}
 }
 
 func TestControllerCanSwapFlightsOnOwnSTARFamily(t *testing.T) {
 	hub, client, service := newSequencingTestHub(t, "EKDK_D_CTR", []*internalModels.Controller{
-		{Callsign: "EKDK_B_CTR"}, {Callsign: "EKDK_E_CTR"}, {Callsign: "EKDK_I_CTR"},
+		{Callsign: "EKDK_B_CTR", Position: "119.555"}, {Callsign: "EKDK_E_CTR", Position: "123.730"}, {Callsign: "EKDK_I_CTR", Position: "121.380"},
 	})
 
 	sendSequence(t, hub, client, frontendEvents.AMANSwapFlightsType, `"callsign":"SAS1","other_callsign":"SAS2"`)
@@ -85,7 +81,7 @@ func TestControllerCanSwapFlightsOnOwnSTARFamily(t *testing.T) {
 }
 
 func TestControllerCannotSequenceOtherSTARFamilies(t *testing.T) {
-	online := []*internalModels.Controller{{Callsign: "EKDK_B_CTR"}, {Callsign: "EKDK_E_CTR"}, {Callsign: "EKDK_I_CTR"}}
+	online := []*internalModels.Controller{{Callsign: "EKDK_B_CTR", Position: "119.555"}, {Callsign: "EKDK_E_CTR", Position: "123.730"}, {Callsign: "EKDK_I_CTR", Position: "121.380"}}
 	tests := []struct {
 		name string
 		kind frontendEvents.EventType
@@ -155,4 +151,30 @@ func TestFMPSequencesAnyFamily(t *testing.T) {
 
 	require.Equal(t, "swap", service.operation)
 	require.False(t, service.auth.ControllerSequencing)
+}
+
+func TestControllerSequencingUsesFrequencyForActorAndNeighbor(t *testing.T) {
+	neighbors := []*internalModels.Controller{{Callsign: "ALTERNATE_CTR", Position: "133.155"}}
+	hub, client, service := newSequencingTestHub(t, "EKDK_E_CTR", neighbors)
+	// The actor's callsign suggests FMP. Its configured frequency is sector E.
+	client.callsign = "EKDK_FMP"
+	require.False(t, hub.hasAMANFMPAuthority(client))
+	online, err := hub.amanOnlinePositions(context.Background(), client.session, client.airport)
+	require.NoError(t, err)
+	authority := hub.amanFMPAuthorityEvent(context.Background(), client, online, availableSTARFamilies(sequencingState()))
+	require.Equal(t, []string{"TESPI"}, authority.Data.ControllerSequencingFamilies)
+	sendSequence(t, hub, client, frontendEvents.AMANLockFlightType, `"callsign":"SAS1"`)
+	require.Empty(t, service.operation, "a staffed D retains TUDLO")
+	require.Equal(t, string(aman.ErrorUnauthorized), lastRejection(t, client).Data.Code)
+
+	neighbors[0].Observer = true
+	sendSequence(t, hub, client, frontendEvents.AMANLockFlightType, `"callsign":"SAS1"`)
+	require.Equal(t, "EKDK_E_CTR", service.auth.Role)
+	require.True(t, service.auth.ControllerSequencing)
+
+	client.position = "122.800"
+	service.operation = ""
+	sendSequence(t, hub, client, frontendEvents.AMANLockFlightType, `"callsign":"SAS1"`)
+	require.Empty(t, service.operation, "an unconfigured frequency cannot inherit callsign authority")
+	require.Equal(t, string(aman.ErrorUnauthorized), lastRejection(t, client).Data.Code)
 }

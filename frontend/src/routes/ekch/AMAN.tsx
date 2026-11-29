@@ -19,8 +19,6 @@ import {TMTHoldingGraph} from "@/components/aman/TMTHoldingGraph";
 import {TMTTrafficPrediction} from "@/components/aman/TMTTrafficPrediction";
 import {canInsertAMANFlight, getAMANSwapBlockReason, getAMANMutationBlockReason, isExcludedAMANFlight, isUnslottedAMANFlight} from "@/api/aman";
 import {markAMANStateReceived, measureAMANStatePaint} from "@/lib/aman-performance";
-import {sequencingACCFamilies} from "@/lib/aman-default-families";
-import {availableAMANViews} from "@/lib/aman-view-preference";
 import {useWebSocketStore} from "@/store/store-hooks";
 import {EKCH_STAR_FAMILY_HOLDING, EKCH_TMT_HOLDING_ORDER, holdingsForFamilies} from "@/config/aman";
 import {AMANHoldingSequenceList} from "@/components/aman/AMANHoldingSequenceList";
@@ -37,8 +35,7 @@ export default function AMAN() {
   const error = useWebSocketStore((value) => value.amanError);
   const connectionState = useWebSocketStore((value) => value.amanConnectionState);
   const hasFMPAuthority = useWebSocketStore((value) => value.amanFMPAuthority);
-  const ownCallsign = useWebSocketStore((value) => value.callsign);
-  const controllers = useWebSocketStore((value) => value.controllers);
+  const controllerSequencingFamilies = useWebSocketStore((value) => value.amanForcedFMP?.controller_sequencing_families);
   const warnings = useWebSocketStore((value) => value.amanWarnings);
   const transitionAltitude = useWebSocketStore((value) => value.transitionAltitude);
   const readOnly = useWebSocketStore((value) => value.readOnly);
@@ -125,13 +122,12 @@ export default function AMAN() {
   ];
   const activeTmtTab = accActive || !tmtTabs.some(tab => tab.id === tmtTab) ? "holdings" : tmtTab;
   const mutationBlockReason = getAMANMutationBlockReason({state, connection_state: connectionState, read_only: readOnly, has_fmp_authority: hasFMPAuthority});
-  // In the ACC view a controller may reorder flights on its own STAR families
-  // without FMP authority. The server checks the same families.
-  const sequencingFamilies = sequencingACCFamilies(ownCallsign ?? "", controllers ?? [], availableAMANViews(state));
-  const controllerSequencing = !hasFMPAuthority && accActive && dialogFlight?.star_family != null && sequencingFamilies.has(dialogFlight.star_family);
-  const sequenceBlockReason = controllerSequencing
+  const sequencingFamilies = new Set(controllerSequencingFamilies);
+  const canSequence = (flight: typeof dialogFlight | undefined) => accActive && flight?.star_family != null && sequencingFamilies.has(flight.star_family);
+  const sequenceBlockFor = (flight: typeof dialogFlight | undefined) => canSequence(flight)
     ? getAMANMutationBlockReason({state, connection_state: connectionState, read_only: readOnly, has_fmp_authority: true})
     : mutationBlockReason;
+  const sequenceBlockReason = sequenceBlockFor(dialogFlight);
   const swapBlockReason = getAMANSwapBlockReason(dialogFlight, sequenceBlockReason);
 
   const navigateToWarningFlight = (callsign: string): boolean => {
@@ -149,6 +145,7 @@ export default function AMAN() {
     setCoordinationOpen(false);
     setQuickGapOpen(false);
     setSwapOpen(false);
+    setInsertCallsign(null);
   }, [dialogBoardIdentity, readOnly]);
 
   useLayoutEffect(() => {
@@ -351,7 +348,7 @@ export default function AMAN() {
           {mutationBlockReason !== null && <p className="sr-only">Operational changes are currently unavailable: {mutationBlockReason.replaceAll("_", " ")}.</p>}
         </DialogContent>
       </Dialog>
-      {insertFlight && state && <AMANInsertBehindDialog key={insertFlight.callsign} flight={insertFlight} state={state} disabled={sequenceBlockReason !== null} pendingCommands={pendingCommands} commandRejections={commandRejections} onCommand={sendCommand} onClose={() => setInsertCallsign(null)} />}
+      {insertFlight && state && <AMANInsertBehindDialog key={insertFlight.callsign} flight={insertFlight} state={state} allowedFamilies={hasFMPAuthority ? undefined : sequencingFamilies} disabled={sequenceBlockFor(insertFlight) !== null} pendingCommands={pendingCommands} commandRejections={commandRejections} onCommand={sendCommand} onClose={() => setInsertCallsign(null)} />}
       <AMANQuickGapDialog
         busy={Object.values(pendingCommands).some((command) => command.type === "aman.create_gap" || command.type === "aman.remove_gap")}
         disabled={mutationBlockReason !== null || dialogFlight === null}
@@ -370,7 +367,7 @@ export default function AMAN() {
         busy={Object.values(pendingCommands).some((command) => command.type === "aman.swap_flights" || command.type === "aman.move_flight" || command.type === "aman.rebuild_arrival_sequence")}
         mutationBlockReason={sequenceBlockReason}
         flight={dialogFlight}
-        flights={state?.flights ?? []}
+        flights={state?.flights.filter(flight => hasFMPAuthority || canSequence(flight)) ?? []}
         onClose={() => setSwapOpen(false)}
         onCommand={(intent) => setSwapCommandID(sendCommand(intent))}
         rejection={swapCommandID ? commandRejections[swapCommandID]?.message ?? null : null}

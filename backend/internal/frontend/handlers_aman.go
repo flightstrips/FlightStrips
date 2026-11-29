@@ -13,7 +13,6 @@ import (
 
 	"FlightStrips/internal/aman"
 	"FlightStrips/internal/aman/sequence"
-	"FlightStrips/internal/config"
 	"FlightStrips/internal/coordinationrequest"
 	"FlightStrips/internal/shared"
 	events "FlightStrips/pkg/events/frontend"
@@ -571,7 +570,10 @@ func (hub *Hub) coordinationContextForIdentity(client *Client, identity clientId
 	if hub.amanNow != nil {
 		now = hub.amanNow
 	}
-	return coordinationrequest.CommandContext{SessionID: identity.session, Airport: identity.airport, Actor: client.GetCid(), Role: hub.amanRoleForIdentity(identity), ReceivedAt: now().UTC(), FMPAuthority: hub.holdsForcedFMP(identity)}, nil
+	return coordinationrequest.CommandContext{
+		SessionID: identity.session, Airport: identity.airport, Actor: client.GetCid(), Role: hub.amanRoleForIdentity(identity),
+		Controller: coordinationrequest.ControllerID(strings.TrimSpace(identity.callsign)), ReceivedAt: now().UTC(), FMPAuthority: hub.holdsForcedFMP(identity),
+	}, nil
 }
 func (hub *Hub) amanRole(client *Client) string {
 	if client == nil {
@@ -580,36 +582,20 @@ func (hub *Hub) amanRole(client *Client) string {
 	return hub.amanRoleForIdentity(client.identitySnapshot())
 }
 func (hub *Hub) amanRoleForIdentity(identity clientIdentity) string {
-	if value, err := config.GetPositionByName(identity.callsign); err == nil {
-		return value.Name
-	}
-	roleForPosition := configuredAMANRole
 	if hub.amanRoleForPosition != nil {
-		roleForPosition = hub.amanRoleForPosition
+		return hub.amanRoleForPosition(identity.position)
 	}
-	if role := roleForPosition(identity.position); role != "" {
-		return role
-	}
-	return strings.TrimSpace(identity.callsign)
+	definition, _ := hub.airports.Lookup(identity.airport)
+	return definition.PositionForFrequency(identity.position).Name
 }
 func (hub *Hub) hasAMANFMPAuthority(client *Client) bool {
 	return hub.hasAMANFMPAuthorityForIdentity(client, client.identitySnapshot())
 }
 func (hub *Hub) hasAMANFMPAuthorityForIdentity(client *Client, identity clientIdentity) bool {
-	if client == nil || !client.IsAuthenticated() || identity.session == WaitingForEuroscopeConnectionSessionId {
+	if client == nil || !client.IsAuthenticated() || identity.readOnly || identity.session == WaitingForEuroscopeConnectionSessionId {
 		return false
 	}
 	return aman.IsFMPRole(hub.amanRoleForIdentity(identity)) || hub.holdsForcedFMP(identity)
-}
-
-func configuredAMANRole(position string) string {
-	if value, err := config.GetPositionBasedOnFrequency(position); err == nil {
-		return value.Name
-	}
-	if value, err := config.GetPositionByName(position); err == nil {
-		return value.Name
-	}
-	return ""
 }
 
 func rejectDecodedAMAN(ctx context.Context, client *Client, commandID string, err error) error {

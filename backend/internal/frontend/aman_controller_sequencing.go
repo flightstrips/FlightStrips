@@ -11,106 +11,16 @@ import (
 	events "FlightStrips/pkg/events/frontend"
 )
 
-// Controllers without FMP authority may change the order of flights on the
-// STAR families their ACC view gives them. This mirrors defaultACCFamilies in
-// frontend/src/lib/aman-default-families.ts; keep the two in step.
-
-var (
-	swedishSTARFamilies = map[string]bool{"TIDVU": true, "ERNOV": true}
-	allEKDKCentre       = map[string]bool{"EKDK_UC_CTR": true, "EKDK_UV_CTR": true, "EKDK_UN_CTR": true, "EKDK_CTR": true}
-	allEKCHApproach     = map[string]bool{"EKCH_P_APP": true, "EKCH_P1_APP": true, "EKCH_P2_APP": true}
-	tidvuOwners         = []string{"ESMS_APP", "ESMM_7_CTR", "ESMM_8_CTR", "ESMM_Y_CTR"}
-	ernovOwners         = []string{"ESMM_5_CTR", "ESMM_K_CTR"}
-)
-
-// controllerSequencingFamilies returns the STAR families a controller may
-// sequence. online holds upper-case callsigns of logged-on non-observer
-// controllers; available holds the families on the AMAN timelines.
-func controllerSequencingFamilies(position string, online map[string]bool, available map[string]bool) map[string]bool {
-	own := strings.ToUpper(strings.TrimSpace(position))
-	isOnline := func(callsign string) bool { return callsign == own || online[callsign] }
-	offline := func(callsign string) bool { return !isOnline(callsign) }
-	anyOnline := func(callsigns []string) bool { return slices.ContainsFunc(callsigns, isOnline) }
-	selected := map[string]bool{}
-	add := func(families ...string) {
-		for _, family := range families {
-			selected[family] = true
+func (hub *Hub) controllerSequencingFamilies(identity clientIdentity, online, available map[string]bool) []string {
+	definition, _ := hub.airports.Lookup(identity.airport)
+	families := make([]string, 0)
+	for _, family := range definition.ControllerSequencingFamilies(hub.amanRoleForIdentity(identity), online) {
+		if available[family] && !slices.Contains(families, family) {
+			families = append(families, family)
 		}
 	}
-
-	switch own {
-	case "EKDK_B_CTR":
-		add("MONAK")
-		if offline("EKDK_D_CTR") || offline("EKDK_E_CTR") || offline("EKDK_I_CTR") {
-			add("TUDLO", "TESPI")
-		}
-	case "EKDK_I_CTR":
-		if offline("EKDK_B_CTR") {
-			add("MONAK")
-		}
-		if offline("EKDK_D_CTR") {
-			add("TUDLO")
-		}
-		if offline("EKDK_E_CTR") {
-			add("TESPI")
-		}
-	case "EKDK_D_CTR":
-		add("TUDLO")
-		if offline("EKDK_E_CTR") {
-			add("TESPI")
-		}
-		if offline("EKDK_B_CTR") || offline("EKDK_I_CTR") {
-			add("MONAK")
-		}
-	case "EKDK_E_CTR":
-		add("TESPI")
-		if offline("EKDK_D_CTR") {
-			add("TUDLO")
-		}
-		if offline("EKDK_I_CTR") && offline("EKDK_B_CTR") && offline("EKDK_D_CTR") {
-			add("MONAK")
-		}
-	case "ESMS_APP", "ESMM_7_CTR", "ESMM_8_CTR", "ESMM_Y_CTR":
-		add("TIDVU")
-	case "ESMM_5_CTR":
-		add("ERNOV")
-	case "ESMM_K_CTR":
-		add("ERNOV")
-		if !anyOnline(tidvuOwners) {
-			add("TIDVU")
-		}
-	case "ESMM_2_CTR":
-		if !anyOnline(tidvuOwners) {
-			add("TIDVU")
-		}
-		if !anyOnline(ernovOwners) {
-			add("ERNOV")
-		}
-	case "EKCH_W_APP":
-		add("TESPI", "TUDLO", "ERNOV")
-	case "EKCH_O_APP":
-		add("TIDVU", "MONAK")
-	default:
-		switch {
-		case allEKDKCentre[own]:
-			for family := range available {
-				if !swedishSTARFamilies[family] {
-					add(family)
-				}
-			}
-		case allEKCHApproach[own]:
-			// The ACC view shows every family to the combined approach.
-			for family := range available {
-				add(family)
-			}
-		}
-	}
-	for family := range selected {
-		if !available[family] {
-			delete(selected, family)
-		}
-	}
-	return selected
+	slices.Sort(families)
+	return families
 }
 
 func availableSTARFamilies(state events.AMANState) map[string]bool {
@@ -121,17 +31,16 @@ func availableSTARFamilies(state events.AMANState) map[string]bool {
 	for _, mapping := range state.TimelineConfig.Mappings {
 		for _, side := range []*string{mapping.Left, mapping.Right} {
 			if side != nil && *side != "" {
-				families[strings.ToUpper(*side)] = true
+				families[strings.ToUpper(strings.TrimSpace(*side))] = true
 			}
 		}
 	}
 	return families
 }
 
-// onlineControllerCallsigns lists logged-on non-observer controllers. A
-// failed lookup is an error, never "everyone is offline", because offline
-// neighbours widen a controller's STAR families.
-func (hub *Hub) onlineControllerCallsigns(ctx context.Context, session int32) (map[string]bool, error) {
+// amanOnlinePositions looks up staffed positions by configured frequency.
+// An unavailable lookup must not widen permissions for unstaffed positions.
+func (hub *Hub) amanOnlinePositions(ctx context.Context, session int32, airport string) (map[string]bool, error) {
 	online := map[string]bool{}
 	if hub.server == nil || hub.server.GetControllerRepository() == nil {
 		return nil, errControllerPresenceUnavailable
@@ -141,8 +50,11 @@ func (hub *Hub) onlineControllerCallsigns(ctx context.Context, session int32) (m
 		return nil, fmt.Errorf("%w: %v", errControllerPresenceUnavailable, err)
 	}
 	for _, controller := range controllers {
-		if controller != nil && !controller.Observer {
-			online[strings.ToUpper(strings.TrimSpace(controller.Callsign))] = true
+		if controller == nil || controller.Observer {
+			continue
+		}
+		if role := hub.amanRoleForIdentity(clientIdentity{airport: airport, position: controller.Position}); role != "" {
+			online[role] = true
 		}
 	}
 	return online, nil
@@ -162,23 +74,18 @@ func (hub *Hub) authorizeControllerSequencing(ctx context.Context, identity clie
 		return fmt.Errorf("%w: %v", errNoSequencingState, err)
 	}
 	position := hub.amanRoleForIdentity(identity)
-	online, err := hub.onlineControllerCallsigns(ctx, identity.session)
+	online, err := hub.amanOnlinePositions(ctx, identity.session, identity.airport)
 	if err != nil {
 		return err
 	}
-	families := controllerSequencingFamilies(position, online, availableSTARFamilies(event.Data))
+	families := hub.controllerSequencingFamilies(identity, online, availableSTARFamilies(event.Data))
 	if len(families) == 0 {
 		return &aman.DomainError{Class: aman.ErrorUnauthorized, Message: fmt.Sprintf("%s has no STAR families to sequence; FMP authority is required", position)}
 	}
-	own := make([]string, 0, len(families))
-	for family := range families {
-		own = append(own, family)
-	}
-	slices.Sort(own)
 	outside := func(what string) error {
-		return &aman.DomainError{Class: aman.ErrorUnauthorized, Message: fmt.Sprintf("%s is not on your STAR families (%s)", what, strings.Join(own, ", "))}
+		return &aman.DomainError{Class: aman.ErrorUnauthorized, Message: fmt.Sprintf("%s is not on your STAR families (%s)", what, strings.Join(families, ", "))}
 	}
-	if starFamily != nil && !families[strings.ToUpper(strings.TrimSpace(*starFamily))] {
+	if starFamily != nil && !slices.Contains(families, strings.ToUpper(strings.TrimSpace(*starFamily))) {
 		return outside("STAR family " + *starFamily)
 	}
 	byCallsign := make(map[string]events.AMANFlight, len(event.Data.Flights))
@@ -187,7 +94,7 @@ func (hub *Hub) authorizeControllerSequencing(ctx context.Context, identity clie
 	}
 	for _, callsign := range callsigns {
 		flight, ok := byCallsign[strings.ToUpper(string(callsign))]
-		if !ok || flight.STARFamily == nil || !families[strings.ToUpper(*flight.STARFamily)] {
+		if !ok || flight.STARFamily == nil || !slices.Contains(families, strings.ToUpper(*flight.STARFamily)) {
 			return outside(string(callsign))
 		}
 	}

@@ -86,12 +86,19 @@ export interface AMANFMPAuthority {
   fmp_online: boolean;
   /** True when this client may force FMP now. */
   can_force: boolean;
+  controller_sequencing_families: string[];
 }
 
 export interface AMANFMPAuthorityEvent {
   type: "aman.fmp_authority";
   version: typeof AMAN_WIRE_VERSION;
   data: AMANFMPAuthority;
+}
+
+export interface AMANForcedFMPResultEvent {
+  type: "aman.forced_fmp_result";
+  version: typeof AMAN_WIRE_VERSION;
+  data: {command_id: string};
 }
 
 /**
@@ -907,7 +914,13 @@ export function isAMANFMPAuthorityEvent(value: unknown): value is AMANFMPAuthori
   if (!isObject(value) || value.type !== "aman.fmp_authority" || value.version !== AMAN_WIRE_VERSION || !isObject(value.data)) return false;
   const data = value.data;
   return typeof data.has_fmp_authority === "boolean" && typeof data.forced === "boolean" && typeof data.fmp_online === "boolean"
-    && typeof data.can_force === "boolean" && (data.forced_holder === null || typeof data.forced_holder === "string");
+    && typeof data.can_force === "boolean" && (data.forced_holder === null || typeof data.forced_holder === "string")
+    && Array.isArray(data.controller_sequencing_families) && data.controller_sequencing_families.every(family => typeof family === "string");
+}
+
+export function isAMANForcedFMPResultEvent(value: unknown): value is AMANForcedFMPResultEvent {
+  return isObject(value) && value.type === "aman.forced_fmp_result" && value.version === AMAN_WIRE_VERSION
+    && isObject(value.data) && typeof value.data.command_id === "string" && value.data.command_id !== "";
 }
 
 export function isAMANStateEvent(value: unknown): value is AMANStateEvent {

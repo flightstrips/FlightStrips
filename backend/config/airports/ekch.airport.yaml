@@ -1601,6 +1601,38 @@ services:
       repo_path: backend/config/aman/ekch-terminal-2611.json
     boundary:
       repo_path: backend/config/aman/boundaries/EKCH.json
+    controllerSequencingFamilies:
+      EKDK_B_CTR:
+      - families: [MONAK]
+      - families: [TUDLO, TESPI]
+        any_offline: [EKDK_D_CTR, EKDK_E_CTR, EKDK_I_CTR]
+      EKDK_I_CTR:
+      - families: [MONAK]
+        all_offline: [EKDK_B_CTR]
+      - families: [TUDLO]
+        all_offline: [EKDK_D_CTR]
+      - families: [TESPI]
+        all_offline: [EKDK_E_CTR]
+      EKDK_D_CTR:
+      - families: [TUDLO]
+      - families: [TESPI]
+        all_offline: [EKDK_E_CTR]
+      - families: [MONAK]
+        any_offline: [EKDK_B_CTR, EKDK_I_CTR]
+      EKDK_E_CTR:
+      - families: [TESPI]
+      - families: [TUDLO]
+        all_offline: [EKDK_D_CTR]
+      - families: [MONAK]
+        all_offline: [EKDK_I_CTR, EKDK_B_CTR, EKDK_D_CTR]
+      EKDK_UC_CTR:
+      - families: [MONAK, TESPI, TUDLO]
+      EKDK_UN_CTR:
+      - families: [MONAK, TESPI, TUDLO]
+      EKCH_W_APP:
+      - families: [TESPI, TUDLO, ERNOV]
+      EKCH_O_APP:
+      - families: [TIDVU, MONAK]
   pdc:
     availability: deployment
     validation:

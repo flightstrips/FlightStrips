@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"FlightStrips/internal/aman"
+	"FlightStrips/internal/config"
 	"FlightStrips/internal/coordinationrequest"
 	internalModels "FlightStrips/internal/models"
 	"FlightStrips/internal/testutil"
@@ -36,22 +37,44 @@ func (s *memoryForcedFMPStore) ClearForcedFMP(_ context.Context, session int32) 
 }
 
 // newForcedFMPTestHub returns a hub whose controllers list is online and a
-// client logged on as callsign. Roles resolve from the callsign.
+// client on the configured frequency of the named test position.
 func newForcedFMPTestHub(t *testing.T, callsign string, online *[]*internalModels.Controller) (*Hub, *Client, *recordingAMANCommandService) {
 	t.Helper()
 	service := &recordingAMANCommandService{}
 	hub, client := newAMANCommandTestClient(service, time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC))
-	hub.amanRoleForPosition = func(string) string { return "" }
+	hub.amanRoleForPosition = nil
+	hub.airports = loadEKCHSequencingConfig(t)
 	hub.amanAuthorityRefresh = newSessionRefreshQueue()
 	hub.forcedFMP = newForcedFMPRegistry()
-	hub.server = &testutil.MockServer{ControllerRepoVal: &testutil.MockControllerRepository{
-		ListBySessionFn: func(context.Context, int32) ([]*internalModels.Controller, error) { return *online, nil },
-	}}
+	hub.server = &testutil.MockServer{
+		SessionRepoVal: &testutil.MockSessionRepository{GetByIDFn: func(_ context.Context, id int32) (*internalModels.Session, error) {
+			return &internalModels.Session{ID: id, Airport: "EKCH"}, nil
+		}},
+		ControllerRepoVal: &testutil.MockControllerRepository{
+			ListBySessionFn: func(context.Context, int32) ([]*internalModels.Controller, error) { return *online, nil },
+		}}
 	client.session = forcedFMPTestSession
 	client.callsign = callsign
-	client.position = "119.805"
+	client.position = sequencingTestFrequency(hub, callsign)
 	client.send = make(chan events.OutgoingMessage, 16)
 	return hub, client, service
+}
+
+func loadEKCHSequencingConfig(t *testing.T) *config.AirportRegistry {
+	t.Helper()
+	airports, err := config.LoadAirportFiles(config.ProductionAirportCatalog(), []string{"backend/config/airports/ekch.airport.yaml"}, config.AirportLoadOptions{RepositoryRoot: "../../.."})
+	require.NoError(t, err)
+	return airports
+}
+
+func sequencingTestFrequency(hub *Hub, position string) string {
+	definition, _ := hub.airports.Lookup("EKCH")
+	for _, configured := range definition.Document().Positions {
+		if configured.Name == position {
+			return configured.Frequency
+		}
+	}
+	return ""
 }
 
 func newForcedFMPPeer(hub *Hub, callsign string) *Client {
@@ -59,7 +82,7 @@ func newForcedFMPPeer(hub *Hub, callsign string) *Client {
 	peer.hub = hub
 	peer.session = forcedFMPTestSession
 	peer.callsign = callsign
-	peer.position = "118.455"
+	peer.position = sequencingTestFrequency(hub, callsign)
 	peer.send = make(chan events.OutgoingMessage, 16)
 	return peer
 }
@@ -133,7 +156,7 @@ func TestForceFMPRejectedWhileFMPOnline(t *testing.T) {
 
 	require.Equal(t, string(aman.ErrorInvalidTransition), lastRejection(t, client).Data.Code)
 	require.False(t, hub.hasAMANFMPAuthority(client))
-	event := hub.amanFMPAuthorityEvent(context.Background(), client, true, true)
+	event := hub.amanFMPAuthorityEvent(context.Background(), client, map[string]bool{"EKDK_FMP": true}, nil)
 	require.False(t, event.Data.CanForce)
 	require.True(t, event.Data.FMPOnline)
 }
@@ -149,7 +172,7 @@ func TestForceFMPCanBeTakenOverByAnotherController(t *testing.T) {
 
 	require.False(t, hub.hasAMANFMPAuthority(first), "only one controller holds forced FMP")
 	require.True(t, hub.hasAMANFMPAuthority(second))
-	holder := hub.amanFMPAuthorityEvent(context.Background(), first, false, true).Data
+	holder := hub.amanFMPAuthorityEvent(context.Background(), first, map[string]bool{}, nil).Data
 	require.Equal(t, "EKDK_V_CTR", *holder.ForcedHolder)
 	require.True(t, holder.CanForce, "the previous holder can take it back")
 }
@@ -222,7 +245,7 @@ func TestForcedFMPAuthorityReachesCoordinationContext(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, coordinationrequest.CommandContext{
 		SessionID: forcedFMPTestSession, Airport: "EKCH", Actor: holder.GetCid(), Role: "EKCH_W_APP",
-		ReceivedAt: auth.ReceivedAt, FMPAuthority: true,
+		Controller: "EKCH_W_APP", ReceivedAt: auth.ReceivedAt, FMPAuthority: true,
 	}, auth)
 	require.True(t, auth.HasFMPAuthority())
 }

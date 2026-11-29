@@ -61,6 +61,7 @@ export enum EventType {
  FrontendAMANArrivalSequenceRebuilt = "aman.arrival_sequence_rebuilt",
   FrontendAMANCoordinationState = "aman.coordination_state",
   FrontendAMANFMPAuthority = "aman.fmp_authority",
+  FrontendAMANForcedFMPResult = "aman.forced_fmp_result",
 }
 
 export enum ActionType {

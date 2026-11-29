@@ -40,7 +40,7 @@ func (s *lockedFailingClearStore) LoadForcedFMP(_ context.Context, session int32
 	return grant, ok, nil
 }
 
-func (s *lockedFailingClearStore) SaveForcedFMP(_ context.Context, grant aman.ForcedFMPGrant, _ []string) error {
+func (s *lockedFailingClearStore) SaveForcedFMP(_ context.Context, grant aman.ForcedFMPGrant, _ string, _ []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.grants[grant.SessionID] = grant
@@ -88,7 +88,9 @@ func TestForceFMPRejectedWhenFMPPresenceUnknown(t *testing.T) {
 
 	require.Equal(t, string(aman.ErrorDependencyUnavailable), lastRejection(t, client).Data.Code)
 	require.False(t, hub.hasAMANFMPAuthority(client))
-	require.False(t, hub.amanFMPAuthorityEvent(client, amanFMPAuthoritySnapshot{}, nil).Data.CanForce)
+	hub.sendAMANFMPAuthority(context.Background(), client, nil)
+	event := (<-client.send).(frontendEvents.AMANFMPAuthorityEvent)
+	require.False(t, event.Data.CanForce)
 }
 
 func TestControllerSequencingRejectedWhenPresenceUnknown(t *testing.T) {
@@ -250,7 +252,7 @@ func TestFailedDeleteIsRetriedInTheBackground(t *testing.T) {
 	require.Eventually(t, func() bool { return !store.has(forcedFMPTestSession) }, time.Second, 5*time.Millisecond)
 }
 
-func TestForceFMPUndoneWhenHolderLogsOffDuringForce(t *testing.T) {
+func TestForceFMPRejectedWhenHolderLogsOffDuringForce(t *testing.T) {
 	online := []*internalModels.Controller{}
 	hub, client, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	lookups := 0
@@ -298,7 +300,7 @@ func TestStoredGrantNotUsedWhilePresenceUnknown(t *testing.T) {
 	require.Contains(t, store.grants, forcedFMPTestSession, "kept to be checked again later")
 }
 
-func TestForceFMPUndoneWhenFMPLogsOnDuringForce(t *testing.T) {
+func TestForceFMPRejectedWhenFMPLogsOnDuringForce(t *testing.T) {
 	online := []*internalModels.Controller{}
 	hub, client, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	lookups := 0
@@ -477,10 +479,71 @@ func TestHubShutdownStopsForcedFMPDeleteRetries(t *testing.T) {
 	cancel()
 	hub.Run(ctx)
 
-	require.ErrorIs(t, hub.forcedFMP.retryContext.Err(), context.Canceled)
+	require.ErrorIs(t, hub.forcedFMP.lifetime.Err(), context.Canceled)
 	hub.forcedFMP.mu.Lock()
 	defer hub.forcedFMP.mu.Unlock()
 	require.Empty(t, hub.forcedFMP.retryTimers)
 	hub.forcedFMP.scheduleClearRetryLocked(forcedFMPTestSession)
 	require.Empty(t, hub.forcedFMP.retryTimers, "a stopped hub must not schedule another retry")
+}
+
+func TestFailedForceFMPTakeoverKeepsCurrentHolder(t *testing.T) {
+	online := []*internalModels.Controller{
+		forcedFMPController(7, "EKCH_W_APP", "119.805"),
+		forcedFMPController(8, "EKCH_O_APP", "118.455"),
+	}
+	hub, first, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
+	second := newForcedFMPPeer(hub, "EKCH_O_APP")
+	sendForcedFMP(t, hub, first, frontendEvents.AMANForceFMPType)
+
+	hub.forcedFMP.validateGrant = func(ctx context.Context, grant aman.ForcedFMPGrant) (bool, error) {
+		if grant.Callsign == second.callsign {
+			return false, errLookup
+		}
+		return hub.forcedFMPStillValid(ctx, grant)
+	}
+	sendForcedFMP(t, hub, second, frontendEvents.AMANForceFMPType)
+
+	require.Equal(t, string(aman.ErrorDependencyUnavailable), lastRejection(t, second).Data.Code)
+	require.True(t, hub.hasAMANFMPAuthority(first))
+	require.False(t, hub.hasAMANFMPAuthority(second))
+}
+
+type blockingForcedFMPStore struct {
+	memoryForcedFMPStore
+	started chan struct{}
+}
+
+func (s *blockingForcedFMPStore) LoadForcedFMP(ctx context.Context, _ int32) (aman.ForcedFMPGrant, bool, error) {
+	close(s.started)
+	<-ctx.Done()
+	return aman.ForcedFMPGrant{}, false, ctx.Err()
+}
+
+func TestHubShutdownCancelsForcedFMPPresenceLookup(t *testing.T) {
+	var online []*internalModels.Controller
+	hub, _, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
+	store := &blockingForcedFMPStore{started: make(chan struct{})}
+	hub.SetAMANForcedFMPStore(store)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		hub.Run(ctx)
+	}()
+	lookupDone := make(chan struct{})
+	go func() {
+		defer close(lookupDone)
+		hub.controllerAMANPresenceChanged(forcedFMPTestSession)
+	}()
+
+	<-store.started
+	cancel()
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("hub shutdown stalled on the grant lookup")
+	}
+	<-lookupDone
 }

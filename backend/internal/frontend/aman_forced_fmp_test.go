@@ -26,7 +26,7 @@ func (s *memoryForcedFMPStore) LoadForcedFMP(_ context.Context, session int32) (
 	return grant, ok, nil
 }
 
-func (s *memoryForcedFMPStore) SaveForcedFMP(_ context.Context, grant aman.ForcedFMPGrant, _ []string) error {
+func (s *memoryForcedFMPStore) SaveForcedFMP(_ context.Context, grant aman.ForcedFMPGrant, _ string, _ []string) error {
 	s.grants[grant.SessionID] = grant
 	return nil
 }

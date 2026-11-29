@@ -190,3 +190,30 @@ func TestControllerSequencingRejectsRevisionDifferentFromAuthorizationSnapshot(t
 	require.Empty(t, service.operation)
 	require.Equal(t, string(aman.ErrorRevisionConflict), lastRejection(t, client).Data.Code)
 }
+
+func TestAMANStatePublicationRefreshesChangedTimelineFamilies(t *testing.T) {
+	hub, client, _ := newSequencingTestHub(t, "EKDK_D_CTR", nil)
+	hub.send = make(chan internalMessage, 1)
+	hub.clients = map[*Client]bool{client: true}
+	state := sequencingState()
+	state.TimelineConfig = &frontendEvents.AMANTimelineConfig{Mappings: []frontendEvents.AMANTimelineMapping{
+		{ID: 1, Left: stringRef("TUDLO")},
+	}}
+	hub.amanStateProvider = fixedAMANState{state: state}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		hub.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-stopped
+	})
+	hub.PublishAMANStateEvent(frontendEvents.AMANStateEvent{Data: state}, forcedFMPTestSession)
+	require.IsType(t, frontendEvents.AMANStateEvent{}, waitForOutgoingMessage(t, client.send))
+	event, ok := waitForOutgoingMessage(t, client.send).(frontendEvents.AMANFMPAuthorityEvent)
+	require.True(t, ok)
+	require.Equal(t, []string{"TUDLO"}, event.Data.ControllerSequencingFamilies)
+}

@@ -106,19 +106,21 @@ type Hub struct {
 	clxMu        sync.RWMutex
 	clxOverrides map[int32]map[string]bool
 
-	snapshotBuilder     *SnapshotBuilder
-	standActionService  *services.StandActionService
-	standCapabilities   *sat.StandCapabilityRegistry
-	standSnapshotLocks  sync.Map
-	airports            *config.AirportRegistry
-	textPilotInputs     func(string) *pkgModels.TextPilotInputs
-	amanStateProvider   AMANStateProvider
-	amanCommandService  aman.CommandService
-	amanCoordination    *coordinationrequest.Service
-	amanMutations       bool
-	amanNow             func() time.Time
-	amanRoleForPosition func(string) string
-	forcedFMP           *forcedFMPRegistry
+	snapshotBuilder      *SnapshotBuilder
+	standActionService   *services.StandActionService
+	standCapabilities    *sat.StandCapabilityRegistry
+	standSnapshotLocks   sync.Map
+	airports             *config.AirportRegistry
+	textPilotInputs      func(string) *pkgModels.TextPilotInputs
+	amanStateProvider    AMANStateProvider
+	amanTimelineMu       sync.Mutex
+	amanTimelineFamilies map[int32]map[string]bool
+	amanCommandService   aman.CommandService
+	amanCoordination     *coordinationrequest.Service
+	amanMutations        bool
+	amanNow              func() time.Time
+	amanRoleForPosition  func(string) string
+	forcedFMP            *forcedFMPRegistry
 }
 
 // AMANStateProvider returns the latest complete persisted replacement event
@@ -2078,6 +2080,9 @@ func (hub *Hub) Run(ctx context.Context) {
 						fanout++
 					}
 				}
+			}
+			if state, ok := message.message.(frontend.AMANStateEvent); ok {
+				hub.refreshAMANAuthorityOnTimelineChange(message.session, state.Data)
 			}
 			metrics.RecordHubDispatch(ctx, hubSource, kind, depth, fanout, time.Since(started))
 			metrics.RecordStandWebsocketFanout(ctx, string(message.message.GetType()), fanout)

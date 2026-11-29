@@ -21,8 +21,8 @@ type forcedFMPRegistry struct {
 	grants          map[int32]aman.ForcedFMPGrant
 	pendingClear    map[int32]aman.ForcedFMPGrant
 	validateGrant   func(context.Context, aman.ForcedFMPGrant) (bool, error)
-	retryContext    context.Context
-	cancelRetries   context.CancelFunc
+	lifetime        context.Context
+	cancel          context.CancelFunc
 	clearRetryDelay time.Duration
 	retryTimers     map[int32]*time.Timer
 }
@@ -31,7 +31,16 @@ func newForcedFMPRegistry() *forcedFMPRegistry {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &forcedFMPRegistry{
 		grants: map[int32]aman.ForcedFMPGrant{}, pendingClear: map[int32]aman.ForcedFMPGrant{},
-		retryContext: ctx, cancelRetries: cancel, clearRetryDelay: 5 * time.Second, retryTimers: map[int32]*time.Timer{},
+		lifetime: ctx, cancel: cancel, clearRetryDelay: 5 * time.Second, retryTimers: map[int32]*time.Timer{},
+	}
+}
+
+func (r *forcedFMPRegistry) operationContext(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	stop := context.AfterFunc(r.lifetime, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
 	}
 }
 
@@ -61,6 +70,8 @@ func (r *forcedFMPRegistry) get(ctx context.Context, session int32) (aman.Forced
 	if r == nil {
 		return aman.ForcedFMPGrant{}, false, nil
 	}
+	ctx, cancel := r.operationContext(ctx)
+	defer cancel()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.retryPendingClearLocked(ctx, session); err != nil {
@@ -97,17 +108,29 @@ func (r *forcedFMPRegistry) get(ctx context.Context, session int32) (aman.Forced
 	return grant, true, nil
 }
 
-func (r *forcedFMPRegistry) set(ctx context.Context, grant aman.ForcedFMPGrant, fmpFrequencies []string) error {
+func (r *forcedFMPRegistry) set(ctx context.Context, grant aman.ForcedFMPGrant, holderFrequency string, fmpFrequencies []string) error {
 	if r == nil {
 		return errors.New("forced FMP registry is not configured")
 	}
+	ctx, cancel := r.operationContext(ctx)
+	defer cancel()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.store != nil {
-		if err := r.store.SaveForcedFMP(ctx, grant, fmpFrequencies); err != nil {
+		// SaveForcedFMP checks presence and replaces the grant atomically.
+		if err := r.store.SaveForcedFMP(ctx, grant, holderFrequency, fmpFrequencies); err != nil {
 			return err
 		}
 	} else {
+		if r.validateGrant != nil {
+			valid, err := r.validateGrant(ctx, grant)
+			if err != nil {
+				return err
+			}
+			if !valid {
+				return aman.ErrForcedFMPPresenceChanged
+			}
+		}
 		r.grants[grant.SessionID] = grant
 	}
 	delete(r.pendingClear, grant.SessionID)
@@ -118,6 +141,8 @@ func (r *forcedFMPRegistry) clearIf(ctx context.Context, session int32, requireD
 	if r == nil {
 		return aman.ForcedFMPGrant{}, false, nil
 	}
+	ctx, cancel := r.operationContext(ctx)
+	defer cancel()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	grant, ok, err := r.loadLocked(ctx, session)
@@ -149,15 +174,15 @@ func (r *forcedFMPRegistry) revokeLocked(ctx context.Context, grant aman.ForcedF
 
 // The caller holds r.mu. Only one retry may be scheduled for each session.
 func (r *forcedFMPRegistry) scheduleClearRetryLocked(session int32) {
-	if r.retryContext.Err() != nil || r.retryTimers[session] != nil {
+	if r.lifetime.Err() != nil || r.retryTimers[session] != nil {
 		return
 	}
 	r.retryTimers[session] = time.AfterFunc(r.clearRetryDelay, func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		delete(r.retryTimers, session)
-		if r.retryContext.Err() == nil {
-			if err := r.retryPendingClearLocked(r.retryContext, session); err != nil {
+		if r.lifetime.Err() == nil {
+			if err := r.retryPendingClearLocked(r.lifetime, session); err != nil {
 				r.scheduleClearRetryLocked(session)
 			}
 		}
@@ -169,7 +194,7 @@ func (r *forcedFMPRegistry) stopClearRetries() {
 		return
 	}
 	// Cancel the database operation before waiting for the registry lock.
-	r.cancelRetries()
+	r.cancel()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, timer := range r.retryTimers {
@@ -504,27 +529,12 @@ func handleAMANForceFMP(ctx context.Context, client *Client, message Message) er
 		SessionID: identity.session, Airport: identity.airport, Callsign: holder.Callsign, CID: client.GetCid(),
 		GrantedAt: auth.ReceivedAt.Truncate(time.Microsecond), ControllerID: holder.ID,
 	}
-	if err := hub.forcedFMP.set(ctx, grant, hub.configuredFMPFrequencies(identity.airport)); err != nil {
+	if err := hub.forcedFMP.set(ctx, grant, holder.Position, hub.configuredFMPFrequencies(identity.airport)); err != nil {
 		if errors.Is(err, aman.ErrForcedFMPPresenceChanged) {
 			return rejectDecodedAMAN(ctx, client, wire.Data.CommandID, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "Controller presence changed while granting FORCE FMP; try again"})
 		}
 		slog.ErrorContext(ctx, "Failed to store forced FMP grant", slog.Any("error", err))
 		return rejectDecodedAMAN(ctx, client, wire.Data.CommandID, &aman.DomainError{Class: aman.ErrorDependencyUnavailable, Message: "FORCE FMP could not be saved"})
-	}
-	// A controller transition or a takeover may already have invalidated the
-	// grant. Treat an unverifiable grant as a failed request and revoke it.
-	if current, ok, lookupErr := hub.forcedFMP.get(ctx, identity.session); !ok || current != grant {
-		hub.forcedFMP.mu.Lock()
-		_, err := hub.forcedFMP.revokeLocked(ctx, grant, false)
-		hub.forcedFMP.mu.Unlock()
-		if err != nil {
-			slog.WarnContext(ctx, "Failed to delete unconfirmed forced FMP grant", slog.Any("error", err))
-		}
-		hub.refreshAMANFMPAuthority(identity.session)
-		if lookupErr != nil {
-			return rejectDecodedAMAN(ctx, client, wire.Data.CommandID, &aman.DomainError{Class: aman.ErrorDependencyUnavailable, Message: "FORCE FMP could not be verified; try again"})
-		}
-		return rejectDecodedAMAN(ctx, client, wire.Data.CommandID, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "Controller presence or the FORCE FMP holder changed; try again"})
 	}
 	attrs := []any{slog.Int("session", int(identity.session)), slog.String("airport", identity.airport), slog.String("holder", grant.Callsign), slog.String("actor", grant.CID)}
 	if hadPrevious && !sameCallsign(previous.Callsign, grant.Callsign) {

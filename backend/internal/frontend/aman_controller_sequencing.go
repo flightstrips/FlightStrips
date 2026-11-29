@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -37,6 +38,26 @@ func availableSTARFamilies(state events.AMANState) map[string]bool {
 		}
 	}
 	return families
+}
+
+// A timeline publication can change which of the configured families may
+// sequence. Refresh client permissions only when the available set changes.
+func (hub *Hub) refreshAMANAuthorityOnTimelineChange(session int32, state events.AMANState) {
+	if hub.amanCommandService == nil || session <= 0 {
+		return
+	}
+	families := availableSTARFamilies(state)
+	hub.amanTimelineMu.Lock()
+	defer hub.amanTimelineMu.Unlock()
+	previous, known := hub.amanTimelineFamilies[session]
+	if hub.sessionRemoved(session) || (known && maps.Equal(previous, families)) {
+		return
+	}
+	if hub.amanTimelineFamilies == nil {
+		hub.amanTimelineFamilies = make(map[int32]map[string]bool)
+	}
+	hub.amanTimelineFamilies[session] = families
+	hub.refreshAMANFMPAuthority(session)
 }
 
 // amanOnlinePositions looks up staffed positions by configured frequency.

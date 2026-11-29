@@ -32,7 +32,7 @@ func (s *amanForcedFMPStore) LoadForcedFMP(ctx context.Context, sessionID int32)
 	return grant, true, nil
 }
 
-func (s *amanForcedFMPStore) SaveForcedFMP(ctx context.Context, grant aman.ForcedFMPGrant, fmpFrequencies []string) error {
+func (s *amanForcedFMPStore) SaveForcedFMP(ctx context.Context, grant aman.ForcedFMPGrant, holderFrequency string, fmpFrequencies []string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -56,6 +56,7 @@ SELECT $1::integer, $2::text, $3::text, $4::text, $5::timestamptz, $6::integer, 
 WHERE EXISTS (
     SELECT 1 FROM controllers
     WHERE session=$1 AND id=$6 AND callsign=$3 AND cid=$4 AND NOT observer
+      AND aman_normalize_frequency(position) = aman_normalize_frequency($8)
 ) AND NOT EXISTS (
     SELECT 1 FROM controllers
     WHERE session=$1 AND NOT observer AND aman_normalize_frequency(position) = ANY($7)
@@ -63,7 +64,7 @@ WHERE EXISTS (
 ON CONFLICT (session_id) DO UPDATE SET airport=EXCLUDED.airport, callsign=EXCLUDED.callsign,
 cid=EXCLUDED.cid, granted_at=EXCLUDED.granted_at, controller_id=EXCLUDED.controller_id,
 fmp_frequencies=EXCLUDED.fmp_frequencies`,
-		session, grant.Airport, grant.Callsign, grant.CID, grant.GrantedAt.UTC(), grant.ControllerID, fmpFrequencies)
+		session, grant.Airport, grant.Callsign, grant.CID, grant.GrantedAt.UTC(), grant.ControllerID, fmpFrequencies, holderFrequency)
 	if err != nil {
 		return err
 	}

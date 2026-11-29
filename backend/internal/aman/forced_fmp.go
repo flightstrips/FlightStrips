@@ -24,6 +24,7 @@ var ErrForcedFMPPresenceChanged = errors.New("controller presence changed while 
 // frequencies let controller presence updates revoke it durably.
 type ForcedFMPStore interface {
 	LoadForcedFMP(ctx context.Context, sessionID int32) (ForcedFMPGrant, bool, error)
-	SaveForcedFMP(ctx context.Context, grant ForcedFMPGrant, fmpFrequencies []string) error
+	// SaveForcedFMP verifies presence and replaces the grant in one transaction.
+	SaveForcedFMP(ctx context.Context, grant ForcedFMPGrant, holderFrequency string, fmpFrequencies []string) error
 	ClearForcedFMP(ctx context.Context, grant ForcedFMPGrant) (bool, error)
 }

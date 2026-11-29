@@ -23,7 +23,16 @@ INSERT INTO controllers (session, callsign, position, cid)
 VALUES ($1, $2, '119.805', $3) RETURNING id`, session, grant.Callsign, grant.CID).Scan(&grant.ControllerID))
 	store := NewAMANForcedFMPStore(pool)
 	fmpFrequencies := []string{"131.040"}
-	require.NoError(t, store.SaveForcedFMP(ctx, grant, fmpFrequencies))
+	require.NoError(t, store.SaveForcedFMP(ctx, grant, "119.805", fmpFrequencies))
+
+	// A candidate whose frequency changed before the transaction cannot
+	// replace the current holder's grant.
+	var candidateID int32
+	require.NoError(t, pool.QueryRow(ctx, `
+INSERT INTO controllers (session, callsign, position, cid) VALUES ($1, 'EKCH_O_APP', '118.455', '7654321') RETURNING id`, session).Scan(&candidateID))
+	candidate := grant
+	candidate.ControllerID, candidate.Callsign, candidate.CID = candidateID, "EKCH_O_APP", "7654321"
+	require.ErrorIs(t, store.SaveForcedFMP(ctx, candidate, "119.805", fmpFrequencies), aman.ErrForcedFMPPresenceChanged)
 
 	// An alternate callsign on the FMP frequency as an observer may coexist
 	// with the grant. Use the shorter MHz form a controller can report.
@@ -46,7 +55,7 @@ VALUES ($1, 'ALTERNATE_APP', '131.04', true) RETURNING id`, session).Scan(&fmpID
 	// transition and the FMP has left by the time the next process starts.
 	_, err = pool.Exec(ctx, `UPDATE controllers SET observer=false WHERE id=$1`, fmpID)
 	require.NoError(t, err)
-	require.ErrorIs(t, store.SaveForcedFMP(ctx, grant, fmpFrequencies), aman.ErrForcedFMPPresenceChanged)
+	require.ErrorIs(t, store.SaveForcedFMP(ctx, grant, "119.805", fmpFrequencies), aman.ErrForcedFMPPresenceChanged)
 	_, err = pool.Exec(ctx, `DELETE FROM controllers WHERE id=$1`, fmpID)
 	require.NoError(t, err)
 	restarted := NewAMANForcedFMPStore(pool)
@@ -54,11 +63,11 @@ VALUES ($1, 'ALTERNATE_APP', '131.04', true) RETURNING id`, session).Scan(&fmpID
 	require.NoError(t, err)
 	require.False(t, ok)
 
-	require.NoError(t, restarted.SaveForcedFMP(ctx, grant, fmpFrequencies))
+	require.NoError(t, restarted.SaveForcedFMP(ctx, grant, "119.805", fmpFrequencies))
 	_, err = pool.Exec(ctx, `UPDATE controllers SET cid=NULL WHERE id=$1`, grant.ControllerID)
 	require.NoError(t, err)
 	_, ok, err = restarted.LoadForcedFMP(ctx, session)
 	require.NoError(t, err)
 	require.False(t, ok, "detaching the holder revokes the grant even if the controller row remains")
-	require.ErrorIs(t, restarted.SaveForcedFMP(ctx, grant, fmpFrequencies), aman.ErrForcedFMPPresenceChanged)
+	require.ErrorIs(t, restarted.SaveForcedFMP(ctx, grant, "119.805", fmpFrequencies), aman.ErrForcedFMPPresenceChanged)
 }

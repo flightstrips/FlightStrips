@@ -54,6 +54,7 @@ func newForcedFMPTestHub(t *testing.T, callsign string, online *[]*internalModel
 	hub.airports = loadEKCHSequencingConfig(t)
 	hub.amanAuthorityRefresh = newSessionRefreshQueue()
 	hub.forcedFMP = newForcedFMPRegistry()
+	t.Cleanup(hub.forcedFMP.stopClearRetries)
 	hub.forcedFMP.validateGrant = hub.forcedFMPStillValid
 	hub.server = &testutil.MockServer{
 		SessionRepoVal: &testutil.MockSessionRepository{GetByIDFn: func(_ context.Context, id int32) (*internalModels.Session, error) {
@@ -149,7 +150,8 @@ func TestForceFMPIsLimitedToApproachAndAreaControllers(t *testing.T) {
 			hub, client, _ := newForcedFMPTestHub(t, callsign, &online)
 			online = append(online, forcedFMPController(7, callsign, client.position))
 			sendForcedFMP(t, hub, client, frontendEvents.AMANForceFMPType)
-			_, held := hub.forcedFMP.get(context.Background(), forcedFMPTestSession)
+			_, held, err := hub.forcedFMP.get(context.Background(), forcedFMPTestSession)
+			require.NoError(t, err)
 			require.Equal(t, allowed, held)
 			if !allowed {
 				lastRejection(t, client)
@@ -166,7 +168,8 @@ func TestForceFMPRejectedWhileFMPOnline(t *testing.T) {
 
 	require.Equal(t, string(aman.ErrorInvalidTransition), lastRejection(t, client).Data.Code)
 	require.False(t, hub.hasAMANFMPAuthority(client))
-	event := hub.amanFMPAuthorityEvent(context.Background(), client, map[string]bool{"EKDK_FMP": true}, nil)
+	hub.sendAMANFMPAuthority(context.Background(), client, nil)
+	event := (<-client.send).(frontendEvents.AMANFMPAuthorityEvent)
 	require.False(t, event.Data.CanForce)
 	require.True(t, event.Data.FMPOnline)
 }
@@ -183,7 +186,9 @@ func TestForceFMPCanBeTakenOverByAnotherController(t *testing.T) {
 
 	require.False(t, hub.hasAMANFMPAuthority(first), "only one controller holds forced FMP")
 	require.True(t, hub.hasAMANFMPAuthority(second))
-	holder := hub.amanFMPAuthorityEvent(context.Background(), first, map[string]bool{}, nil).Data
+	require.IsType(t, frontendEvents.AMANForcedFMPResultEvent{}, <-first.send)
+	hub.sendAMANFMPAuthority(context.Background(), first, nil)
+	holder := (<-first.send).(frontendEvents.AMANFMPAuthorityEvent).Data
 	require.Equal(t, "EKDK_V_CTR", *holder.ForcedHolder)
 	require.True(t, holder.CanForce, "the previous holder can take it back")
 }
@@ -207,15 +212,20 @@ func TestForcedFMPEndsWhenFMPLogsOnOrHolderLogsOff(t *testing.T) {
 	hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 
 	sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
-	hub.resetForcedFMPOnControllerOnline(forcedFMPTestSession, "EKCH_O_APP", "118.455")
+	online = append(online, forcedFMPController(8, "EKCH_O_APP", "118.455"))
+	hub.controllerAMANPresenceChanged(forcedFMPTestSession)
 	require.True(t, hub.hasAMANFMPAuthority(holder), "a non-FMP logon keeps the grant")
-	hub.resetForcedFMPOnControllerOnline(forcedFMPTestSession, "EKDK_FMP", "131.040")
+	online = append(online, forcedFMPController(9, "EKDK_FMP", "131.040"))
+	hub.controllerAMANPresenceChanged(forcedFMPTestSession)
 	require.False(t, hub.hasAMANFMPAuthority(holder), "FMP logon resets forced FMP")
 
+	online = online[:2]
 	sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
-	hub.resetForcedFMPOnControllerOffline(forcedFMPTestSession, "EKCH_O_APP")
+	online = online[:1]
+	hub.controllerAMANPresenceChanged(forcedFMPTestSession)
 	require.True(t, hub.hasAMANFMPAuthority(holder), "another controller's logoff keeps the grant")
-	hub.resetForcedFMPOnControllerOffline(forcedFMPTestSession, "ekch_w_app")
+	online = nil
+	hub.controllerAMANPresenceChanged(forcedFMPTestSession)
 	require.False(t, hub.hasAMANFMPAuthority(holder), "holder logoff resets forced FMP")
 }
 

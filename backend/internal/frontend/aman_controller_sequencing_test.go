@@ -161,7 +161,7 @@ func TestControllerSequencingUsesFrequencyForActorAndNeighbor(t *testing.T) {
 	require.False(t, hub.hasAMANFMPAuthority(client))
 	online, err := hub.amanOnlinePositions(context.Background(), client.session, client.airport)
 	require.NoError(t, err)
-	authority := hub.amanFMPAuthorityEvent(context.Background(), client, online, availableSTARFamilies(sequencingState()))
+	authority := hub.amanFMPAuthorityEvent(client, amanFMPAuthoritySnapshot{online: online, grantKnown: true}, availableSTARFamilies(sequencingState()))
 	require.Equal(t, []string{"TESPI"}, authority.Data.ControllerSequencingFamilies)
 	sendSequence(t, hub, client, frontendEvents.AMANLockFlightType, `"callsign":"SAS1"`)
 	require.Empty(t, service.operation, "a staffed D retains TUDLO")

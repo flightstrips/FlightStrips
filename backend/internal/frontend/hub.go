@@ -1167,9 +1167,7 @@ func (hub *Hub) setClxOverride(session int32, overrideKey string) {
 }
 
 func (hub *Hub) SendControllerOnline(session int32, callsign string, position string, identifier string, ownedSectors []string) {
-	if hub.amanCommandService != nil {
-		hub.resetForcedFMPOnControllerOnline(session, callsign, position)
-	}
+	hub.controllerAMANPresenceChanged(session)
 	hub.broadcastController(session, frontend.ControllerOnlineEvent{
 		Controller: hub.controllerPayload(session, callsign, position, identifier, ownedSectors),
 	})
@@ -1248,9 +1246,7 @@ func (hub *Hub) broadcastController(session int32, event frontend.OutgoingMessag
 }
 
 func (hub *Hub) SendControllerOffline(session int32, callsign string, position string, identifier string) {
-	if hub.amanCommandService != nil {
-		hub.resetForcedFMPOnControllerOffline(session, callsign)
-	}
+	hub.controllerAMANPresenceChanged(session)
 	section := ""
 	if pos, err := config.GetPositionBasedOnFrequency(position); err == nil {
 		section = pos.Section
@@ -2017,6 +2013,11 @@ func (hub *Hub) cachedAtisEvent(session int32) *frontend.AtisUpdateEvent {
 }
 
 func (hub *Hub) Run(ctx context.Context) {
+	stopRetries := context.AfterFunc(ctx, hub.forcedFMP.stopClearRetries)
+	defer func() {
+		stopRetries()
+		hub.forcedFMP.stopClearRetries()
+	}()
 	retryTicker := time.NewTicker(5 * time.Second)
 	defer retryTicker.Stop()
 	for {

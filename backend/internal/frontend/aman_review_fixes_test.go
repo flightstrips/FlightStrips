@@ -22,28 +22,20 @@ func failControllerLookup(hub *Hub) {
 	}}
 }
 
-type failingClearStore struct {
-	memoryForcedFMPStore
-	failClear bool
-}
-
-func (s *failingClearStore) ClearForcedFMP(ctx context.Context, grant aman.ForcedFMPGrant) (bool, error) {
-	if s.failClear {
-		return false, errLookup
-	}
-	return s.memoryForcedFMPStore.ClearForcedFMP(ctx, grant)
-}
-
 // lockedFailingClearStore is safe for the background retry goroutine.
 type lockedFailingClearStore struct {
 	mu        sync.Mutex
 	grants    map[int32]aman.ForcedFMPGrant
 	failClear bool
+	failLoad  bool
 }
 
 func (s *lockedFailingClearStore) LoadForcedFMP(_ context.Context, session int32) (aman.ForcedFMPGrant, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.failLoad {
+		return aman.ForcedFMPGrant{}, false, errLookup
+	}
 	grant, ok := s.grants[session]
 	return grant, ok, nil
 }
@@ -74,6 +66,12 @@ func (s *lockedFailingClearStore) setFail(fail bool) {
 	s.failClear = fail
 }
 
+func (s *lockedFailingClearStore) setLoadFailure(fail bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failLoad = fail
+}
+
 func (s *lockedFailingClearStore) has(session int32) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -90,7 +88,7 @@ func TestForceFMPRejectedWhenFMPPresenceUnknown(t *testing.T) {
 
 	require.Equal(t, string(aman.ErrorDependencyUnavailable), lastRejection(t, client).Data.Code)
 	require.False(t, hub.hasAMANFMPAuthority(client))
-	require.False(t, hub.amanFMPAuthorityEvent(context.Background(), client, nil, nil).Data.CanForce)
+	require.False(t, hub.amanFMPAuthorityEvent(client, amanFMPAuthoritySnapshot{}, nil).Data.CanForce)
 }
 
 func TestControllerSequencingRejectedWhenPresenceUnknown(t *testing.T) {
@@ -105,21 +103,22 @@ func TestControllerSequencingRejectedWhenPresenceUnknown(t *testing.T) {
 }
 
 func TestForcedFMPRevokedEvenWhenStoreDeleteFails(t *testing.T) {
-	store := &failingClearStore{memoryForcedFMPStore: memoryForcedFMPStore{grants: map[int32]aman.ForcedFMPGrant{}}}
+	store := &lockedFailingClearStore{grants: map[int32]aman.ForcedFMPGrant{}}
 	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
 	hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	hub.SetAMANForcedFMPStore(store)
 	sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
 	require.True(t, hub.hasAMANFMPAuthority(holder))
 
-	store.failClear = true
-	hub.resetForcedFMPOnControllerOnline(forcedFMPTestSession, "EKDK_FMP", "131.040")
+	store.setFail(true)
+	online = append(online, forcedFMPController(8, "EKDK_FMP", "131.040"))
+	hub.controllerAMANPresenceChanged(forcedFMPTestSession)
 	require.False(t, hub.hasAMANFMPAuthority(holder), "revoked in memory although the delete failed")
-	require.Contains(t, store.grants, forcedFMPTestSession, "the row is still in the store")
+	require.True(t, store.has(forcedFMPTestSession), "the row is still in the store")
 
-	store.failClear = false
+	store.setFail(false)
 	require.False(t, hub.hasAMANFMPAuthority(holder))
-	require.NotContains(t, store.grants, forcedFMPTestSession, "the delete is retried on the next check")
+	require.False(t, store.has(forcedFMPTestSession), "the delete is retried on the next check")
 }
 
 func TestAuthorityRefreshesOnAlternateCallsignFMPLogoff(t *testing.T) {
@@ -127,7 +126,7 @@ func TestAuthorityRefreshesOnAlternateCallsignFMPLogoff(t *testing.T) {
 	hub, client, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	hub.clients = map[*Client]bool{client: true}
 
-	hub.resetForcedFMPOnControllerOnline(forcedFMPTestSession, "ALTERNATE_APP", "131.040")
+	hub.controllerAMANPresenceChanged(forcedFMPTestSession)
 	require.Equal(t, []int32{forcedFMPTestSession}, hub.amanAuthorityRefresh.drain())
 	hub.publishAMANFMPAuthority(context.Background(), forcedFMPTestSession)
 	event := (<-client.send).(frontendEvents.AMANFMPAuthorityEvent)
@@ -135,7 +134,7 @@ func TestAuthorityRefreshesOnAlternateCallsignFMPLogoff(t *testing.T) {
 	require.False(t, event.Data.CanForce)
 
 	online = nil
-	hub.resetForcedFMPOnControllerOffline(forcedFMPTestSession, "ALTERNATE_APP")
+	hub.controllerAMANPresenceChanged(forcedFMPTestSession)
 	require.Equal(t, []int32{forcedFMPTestSession}, hub.amanAuthorityRefresh.drain())
 	hub.publishAMANFMPAuthority(context.Background(), forcedFMPTestSession)
 	event = (<-client.send).(frontendEvents.AMANFMPAuthorityEvent)
@@ -144,14 +143,14 @@ func TestAuthorityRefreshesOnAlternateCallsignFMPLogoff(t *testing.T) {
 }
 
 func TestForcedFMPReleaseRequiresDurableDelete(t *testing.T) {
-	store := &failingClearStore{memoryForcedFMPStore: memoryForcedFMPStore{grants: map[int32]aman.ForcedFMPGrant{}}}
+	store := &lockedFailingClearStore{grants: map[int32]aman.ForcedFMPGrant{}}
 	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
 	hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	hub.SetAMANForcedFMPStore(store)
 	sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
 	require.IsType(t, frontendEvents.AMANForcedFMPResultEvent{}, <-holder.send)
 
-	store.failClear = true
+	store.setFail(true)
 	sendForcedFMP(t, hub, holder, frontendEvents.AMANReleaseForcedFMPType)
 	require.Equal(t, string(aman.ErrorDependencyUnavailable), lastRejection(t, holder).Data.Code)
 	require.Empty(t, holder.send)
@@ -160,7 +159,7 @@ func TestForcedFMPReleaseRequiresDurableDelete(t *testing.T) {
 	restarted, client, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	restarted.SetAMANForcedFMPStore(store)
 	require.True(t, restarted.hasAMANFMPAuthority(client), "the rejected release did not commit")
-	store.failClear = false
+	store.setFail(false)
 	sendForcedFMP(t, restarted, client, frontendEvents.AMANReleaseForcedFMPType)
 	result := (<-client.send).(frontendEvents.AMANForcedFMPResultEvent)
 	require.Equal(t, "force-1", result.Data.CommandID)
@@ -171,7 +170,7 @@ func TestForcedFMPReleaseRequiresDurableDelete(t *testing.T) {
 }
 
 func TestRestartDoesNotRestoreARevokedGrantWhoseDeleteFailed(t *testing.T) {
-	store := &failingClearStore{memoryForcedFMPStore: memoryForcedFMPStore{grants: map[int32]aman.ForcedFMPGrant{}}}
+	store := &lockedFailingClearStore{grants: map[int32]aman.ForcedFMPGrant{}}
 	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
 	hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	hub.SetAMANForcedFMPStore(store)
@@ -179,34 +178,37 @@ func TestRestartDoesNotRestoreARevokedGrantWhoseDeleteFailed(t *testing.T) {
 
 	// The holder logs off and the delete fails, then the backend restarts
 	// before the retry.
-	store.failClear = true
+	store.setFail(true)
 	online = nil
-	hub.resetForcedFMPOnControllerOffline(forcedFMPTestSession, "EKCH_W_APP")
-	require.Contains(t, store.grants, forcedFMPTestSession)
-	store.failClear = false
+	hub.controllerAMANPresenceChanged(forcedFMPTestSession)
+	require.True(t, store.has(forcedFMPTestSession))
+	store.setFail(false)
 
 	restarted, client, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	restarted.SetAMANForcedFMPStore(store)
 	require.False(t, restarted.hasAMANFMPAuthority(client), "a holder who is offline is not restored")
-	require.NotContains(t, store.grants, forcedFMPTestSession, "the stale row is deleted")
+	require.False(t, store.has(forcedFMPTestSession), "the stale row is deleted")
 }
 
 func TestRestartDoesNotRestoreGrantAfterHolderLogsOffAndOnAgain(t *testing.T) {
-	store := &failingClearStore{memoryForcedFMPStore: memoryForcedFMPStore{grants: map[int32]aman.ForcedFMPGrant{}}}
+	store := &lockedFailingClearStore{grants: map[int32]aman.ForcedFMPGrant{}}
 	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
 	hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	hub.SetAMANForcedFMPStore(store)
 	sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
-	require.Equal(t, int32(7), store.grants[forcedFMPTestSession].ControllerID)
+	grant, found, err := store.LoadForcedFMP(context.Background(), forcedFMPTestSession)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, int32(7), grant.ControllerID)
 
 	// 1. The holder logs off and the delete fails.
-	store.failClear = true
+	store.setFail(true)
 	online = nil
-	hub.resetForcedFMPOnControllerOffline(forcedFMPTestSession, "EKCH_W_APP")
+	hub.controllerAMANPresenceChanged(forcedFMPTestSession)
 	// 2. The holder logs on again (a new controller record) while deletes still fail.
 	online = []*internalModels.Controller{forcedFMPController(8, "EKCH_W_APP", "119.805")}
 	require.False(t, hub.hasAMANFMPAuthority(holder))
-	require.Contains(t, store.grants, forcedFMPTestSession)
+	require.True(t, store.has(forcedFMPTestSession))
 	// 3. The backend restarts before a delete succeeds.
 	restarted, client, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	restarted.SetAMANForcedFMPStore(store)
@@ -229,9 +231,6 @@ func TestInitialLookupSuccessResetsRetryBudget(t *testing.T) {
 }
 
 func TestFailedDeleteIsRetriedInTheBackground(t *testing.T) {
-	previous := forcedFMPClearRetryDelay
-	forcedFMPClearRetryDelay = 10 * time.Millisecond
-	t.Cleanup(func() { forcedFMPClearRetryDelay = previous })
 	store := &lockedFailingClearStore{grants: map[int32]aman.ForcedFMPGrant{}}
 	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
 	hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
@@ -239,8 +238,10 @@ func TestFailedDeleteIsRetriedInTheBackground(t *testing.T) {
 	sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
 
 	// An FMP logs on and the delete fails; nothing touches the grant again.
+	hub.forcedFMP.clearRetryDelay = 10 * time.Millisecond
 	store.setFail(true)
-	hub.resetForcedFMPOnControllerOnline(forcedFMPTestSession, "EKDK_FMP", "131.040")
+	online = append(online, forcedFMPController(8, "EKDK_FMP", "131.040"))
+	hub.controllerAMANPresenceChanged(forcedFMPTestSession)
 	require.True(t, store.has(forcedFMPTestSession))
 
 	// The database recovers: the background retry removes the row without
@@ -267,7 +268,8 @@ func TestForceFMPUndoneWhenHolderLogsOffDuringForce(t *testing.T) {
 	sendForcedFMP(t, hub, client, frontendEvents.AMANForceFMPType)
 
 	require.Equal(t, string(aman.ErrorInvalidTransition), lastRejection(t, client).Data.Code)
-	_, held := hub.forcedFMP.get(context.Background(), forcedFMPTestSession)
+	_, held, err := hub.forcedFMP.get(context.Background(), forcedFMPTestSession)
+	require.NoError(t, err)
 	require.False(t, held)
 }
 
@@ -387,4 +389,98 @@ func TestActiveForcedFMPObservesRevocationFromStore(t *testing.T) {
 	// never publishes a frontend event.
 	delete(store.grants, forcedFMPTestSession)
 	require.False(t, hub.hasAMANFMPAuthority(holder))
+}
+
+func TestAuthorityRetriesWhenGrantReadFails(t *testing.T) {
+	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
+	hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
+	hub.clients = map[*Client]bool{holder: true}
+	store := &lockedFailingClearStore{grants: map[int32]aman.ForcedFMPGrant{}}
+	hub.SetAMANForcedFMPStore(store)
+
+	hub.sendAMANFMPAuthority(context.Background(), holder, nil)
+	authority := (<-holder.send).(frontendEvents.AMANFMPAuthorityEvent).Data
+	require.True(t, authority.CanForce)
+	require.True(t, hub.amanAuthorityRefresh.reserveRetry(forcedFMPTestSession), "an absent grant did not schedule a retry")
+	hub.amanAuthorityRefresh.finishRetry(forcedFMPTestSession)
+
+	sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
+	require.IsType(t, frontendEvents.AMANForcedFMPResultEvent{}, <-holder.send)
+	store.setLoadFailure(true)
+	hub.sendAMANFMPAuthority(context.Background(), holder, nil)
+	authority = (<-holder.send).(frontendEvents.AMANFMPAuthorityEvent).Data
+	require.False(t, authority.HasFMPAuthority)
+	require.False(t, authority.CanForce)
+	require.Nil(t, authority.ForcedHolder)
+	require.False(t, hub.amanAuthorityRefresh.reserveRetry(forcedFMPTestSession), "a failed lookup armed a retry")
+
+	hub.amanAuthorityRefresh.finishRetry(forcedFMPTestSession)
+	hub.publishAMANFMPAuthority(context.Background(), forcedFMPTestSession)
+	authority = (<-holder.send).(frontendEvents.AMANFMPAuthorityEvent).Data
+	require.False(t, authority.HasFMPAuthority)
+	require.False(t, hub.amanAuthorityRefresh.reserveRetry(forcedFMPTestSession), "a failed refresh armed another retry")
+
+	store.setLoadFailure(false)
+	hub.publishAMANFMPAuthority(context.Background(), forcedFMPTestSession)
+	authority = (<-holder.send).(frontendEvents.AMANFMPAuthorityEvent).Data
+	require.True(t, authority.HasFMPAuthority)
+	require.True(t, authority.Forced)
+	require.Equal(t, holder.callsign, *authority.ForcedHolder)
+}
+
+func TestAuthorityRefreshPreservesGrantSavedAfterFMPLogsOff(t *testing.T) {
+	for _, mode := range []string{"memory", "store"} {
+		t.Run(mode, func(t *testing.T) {
+			online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
+			hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
+			hub.clients = map[*Client]bool{holder: true}
+			if mode == "store" {
+				hub.SetAMANForcedFMPStore(&memoryForcedFMPStore{grants: map[int32]aman.ForcedFMPGrant{}})
+			}
+			first := true
+			hub.server = &testutil.MockServer{ControllerRepoVal: &testutil.MockControllerRepository{
+				ListBySessionFn: func(context.Context, int32) ([]*internalModels.Controller, error) {
+					if first {
+						first = false
+						stale := append([]*internalModels.Controller{forcedFMPController(8, "EKDK_FMP", "131.040")}, online...)
+						sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
+						return stale, nil
+					}
+					return online, nil
+				},
+			}}
+
+			hub.publishAMANFMPAuthority(context.Background(), forcedFMPTestSession)
+
+			require.IsType(t, frontendEvents.AMANForcedFMPResultEvent{}, <-holder.send)
+			event := (<-holder.send).(frontendEvents.AMANFMPAuthorityEvent)
+			require.True(t, event.Data.Forced)
+			require.False(t, event.Data.FMPOnline)
+			require.True(t, hub.hasAMANFMPAuthority(holder))
+		})
+	}
+}
+
+func TestHubShutdownStopsForcedFMPDeleteRetries(t *testing.T) {
+	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
+	hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
+	hub.forcedFMP.clearRetryDelay = time.Hour
+	store := &lockedFailingClearStore{grants: map[int32]aman.ForcedFMPGrant{}}
+	hub.SetAMANForcedFMPStore(store)
+	sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
+	store.setFail(true)
+	online = nil
+	hub.controllerAMANPresenceChanged(forcedFMPTestSession)
+	require.Contains(t, hub.forcedFMP.retryTimers, forcedFMPTestSession)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	hub.Run(ctx)
+
+	require.ErrorIs(t, hub.forcedFMP.retryContext.Err(), context.Canceled)
+	hub.forcedFMP.mu.Lock()
+	defer hub.forcedFMP.mu.Unlock()
+	require.Empty(t, hub.forcedFMP.retryTimers)
+	hub.forcedFMP.scheduleClearRetryLocked(forcedFMPTestSession)
+	require.Empty(t, hub.forcedFMP.retryTimers, "a stopped hub must not schedule another retry")
 }

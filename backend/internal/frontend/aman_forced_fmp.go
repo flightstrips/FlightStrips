@@ -16,29 +16,37 @@ import (
 // The store is authoritative when configured. Controller presence transactions
 // can revoke grants independently of this hub.
 type forcedFMPRegistry struct {
-	mu            sync.Mutex
-	store         aman.ForcedFMPStore
-	grants        map[int32]aman.ForcedFMPGrant
-	pendingClear  map[int32]aman.ForcedFMPGrant
-	validateGrant func(context.Context, aman.ForcedFMPGrant) (bool, error)
-	retryTimers   map[int32]bool
+	mu              sync.Mutex
+	store           aman.ForcedFMPStore
+	grants          map[int32]aman.ForcedFMPGrant
+	pendingClear    map[int32]aman.ForcedFMPGrant
+	validateGrant   func(context.Context, aman.ForcedFMPGrant) (bool, error)
+	retryContext    context.Context
+	cancelRetries   context.CancelFunc
+	clearRetryDelay time.Duration
+	retryTimers     map[int32]*time.Timer
 }
 
 func newForcedFMPRegistry() *forcedFMPRegistry {
-	return &forcedFMPRegistry{grants: map[int32]aman.ForcedFMPGrant{}, pendingClear: map[int32]aman.ForcedFMPGrant{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &forcedFMPRegistry{
+		grants: map[int32]aman.ForcedFMPGrant{}, pendingClear: map[int32]aman.ForcedFMPGrant{},
+		retryContext: ctx, cancelRetries: cancel, clearRetryDelay: 5 * time.Second, retryTimers: map[int32]*time.Timer{},
+	}
 }
 
 // The caller holds r.mu.
-func (r *forcedFMPRegistry) retryPendingClearLocked(ctx context.Context, session int32) {
+func (r *forcedFMPRegistry) retryPendingClearLocked(ctx context.Context, session int32) error {
 	grant, pending := r.pendingClear[session]
 	if !pending || r.store == nil {
-		return
+		return nil
 	}
 	if _, err := r.store.ClearForcedFMP(ctx, grant); err != nil {
 		slog.WarnContext(ctx, "Retrying forced FMP delete failed", slog.Int("session", int(session)), slog.Any("error", err))
-		return
+		return err
 	}
 	delete(r.pendingClear, session)
+	return nil
 }
 
 func (r *forcedFMPRegistry) loadLocked(ctx context.Context, session int32) (aman.ForcedFMPGrant, bool, error) {
@@ -49,43 +57,44 @@ func (r *forcedFMPRegistry) loadLocked(ctx context.Context, session int32) (aman
 	return grant, ok, nil
 }
 
-func (r *forcedFMPRegistry) get(ctx context.Context, session int32) (aman.ForcedFMPGrant, bool) {
+func (r *forcedFMPRegistry) get(ctx context.Context, session int32) (aman.ForcedFMPGrant, bool, error) {
 	if r == nil {
-		return aman.ForcedFMPGrant{}, false
+		return aman.ForcedFMPGrant{}, false, nil
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, pending := r.pendingClear[session]; pending {
-		r.retryPendingClearLocked(ctx, session)
-		return aman.ForcedFMPGrant{}, false
+	if err := r.retryPendingClearLocked(ctx, session); err != nil {
+		return aman.ForcedFMPGrant{}, false, err
 	}
 	grant, ok, err := r.loadLocked(ctx, session)
-	if err != nil {
-		slog.WarnContext(ctx, "Could not load forced FMP grant", slog.Int("session", int(session)), slog.Any("error", err))
-		return aman.ForcedFMPGrant{}, false
+	if err != nil || !ok {
+		return aman.ForcedFMPGrant{}, false, err
 	}
-	if ok && r.validateGrant != nil {
+	if r.validateGrant != nil {
 		valid, err := r.validateGrant(ctx, grant)
 		if err != nil {
-			slog.WarnContext(ctx, "Could not verify forced FMP presence", slog.Int("session", int(session)), slog.Any("error", err))
-			return aman.ForcedFMPGrant{}, false
+			return aman.ForcedFMPGrant{}, false, err
 		}
 		if !valid {
-			if _, err := r.revokeLocked(ctx, grant, false); err != nil {
+			cleared, err := r.revokeLocked(ctx, grant, false)
+			if err != nil {
 				slog.WarnContext(ctx, "Failed to delete invalid forced FMP grant", slog.Int("session", int(session)), slog.Any("error", err))
 			}
-			return aman.ForcedFMPGrant{}, false
+			if cleared {
+				slog.InfoContext(ctx, "Forced FMP ended", slog.Int("session", int(session)), slog.String("holder", grant.Callsign))
+			}
+			return aman.ForcedFMPGrant{}, false, nil
 		}
 	}
-	if ok && r.store != nil {
+	if r.store != nil {
 		// A presence transaction may have revoked the grant during the
 		// live lookup, even if the FMP has already left by that lookup.
 		current, exists, err := r.loadLocked(ctx, session)
 		if err != nil || !exists || current != grant {
-			return aman.ForcedFMPGrant{}, false
+			return aman.ForcedFMPGrant{}, false, err
 		}
 	}
-	return grant, ok
+	return grant, true, nil
 }
 
 func (r *forcedFMPRegistry) set(ctx context.Context, grant aman.ForcedFMPGrant, fmpFrequencies []string) error {
@@ -138,30 +147,35 @@ func (r *forcedFMPRegistry) revokeLocked(ctx context.Context, grant aman.ForcedF
 	return cleared, err
 }
 
-// forcedFMPClearRetryDelay is how often a failed delete is retried in the
-// background. A variable so tests can shorten it.
-var forcedFMPClearRetryDelay = 5 * time.Second
-
-// scheduleClearRetryLocked keeps retrying a failed delete in the background,
-// not only on the next access, so a revoked grant leaves the store as soon
-// as the database recovers. The caller holds r.mu.
+// The caller holds r.mu. Only one retry may be scheduled for each session.
 func (r *forcedFMPRegistry) scheduleClearRetryLocked(session int32) {
-	if r.retryTimers == nil {
-		r.retryTimers = map[int32]bool{}
-	}
-	if r.retryTimers[session] {
+	if r.retryContext.Err() != nil || r.retryTimers[session] != nil {
 		return
 	}
-	r.retryTimers[session] = true
-	time.AfterFunc(forcedFMPClearRetryDelay, func() {
+	r.retryTimers[session] = time.AfterFunc(r.clearRetryDelay, func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		delete(r.retryTimers, session)
-		r.retryPendingClearLocked(context.Background(), session)
-		if _, pending := r.pendingClear[session]; pending {
-			r.scheduleClearRetryLocked(session)
+		if r.retryContext.Err() == nil {
+			if err := r.retryPendingClearLocked(r.retryContext, session); err != nil {
+				r.scheduleClearRetryLocked(session)
+			}
 		}
 	})
+}
+
+func (r *forcedFMPRegistry) stopClearRetries() {
+	if r == nil {
+		return
+	}
+	// Cancel the database operation before waiting for the registry lock.
+	r.cancelRetries()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, timer := range r.retryTimers {
+		timer.Stop()
+	}
+	clear(r.retryTimers)
 }
 
 // SetAMANForcedFMPStore makes forced FMP grants survive a backend restart.
@@ -238,7 +252,7 @@ func (hub *Hub) holdsForcedFMP(identity clientIdentity, cid string) bool {
 	if identity.session == WaitingForEuroscopeConnectionSessionId || identity.readOnly || !hub.forcedFMPEligible(identity) {
 		return false
 	}
-	grant, ok := hub.forcedFMP.get(context.Background(), identity.session)
+	grant, ok, _ := hub.forcedFMP.get(context.Background(), identity.session)
 	return ok && grant.CID == cid && sameCallsign(grant.Callsign, identity.callsign)
 }
 
@@ -253,12 +267,38 @@ func onlineFMPPosition(online map[string]bool) bool {
 	return false
 }
 
-func (hub *Hub) amanFMPAuthorityEvent(ctx context.Context, client *Client, online, availableFamilies map[string]bool) events.AMANFMPAuthorityEvent {
+type amanFMPAuthoritySnapshot struct {
+	online     map[string]bool
+	grant      *aman.ForcedFMPGrant
+	grantKnown bool
+}
+
+func (hub *Hub) loadAMANFMPAuthority(ctx context.Context, session int32, airport string) amanFMPAuthoritySnapshot {
+	if session == WaitingForEuroscopeConnectionSessionId {
+		return amanFMPAuthoritySnapshot{}
+	}
+	online, presenceErr := hub.amanOnlinePositions(ctx, session, airport)
+	grant, found, grantErr := hub.forcedFMP.get(ctx, session)
+	snapshot := amanFMPAuthoritySnapshot{online: online, grantKnown: grantErr == nil}
+	if found {
+		snapshot.grant = &grant
+	}
+	if err := errors.Join(presenceErr, grantErr); err != nil {
+		slog.WarnContext(ctx, "Could not load AMAN authority", slog.Int("session", int(session)), slog.Any("error", err))
+		hub.retryAMANFMPAuthority(session)
+	} else {
+		hub.amanAuthorityRefresh.presenceRecovered(session)
+	}
+	return snapshot
+}
+
+func (hub *Hub) amanFMPAuthorityEvent(client *Client, snapshot amanFMPAuthoritySnapshot, availableFamilies map[string]bool) events.AMANFMPAuthorityEvent {
 	identity := client.identitySnapshot()
-	fmpOnline := onlineFMPPosition(online)
+	// Grant validation reads current presence after the session snapshot.
+	fmpOnline := snapshot.grant == nil && onlineFMPPosition(snapshot.online)
 	data := events.AMANFMPAuthority{FMPOnline: fmpOnline, ControllerSequencingFamilies: []string{}}
 	if identity.session != WaitingForEuroscopeConnectionSessionId {
-		if grant, ok := hub.forcedFMP.get(ctx, identity.session); ok {
+		if grant := snapshot.grant; grant != nil {
 			holder := grant.Callsign
 			data.ForcedHolder = &holder
 			data.Forced = !identity.readOnly && client.IsAuthenticated() && grant.CID == client.GetCid() &&
@@ -266,21 +306,16 @@ func (hub *Hub) amanFMPAuthorityEvent(ctx context.Context, client *Client, onlin
 		}
 		data.HasFMPAuthority = data.Forced || (!identity.readOnly && client.IsAuthenticated() && aman.IsFMPRole(hub.amanRoleForIdentity(identity)))
 	}
-	if online != nil && hub.amanMutations && client.IsAuthenticated() && !identity.readOnly && identity.session != WaitingForEuroscopeConnectionSessionId {
-		data.CanForce = !fmpOnline && !data.Forced && hub.forcedFMPEligible(identity)
-		data.ControllerSequencingFamilies = hub.controllerSequencingFamilies(identity, online, availableFamilies)
+	if snapshot.online != nil && hub.amanMutations && client.IsAuthenticated() && !identity.readOnly && identity.session != WaitingForEuroscopeConnectionSessionId {
+		data.CanForce = snapshot.grantKnown && !fmpOnline && !data.Forced && hub.forcedFMPEligible(identity)
+		data.ControllerSequencingFamilies = hub.controllerSequencingFamilies(identity, snapshot.online, availableFamilies)
 	}
 	return events.AMANFMPAuthorityEvent{Type: events.AMANFMPAuthorityType, Version: events.AMANWireVersion, Data: data}
 }
 
 func (hub *Hub) sendAMANFMPAuthority(ctx context.Context, client *Client, availableFamilies map[string]bool) {
-	online, err := hub.amanOnlinePositions(ctx, client.session, client.airport)
-	client.Enqueue(hub.amanFMPAuthorityEvent(ctx, client, online, availableFamilies))
-	if err != nil {
-		hub.retryAMANFMPAuthority(client.session)
-	} else {
-		hub.amanAuthorityRefresh.presenceRecovered(client.session)
-	}
+	snapshot := hub.loadAMANFMPAuthority(ctx, client.session, client.airport)
+	client.Enqueue(hub.amanFMPAuthorityEvent(client, snapshot, availableFamilies))
 }
 
 const (
@@ -288,9 +323,8 @@ const (
 	authorityRetryMaxAttempts = 60 // five minutes
 )
 
-// retryAMANFMPAuthority republishes a session's authority later when FMP
-// presence could not be read, so FORCE FMP becomes available again once the
-// controller repository recovers. Retries are bounded per session.
+// retryAMANFMPAuthority republishes session authority after a failed presence
+// or grant lookup. Retries are bounded per session.
 func (hub *Hub) retryAMANFMPAuthority(session int32) {
 	queue := hub.amanAuthorityRefresh
 	if queue == nil || !queue.reserveRetry(session) {
@@ -396,7 +430,8 @@ func (hub *Hub) publishAMANFMPAuthority(ctx context.Context, session int32) {
 	if hub.amanCommandService == nil {
 		return
 	}
-	var online, availableFamilies map[string]bool
+	var snapshot amanFMPAuthoritySnapshot
+	var availableFamilies map[string]bool
 	var loaded bool
 	for client := range hub.clients {
 		if client.session != session || client.initialPending {
@@ -404,58 +439,30 @@ func (hub *Hub) publishAMANFMPAuthority(ctx context.Context, session int32) {
 		}
 		if !loaded {
 			loaded = true
-			var err error
-			online, err = hub.amanOnlinePositions(ctx, session, client.airport)
-			if err != nil {
-				hub.retryAMANFMPAuthority(session)
-			} else {
-				hub.amanAuthorityRefresh.presenceRecovered(session)
-			}
-			if onlineFMPPosition(online) {
-				hub.clearForcedFMP(session, "fmp_online", "", func(aman.ForcedFMPGrant) bool { return true })
-			}
+			snapshot = hub.loadAMANFMPAuthority(ctx, session, client.airport)
 			if hub.amanStateProvider != nil {
 				if state, err := hub.amanStateProvider.CurrentAMANState(aman.WithSession(ctx, session), client.airport); err == nil {
 					availableFamilies = availableSTARFamilies(state.Data)
 				}
 			}
 		}
-		client.Enqueue(hub.amanFMPAuthorityEvent(ctx, client, online, availableFamilies))
+		client.Enqueue(hub.amanFMPAuthorityEvent(client, snapshot, availableFamilies))
 		if hub.amanCoordination != nil {
 			hub.sendAMANCoordinationSnapshot(ctx, client)
 		}
 	}
 }
 
-// Every logon can change sequencing permissions. Classify an FMP logon
-// immediately as well, so it revokes any grant even without a connected UI.
-func (hub *Hub) resetForcedFMPOnControllerOnline(session int32, callsign, frequency string) {
-	if hub.server != nil && hub.server.GetSessionRepository() != nil {
-		record, err := hub.server.GetSessionRepository().GetByID(context.Background(), session)
-		if err == nil && record != nil && aman.IsFMPRole(hub.amanRoleForIdentity(clientIdentity{airport: record.Airport, position: frequency})) {
-			hub.clearForcedFMP(session, "fmp_online", callsign, func(aman.ForcedFMPGrant) bool { return true })
-		}
-	}
-	hub.refreshAMANFMPAuthority(session)
-}
-
-// Use current frequency presence on every logoff, including FMP logoffs
-// under alternate callsigns and neighbors vacating a sequencing position.
-func (hub *Hub) resetForcedFMPOnControllerOffline(session int32, callsign string) {
-	hub.clearForcedFMP(session, "holder_offline", callsign, func(grant aman.ForcedFMPGrant) bool { return sameCallsign(grant.Callsign, callsign) })
-	hub.refreshAMANFMPAuthority(session)
-}
-
-func (hub *Hub) clearForcedFMP(session int32, reason, callsign string, match func(aman.ForcedFMPGrant) bool) {
-	ctx := context.Background()
-	grant, cleared, err := hub.forcedFMP.clearIf(ctx, session, false, match)
-	if err != nil {
-		slog.Error("Could not clear forced FMP grant", slog.Int("session", int(session)), slog.String("reason", reason), slog.Any("error", err))
-	}
-	if !cleared {
+func (hub *Hub) controllerAMANPresenceChanged(session int32) {
+	if hub.amanCommandService == nil {
 		return
 	}
-	slog.Info("Forced FMP ended", slog.Int("session", int(session)), slog.String("airport", grant.Airport), slog.String("holder", grant.Callsign), slog.String("reason", reason), slog.String("trigger", callsign))
+	// The PostgreSQL trigger handles durable revocation. Validate any grant
+	// against current presence for the in-memory path too, even with no
+	// frontend clients. A delayed notification may describe an earlier logon.
+	if _, _, err := hub.forcedFMP.get(context.Background(), session); err != nil {
+		hub.retryAMANFMPAuthority(session)
+	}
 	hub.refreshAMANFMPAuthority(session)
 }
 
@@ -492,7 +499,7 @@ func handleAMANForceFMP(ctx context.Context, client *Client, message Message) er
 	if holder == nil {
 		return rejectDecodedAMAN(ctx, client, wire.Data.CommandID, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "Your controller logon is unavailable; try again"})
 	}
-	previous, hadPrevious := hub.forcedFMP.get(ctx, identity.session)
+	previous, hadPrevious, _ := hub.forcedFMP.get(ctx, identity.session)
 	grant := aman.ForcedFMPGrant{
 		SessionID: identity.session, Airport: identity.airport, Callsign: holder.Callsign, CID: client.GetCid(),
 		GrantedAt: auth.ReceivedAt.Truncate(time.Microsecond), ControllerID: holder.ID,
@@ -506,7 +513,7 @@ func handleAMANForceFMP(ctx context.Context, client *Client, message Message) er
 	}
 	// A controller transition or a takeover may already have invalidated the
 	// grant. Treat an unverifiable grant as a failed request and revoke it.
-	if current, ok := hub.forcedFMP.get(ctx, identity.session); !ok || current != grant {
+	if current, ok, lookupErr := hub.forcedFMP.get(ctx, identity.session); !ok || current != grant {
 		hub.forcedFMP.mu.Lock()
 		_, err := hub.forcedFMP.revokeLocked(ctx, grant, false)
 		hub.forcedFMP.mu.Unlock()
@@ -514,6 +521,9 @@ func handleAMANForceFMP(ctx context.Context, client *Client, message Message) er
 			slog.WarnContext(ctx, "Failed to delete unconfirmed forced FMP grant", slog.Any("error", err))
 		}
 		hub.refreshAMANFMPAuthority(identity.session)
+		if lookupErr != nil {
+			return rejectDecodedAMAN(ctx, client, wire.Data.CommandID, &aman.DomainError{Class: aman.ErrorDependencyUnavailable, Message: "FORCE FMP could not be verified; try again"})
+		}
 		return rejectDecodedAMAN(ctx, client, wire.Data.CommandID, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "Controller presence or the FORCE FMP holder changed; try again"})
 	}
 	attrs := []any{slog.Int("session", int(identity.session)), slog.String("airport", identity.airport), slog.String("holder", grant.Callsign), slog.String("actor", grant.CID)}

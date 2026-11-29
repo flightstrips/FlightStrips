@@ -30,7 +30,8 @@ jobs:
       github.head_ref != 'release-please--branches--main' ||
       github.event.pull_request.head.repo.full_name != github.repository ||
       github.event.pull_request.user.login != 'github-actions[bot]'
-    runs-on: windows-2025
+    # Visual Studio 2026's STL imports APIs that Windows 7 lacks.
+    runs-on: windows-2022
     defaults:
       run:
         working-directory: ./euroscope-plugin
@@ -58,6 +59,9 @@ jobs:
       - name: Run Ninja Build
         working-directory: ./euroscope-plugin/build
         run: ninja
+
+      - name: Check Windows 7 DLL imports
+        run: cmake -DPLUGIN_BIN_DIR=build/bin -P test/CheckWindows7Imports.cmake
 
       # Run the test suite
       - name: Run Tests

@@ -15,6 +15,9 @@ type StripRepository interface {
 	Create(ctx context.Context, strip *models.Strip) error
 	GetByCallsign(ctx context.Context, session int32, callsign string) (*models.Strip, error)
 	LockByCallsign(ctx context.Context, session int32, callsign string) (*models.Strip, error)
+	TryLockByCallsign(ctx context.Context, session int32, callsign string) (*models.Strip, error)
+	ArrivalETARevision(ctx context.Context, session int32) (int64, error)
+	LockArrivalETARevision(ctx context.Context, session int32) (int64, error)
 	List(ctx context.Context, session int32) ([]*models.Strip, error)
 	Update(ctx context.Context, strip *models.Strip) (int64, error)
 	Delete(ctx context.Context, session int32, callsign string) error
@@ -62,7 +65,7 @@ type StripRepository interface {
 
 	// Owner management
 	SetOwner(ctx context.Context, session int32, callsign string, owner *string, version int32) (int64, error)
-	AcceptCoordination(ctx context.Context, session int32, strip *models.Strip, coordination *models.Coordination, owner string, nextOwners, previousOwners []string) (bool, error)
+	CommitStripAssumption(ctx context.Context, session int32, strip *models.Strip, coordination *models.Coordination, owner string, nextOwners, previousOwners []string) (bool, error)
 	SetRouteState(ctx context.Context, session int32, callsign string, nextOwners []string, nextDisplay *models.NextDisplay) error
 	SetNextControllerSelection(ctx context.Context, session int32, callsign, owner, sector string, nextOwners []string, nextDisplay *models.NextDisplay) (int64, error)
 	SetPreviousOwners(ctx context.Context, session int32, callsign string, previousOwners []string) error
@@ -76,7 +79,7 @@ type StripRepository interface {
 
 	// Arrival ETA
 	UpdateArrivalETA(ctx context.Context, session int32, callsign string, eta models.ArrivalETA) (int64, error)
-	UpdateFallbackArrivalETA(ctx context.Context, session int32, callsign string, eta models.ArrivalETA, now time.Time) (int64, error)
+	UpdateFallbackArrivalETA(ctx context.Context, session int32, callsign string, eta *models.ArrivalETA, now time.Time) (*models.ArrivalETA, bool, error)
 	ClearArrivalETA(ctx context.Context, session int32, callsign string) (int64, error)
 
 	// Release point
@@ -105,7 +108,8 @@ type StripRepository interface {
 
 	// Validation status
 	SetValidationStatus(ctx context.Context, session int32, callsign string, status *models.ValidationStatus) error
-	AcknowledgeValidationStatus(ctx context.Context, session int32, callsign string, activationKey string) (int64, error)
+	CompareAndSetStandValidation(ctx context.Context, session int32, callsign string, update models.StandValidationUpdate) (bool, error)
+	AcknowledgeValidationStatus(ctx context.Context, session int32, callsign string, activationKey, requestingPosition string) (int64, error)
 	ClearValidationStatus(ctx context.Context, session int32, callsign string) error
 
 	// WithTx returns a repository bound to the supplied transaction for

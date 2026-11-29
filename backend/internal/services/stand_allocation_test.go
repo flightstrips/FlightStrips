@@ -24,16 +24,22 @@ import (
 
 var standAllocationSessionSequence atomic.Int64
 
-func TestEstimatedSoftSharingKeepsPromotionConflictsVisible(t *testing.T) {
+// Estimates keep their soft reservation until promotion to ASSIGNED, including
+// while a blocked promotion is waiting to retry, so the overlap sweep never
+// deletes them early.
+func TestEstimatedSoftSharingKeepsBlockedPromotionsReserved(t *testing.T) {
 	reason := arrivalPromotionConflictReason
 	estimate := &models.StandAssignment{Direction: string(sat.AssignmentDirectionArrival), Stage: StageEstimated}
 	marked := &models.StandAssignment{Direction: estimate.Direction, Stage: StageEstimated, ConflictReason: &reason}
 	assigned := &models.StandAssignment{Direction: estimate.Direction, Stage: StageAssigned}
+	confirmed := &models.StandAssignment{Direction: estimate.Direction, Stage: StageConfirmed}
 
-	assert.False(t, estimatedSoftSharingAllowed(marked, estimate))
-	assert.False(t, estimatedSoftSharingAllowed(estimate, marked))
-	assert.False(t, estimatedSoftSharingAllowed(assigned, marked))
+	assert.True(t, estimatedSoftSharingAllowed(marked, estimate))
+	assert.True(t, estimatedSoftSharingAllowed(estimate, marked))
+	assert.True(t, estimatedSoftSharingAllowed(assigned, marked))
 	assert.True(t, estimatedSoftSharingAllowed(assigned, estimate))
+	assert.False(t, estimatedSoftSharingAllowed(assigned, confirmed), "only an ESTIMATED arrival soft-shares")
+	assert.False(t, estimatedSoftSharingAllowed(nil, estimate))
 }
 
 func TestStandAllocationServiceTransactions(t *testing.T) {
@@ -810,7 +816,7 @@ func TestArrivalReusesStandAfterDepartureEffectiveRelease(t *testing.T) {
 	staleRelease := now.Add(-time.Minute)
 	existing.ProjectedReleaseAt = &staleRelease
 	unavailable = service.availability(request, []*models.StandAssignment{existing}, nil, matches)
-	assert.Empty(t, unavailable["A1"], "a missed projection does not evict the physical block but may reserve a later non-overlapping arrival")
+	assert.Contains(t, unavailable["A1"], "reserved by DEP1", "a missed projection leaves the release unknown until the physical departure clears")
 }
 
 func TestActiveArrivalExpiryOverridesFutureETAReservation(t *testing.T) {

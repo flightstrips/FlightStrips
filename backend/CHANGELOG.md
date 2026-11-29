@@ -1,5 +1,33 @@
 # Changelog
 
+## [3.11.1](https://github.com/flightstrips/FlightStrips/compare/backend/v3.11.0...backend/v3.11.1) (2026-11-24)
+
+
+### Bug Fixes
+
+* **clearance:** correct text climb and pushback QNH ([#1225](https://github.com/flightstrips/FlightStrips/issues/1225)) ([79387f4](https://github.com/flightstrips/FlightStrips/commit/79387f4eec2b3277de561348e738170f1a598a52))
+* **strip:** allow assumption of locked unowned strips ([#1224](https://github.com/flightstrips/FlightStrips/issues/1224)) ([14b95df](https://github.com/flightstrips/FlightStrips/commit/14b95dfd25a95cf3dc49a806ff4b10c3f7c9bdd6))
+
+## [3.11.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.10.0...backend/v3.11.0) (2026-11-24)
+
+
+### Features
+
+* **stand:** match pushback routes by position so any GSX profile works ([#1205](https://github.com/flightstrips/FlightStrips/issues/1205)) ([d759259](https://github.com/flightstrips/FlightStrips/commit/d759259efb47c08269ea255dda83d54117a10178))
+
+## [3.10.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.9.2...backend/v3.10.0) (2026-11-22)
+
+
+### Features
+
+* **aman:** refine timeline scrolling, flight menus and cleared flight levels ([#1198](https://github.com/flightstrips/FlightStrips/issues/1198)) ([2de7ef4](https://github.com/flightstrips/FlightStrips/commit/2de7ef46b6e753630a592a5d3e5dcdb1f7b7e730))
+
+
+### Bug Fixes
+
+* **aman:** give stand assignments an arrival ETA and keep estimated stands stable ([#1200](https://github.com/flightstrips/FlightStrips/issues/1200)) ([daf6639](https://github.com/flightstrips/FlightStrips/commit/daf66397398f1947bf2d584097836cc1ece2d872))
+* **stand:** release departure stands once their aircraft is no longer seen ([#1206](https://github.com/flightstrips/FlightStrips/issues/1206)) ([4929e0c](https://github.com/flightstrips/FlightStrips/commit/4929e0cfe720f689df1c70cd00203444c88e1fb5))
+
 ## [3.9.2](https://github.com/flightstrips/FlightStrips/compare/backend/v3.9.1...backend/v3.9.2) (2026-11-19)
 
 

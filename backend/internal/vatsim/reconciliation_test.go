@@ -108,6 +108,10 @@ func (s *reconciliationSessionFailureStrips) List(ctx context.Context, session i
 	return s.reconciliationTestStrips.List(ctx, session)
 }
 
+func (s *reconciliationTestStrips) ArrivalETARevision(context.Context, int32) (int64, error) {
+	return 0, nil
+}
+
 func (s *reconciliationTestStrips) List(_ context.Context, session int32) ([]*models.Strip, error) {
 	return s.bySession[session], nil
 }
@@ -163,15 +167,19 @@ func (s *reconciliationTestStrips) GetByCallsign(_ context.Context, session int3
 	return nil, pgx.ErrNoRows
 }
 
-func (s *reconciliationTestStrips) UpdateFallbackArrivalETA(ctx context.Context, session int32, callsign string, eta models.ArrivalETA, now time.Time) (int64, error) {
-	strip, err := s.GetByCallsign(ctx, session, callsign)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && compatibility.IsFresh(strip.ArrivalETA, now)) {
-		return 0, nil
+func (s *reconciliationTestStrips) UpdateFallbackArrivalETA(_ context.Context, session int32, callsign string, eta *models.ArrivalETA, now time.Time) (*models.ArrivalETA, bool, error) {
+	for _, strip := range s.bySession[session] {
+		if strip.Callsign != callsign {
+			continue
+		}
+		if compatibility.IsFresh(strip.ArrivalETA, now) || (eta == nil && (strip.ArrivalETA == nil || strip.ArrivalETA.Source != compatibility.ArrivalETASource)) {
+			return strip.ArrivalETA, false, nil
+		}
+		strip.ArrivalETA = eta
+		s.updated = append(s.updated, strip)
+		return eta, true, nil
 	}
-	if err != nil {
-		return 0, err
-	}
-	return s.UpdateArrivalETA(ctx, session, callsign, eta)
+	return nil, false, nil
 }
 
 func (s *reconciliationTestStrips) UpdateBayAndSequence(_ context.Context, session int32, callsign, bay string, sequence int32) (int64, error) {
@@ -442,14 +450,14 @@ func TestArrivalReconciliationConvergesAfterLaterFlightChangesCapacity(t *testin
 		{Callsign: "AAA101"}, {Callsign: "BBB202"},
 	}}}
 	lifecycle := &reconciliationConvergenceLifecycle{assignments: assignments}
-	reconciler := &Reconciler{strips: stripStore, assignments: assignments, arrivalLifecycle: lifecycle}
+	reconciler := &Reconciler{strips: stripStore, assignments: assignments, arrivalLifecycle: lifecycle, now: time.Now}
 	strips := map[string]*models.Strip{
 		"AAA101": stripStore.bySession[7][0],
 		"BBB202": stripStore.bySession[7][1],
 	}
 	flights := []Flight{{Callsign: "AAA101"}, {Callsign: "BBB202"}}
 
-	require.NoError(t, reconciler.processArrivalFlights(context.Background(), 7, strips, flights, true))
+	require.NoError(t, reconciler.processArrivalFlights(context.Background(), 7, strips, flights))
 
 	assert.Equal(t, "E83", assignments.assignments[assignmentKey(7, "AAA101")].Stand)
 	assert.Equal(t, "ASSIGNED", assignments.assignments[assignmentKey(7, "AAA101")].Stage)
@@ -465,9 +473,10 @@ func TestArrivalReconciliationUsesFixedPassCap(t *testing.T) {
 	lifecycle := &reconciliationNonConvergingLifecycle{assignments: assignments}
 	reconciler := &Reconciler{
 		strips: stripStoreWithSingleSession(7, strip), assignments: assignments, arrivalLifecycle: lifecycle,
+		now: time.Now,
 	}
 
-	err := reconciler.processArrivalFlights(context.Background(), 7, map[string]*models.Strip{"AAA101": strip}, []Flight{{Callsign: "AAA101"}}, true)
+	err := reconciler.processArrivalFlights(context.Background(), 7, map[string]*models.Strip{"AAA101": strip}, []Flight{{Callsign: "AAA101"}})
 
 	require.ErrorContains(t, err, "fixed cap of 5 passes")
 	assert.Equal(t, maxArrivalReconciliationPasses, lifecycle.processed)
@@ -480,9 +489,10 @@ func TestArrivalAssignmentStateUsesBulkSessionRead(t *testing.T) {
 	}}
 	reconciler := &Reconciler{assignments: assignments}
 
-	states, err := reconciler.arrivalAssignmentStates(context.Background(), 7, []Flight{{Callsign: "AAA101"}, {Callsign: "BBB202"}})
-
+	flights := []Flight{{Callsign: "AAA101"}, {Callsign: "BBB202"}}
+	rows, err := reconciler.loadArrivalAssignments(context.Background(), 7, flights)
 	require.NoError(t, err)
+	states := snapshotArrivalAssignments(rows, flights)
 	assert.Equal(t, "E71", states["AAA101"].stand)
 	assert.Equal(t, "E74", states["BBB202"].stand)
 	assert.Equal(t, 1, assignments.listCalls)

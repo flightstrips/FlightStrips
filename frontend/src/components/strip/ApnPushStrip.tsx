@@ -32,7 +32,7 @@ import { TaxiMapDialog } from "@/components/map-dialogs/TaxiMapDialog";
 import { RunwayDialog } from "./RunwayDialog";
 import { ValidationStatusDialog } from "./ValidationStatusDialog";
 import { DepartureAwareFlightPlanDialog } from "./DepartureAwareFlightPlanDialog";
-import { DEICE_INDICATION_BG, DEICE_INDICATION_FG, formatDeIceIndication } from "@/components/est/deiceIndication";
+import { DEICE_INDICATION_BG, DEICE_INDICATION_FG, formatStripDeIceIndication } from "@/components/est/deiceIndication";
 
 // Height: 4.72dvh(51px at 1080p)
 const HALF_H = "50%";
@@ -111,7 +111,7 @@ export function ApnPushStrip({
   const { bg, textWhite, callsignStyle } = useStripBg(runway, getStripBg(pdcStatus, arrival, bay), isTagRequest, isUnconcerned, pdcStatus, bay);
   const manualBlue = isManual && !(isTagRequest ? callsignStyle.color === "white" : textWhite) ? COLOR_MANUAL_BLUE : undefined;
   const callsignTextColor = isSelected && isTagRequest ? "black" : manualBlue ?? callsignStyle.color ?? (textWhite ? "white" : "black");
-  const callsignValidationStyle = getValidationBlinkStyle(validationStatus, myPosition, isSelected ? SELECTION_COLOR : undefined, callsignTextColor);
+  const callsignValidationStyle = getValidationBlinkStyle(validationStatus, myPosition, isSelected ? SELECTION_COLOR : undefined, callsignTextColor, owner);
   const isTwr = useIsTwr();
   const [pushbackOpen, setPushbackOpen] = useState(false);
   const [apronTaxiOpen, setApronTaxiOpen] = useState(false);
@@ -130,7 +130,7 @@ export function ApnPushStrip({
   const hideNextFrequency = (displayedLayout === "AAAD" || displayedLayout === "AD")
     && (bay === Bay.Cleared || bay === Bay.Push);
   const nextFreq = useNextFrequencyDisplay(nextDisplay, nextControllers, myPosition);
-  const deiceIndication = formatDeIceIndication(deicePlatform);
+  const deiceIndication = formatStripDeIceIndication(deicePlatform, deicePlatformAcknowledged);
   const deiceIndicationActive = !!deiceIndication && !deicePlatformAcknowledged;
 
   return (

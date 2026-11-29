@@ -1931,20 +1931,21 @@ SET
     version = version + 1,
     arrival_eta = $1
 WHERE callsign = $2 AND session = $3
+    AND ($1::jsonb IS NOT NULL OR arrival_eta->>'source' = $4::text)
     AND NOT COALESCE(
         arrival_eta->>'source' = $4::text
-        AND NULLIF(arrival_eta->>'time', '')::timestamptz <> '0001-01-01T00:00:00Z'::timestamptz
-        AND NULLIF(arrival_eta->>'calculated_at', '')::timestamptz >= $5::timestamptz,
+        AND (arrival_eta->>'time')::timestamptz <> TIMESTAMPTZ '0001-01-01 00:00:00+00'
+        AND (arrival_eta->>'calculated_at')::timestamptz >= $5::timestamptz,
         false
     )
 `
 
 type UpdateStripFallbackArrivalETAParams struct {
-	ArrivalEta      []byte
-	Callsign        string
-	Session         int32
-	ProtectedSource string
-	FreshSince      pgtype.Timestamptz
+	ArrivalEta []byte
+	Callsign   string
+	Session    int32
+	AmanSource string
+	FreshSince pgtype.Timestamptz
 }
 
 func (q *Queries) UpdateStripFallbackArrivalETA(ctx context.Context, arg UpdateStripFallbackArrivalETAParams) (int64, error) {
@@ -1952,7 +1953,7 @@ func (q *Queries) UpdateStripFallbackArrivalETA(ctx context.Context, arg UpdateS
 		arg.ArrivalEta,
 		arg.Callsign,
 		arg.Session,
-		arg.ProtectedSource,
+		arg.AmanSource,
 		arg.FreshSince,
 	)
 	if err != nil {

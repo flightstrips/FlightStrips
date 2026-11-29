@@ -40,7 +40,7 @@ func TestVATSIMETAFallsBackWhenAMANHasNoFreshETA(t *testing.T) {
 			strips := &reconciliationTestStrips{bySession: map[int32][]*models.Strip{7: {{
 				Callsign: "SAS101", Session: 7, Origin: "EGLL", Destination: "EKCH", Bay: hiddenArrivalBay, ArrivalETA: test.existing,
 			}}}}
-			reconciler := newTestReconciler(newReconciliationTestCache(now, flight), reconciliationTestSessions{items: []*models.Session{{ID: 7, Airport: "EKCH"}}},
+			reconciler := newTestReconciler(newReconciliationTestCache(now, flight), reconciliationTestSessions{items: []*models.Session{{ID: 7, Name: "LIVE", Airport: "EKCH"}}},
 				strips, reconciliationTestAssignments{}, nil, time.Second, WithClock(func() time.Time { return now }), WithLegacyArrivalETAWriter(false))
 
 			require.NoError(t, reconciler.Reconcile(context.Background()))
@@ -74,7 +74,7 @@ type stripDeletedBeforeFallback struct {
 	callsign string
 }
 
-func (s *stripDeletedBeforeFallback) UpdateFallbackArrivalETA(ctx context.Context, session int32, callsign string, eta models.ArrivalETA, now time.Time) (int64, error) {
+func (s *stripDeletedBeforeFallback) UpdateFallbackArrivalETA(ctx context.Context, session int32, callsign string, eta *models.ArrivalETA, now time.Time) (*models.ArrivalETA, bool, error) {
 	if callsign == s.callsign {
 		delete(s.bySession, session)
 	}
@@ -97,7 +97,7 @@ func TestVATSIMFallbackContinuesAfterConcurrentStripDeletion(t *testing.T) {
 	}
 	ctx := context.Background()
 	cache := newReconciliationTestCache(now, first, second)
-	reconciler := newTestReconciler(cache, reconciliationTestSessions{items: []*models.Session{{ID: 7, Airport: "EKCH"}}},
+	reconciler := newTestReconciler(cache, reconciliationTestSessions{items: []*models.Session{{ID: 7, Name: "LIVE", Airport: "EKCH"}}},
 		store, reconciliationTestAssignments{}, nil, time.Second, WithClock(func() time.Time { return now }), WithLegacyArrivalETAWriter(false))
 	lifecycle := &reconciliationTestArrivalLifecycle{}
 	reconciler.arrivalLifecycle = lifecycle

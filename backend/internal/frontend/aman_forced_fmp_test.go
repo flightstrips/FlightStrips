@@ -26,14 +26,22 @@ func (s *memoryForcedFMPStore) LoadForcedFMP(_ context.Context, session int32) (
 	return grant, ok, nil
 }
 
-func (s *memoryForcedFMPStore) SaveForcedFMP(_ context.Context, grant aman.ForcedFMPGrant) error {
+func (s *memoryForcedFMPStore) SaveForcedFMP(_ context.Context, grant aman.ForcedFMPGrant, _ []string) error {
 	s.grants[grant.SessionID] = grant
 	return nil
 }
 
-func (s *memoryForcedFMPStore) ClearForcedFMP(_ context.Context, session int32) error {
-	delete(s.grants, session)
-	return nil
+func (s *memoryForcedFMPStore) ClearForcedFMP(_ context.Context, grant aman.ForcedFMPGrant) (bool, error) {
+	if current, ok := s.grants[grant.SessionID]; !ok || current != grant {
+		return false, nil
+	}
+	delete(s.grants, grant.SessionID)
+	return true, nil
+}
+
+func forcedFMPController(id int32, callsign, frequency string) *internalModels.Controller {
+	cid := "1234567"
+	return &internalModels.Controller{ID: id, Session: forcedFMPTestSession, Callsign: callsign, Position: frequency, Cid: &cid}
 }
 
 // newForcedFMPTestHub returns a hub whose controllers list is online and a
@@ -46,6 +54,7 @@ func newForcedFMPTestHub(t *testing.T, callsign string, online *[]*internalModel
 	hub.airports = loadEKCHSequencingConfig(t)
 	hub.amanAuthorityRefresh = newSessionRefreshQueue()
 	hub.forcedFMP = newForcedFMPRegistry()
+	hub.forcedFMP.validateGrant = hub.forcedFMPStillValid
 	hub.server = &testutil.MockServer{
 		SessionRepoVal: &testutil.MockSessionRepository{GetByIDFn: func(_ context.Context, id int32) (*internalModels.Session, error) {
 			return &internalModels.Session{ID: id, Airport: "EKCH"}, nil
@@ -114,7 +123,7 @@ func lastRejection(t *testing.T, client *Client) frontendEvents.AMANCommandRejec
 }
 
 func TestForceFMPGivesApproachControllerFMPAuthority(t *testing.T) {
-	online := []*internalModels.Controller{}
+	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
 	hub, client, service := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	hub.amanStateProvider = fixedAMANState{state: sequencingState()}
 
@@ -136,8 +145,9 @@ func TestForceFMPGivesApproachControllerFMPAuthority(t *testing.T) {
 func TestForceFMPIsLimitedToApproachAndAreaControllers(t *testing.T) {
 	for callsign, allowed := range map[string]bool{"EKCH_W_APP": true, "EKDK_V_CTR": true, "EKCH_A_TWR": false, "EKCH_DEL": false, "EKDK_FMP": false} {
 		t.Run(callsign, func(t *testing.T) {
-			online := []*internalModels.Controller{}
+			var online []*internalModels.Controller
 			hub, client, _ := newForcedFMPTestHub(t, callsign, &online)
+			online = append(online, forcedFMPController(7, callsign, client.position))
 			sendForcedFMP(t, hub, client, frontendEvents.AMANForceFMPType)
 			_, held := hub.forcedFMP.get(context.Background(), forcedFMPTestSession)
 			require.Equal(t, allowed, held)
@@ -162,9 +172,10 @@ func TestForceFMPRejectedWhileFMPOnline(t *testing.T) {
 }
 
 func TestForceFMPCanBeTakenOverByAnotherController(t *testing.T) {
-	online := []*internalModels.Controller{}
+	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
 	hub, first, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	second := newForcedFMPPeer(hub, "EKDK_V_CTR")
+	online = append(online, forcedFMPController(8, second.callsign, second.position))
 
 	sendForcedFMP(t, hub, first, frontendEvents.AMANForceFMPType)
 	require.True(t, hub.hasAMANFMPAuthority(first))
@@ -178,7 +189,7 @@ func TestForceFMPCanBeTakenOverByAnotherController(t *testing.T) {
 }
 
 func TestForcedFMPReleasedByHolderOnly(t *testing.T) {
-	online := []*internalModels.Controller{}
+	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
 	hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	other := newForcedFMPPeer(hub, "EKCH_O_APP")
 	sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
@@ -192,7 +203,7 @@ func TestForcedFMPReleasedByHolderOnly(t *testing.T) {
 }
 
 func TestForcedFMPEndsWhenFMPLogsOnOrHolderLogsOff(t *testing.T) {
-	online := []*internalModels.Controller{}
+	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
 	hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 
 	sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
@@ -209,7 +220,7 @@ func TestForcedFMPEndsWhenFMPLogsOnOrHolderLogsOff(t *testing.T) {
 }
 
 func TestForcedFMPIsTiedToCallsignAndSession(t *testing.T) {
-	online := []*internalModels.Controller{}
+	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
 	hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
 
@@ -225,7 +236,7 @@ func TestForcedFMPIsTiedToCallsignAndSession(t *testing.T) {
 func TestForcedFMPGrantSurvivesRestartThroughStore(t *testing.T) {
 	store := &memoryForcedFMPStore{grants: map[int32]aman.ForcedFMPGrant{}}
 	// The holder is still logged on, so the stored grant is kept.
-	online := []*internalModels.Controller{{ID: 7, Session: forcedFMPTestSession, Callsign: "EKCH_W_APP", Position: "119.805"}}
+	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
 	hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	hub.SetAMANForcedFMPStore(store)
 	sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
@@ -237,7 +248,7 @@ func TestForcedFMPGrantSurvivesRestartThroughStore(t *testing.T) {
 }
 
 func TestForcedFMPAuthorityReachesCoordinationContext(t *testing.T) {
-	online := []*internalModels.Controller{}
+	online := []*internalModels.Controller{forcedFMPController(7, "EKCH_W_APP", "119.805")}
 	hub, holder, _ := newForcedFMPTestHub(t, "EKCH_W_APP", &online)
 	sendForcedFMP(t, hub, holder, frontendEvents.AMANForceFMPType)
 

@@ -2,6 +2,7 @@ package aman
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -13,17 +14,16 @@ type ForcedFMPGrant struct {
 	Callsign  string
 	CID       string
 	GrantedAt time.Time
-	// ControllerID is the holder's controller record at the time of the
-	// grant. Logging off deletes that record, so a stored grant whose ID no
-	// longer matches belongs to an earlier logon and was revoked. Zero means
-	// unknown and never survives a restart.
+	// ControllerID identifies the holder's current logon.
 	ControllerID int32
 }
 
-// ForcedFMPStore persists the single forced FMP grant of each session so it
-// survives a backend restart.
+var ErrForcedFMPPresenceChanged = errors.New("controller presence changed while granting FORCE FMP")
+
+// ForcedFMPStore persists one grant per session. The configured FMP
+// frequencies let controller presence updates revoke it durably.
 type ForcedFMPStore interface {
 	LoadForcedFMP(ctx context.Context, sessionID int32) (ForcedFMPGrant, bool, error)
-	SaveForcedFMP(ctx context.Context, grant ForcedFMPGrant) error
-	ClearForcedFMP(ctx context.Context, sessionID int32) error
+	SaveForcedFMP(ctx context.Context, grant ForcedFMPGrant, fmpFrequencies []string) error
+	ClearForcedFMP(ctx context.Context, grant ForcedFMPGrant) (bool, error)
 }

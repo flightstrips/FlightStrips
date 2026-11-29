@@ -23,7 +23,7 @@ func sequencingState() frontendEvents.AMANState {
 		return frontendEvents.AMANFlight{Callsign: callsign, STARFamily: stringRef(family)}
 	}
 	return frontendEvents.AMANState{
-		Airport: "EKCH",
+		Airport: "EKCH", Revision: 7,
 		Flights: []frontendEvents.AMANFlight{flight("SAS1", "TUDLO"), flight("SAS2", "TUDLO"), flight("SAS3", "MONAK"), flight("SAS4", "TESPI")},
 		TimelineConfig: &frontendEvents.AMANTimelineConfig{Mappings: []frontendEvents.AMANTimelineMapping{
 			{ID: 1, Left: stringRef("TUDLO"), Right: stringRef("MONAK")},
@@ -177,4 +177,16 @@ func TestControllerSequencingUsesFrequencyForActorAndNeighbor(t *testing.T) {
 	sendSequence(t, hub, client, frontendEvents.AMANLockFlightType, `"callsign":"SAS1"`)
 	require.Empty(t, service.operation, "an unconfigured frequency cannot inherit callsign authority")
 	require.Equal(t, string(aman.ErrorUnauthorized), lastRejection(t, client).Data.Code)
+}
+
+func TestControllerSequencingRejectsRevisionDifferentFromAuthorizationSnapshot(t *testing.T) {
+	hub, client, service := newSequencingTestHub(t, "EKDK_D_CTR", nil)
+	state := sequencingState()
+	state.Revision = 6
+	hub.amanStateProvider = fixedAMANState{state: state}
+
+	sendSequence(t, hub, client, frontendEvents.AMANLockFlightType, `"callsign":"SAS1"`)
+
+	require.Empty(t, service.operation)
+	require.Equal(t, string(aman.ErrorRevisionConflict), lastRejection(t, client).Data.Code)
 }

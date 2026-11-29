@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"FlightStrips/internal/aman"
+	internalModels "FlightStrips/internal/models"
 	events "FlightStrips/pkg/events/frontend"
 )
 
@@ -41,7 +42,14 @@ func availableSTARFamilies(state events.AMANState) map[string]bool {
 // amanOnlinePositions looks up staffed positions by configured frequency.
 // An unavailable lookup must not widen permissions for unstaffed positions.
 func (hub *Hub) amanOnlinePositions(ctx context.Context, session int32, airport string) (map[string]bool, error) {
-	online := map[string]bool{}
+	controllers, err := hub.amanControllers(ctx, session)
+	if err != nil {
+		return nil, err
+	}
+	return hub.amanPositions(airport, controllers), nil
+}
+
+func (hub *Hub) amanControllers(ctx context.Context, session int32) ([]*internalModels.Controller, error) {
 	if hub.server == nil || hub.server.GetControllerRepository() == nil {
 		return nil, errControllerPresenceUnavailable
 	}
@@ -49,6 +57,11 @@ func (hub *Hub) amanOnlinePositions(ctx context.Context, session int32, airport 
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errControllerPresenceUnavailable, err)
 	}
+	return controllers, nil
+}
+
+func (hub *Hub) amanPositions(airport string, controllers []*internalModels.Controller) map[string]bool {
+	online := map[string]bool{}
 	for _, controller := range controllers {
 		if controller == nil || controller.Observer {
 			continue
@@ -57,7 +70,7 @@ func (hub *Hub) amanOnlinePositions(ctx context.Context, session int32, airport 
 			online[role] = true
 		}
 	}
-	return online, nil
+	return online
 }
 
 var errNoSequencingState = errors.New("AMAN state is unavailable for controller sequencing")
@@ -65,13 +78,16 @@ var errNoSequencingState = errors.New("AMAN state is unavailable for controller 
 // authorizeControllerSequencing checks that every flight a sequence-order
 // command names, and any STAR family it assigns, belongs to the controller's
 // own STAR families.
-func (hub *Hub) authorizeControllerSequencing(ctx context.Context, identity clientIdentity, callsigns []aman.Callsign, starFamily *string) error {
+func (hub *Hub) authorizeControllerSequencing(ctx context.Context, identity clientIdentity, revision aman.SequenceRevision, callsigns []aman.Callsign, starFamily *string) error {
 	if hub.amanStateProvider == nil {
 		return errNoSequencingState
 	}
 	event, err := hub.amanStateProvider.CurrentAMANState(aman.WithSession(ctx, identity.session), identity.airport)
 	if err != nil {
 		return fmt.Errorf("%w: %v", errNoSequencingState, err)
+	}
+	if uint64(revision) != event.Data.Revision {
+		return &aman.DomainError{Class: aman.ErrorRevisionConflict, Message: fmt.Sprintf("expected revision %d does not match current revision %d", revision, event.Data.Revision)}
 	}
 	position := hub.amanRoleForIdentity(identity)
 	online, err := hub.amanOnlinePositions(ctx, identity.session, identity.airport)
@@ -103,11 +119,8 @@ func (hub *Hub) authorizeControllerSequencing(ctx context.Context, identity clie
 
 // amanSequenceContext authorizes a sequence-order command. FMP authority
 // allows any flight; other controllers are limited to their STAR families.
-func (hub *Hub) amanSequenceContext(ctx context.Context, client *Client, callsigns []aman.Callsign, starFamily *string) (aman.CommandContext, error) {
+func (hub *Hub) amanSequenceContext(ctx context.Context, client *Client, revision aman.SequenceRevision, callsigns []aman.Callsign, starFamily *string) (aman.CommandContext, error) {
 	identity := client.messageIdentity(ctx)
-	if hub.hasAMANFMPAuthorityForIdentity(client, identity) {
-		return hub.amanContextForIdentity(client, identity)
-	}
 	auth, err := hub.coordinationContextForIdentity(client, identity)
 	if err != nil {
 		return aman.CommandContext{}, err
@@ -115,20 +128,28 @@ func (hub *Hub) amanSequenceContext(ctx context.Context, client *Client, callsig
 	if identity.session == WaitingForEuroscopeConnectionSessionId {
 		return aman.CommandContext{}, &aman.DomainError{Class: aman.ErrorUnauthorized, Message: "AMAN sequencing requires a EuroScope session"}
 	}
-	if err := hub.authorizeControllerSequencing(ctx, identity, callsigns, starFamily); err != nil {
+	commandContext := aman.CommandContext{
+		SessionID: identity.session, Airport: auth.Airport, Actor: auth.Actor,
+		Role: auth.Role, ReceivedAt: auth.ReceivedAt, FMPAuthority: auth.FMPAuthority,
+	}
+	if commandContext.HasFMPAuthority() {
+		return commandContext, nil
+	}
+	if err := hub.authorizeControllerSequencing(ctx, identity, revision, callsigns, starFamily); err != nil {
 		var domain *aman.DomainError
 		if errors.As(err, &domain) {
 			return aman.CommandContext{}, err
 		}
 		return aman.CommandContext{}, &aman.DomainError{Class: aman.ErrorDependencyUnavailable, Message: "AMAN state is unavailable; try again"}
 	}
-	return aman.CommandContext{SessionID: identity.session, Airport: auth.Airport, Actor: auth.Actor, Role: auth.Role, ReceivedAt: auth.ReceivedAt, ControllerSequencing: true}, nil
+	commandContext.ControllerSequencing = true
+	return commandContext, nil
 }
 
-func runAMANSequenceCommand(ctx context.Context, client *Client, commandID string, callsigns []aman.Callsign, starFamily *string, execute func(aman.CommandContext) (aman.CommandExecution, error)) error {
-	auth, err := client.hub.amanSequenceContext(ctx, client, callsigns, starFamily)
+func runAMANSequenceCommand(ctx context.Context, client *Client, metadata aman.CommandMetadata, callsigns []aman.Callsign, starFamily *string, execute func(aman.CommandContext) (aman.CommandExecution, error)) error {
+	auth, err := client.hub.amanSequenceContext(ctx, client, metadata.ExpectedRevision, callsigns, starFamily)
 	if err != nil {
-		return rejectDecodedAMAN(ctx, client, commandID, err)
+		return rejectDecodedAMAN(ctx, client, metadata.CommandID, err)
 	}
-	return executeAMANCommand(ctx, client, commandID, auth, execute)
+	return executeAMANCommand(ctx, client, metadata.CommandID, auth, execute)
 }

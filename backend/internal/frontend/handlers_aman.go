@@ -239,7 +239,7 @@ func handleAMANPlaceFlightAtTime(ctx context.Context, client *Client, message Me
 		return rejectDecodedAMAN(ctx, client, wire.Data.CommandID, err)
 	}
 	command := aman.PlaceFlightAtTimeCommand{Metadata: commandMetadata(wire.Data.AMANCommandMeta), Callsign: aman.Callsign(wire.Data.Callsign), RunwayGroupID: aman.RunwayGroupID(wire.Data.RunwayGroupID), SlotTime: slotTime, AllowGap: *wire.Data.AllowGap}
-	return runAMANSequenceCommand(ctx, client, command.Metadata.CommandID, []aman.Callsign{command.Callsign}, nil, func(auth aman.CommandContext) (aman.CommandExecution, error) {
+	return runAMANSequenceCommand(ctx, client, command.Metadata, []aman.Callsign{command.Callsign}, nil, func(auth aman.CommandContext) (aman.CommandExecution, error) {
 		return client.hub.amanCommandService.PlaceFlightAtTime(ctx, auth, command)
 	})
 }
@@ -250,7 +250,7 @@ func handleAMANInsertFlightAfter(ctx context.Context, client *Client, message Me
 		return rejectDecodedAMAN(ctx, client, commandIDFromMessage(message), err)
 	}
 	command := aman.InsertFlightAfterCommand{Metadata: commandMetadata(wire.Data.AMANCommandMeta), Callsign: aman.Callsign(wire.Data.Callsign), AfterCallsign: aman.Callsign(wire.Data.AfterCallsign), STARFamily: wire.Data.STARFamily}
-	return runAMANSequenceCommand(ctx, client, command.Metadata.CommandID, []aman.Callsign{command.Callsign, command.AfterCallsign}, command.STARFamily, func(auth aman.CommandContext) (aman.CommandExecution, error) {
+	return runAMANSequenceCommand(ctx, client, command.Metadata, []aman.Callsign{command.Callsign, command.AfterCallsign}, command.STARFamily, func(auth aman.CommandContext) (aman.CommandExecution, error) {
 		return client.hub.amanCommandService.InsertFlightAfter(ctx, auth, command)
 	})
 }
@@ -271,7 +271,7 @@ func handleAMANMoveFlight(ctx context.Context, client *Client, message Message) 
 			named = append(named, *anchor)
 		}
 	}
-	return runAMANSequenceCommand(ctx, client, command.Metadata.CommandID, named, nil, func(auth aman.CommandContext) (aman.CommandExecution, error) {
+	return runAMANSequenceCommand(ctx, client, command.Metadata, named, nil, func(auth aman.CommandContext) (aman.CommandExecution, error) {
 		return client.hub.amanCommandService.MoveFlight(ctx, auth, command)
 	})
 }
@@ -282,7 +282,7 @@ func handleAMANSwapFlights(ctx context.Context, client *Client, message Message)
 		return rejectDecodedAMAN(ctx, client, commandIDFromMessage(message), err)
 	}
 	command := aman.SwapFlightsCommand{Metadata: commandMetadata(wire.Data.AMANCommandMeta), Callsign: aman.Callsign(wire.Data.Callsign), OtherCallsign: aman.Callsign(wire.Data.OtherCallsign)}
-	return runAMANSequenceCommand(ctx, client, command.Metadata.CommandID, []aman.Callsign{command.Callsign, command.OtherCallsign}, nil, func(auth aman.CommandContext) (aman.CommandExecution, error) {
+	return runAMANSequenceCommand(ctx, client, command.Metadata, []aman.Callsign{command.Callsign, command.OtherCallsign}, nil, func(auth aman.CommandContext) (aman.CommandExecution, error) {
 		return client.hub.amanCommandService.SwapFlights(ctx, auth, command)
 	})
 }
@@ -294,7 +294,7 @@ func handleAMANSequenceFlightCommand(ctx context.Context, client *Client, messag
 	if err := decodeAMANMessage(message, expected, &wire); err != nil {
 		return rejectDecodedAMAN(ctx, client, commandIDFromMessage(message), err)
 	}
-	return runAMANSequenceCommand(ctx, client, wire.Data.CommandID, []aman.Callsign{aman.Callsign(wire.Data.Callsign)}, nil, func(auth aman.CommandContext) (aman.CommandExecution, error) {
+	return runAMANSequenceCommand(ctx, client, commandMetadata(wire.Data.AMANCommandMeta), []aman.Callsign{aman.Callsign(wire.Data.Callsign)}, nil, func(auth aman.CommandContext) (aman.CommandExecution, error) {
 		return execute(auth, wire.Data)
 	})
 }
@@ -545,7 +545,7 @@ func (hub *Hub) amanContextForIdentity(client *Client, identity clientIdentity) 
 	if err != nil {
 		return aman.CommandContext{}, err
 	}
-	if !hub.hasAMANFMPAuthorityForIdentity(client, identity) {
+	if identity.session == WaitingForEuroscopeConnectionSessionId || !auth.HasFMPAuthority() {
 		return aman.CommandContext{}, &aman.DomainError{Class: aman.ErrorUnauthorized, Message: "AMAN command requires an FMP role"}
 	}
 	return aman.CommandContext{SessionID: identity.session, Airport: auth.Airport, Actor: auth.Actor, Role: auth.Role, ReceivedAt: auth.ReceivedAt, FMPAuthority: auth.FMPAuthority}, nil
@@ -572,7 +572,7 @@ func (hub *Hub) coordinationContextForIdentity(client *Client, identity clientId
 	}
 	return coordinationrequest.CommandContext{
 		SessionID: identity.session, Airport: identity.airport, Actor: client.GetCid(), Role: hub.amanRoleForIdentity(identity),
-		Controller: coordinationrequest.ControllerID(strings.TrimSpace(identity.callsign)), ReceivedAt: now().UTC(), FMPAuthority: hub.holdsForcedFMP(identity),
+		Controller: coordinationrequest.ControllerID(strings.TrimSpace(identity.callsign)), ReceivedAt: now().UTC(), FMPAuthority: hub.holdsForcedFMP(identity, client.GetCid()),
 	}, nil
 }
 func (hub *Hub) amanRole(client *Client) string {
@@ -595,7 +595,7 @@ func (hub *Hub) hasAMANFMPAuthorityForIdentity(client *Client, identity clientId
 	if client == nil || !client.IsAuthenticated() || identity.readOnly || identity.session == WaitingForEuroscopeConnectionSessionId {
 		return false
 	}
-	return aman.IsFMPRole(hub.amanRoleForIdentity(identity)) || hub.holdsForcedFMP(identity)
+	return aman.IsFMPRole(hub.amanRoleForIdentity(identity)) || hub.holdsForcedFMP(identity, client.GetCid())
 }
 
 func rejectDecodedAMAN(ctx context.Context, client *Client, commandID string, err error) error {

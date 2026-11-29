@@ -19,7 +19,7 @@ their first flight.
 The endpoint is therefore public, and kept safe by disclosing as little as
 possible rather than by authenticating:
 
-- It answers only `{ "stand": ..., "pushback": ..., "revision": ... }`. No route,
+- It answers only `{ "stand", "point", "target", "revision" }`. No route,
   no CID, no PDC state, no flight plan, no aircraft type.
 - It reads `LIVE` sessions only. A sweatbox or playback stand never reaches a
   pilot's simulator.
@@ -36,20 +36,35 @@ not already available.
 | Parameter | Required | Notes |
 | --- | --- | --- |
 | `callsign` | yes | Alphanumeric, up to 12 characters. Normalised to upper case. |
-| `icao` | no | 3-4 characters. Restricts the lookup to the LIVE session at that airport. |
-| `scenery` | no | Which add-on the pilot is running. Without it the answer uses the controller's own stand name and carries no pushback point. |
+| `icao` | no | 3–4 characters. Restricts the lookup to the LIVE session at that airport. If omitted, the matched session supplies the airport for the target lookup. |
+| `scenery` | no | Ignored. Older handler scripts send their GSX profile's name; the answer is the same for every profile. |
 
 ```
-GET /api/gsx/stand?callsign=SAS1401&icao=EKCH&scenery=Simnord-Sonnich
+GET /api/gsx/stand?callsign=SAS1401&icao=EKCH
 ```
 
 ```json
 // arriving at EKCH
-{ "stand": "Gate A31", "pushback": null, "revision": "stand:Gate A31" }
+{ "stand": "A31", "point": null, "target": null,
+  "revision": "stand:A31" }
 
-// departing EKCH
-{ "stand": null, "pushback": ["Z2 Face E"], "revision": "push:Z2 Face E" }
+// departing EKCH: a named point
+{ "stand": null, "point": "Z2",
+  "target": { "lat": 55.627587, "lon": 12.632347, "heading": null, "radius_m": 40,
+              "avoid": [{ "lat": 55.627813, "lon": 12.631736 }, ...] },
+  "revision": "push:A32:Z2:<target hash>" }
+
+// departing EKCH: a direction button (a bare taxiway)
+{ "stand": null, "point": "W",
+  "target": { "lat": null, "lon": null, "heading": 270, "radius_m": 40,
+              "avoid": [{ "lat": 55.627813, "lon": 12.631736 }, ...] },
+  "revision": "push:A32:W:<target hash>" }
 ```
+
+| Field | Departures | What it is for |
+| --- | --- | --- |
+| `point` | always | The release point as FlightStrips stores it: a named point (`Z2`) or a direction (`N`, `E`, `S`, `W`). |
+| `target` | when the point has a position, or is a direction | Where the push should end. Handlers match it against their own routes' end positions. See [Release points](#release-points). |
 
 `400` for a missing or malformed `callsign` or `icao`. `503` when the lookup
 fails, which tells the script to keep its current stand and retry. Everything
@@ -65,7 +80,9 @@ has changed.
 `revision` is the assignment itself, deliberately, not `strips.version`. A
 strip's version changes for reasons that have nothing to do with parking, and
 each of those would otherwise look like a reassignment and make the script
-re-apply what is already applied.
+re-apply what is already applied. A departure's revision depends on the stand,
+point and target. A change to the target configuration therefore
+invalidates the cached response even when the strip assignment stays the same.
 
 ## Arrivals and departures
 
@@ -122,83 +139,99 @@ menu is opened, and the plan stays loaded for the session, so it is available in
 type matches the loaded aircraft and whose ETD has not passed, unless the pilot
 enables **Simbrief Ignore Time** in GSX settings.
 
-## Gate and scenery configuration
+## Release points
 
-The same physical gate is not the same object in every add-on. Developers number
-stands differently and each authors their own pushback route names, so what a
-controller calls `F91` is `Parking 91` in Simnord's EKCH, and "push onto Z2
-facing east" is a string that only exists in that one profile. Nothing resolves
-this centrally, so it is declared per airport in
-`backend/config/<icao>/gsx_sceneries.json`:
+Every GSX profile names its pushback routes its own way, and some name them
+wrongly. Two profiles for the same EKCH scenery call one route `S1 Face N` and
+`Release Point S1 (NORTH)`, and between them three routes are named for a
+point they don't end at. Where a route ends doesn't vary: across both
+profiles, the routes to one point end within a few metres of each other.
+
+So FlightStrips places each release point on the ground, and the handler
+picks the route that ends there. This lives in
+`backend/config/<icao>/gsx_sceneries.json`, the only GSX configuration
+FlightStrips holds, and it's the same for every profile:
 
 ```json
 {
   "icao": "EKCH",
-  "gates": {
-    "A31": {
-      "Simnord-Sonnich": {
-        "stand": "Gate A31",
-        "points": { "Z/L": ["Z2 Face E"], "Y/L": ["Z3 Face W"], "K/J": ["J1 Face S"] }
-      }
-    }
+  "release_point_radius_m": 40,
+  "release_points": {
+    "S1": { "lat": 55.626033, "lon": 12.653220 }
+  },
+  "facings": {
+    "A14": { "Y1": "E" }
   }
 }
 ```
 
-Read it as **gate → scenery → what that scenery calls it**:
+| Field | Meaning |
+| --- | --- |
+| `release_points` | Each named point's position: the median end position of the surveyed routes to it. |
+| `release_point_radius_m` | How far a route may end from its closest named point and still match it. |
+| `facings` | Gate, then point, then compass direction (`N` to `NW`), for a stand that leaves one point in two facings. It's an airport rule, so it applies to every profile. |
+| `release_points_review` | Free-text notes on points without a position or with doubtful data. Ignored by the server. |
 
-- The **gate key** is the stand as controllers know it — the value in
-  `strips.stand`.
-- The **scenery key** is whatever the handler script sends as `scenery`.
-- `stand` is the name handed to `selectGate()`. Omit it when the scenery uses
-  the controller's own name.
-- `points` maps a FlightStrips release point to every GSX route that reaches
-  it. It is a list because a stand often offers the same taxiway in two
-  facings; order is preferred-first, so a known default can lead.
+How the handler uses `target`:
 
-Everything is optional and everything degrades quietly. A missing file, an
-unknown scenery, an unmapped release point: the feed still publishes the stand,
-just without translation or a pushback point. Lookups ignore case and extra
-spacing, which matters because scenery labels are hand-typed — one EKCH profile
-contains both `Y1 Face E` and `Y1  Face E`.
+- **Named point:** the nearest route ending within `radius_m` of the assigned
+  point and closer to it than to every other named point in `avoid`. With a
+  `heading`, it takes the nearest of those within
+  90° of that heading when there are any. A route is never chosen by its name
+  while `target` is present. When the chosen route's name says another point,
+  the pilot is shown the controller's point instead.
+- **Direction:** the route whose end heading is closest, within 90°. It prefers
+  routes that don't end at any point in `avoid`, so `W` means the taxiway, not
+  W2.
+- **No `target`** (a point with no position yet): routes whose names contain
+  the point as a word. An older server's `pushback` labels are still honoured.
 
-### Maintaining the file
+`gsx-client/tools/audit.js` checks a profile's `.ini` against these positions,
+and reports every route whose name and end point disagree.
 
-It is edited by hand. There is deliberately no generator: the file is the source
-of truth rather than a derivation of one, so hand-tuned entries cannot be lost to
-a regeneration.
+### Still to place
 
-The EKCH file was seeded by matching GSX labels against the frontend's
-`RELEASE_POINTS` — the set `PushbackMapDialog` writes to `strips.release_point`.
-The two vocabularies share a token, since a GSX label is
-`<release point> Face <direction>`, so `Z2 Face E` is the route for a controller
-who assigned `Z2`. That relationship is still the rule to follow when adding a
-stand by hand.
+K1, L2, L3, Z8, R3 and S4 have no surveyed route, so they have no position
+yet. Y3 uses label matching while the two surveyed B19
+endpoints, 46 m apart, are reconciled. These points are recorded under
+`release_points_review`.
 
-Two fields exist only to help whoever edits it, and are ignored by the loader:
+## Stand names
 
-- `available` lists every route the scenery offers at that stand, so you can see
-  what there is to map without opening the `.ini`.
-- `review` records what is still unresolved there.
+The feed sends a stand as the controller named it (`D2`), and the handler
+matches it to the profile's parking itself:
 
-To add a stand, find its section in the GSX `.ini`, take `pushbacklabels` (the
-two defaults, left then right) plus the `label` of each `pushbackaddpos` entry,
-and map each to the release point a controller would assign for it. Where a
-stand offers the same taxiway in two facings, list both unless local knowledge
-says the stand only ever leaves one way — the pilot then picks the facing, and
-cannot leave via a taxiway the controller did not name.
+- **By name, through GSX.** `selectGate("D2")` finds `Gate D2` by suffix.
+- **By number, when GSX finds nothing.** A profile that calls F91 `Parking 91`,
+  or E110 `E Parking 110`, is matched on the number, as the last word of the
+  parking's name. A parking whose name has other letters (`E Parking 91`,
+  `Gate C91`) is a different stand and never taken. Where several parkings
+  still fit, the one with the stand's letters wins; if that leaves more than
+  one, the handler selects nothing and logs it.
+- **As a MARS sub-position.** A stand with no parking of its own (G120) may be
+  a stop position of a neighbouring parking (`gate g 121_mars_g120`). GSX
+  exposes only the active position, `activeMarsId`, not a parking's list, so
+  the handler calls `selectGate(parking, marsPosition="G120")` on each parking
+  with the same letters within `MARS_REACH` (2) numbers, nearest first, one per
+  poll. It tries the ID as sent and in lower case, and a try counts only once
+  `getGate().activeMarsId` reports it. When a stand selected by name is a MARS
+  parking with another position active, the handler moves it to the assigned
+  one the same way. IDs without a number (`L`, `R`) are not stands and are left
+  alone.
 
-### What is still unresolved at EKCH
+So no stand is configured per profile. A profile whose names defeat both rules
+needs its parkings renamed, not a mapping in FlightStrips.
 
-| Category | Count | What it needs |
-| --- | --- | --- |
-| Facing rule leaves no route | 1 | A17 always faces east, but its only `Y0` route faces west |
-| Two facings published | 2 | A34 `Z1`, E20 `S1` — a local rule would narrow each to one |
-| Bare taxiway | 22 stands | scenery offers "onto J/V/W"; controllers only have numbered points there |
-| Stand ident unresolved | 32 | mostly E110–E137 and E15–E19, which FlightStrips does not track |
-| No named routes | 1 | F95 offers only generic Nose/Tail — nothing to map |
+## Adding an airport
 
-Each one is recorded in that stand's `review` note.
+An airport needs one file, `backend/config/<icao>/gsx_sceneries.json`, with
+the fields in [Release points](#release-points). It describes the airport, not
+any GSX profile, and a test keeps it that way. Without it, the feed still
+sends stands and bare points, and handlers fall back to matching route names.
+
+To place a point, take the end position of each surveyed route to it, from
+any GSX profiles for the airport, and use the median. `audit.js` then shows
+which routes in a profile end at which point.
 
 ## Pushback points
 
@@ -378,8 +411,7 @@ never coming.
 
 The handler script lives in `gsx-client/`. It is named after the GSX `.ini`
 profile it accompanies, which binds it to one airport and one scenery, and is
-distributed alongside that profile. Set `SCENERY` in it to match the scenery key
-in `gsx_sceneries.json`.
+distributed alongside that profile. It needs no per-profile settings.
 
 ## Adding this to your GSX profile
 
@@ -387,6 +419,6 @@ The step-by-step guides live in the GSX section:
 
 - [GSX for pilots](/gsx/pilots/): installing the script and using
   **ATC Assigned**.
-- [GSX for profile makers](/gsx/profile-makers/): mapping a scenery in
-  `gsx_sceneries.json`, preparing and testing the script, and the constraints
+- [GSX for profile makers](/gsx/profile-makers/): adding the script, testing
+  it, and the constraints
   any change to it has to respect.

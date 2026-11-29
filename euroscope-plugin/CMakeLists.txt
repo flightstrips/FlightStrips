@@ -5,6 +5,8 @@ set(CMAKE_CXX_STANDARD 20)
 
 project(FlightStrips CXX)
 
+add_compile_definitions(WINVER=0x0601 _WIN32_WINNT=0x0601)
+
 # Protobuf is linked statically into the plugin DLL. Generated sources are
 # committed, so protoc is not required to build the plugin.
 include(FetchContent)

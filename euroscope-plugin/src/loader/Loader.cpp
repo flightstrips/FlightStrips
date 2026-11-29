@@ -1,26 +1,49 @@
 #include "Loader.h"
 
+#include <string_view>
+#include <system_error>
+
 #include "Logger.hpp"
 #include "http/Http.h"
 
 constexpr static auto downloadUrlTemplate = "https://github.com/flightstrips/FlightStrips/releases/download/plugin%2Fv{}/{}";
 constexpr static auto versionFileUrl = "https://raw.githubusercontent.com/flightstrips/FlightStrips/refs/heads/main/plugin-release-version.txt";
 
+namespace {
+    std::string Win32ErrorMessage(DWORD error) {
+        return std::system_category().message(static_cast<int>(error));
+    }
+
+    HINSTANCE LoadCoreDll(const std::filesystem::path& path, std::string_view stage) {
+        const auto instance = LoadLibraryW(path.c_str());
+        if (!instance) {
+            const auto error = GetLastError();
+            Logger::Error("Failed to load plugin dll {} during {} (Win32 error {}: {})",
+                          path.string(), stage, error, Win32ErrorMessage(error));
+        }
+        return instance;
+    }
+
+    FARPROC GetCoreEntryPoint(HINSTANCE instance, const char* name) {
+        const auto entryPoint = GetProcAddress(instance, name);
+        if (!entryPoint) {
+            const auto error = GetLastError();
+            Logger::Error("Failed to resolve plugin entry point {} (Win32 error {}: {})",
+                          name, error, Win32ErrorMessage(error));
+        }
+        return entryPoint;
+    }
+}
+
 bool FlightStrips::Loader::ShouldUpdate(const std::string &latestVersion) const {
     if (!fileSystem->DoesExist(pluginDLL)) return true;
 
-    const auto corePath = fileSystem->GetLocalFilePath(pluginDLL);
+    const auto pluginDllInstance = LoadCoreDll(fileSystem->GetLocalFilePath(pluginDLL), "version check");
+    if (!pluginDllInstance) return true;
 
-    auto pluginDllInstance = LoadLibrary(corePath.c_str());
-    if (!pluginDllInstance) {
-        Logger::Error("Failed to load plugin dll {}", corePath.string());
-        return true;
-    }
-
-    const auto getPluginVersion = reinterpret_cast<GETPLUGINVERSION>(GetProcAddress(pluginDllInstance, "GetPluginVersion"));
+    const auto getPluginVersion = reinterpret_cast<GETPLUGINVERSION>(GetCoreEntryPoint(pluginDllInstance, "GetPluginVersion"));
     if (!getPluginVersion) {
         FreeLibrary(pluginDllInstance);
-        Logger::Error("Failed to load plugin entry point");
         return true;
     }
 
@@ -103,7 +126,7 @@ FlightStrips::Loader::UpdateResult FlightStrips::Loader::Update(const std::strin
         return UpdateResult::Failed;
     }
 
-    Logger::Info("Successfully updated plugin to version {}", latestVersion);
+    Logger::Info("Downloaded plugin files for version {}", latestVersion);
     return UpdateResult::Success;
 }
 
@@ -113,26 +136,23 @@ HINSTANCE FlightStrips::Loader::LoadPluginDll() const {
         return nullptr;
     }
 
-    const auto corePath = fileSystem->GetLocalFilePath(pluginDLL);
-
-    return LoadLibrary(corePath.c_str());
+    return LoadCoreDll(fileSystem->GetLocalFilePath(pluginDLL), "startup");
 }
 
 EuroScopePlugIn::CPlugIn * FlightStrips::Loader::GetPluginInstance(HINSTANCE pluginInstance) {
-    const auto loadPlugin = reinterpret_cast<LOADPLUGINLIBRARY>(GetProcAddress(pluginInstance, "LoadPlugin"));
-    if (!loadPlugin) {
-        Logger::Error("Failed to load plugin entry point");
-        return nullptr;
+    const auto loadPlugin = reinterpret_cast<LOADPLUGINLIBRARY>(GetCoreEntryPoint(pluginInstance, "LoadPlugin"));
+    if (!loadPlugin) return nullptr;
+
+    const auto plugin = loadPlugin();
+    if (!plugin) {
+        Logger::Error("Plugin entry point LoadPlugin returned no plugin instance");
     }
-    return loadPlugin();
+    return plugin;
 }
 
 void FlightStrips::Loader::UnloadPluginDll(HINSTANCE pluginInstance) {
     if (!pluginInstance) return;
-    if (const auto unloadPlugin = reinterpret_cast<UNLOADPLUGINLIBRARY>(GetProcAddress(pluginInstance, "UnloadPlugin")); !unloadPlugin) {
-        Logger::Error("Failed to load plugin entry point");
-
-    } else {
+    if (const auto unloadPlugin = reinterpret_cast<UNLOADPLUGINLIBRARY>(GetCoreEntryPoint(pluginInstance, "UnloadPlugin"))) {
         unloadPlugin();
     }
     FreeLibrary(pluginInstance);

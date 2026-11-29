@@ -142,6 +142,11 @@ func handleStripUpdate(ctx context.Context, client *Client, message Message) err
 	if event.Revision != nil && client.selection.board != nil && event.Revision.Definition != client.selection.board.DefinitionRevision {
 		return shared.RejectAction("stale definition revision")
 	}
+	if event.Altitude != nil {
+		if err := validateClimbFlightLevel(int(*event.Altitude), airportTransitionAltitude(client.hub.airports, identity.airport)); err != nil {
+			return shared.RejectAction(err.Error())
+		}
+	}
 	service := client.hub.getStripUpdateService()
 	if service == nil {
 		return errors.New("strip update service not available")
@@ -294,13 +299,6 @@ func handleCoordinationAssumeRequest(ctx context.Context, client *Client, messag
 	var req frontend.CoordinationAssumeRequestEvent
 	if err := message.JsonUnmarshal(&req); err != nil {
 		return err
-	}
-	strip, err := client.hub.server.GetStripRepository().GetByCallsign(ctx, identity.session, req.Callsign)
-	if err != nil {
-		return err
-	}
-	if strip.IsValidationLocked() {
-		return errors.New("strip is locked by an active validation")
 	}
 	return client.hub.stripService.AssumeStripCoordination(ctx, identity.session, req.Callsign, identity.position)
 }

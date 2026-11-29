@@ -5,142 +5,175 @@ sidebar:
   order: 2
 ---
 
-import { Steps } from '@astrojs/starlight/components';
+import { Aside, Code, Steps } from '@astrojs/starlight/components';
+import snippet from '../../../snippets/gsx/flightstrips_handler.py?raw';
 
 If you publish GSX airport profiles, you can ship FlightStrips assignment with
 one: a handler script beside your `.ini`. Pilots copy both files into their GSX
 folder and fly. What they get is described in [GSX for pilots](/gsx/pilots/).
 
-The work is in three parts:
+<Aside title="What you need to do">
 
-1. **Map your scenery.** FlightStrips learns your stand names and pushback
-   route labels. This is a change to the FlightStrips repository.
-2. **Prepare the script.** Copy the shipped handler, rename it for your profile,
-   and set one value.
-3. **Test it, then publish it** alongside your profile.
+1. Add the [FlightStrips block](#the-ready-to-copy-block) to your handler
+   script, or use it as the whole script.
+2. Name the script after your profile: `<profile>_handler.py`.
+3. Ship it with your `.ini`.
+
+That's all. There's nothing to set in the block, nothing to register, and no
+change to FlightStrips for your profile. Checking and testing (sections 2 and
+3) are recommended, not required.
+
+</Aside>
+
+It works with any GSX profile, because the script never relies on your names
+matching FlightStrips':
+
+- **Pushback points are matched by position, not by name.** FlightStrips knows
+  where each release point is. The script picks your stand's route that ends
+  there, whatever you call it. `S1 Face N` and `Release Point S1 (NORTH)` both
+  work, and so does a name that's wrong.
+- **Stands** are sent as the controller names them (`D2`). GSX matches that to
+  your parking (`Gate D2`) by itself. Where your name differs (`Parking 91`
+  for F91), the script finds the parking by its number.
+
+The one thing FlightStrips has to provide is the airport: where its release
+points are. EKCH has that today. For another airport, see
+[A new airport](#a-new-airport).
 
 ## How it works
 
 The script polls FlightStrips every five seconds:
 
 ```
-GET https://api.flightstrips.dk/api/gsx/stand?callsign=XNO10&icao=EKCH&scenery=Simnord-Sonnich
+GET https://api.flightstrips.dk/api/gsx/stand?callsign=XNO10&icao=EKCH
 ```
 
 FlightStrips looks up the strip for that callsign in the live session at that
-airport. It translates what the controller assigned into your scenery's own
-names, and answers with at most one of:
+airport, and answers with an arrival stand or a departure target:
 
 ```json
-{ "stand": "Gate A31", "pushback": null, "revision": "stand:Gate A31" }
-{ "stand": null, "pushback": ["S1 Face N"], "revision": "push:S1 Face N" }
+{ "stand": "D2", "point": null, "target": null, ... }
+{ "stand": null, "point": "S1",
+  "target": { "lat": 55.626033, "lon": 12.653220, "heading": null, "radius_m": 40 }, ... }
 ```
 
-- **Arriving:** the script calls `selectGate()` with the stand.
+- **Arriving:** the script selects the stand: by name through GSX, else by
+  its number.
 - **Departing:** the script adds an **ATC Assigned** entry to the pushback menu,
-  a copy of the route that reaches the assigned point.
+  a copy of your route that ends nearest the target, within 40 m and closer
+  to the assigned point than to any neighboring release point.
+  - **Two facings:** where your stand has two routes ending at that point, the
+    airport's facing rule for the stand picks one. Without a rule, the nearest
+    route is taken.
+  - **Direction buttons:** a controller assigns a bare taxiway with one, and
+    the script takes your route facing that way.
 
 The endpoint is public: GSX scripts can only make a plain GET request, with no
 headers. It discloses nothing beyond what is already public on the VATSIM
 datafeed. The details are in the [GSX stand feed](/dev/gsx-stand-feed/)
 reference.
 
-## 1. Map your scenery
+## 1. Add the script
 
-Every add-on numbers stands and names routes its own way. What controllers call
-`F91` is `Parking 91` in one EKCH scenery, and a push onto S1 facing north is
-`S1 Face N` in exactly one profile. FlightStrips keeps that translation in
-`backend/config/<icao>/gsx_sceneries.json`:
+### The ready-to-copy block
 
-```json
-{
-  "icao": "EKCH",
-  "gates": {
-    "D2": {
-      "Simnord-Sonnich": {
-        "stand": "Gate D2",
-        "points": {
-          "S1": ["S1 Face N"],
-          "S2": ["S2 Face S"],
-          "S3": ["S3 Face N"],
-          "R1": ["R1 Face N"]
-        },
-        "available": ["S2 Face S", "S3 Face N", "R1 Face N", "S1 Face N"]
-      }
-    }
-  }
-}
-```
+Everything FlightStrips needs is one block of Python. The same block works
+either way:
 
-Read it as **gate → scenery → what your scenery calls it**:
+- **Your profile has no handler script:** the block is the whole script.
+- **It already ships one:** paste the block at the end of it.
 
-| Field | What goes in it |
-| --- | --- |
-| Gate key (`D2`) | The stand as FlightStrips controllers know it. |
-| Scenery key (`Simnord-Sonnich`) | A name for your scenery. Your script sends it as `SCENERY`. |
-| `stand` | The name GSX's `selectGate()` resolves in your scenery. Omit it if it matches the gate key. |
-| `points` | Each FlightStrips release point, mapped to every route label in your profile that reaches it. |
-| `available` | Every route your profile offers at the stand. Only there to help whoever edits the file. |
-| `review` | Optional free-text note about anything unresolved. Ignored by the server. |
+<a href="/gsx/flightstrips_handler.py" download>Download flightstrips_handler.py</a>,
+or copy it from here:
+
+<details>
+<summary>Show the block (about 1,800 lines)</summary>
+
+<Code code={snippet} lang="python" title="flightstrips_handler.py" />
+
+</details>
+
+It's generated from the latest handler in
+[`gsx-client/`](https://github.com/flightstrips/FlightStrips/tree/main/gsx-client),
+with the production server set. Nothing in it is specific to one airport or
+one profile; FlightStrips sends the airport's data with each answer.
+
+### Adapt it to your profile
 
 <Steps>
 
-1. **Find the stand in your `.ini`.** Each stand is a section such as
-   `[gate d 2]`.
-
-2. **Collect its route labels.** `pushbacklabels` holds the two default routes,
-   left then right. Each `pushbackaddpos` entry adds one more, with its own
-   `label`.
-
-3. **Map each label to a release point.** A label such as `S1 Face N` is
-   `<release point> Face <direction>`. The part before `Face` is the point a
-   controller assigns. Copy the labels exactly: the server compares them
-   ignoring case and extra spaces, nothing more.
-
-4. **List both facings when a stand has both.** If a stand offers `Z2 Face E`
-   and `Z2 Face W`, list both under `Z2`, preferred first. The script takes the
-   first one the stand has.
-
-5. **Open a pull request** against the FlightStrips repository with the new or
-   changed file.
-
-</Steps>
-
-Anything unmapped degrades quietly. With an unknown scenery or unmapped point,
-the stand is still published in the controller's own naming, and no pushback
-point is sent.
-
-## 2. Prepare the script
-
-<Steps>
-
-1. **Copy the shipped handler.** Start from the latest
-   `gsx-client/EKCH-Simnord-Sonnich_handler.py` in the FlightStrips repository.
-   It works for any airport and scenery: nothing in it is specific to EKCH
-   apart from the two settings below.
-
-2. **Name it after your profile.** GSX loads an airport script only when its
-   name is the profile's name plus `_handler`:
+1. **Name the file after your profile.** GSX loads an airport script only when
+   its name is the profile's name plus `_handler`:
 
    | Your profile | Your script |
    | --- | --- |
-   | `EKCH-Simnord-Sonnich.ini` | `EKCH-Simnord-Sonnich_handler.py` |
-   | `EGKK-MyScenery.ini` | `EGKK-MyScenery_handler.py` |
+   | `EKCH-MyScenery.ini` | `EKCH-MyScenery_handler.py` |
+   | `EGKK-OtherScenery.ini` | `EGKK-OtherScenery_handler.py` |
 
-   A wrong name means the script never loads, and GSX gives no warning.
+   A wrong name means the script never loads, and GSX gives no warning. If you
+   already ship a handler, it has this name already: paste into that file.
 
-3. **Set the scenery key.** Near the top of the file:
+2. **Paste it after your own code.** The block must come last, below every
+   callback your script defines. It saves the callbacks it finds above it,
+   then defines its own, which call yours first:
 
    ```python
-   API_BASE = "https://api.flightstrips.dk"
-   SCENERY = "Simnord-Sonnich"
+   # your script, unchanged
+   def onAirportBeforeVehicleSelect(self):
+       ...  # your operators and vehicles
+
+   # >>> FlightStrips - generated by gsx-client/tools/embed.js, do not edit by hand >>>
+   ...
+   # <<< FlightStrips <<<
    ```
 
-   `SCENERY` must match the scenery key you used in `gsx_sceneries.json`.
-   Leave `API_BASE` on the production server unless your vACC runs its own
-   FlightStrips instance.
+   This covers `onEnterAirport`, `onAirportBeforeVehicleSelect`,
+   `onAirportDepartureRequested`, `onAirportBypassPinConnected`,
+   `onAirportGateReset` and `onExitAirport`. A callback defined below the
+   block replaces FlightStrips' own, and assignment stops working without an
+   error.
+
+3. **Check your names.** Every name in the block starts with `FS_` or
+   `_stand`. Don't use either prefix in your own code: the block would replace
+   it, or yours would replace the block's.
+
+4. **Leave the server as it is.** Near the top of the block:
+
+   ```python
+   FS_API_BASE = "https://api.flightstrips.dk"
+   ```
+
+   Change it only if your vACC runs its own FlightStrips instance. There's no
+   setting for your profile or scenery; the script works out what it needs.
+
+5. **Change the other settings only for a reason.** They're just below.
+   See [Settings](#settings).
+
+6. **Leave the rest as it is.** Everything else between the two marker lines
+   is replaced when you update, so a change there is lost. If the block does
+   something wrong for your profile, open an issue or a pull request against
+   the FlightStrips repository instead.
 
 </Steps>
+
+Then [check your profile](#2-check-your-profile) and [test it](#3-test-it).
+
+### Update to a newer FlightStrips
+
+Replace everything from the `# >>> FlightStrips` line to the
+`# <<< FlightStrips <<<` line with the new block, then set any setting you
+changed again.
+
+Or let the embed tool do it, from the FlightStrips repository. It replaces the
+block and keeps the `FS_API_BASE` set in it:
+
+```bash
+node gsx-client/tools/embed.js path/to/EGKK-MyScenery_handler.py
+```
+
+The same command adds the block to a script that has none. `--api-base URL`
+sets the server, and it warns about names in your code that clash with the
+block's. An older block's `FS_SCENERY` is dropped: it's no longer used.
 
 ### Settings
 
@@ -148,12 +181,32 @@ The defaults are what pilots should get. Change them only for a reason.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `ATC_ENTRY_LABEL` | `ATC Assigned` | The menu entry's name before a point is assigned. |
-| `ATC_ENTRY_LABEL_POINT` | `ATC Assigned: %s` | Its name once a point is assigned before the menu is built. Must start with `ATC_ENTRY_LABEL`. |
-| `SHOW_ON_VDGS` | `True` | Also show `PUSH S1 FACE N` on the stand's docking display. |
-| `POLL_INTERVAL_MS` | `5000` | How often the script asks FlightStrips. |
-| `ANNOUNCE_WAITING` | `False` | Tell a pilot who calls the tug that no point is assigned yet. Off, because offline the pilot would wait for a point that never comes. |
-| `ATC_ENTRY` | `True` | Turn off only to fall back to the older marking modes. |
+| `FS_ATC_ENTRY_LABEL` | `ATC Assigned` | The menu entry's name before a point is assigned. |
+| `FS_ATC_ENTRY_LABEL_POINT` | `ATC Assigned: %s` | Its name once a point is assigned before the menu is built. Must start with `FS_ATC_ENTRY_LABEL`. |
+| `FS_SHOW_ON_VDGS` | `True` | Also show `PUSH S1 FACE N` on the stand's docking display. |
+| `FS_POLL_INTERVAL_MS` | `5000` | How often the script asks FlightStrips. |
+| `FS_ANNOUNCE_WAITING` | `False` | Tell a pilot who calls the tug that no point is assigned yet. Off, because offline the pilot would wait for a point that never comes. |
+| `FS_ATC_ENTRY` | `True` | Turn off only to fall back to the older marking modes. |
+
+## 2. Check your profile
+
+The audit tool reads your `.ini` and reports which release point each route
+actually ends at:
+
+```bash
+node gsx-client/tools/audit.js path/to/EKCH-MyScenery.ini
+```
+
+| Flag | Meaning | Effect for pilots |
+| --- | --- | --- |
+| `MISLABEL` | The name says one point, the route ends at another. | The script uses it for where it goes, and shows pilots the right point. Worth renaming. |
+| `NO POINT` | The name says a point, but the route ends more than 40 m from it. | The route is never offered for that point. Check its position. |
+| `NO POS` | The `.ini` gives the route no position; GSX computes it in the sim. | Matched normally in the sim. The audit can't check it. |
+
+`--all` also lists the routes that are fine.
+
+A route that ends at no release point, like `Face West`, is reachable with the
+controller's direction buttons, so it needs nothing.
 
 ## 3. Test it
 
@@ -169,19 +222,21 @@ controller.
    powershell -ExecutionPolicy Bypass -File gsx-client\mock\api-tui.ps1
    ```
 
-   Edit `$Points` at the top to list route labels from the stand you will test
-   at. The mock does not know which stand you are on.
+   It offers EKCH D2's four release points, with their real positions. To test
+   another airport, edit the top of the script: `$Points` for the points to
+   offer, and `$ConfigPath` for that airport's `gsx_sceneries.json`, where the
+   positions come from. Each point needs an entry under `release_points` in that
+   file. If it has none, add the point's latitude and longitude there first;
+   without a position the mock has no target to send.
 
 2. **Point your installed script at it.** This copies your script into your GSX
-   folder under its own filename, and sets `API_BASE`:
+   folder under its own filename, and sets `FS_API_BASE`:
 
    ```bash
    gsx-client/mock/deploy.sh http://localhost:8787 path/to/EGKK-MyScenery_handler.py
    ```
 
-   Leave out the second argument to deploy the EKCH script from the repository.
-
-   Never commit a local `API_BASE`. Set it back to the production URL before
+   Never commit a local `FS_API_BASE`. Set it back to the production URL before
    you publish.
 
 3. **Load the script.** Start the sim at your airport with the profile active.
@@ -194,25 +249,75 @@ controller.
 
    | Assign | When | Expect |
    | --- | --- | --- |
-   | A route | Before the tug is called | An announcement. The menu is untouched until pushback is requested. |
-   | A route | While the tug drives out | The entry is renamed `ATC Assigned: <route>`. Picking it pushes there. |
-   | A route | With the direction menu on screen | The entry is still called `ATC Assigned`. Picking it pushes to the route. |
-   | A route the stand lacks | Any time | `no route to it from this stand`. |
+   | A point | Before the tug is called | An announcement. The menu is untouched until pushback is requested. |
+   | A point | While the tug drives out | The entry is renamed `ATC Assigned: <route>`. Picking it pushes there. |
+   | A point | With the direction menu on screen | The entry is still called `ATC Assigned`. Picking it pushes to the point. |
+   | A point the stand lacks | Any time | `no route to it from this stand`. |
    | Reset | After assigning | The entry goes back to the scenery's first route. |
 
 5. **Watch the log.** Every line the script writes starts with `[stands]`, in
-   `%APPDATA%\Virtuali\Couatl.log`. A script with an error is skipped with a
-   single `WARNING: airport handler script` line and nothing in the sim.
+   `%APPDATA%\Virtuali\Couatl.log`. A route chosen by position under another
+   name is logged as `S2 is "S1 Face S" at this stand, by position`. A script
+   with an error is skipped with a single `WARNING: airport handler script`
+   line and nothing in the sim.
 
 </Steps>
 
 ## Publish
 
-- Ship the script next to the `.ini`, named for it, with `API_BASE` on the
+- Ship the script next to the `.ini`, named for it, with `FS_API_BASE` on the
   production URL.
 - Link pilots to [GSX for pilots](/gsx/pilots/).
-- Check that your scenery's mapping has been merged into FlightStrips. Until
-  it is, pilots get stands in the controller's naming and no pushback point.
+
+## A new airport
+
+Nothing in FlightStrips is set up per profile, but each airport needs one
+file: `backend/config/<icao>/gsx_sceneries.json`, holding where its release
+points are and its facing rules. EKCH has one. It serves every EKCH profile.
+
+At an airport without it, the script still selects stands, and finds pushback
+routes by name only: a route whose name contains the point as a word, such as
+`S1 Face N` for S1. If your vACC wants FlightStrips at a new airport, the
+FlightStrips team adds the file. The fields are described in the
+[GSX stand feed](/dev/gsx-stand-feed/#release-points) reference.
+
+## Stand names
+
+The script matches the controller's stand to your parking in three ways, in
+this order:
+
+- **By name, through GSX.** `D2` finds `Gate D2`.
+- **By number.** `F91` finds `Parking 91`, and `E110` finds `E Parking 110`.
+  The number must be the last word of the name, and other letters rule a
+  parking out: `E Parking 91` and `Gate C91` are never taken for F91.
+- **As a MARS position.** A stand with no parking of its own can be a MARS
+  sub-position of a parking next to it: G120 inside `gate g 121`. See below.
+
+Where several parkings still fit, the script selects none and logs
+`not guessing which is F91`. Rename the parkings in your profile so each
+stand is told apart.
+
+### MARS stands
+
+A MARS parking is one parking with several stop positions: G121 as one wide
+stand, or G120 and G122 side by side. For FlightStrips to find them:
+
+- **Name each sub-position after the stand it is.** In the `.ini` that is the
+  part after `_mars_`, as in `[gate g 121_mars_g120]`. Positions named `L` or
+  `R` aren't stands, so they're left as GSX chose.
+- **Keep the parking within two numbers of its sub-positions.** G121 can hold
+  G119 to G123.
+
+GSX doesn't tell a script which positions a parking has, only which one is
+active. So for G120 the script tries the parkings with the same letter, nearest
+first (G119 and G121, then G118 and G122), one per poll, and counts a try only once GSX reports
+G120 active. That takes 5 to 10 seconds. When the assigned stand is the parking
+itself (G121) and GSX has another of its positions active, the script moves it
+to G121.
+
+If no parking holds the position, the pilot is told
+`Stand G120 not found in this scenery - select it in the GSX menu`. The last
+parking tried stays selected; GSX has no way to undo a selection.
 
 ## If you change the script
 
@@ -236,10 +341,10 @@ already cost a test flight:
 - **Use `True`, not `TRUE`.** A typo like that is reported only as one warning
   line in the log.
 
-Run the test suite before flying. It needs Python 3.7, the version GSX ships.
-From `gsx-client/`:
+Run the test suite against your script before flying. It needs Python 3.7,
+the version GSX ships. Copy your script into `gsx-client/`, then from there:
 
 ```bash
 docker run --rm -v "$PWD:/w" -w /w python:3.7-alpine \
-  python mock/suite.py EKCH-Simnord-Sonnich_handler.py
+  python mock/suite.py EKCH-MyScenery_handler.py
 ```

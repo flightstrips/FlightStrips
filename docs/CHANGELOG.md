@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.11.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.10.1...docs/v1.11.0) (2026-11-26)
+
+
+### Features
+
+* **stand:** add a ready-to-copy GSX handler block for profile makers ([f30ea86](https://github.com/flightstrips/FlightStrips/commit/f30ea861935085bc452e838cc3ff48d317fc85c6))
+
+## [1.10.1](https://github.com/flightstrips/FlightStrips/compare/docs/v1.10.0...docs/v1.10.1) (2026-11-24)
+
+
+### Bug Fixes
+
+* **strip:** allow assumption of locked unowned strips ([#1224](https://github.com/flightstrips/FlightStrips/issues/1224)) ([14b95df](https://github.com/flightstrips/FlightStrips/commit/14b95dfd25a95cf3dc49a806ff4b10c3f7c9bdd6))
+
+## [1.10.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.9.1...docs/v1.10.0) (2026-11-24)
+
+
+### Features
+
+* **stand:** match pushback routes by position so any GSX profile works ([#1205](https://github.com/flightstrips/FlightStrips/issues/1205)) ([d759259](https://github.com/flightstrips/FlightStrips/commit/d759259efb47c08269ea255dda83d54117a10178))
+
 ## [1.9.1](https://github.com/flightstrips/FlightStrips/compare/docs/v1.9.0...docs/v1.9.1) (2026-11-19)
 
 

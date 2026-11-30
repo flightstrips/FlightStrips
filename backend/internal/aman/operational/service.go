@@ -1295,7 +1295,7 @@ func (s *Service) reconcileFlightPrimary(ctx context.Context, state aman.Airport
 		group, _ := s.selectedGroup(flight, state.RunwayGroups)
 		previous := s.resolveFlightSTAR(flight, *previousObservation, group)
 		current := s.resolveFlightSTAR(flight, observation, group)
-		if previous.feeder != current.feeder || previous.reason != current.reason {
+		if previous.feeder != current.feeder || previous.atFeederEntry != current.atFeederEntry || previous.reason != current.reason {
 			flight.ArrivalPathChanged = true
 		}
 	}
@@ -1435,7 +1435,7 @@ func (s *Service) reconcileFlightPrimary(ctx context.Context, state aman.Airport
 	applyResolvedTerminalIdentity(&flight, terminalPath)
 	query := navdata.RouteQuery{Version: version, Origin: navdata.AirportID(observation.Origin), Destination: navdata.AirportID(observation.Destination), FiledRoute: *observation.FiledRoute, RunwayGroup: &group}
 	query.Callsign = observation.Callsign
-	query.TerminalEntry = filedTerminalEntry(*observation.FiledRoute, terminalPath)
+	query.TerminalEntry = resolved.filedTerminalEntry(*observation.FiledRoute, terminalPath)
 	var sourceRefresh time.Duration
 	if source, ok := s.deps.Materializer.(interface{ RouteRefreshInterval() time.Duration }); ok && flight.FreezeReason != aman.FreezeTMA {
 		sourceRefresh = source.RouteRefreshInterval()

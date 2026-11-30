@@ -104,6 +104,11 @@ export function AMANSettingsHeader({accViewOptions = [], connectionState, comman
     (!header.authoritative || header.effective_mode !== "authoritative") && "▣ READ ONLY",
   ].filter(Boolean) as string[];
   const releaseBuffer = header.release_buffer;
+  const releasePaused = releaseBuffer?.status === "degraded";
+  const missingReleaseEstimates = releaseBuffer?.status === "ready" && releaseBuffer.unknown > 0;
+  const releaseTimingDetail = releaseBuffer?.unknown_callsigns?.length
+    ? `waiting for current approach estimates for ${releaseBuffer.unknown_callsigns.join(", ")}`
+    : "waiting for complete approach workload data";
   const releaseBlockers: string[] = releaseBuffer?.blocked_reasons?.map((reason) => {
     switch (reason) {
       case "approach_absorption_budget_exceeded": return "an accepted release exceeds the approach delay allowance";
@@ -112,9 +117,7 @@ export function AMANSettingsHeader({accViewOptions = [], connectionState, comman
     }
   }) ?? [];
   if (releaseBuffer && releaseBuffer.unknown > 0) {
-    releaseBlockers.push(releaseBuffer.unknown_callsigns?.length
-      ? `waiting for current approach estimates for ${releaseBuffer.unknown_callsigns.join(", ")}`
-      : "waiting for complete approach workload data");
+    releaseBlockers.push(releaseTimingDetail);
   }
   const desequenced = state.flights.filter((flight) => flight.sequence_disposition === "desequenced").length;
   const desequencedFlights = state.flights.filter((flight) => flight.sequence_disposition === "desequenced");
@@ -246,8 +249,8 @@ export function AMANSettingsHeader({accViewOptions = [], connectionState, comman
         </>}
         {secondaryAccessory}
         <div aria-live="polite" aria-atomic="true" className="ml-auto flex items-center">
-          {releaseBuffer?.status === "degraded"
-            ? <button aria-haspopup="dialog" className="flex items-center border border-amber-200 bg-[#3f3f3f] px-2 font-mono text-[0.68rem] font-bold text-amber-100" onClick={() => setReleaseOpen(true)} title={releaseBlockers.join("; ")} type="button">{[...stateCues, "△ TMA PAUSED"].join(" · ")}</button>
+          {releasePaused || missingReleaseEstimates
+            ? <button aria-haspopup="dialog" className="flex items-center border border-amber-200 bg-[#3f3f3f] px-2 font-mono text-[0.68rem] font-bold text-amber-100" onClick={() => setReleaseOpen(true)} title={releaseBlockers.join("; ")} type="button">{[...stateCues, releasePaused ? "△ TMA PAUSED" : "△ TMA ESTIMATES MISSING"].join(" · ")}</button>
             : <span className={cn("flex items-center px-2 font-mono text-[0.68rem] font-bold", stateCues.length > 0 ? "border border-amber-200 bg-[#3f3f3f] text-amber-100" : "text-white")}>{stateCues.join(" · ") || "✓ READY"}</span>}
         </div>
       </div>
@@ -271,7 +274,8 @@ export function AMANSettingsHeader({accViewOptions = [], connectionState, comman
       <Dialog onOpenChange={setReleaseOpen} open={releaseOpen}>
         <DialogContent>
           <DialogTitle>TMA promotion {releaseBuffer?.status === "degraded" ? "paused" : "status"}</DialogTitle>
-          <p>{releaseBuffer?.status === "degraded" ? `${releaseBlockers.join("; ") || "approach release data needs review"}.`
+          <p>{releasePaused ? `${releaseBlockers.join("; ") || "approach release data needs review"}.`
+            : missingReleaseEstimates ? `TMA promotion remains active. AMAN is ${releaseTimingDetail}.`
             : releaseBuffer?.status === "ready" ? "TMA promotion is no longer paused."
             : releaseBuffer?.status === "disabled" ? "Automatic TMA promotion is disabled."
             : "TMA promotion status is unavailable."}</p>

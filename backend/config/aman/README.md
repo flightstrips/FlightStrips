@@ -8,6 +8,8 @@ AIRAC 2612 applies from 26 November 2026 until 24 December 2026 (exclusive). Nav
 
 Update the terminal configuration and the deployed sector file together at each AIRAC rollover. Use the [sector-file acceptance checks](sector.md#validation-and-deployment) with the current file before deploying.
 
+EuroScope's `TESPT4A`, `TESPT3B`, and `TESPT4C` designators join the TESPI family at TNO. The configuration lists each designator on the runways where the sector file defines it.
+
 The nominal holding-to-feeder duration is deliberately absent for these paths because no approved value is available:
 
 - `MONAK/ARRIVAL-30`: `OLPIB` to `KUBIS`
@@ -20,6 +22,8 @@ TODO(#553): add `holdingToFeederSeconds` only after an operator supplies the mis
 ## Approach admission policy
 
 `approachRelease` configures #887 independently from landing throughput. EKCH uses `targetBuffer: 10`, `taperStart: 6`, `maxAdvanceSeconds: 600`, and `lookaheadSeconds: 120`. These counts are desired buffer settings, not airspace hard limits. Unreleased holds are excluded; outstanding imminent/overdue releases consume the buffer before their aircraft enter the TMA. Disabling the policy stops new advances and retains existing release commitments.
+
+An arrival without a current estimate consumes one place in the planning buffer. AMAN keeps planning releases for eligible traffic and preserves the order of known leaders in the same stream. The header lists arrivals with missing estimates. Airport-wide workload loss or a conflict in existing commitments still pauses automatic promotion.
 
 Deploy reservation-aware AMAN servers before enabling the policy on every server. Older V1 clients can ignore the optional buffer and additional-approach fields. No migration is required: reservations and the session buffer use the existing persisted JSON state.
 

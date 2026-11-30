@@ -10,16 +10,18 @@ import (
 )
 
 type starResolution struct {
-	feeder   navdata.FeederID
-	inferred bool
-	reason   string
+	feeder        navdata.FeederID
+	atFeederEntry bool
+	inferred      bool
+	reason        string
 }
 
 // filedTerminalEntry lets a filed route join the selected arrival downstream
-// of its named STAR entry. The trajectory composer continues from that fix.
-func filedTerminalEntry(route string, path navdata.TerminalPath) *navdata.FixID {
+// of its assigned STAR entry. The trajectory composer continues from that fix.
+func (r starResolution) filedTerminalEntry(route string, path navdata.TerminalPath) *navdata.FixID {
+	legs := r.terminalLegs(path)
 	fixes := make(map[navdata.FixID]struct{})
-	for _, leg := range path.Legs {
+	for _, leg := range legs {
 		if leg.FromFix != nil {
 			fixes[*leg.FromFix] = struct{}{}
 		}
@@ -36,10 +38,21 @@ func filedTerminalEntry(route string, path navdata.TerminalPath) *navdata.FixID 
 			return &fix
 		}
 	}
-	if len(path.Legs) > 0 {
-		return path.Legs[0].FromFix
+	if len(legs) > 0 {
+		return legs[0].FromFix
 	}
 	return nil
+}
+
+func (r starResolution) terminalLegs(path navdata.TerminalPath) []navdata.ProcedureLeg {
+	if r.atFeederEntry {
+		for i, leg := range path.Legs {
+			if leg.FromFix != nil && *leg.FromFix == path.FeederFix {
+				return path.Legs[i:]
+			}
+		}
+	}
+	return path.Legs
 }
 
 // resolveObservationSTAR identifies only published, configured procedures.
@@ -64,11 +77,13 @@ func (s *Service) resolveObservationSTAR(observation aman.FlightObservation, gro
 
 	families := make(map[navdata.FeederID]struct{})
 	matchedGroup := false
+	atFeederEntry := false
 	for _, configured := range s.deps.Terminal.Feeders {
 		for _, path := range s.deps.Terminal.Paths {
 			if path.Feeder == configured.ID && terminal.MatchesSTAR(configured, path, assigned) {
 				families[configured.ID] = struct{}{}
 				matchedGroup = matchedGroup || path.RunwayGroup == group
+				atFeederEntry = atFeederEntry || path.FeederEntrySTAR == assigned
 			}
 		}
 	}
@@ -81,7 +96,7 @@ func (s *Service) resolveObservationSTAR(observation aman.FlightObservation, gro
 	for family := range families {
 		for _, path := range s.deps.Terminal.Paths {
 			if path.Feeder == family && path.RunwayGroup == group {
-				return starResolution{feeder: family, inferred: !matchedGroup}
+				return starResolution{feeder: family, atFeederEntry: atFeederEntry, inferred: !matchedGroup}
 			}
 		}
 		return starResolution{feeder: family, reason: aman.STARRunwayUnavailable}

@@ -116,7 +116,7 @@ func (s *Service) fallbackPredictionForRunway(ctx context.Context, state aman.Ai
 	var projection trajectory.Result
 	// Prefer the cached filed route: it can honor an enroute direct that the
 	// terminal-only path cannot resolve. Surveillance rejections remain binding.
-	if flight.ActiveRouteKey != nil && fallbackRouteMatchesObservation(flight, observation, previous, path, snapshot.Manifest.Version, group) {
+	if flight.ActiveRouteKey != nil && fallbackRouteMatchesObservation(flight, observation, previous, path, resolved, snapshot.Manifest.Version, group) {
 		cachedInput := input
 		cachedInput.RouteKey = navdata.RouteKey(*flight.ActiveRouteKey)
 		cachedInput.Prior, cachedInput.Recovery = flight.RouteProgress, flight.RouteRecovery
@@ -136,6 +136,11 @@ func (s *Service) fallbackPredictionForRunway(ctx context.Context, state aman.Ai
 		}
 	}
 	if projection.DistanceToGoNM == nil {
+		if resolved.atFeederEntry {
+			path.Legs = resolved.terminalLegs(path)
+			path.Digest += ":entry:" + string(path.FeederFix)
+			snapshot.TerminalPaths = []navdata.TerminalPath{path}
+		}
 		projection, err = trajectory.ProjectTerminalFallback(snapshot, path, input, config)
 		if err != nil {
 			return flight, err
@@ -162,7 +167,7 @@ func (s *Service) fallbackPredictionForRunway(ctx context.Context, state aman.Ai
 
 // A cached filed route must describe the current request, except for the
 // established TMA assignment that normal prediction deliberately preserves.
-func fallbackRouteMatchesObservation(flight aman.AMANFlight, observation aman.FlightObservation, previous *aman.FlightObservation, path navdata.TerminalPath, version navdata.DatasetVersion, group aman.RunwayGroupID) bool {
+func fallbackRouteMatchesObservation(flight aman.AMANFlight, observation aman.FlightObservation, previous *aman.FlightObservation, path navdata.TerminalPath, resolved starResolution, version navdata.DatasetVersion, group aman.RunwayGroupID) bool {
 	reusable := canReuseActiveRoute(flight, routeProjectionRevision(flight, revisionValue(observation.FlightPlan.Revision)), group, navigationDatasetID(version))
 	if flight.FreezeReason == aman.FreezeTMA && reusable {
 		return true
@@ -175,7 +180,7 @@ func fallbackRouteMatchesObservation(flight aman.AMANFlight, observation aman.Fl
 		// identity and unchanged flight-plan inputs before reusing the cache.
 		return reusable && previous != nil && previous.Origin == observation.Origin && previous.Destination == observation.Destination && stringValue(previous.FiledRoute) == *observation.FiledRoute
 	}
-	query := navdata.RouteQuery{Version: version, Origin: navdata.AirportID(observation.Origin), Destination: navdata.AirportID(observation.Destination), FiledRoute: *observation.FiledRoute, RunwayGroup: &group, Callsign: observation.Callsign, TerminalEntry: filedTerminalEntry(*observation.FiledRoute, path)}
+	query := navdata.RouteQuery{Version: version, Origin: navdata.AirportID(observation.Origin), Destination: navdata.AirportID(observation.Destination), FiledRoute: *observation.FiledRoute, RunwayGroup: &group, Callsign: observation.Callsign, TerminalEntry: resolved.filedTerminalEntry(*observation.FiledRoute, path)}
 	key, err := query.Key()
 	return err == nil && flight.ActiveRouteQueryKey == string(key)
 }

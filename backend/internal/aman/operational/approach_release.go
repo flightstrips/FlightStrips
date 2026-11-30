@@ -59,6 +59,9 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		} else if f.ApproachRelease != nil {
 			traffic.RunwayGroupID = f.ApproachRelease.RunwayGroupID
 		}
+		if f.Slot != nil {
+			traffic.SlotAt = f.Slot.Time
+		}
 		// Rate policy survives loss of holding timing, prediction or assignment.
 		// Due/observed admissions still require the schedule at their entry time.
 		traffic.Spacing = s.releaseStreamSpacings(*state, traffic.RunwayGroupID, traffic.STARFamily)
@@ -126,7 +129,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 						input.BlockedReason = reason
 					}
 				}
-				if p := f.Prediction.HoldingPlan; f.ApproachRelease == nil && p != nil && held && !p.ApproachReleaseTime.After(horizon) && traffic.Eligible {
+				if p := f.Prediction.HoldingPlan; f.ApproachRelease == nil && p != nil && held && !p.ApproachReleaseTime.After(horizon) && traffic.Eligible && !traffic.Unknown {
 					traffic.Reservation = &aman.ApproachReleaseReservation{Episode: traffic.Episode, HoldingID: traffic.HoldingID,
 						STARFamily: traffic.STARFamily, FeederFix: traffic.FeederFix, RunwayGroupID: traffic.RunwayGroupID,
 						HoldingEntryAt: traffic.EntryAt, ReleaseAt: p.ApproachReleaseTime, Transit: traffic.Transit, RouteDigest: traffic.RouteDigest, PolicyVersion: release.PolicyVersion}

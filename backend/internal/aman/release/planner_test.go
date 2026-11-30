@@ -377,13 +377,37 @@ func TestMissingFactsDisabledPolicyAndIncomingDeduplication(t *testing.T) {
 	require.Zero(t, out.Buffer.Incoming)
 	in.Traffic[0].Unknown = true
 	out = Plan(in)
-	require.Equal(t, "degraded", out.Buffer.Status)
-	require.Nil(t, out.Decisions[1].Reservation)
+	require.Equal(t, "ready", out.Buffer.Status)
+	require.Equal(t, []aman.Callsign{"F0"}, out.Buffer.UnknownCallsigns)
+	require.Nil(t, out.Decisions[0].Reservation)
+	require.NotNil(t, out.Decisions[1].Reservation)
+	require.Equal(t, 2, out.Buffer.Projected())
 	in = fixture(1)
 	in.Policy.Enabled = false
 	require.Nil(t, Plan(in).Decisions[0].Reservation)
 	in.Traffic[0].Reservation = Plan(fixture(1)).Decisions[0].Reservation
 	require.Equal(t, 1, Plan(in).Buffer.Reserved, "disabling preserves outstanding commitments")
+}
+
+func TestMissingTimingConsumesOnePlaceAndPreservesIndependentIntake(t *testing.T) {
+	in := fixture(1)
+	f := &in.Traffic[0]
+	f.BaselineReleaseAt = in.At.Add(8 * time.Minute)
+	f.SlotAt = f.BaselineReleaseAt.Add(f.Transit)
+	for i := 0; i < 5; i++ {
+		in.Traffic = append(in.Traffic, Traffic{Callsign: fmt.Sprintf("IN%d", i), Active: true, InApproach: true})
+	}
+	in.Traffic = append(in.Traffic, Traffic{Callsign: "MISSING", Active: true, Unknown: true, STARFamily: "OTHER"})
+	out := Plan(in)
+	require.Equal(t, "ready", out.Buffer.Status)
+	require.Equal(t, in.At.Add(30*time.Second), out.Decisions[0].Reservation.ReleaseAt)
+	require.Equal(t, in.At.Add(30*time.Second), GuidancePlans(in)["F0"].ApproachReleaseTime)
+	in.Traffic[len(in.Traffic)-1].Incoming = true
+	require.Equal(t, out.Decisions, Plan(in).Decisions, "known incoming with missing timing consumes only one place")
+	missing := &in.Traffic[len(in.Traffic)-1]
+	missing.STARFamily, missing.EntryAt = "F0", in.At.Add(-2*time.Minute)
+	require.Nil(t, Plan(in).Decisions[0].Reservation, "an older aircraft in the same hold or stream still takes priority")
+	require.Empty(t, GuidancePlans(in))
 }
 
 func TestFutureReservationCanAdvanceButDueReservationCannotBePostponed(t *testing.T) {

@@ -239,6 +239,7 @@ func plan(input Input, previewHorizon time.Duration) Result {
 		input.BlockedReason = reason
 		result.Buffer.BlockedReasons = []string{reason}
 	}
+	unaccounted := 0
 	for _, flight := range traffic {
 		if !flight.Active {
 			continue
@@ -255,31 +256,36 @@ func plan(input Input, previewHorizon time.Duration) Result {
 			result.Buffer.Reserved++
 		case flight.Incoming:
 			result.Buffer.Incoming++
+		case flight.Unknown:
+			// Budget one place for each uncertain arrival not already counted.
+			unaccounted++
 		}
 	}
 	sort.Strings(result.Buffer.UnknownCallsigns)
-	if enabled && (result.Buffer.Unknown > 0 || input.BlockedReason != "") {
+	if enabled && (input.WorkloadUnknown || input.BlockedReason != "") {
 		result.Buffer.Status = "degraded"
 	}
 
 	// Select one oldest eligible head from each stream per sweep. A blocked
 	// head does not prevent independent heads from being considered.
 	considered := make(map[aman.Callsign]bool)
-	for enabled && result.Buffer.Unknown == 0 && input.BlockedReason == "" {
+	for result.Buffer.Status == "ready" {
 		progressed := false
 		var sweep []Traffic
 		for _, flight := range traffic {
-			if !flight.Active || !flight.Eligible || flight.InApproach || considered[flight.Callsign] || reservations[flight.Callsign] != nil && !reservations[flight.Callsign].ReleaseAt.After(input.At) {
+			if !flight.Active || !flight.Eligible || flight.Unknown || flight.InApproach || considered[flight.Callsign] || reservations[flight.Callsign] != nil && !reservations[flight.Callsign].ReleaseAt.After(input.At) {
 				continue
 			}
 			olderPending := false
 			for _, older := range traffic {
 				if older.Callsign == flight.Callsign || !older.Active || !sharedStream(older, flight) ||
-					!older.EntryAt.Before(flight.EntryAt) || reservations[older.Callsign] != nil || older.PredictedStreamPassage != nil {
+					reservations[older.Callsign] != nil || older.PredictedStreamPassage != nil {
 					continue
 				}
-				// An older unready aircraft still owns its physical stream.
-				if older.Eligible || !older.EntryAt.IsZero() {
+				// Preserve known queue order. If an unheld leader lost its timing,
+				// its earlier runway slot still protects it in this stream.
+				if older.EntryAt.Before(flight.EntryAt) && (older.Eligible || !older.EntryAt.IsZero()) ||
+					older.Unknown && !older.InApproach && !older.SlotAt.IsZero() && older.SlotAt.Before(flight.SlotAt) {
 					olderPending = true
 					break
 				}
@@ -307,7 +313,7 @@ func plan(input Input, previewHorizon time.Duration) Result {
 				continue
 			}
 			existing := reservations[flight.Callsign]
-			count := result.Buffer.Projected() + 1
+			count := result.Buffer.Projected() + unaccounted + 1
 			if countedReservation(existing) {
 				count--
 			}
@@ -389,7 +395,7 @@ func previewOccupancy(at time.Time, self aman.Callsign, traffic []Traffic, reser
 			continue
 		}
 		r := reservations[f.Callsign]
-		if f.InApproach || r != nil && (r.ReleasedAt != nil || !r.ReleaseAt.After(at)) ||
+		if f.Unknown || f.InApproach || r != nil && (r.ReleasedAt != nil || !r.ReleaseAt.After(at)) ||
 			f.Incoming ||
 			f.PredictedApproachEntry != nil && !f.PredictedApproachEntry.After(at) ||
 			f.PredictedStreamPassage != nil && !f.PredictedStreamPassage.After(at) {

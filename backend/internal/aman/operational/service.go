@@ -1296,15 +1296,16 @@ func (s *Service) reconcileFlightPrimary(ctx context.Context, state aman.Airport
 		group, _ := s.selectedGroup(flight, state.RunwayGroups)
 		previous := s.resolveFlightSTAR(flight, *previousObservation, group)
 		current := s.resolveFlightSTAR(flight, observation, group)
+		entryVariantChanged := previous.atFeederEntry != current.atFeederEntry
 		if previous.feeder != current.feeder || previous.reason != current.reason {
 			flight.ArrivalPathChanged = true
-		} else if previous.atFeederEntry != current.atFeederEntry {
-			starChanged = starChanged || observedSTARChanged
+		} else if current.reason == "" && (routeChanged || entryVariantChanged) {
+			starChanged = starChanged || observedSTARChanged && entryVariantChanged
 			path, err := s.deps.Geometry.TerminalPath(ctx, navdata.AirportID(observation.Destination), current.feeder, group)
 			if err != nil {
-				// Retry geometry on the next usable observation so a route fact
-				// can be revalidated against the resolved path.
-				invalidateRunwayPath(&flight)
+				// The join cannot be verified. Expire the direct and keep the
+				// path invalidated until a projection accepts the amended route.
+				flight.ArrivalPathChanged = true
 			} else {
 				previousEntry := previous.filedTerminalEntry(stringValue(previousObservation.FiledRoute), path)
 				currentEntry := current.filedTerminalEntry(stringValue(observation.FiledRoute), path)

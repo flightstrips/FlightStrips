@@ -64,17 +64,20 @@ func TestAssignedSTARResolvesPublishedFamilyAcrossRunways(t *testing.T) {
 	}
 }
 
-func TestTESPTReassignmentKeepsDirectWhenEffectiveJoinMatches(t *testing.T) {
+func TestTESPTArrivalChangesKeepDirectWhenEffectiveJoinMatches(t *testing.T) {
 	for _, scenario := range []struct {
-		name, filedRoute string
-		outage, override bool
-		wantFactState    aman.RouteFactState
+		name, filedRoute, amendedRoute string
+		outage, override               bool
+		wantFactState                  aman.RouteFactState
 	}{
-		{"same join", "DCT HOLD", false, false, aman.RouteFactActive},
-		{"same join after navigation outage", "DCT HOLD", true, false, aman.RouteFactActive},
-		{"changed join", "DCT ENTRY", false, false, aman.RouteFactExpired},
-		{"same join with controller selection", "DCT HOLD", false, true, aman.RouteFactActive},
-		{"changed join with controller selection", "DCT ENTRY", false, true, aman.RouteFactExpired},
+		{name: "same join", filedRoute: "DCT HOLD", wantFactState: aman.RouteFactActive},
+		{name: "changed join", filedRoute: "DCT ENTRY", wantFactState: aman.RouteFactExpired},
+		{name: "same join with controller selection", filedRoute: "DCT HOLD", override: true, wantFactState: aman.RouteFactActive},
+		{name: "changed join with controller selection", filedRoute: "DCT ENTRY", override: true, wantFactState: aman.RouteFactExpired},
+		{name: "changed filed join with unchanged TESPT4C", filedRoute: "DCT HOLD", amendedRoute: "DCT CH653", wantFactState: aman.RouteFactExpired},
+		{name: "changed enroute segment with unchanged join", filedRoute: "DCT HOLD", amendedRoute: "DCT ENROUTE DCT HOLD", wantFactState: aman.RouteFactActive},
+		{name: "changed filed join during navigation outage", filedRoute: "DCT HOLD", amendedRoute: "DCT CH653", outage: true, wantFactState: aman.RouteFactExpired},
+		{name: "unverified same join during navigation outage", filedRoute: "DCT HOLD", outage: true, wantFactState: aman.RouteFactExpired},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			now := time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC)
@@ -86,8 +89,16 @@ func TestTESPTReassignmentKeepsDirectWhenEffectiveJoinMatches(t *testing.T) {
 				hold := navdata.FixID("HOLD")
 				geometry.route.Legs[0].ToFix = &hold
 			}
+			downstream := navdata.FixID("CH653")
+			end := geometry.path.Legs[1].ToFix
+			geometry.path.Legs[1].ToFix = &downstream
+			geometry.path.Legs = append(geometry.path.Legs, navdata.ProcedureLeg{ID: "CH653-END", PathTerminator: navdata.PathTF, FromFix: &downstream, ToFix: end})
+			geometry.fixes = append(geometry.fixes, navdata.Fix{ID: downstream, Position: navdata.Coordinate{LatitudeDeg: 55.25, LongitudeDeg: 12.25}})
 			svc.deps.Geometry = geometry
 			observation.AssignedSTAR = stringPointer("TESPI4C")
+			if scenario.amendedRoute != "" {
+				observation.AssignedSTAR = stringPointer("TESPT4C")
+			}
 			observation.FiledRoute = &scenario.filedRoute
 			flight := newFlight(observation, now)
 			if scenario.override {
@@ -103,17 +114,26 @@ func TestTESPTReassignmentKeepsDirectWhenEffectiveJoinMatches(t *testing.T) {
 			require.Equal(t, direct.ID, flight.RouteProgress.RouteFactID)
 			initialCalls := materializer.calls
 			observation.AssignedSTAR = stringPointer("TESPT4C")
+			if scenario.amendedRoute != "" {
+				observation.FiledRoute = &scenario.amendedRoute
+				if scenario.amendedRoute == "DCT CH653" {
+					geometry.route.Legs[0].ToFix = &downstream
+				}
+			}
 			if scenario.outage {
 				svc.deps.Geometry = unavailableGeometry{}
 				flight, err = svc.reconcileFlight(t.Context(), state, flight, observation, now)
 				require.Error(t, err)
 				require.Nil(t, flight.ActiveRouteKey)
-				require.Equal(t, direct, *flight.ActiveRouteFact)
+				require.Equal(t, aman.RouteFactExpired, flight.ActiveRouteFact.State)
+				require.True(t, flight.ArrivalPathChanged)
+				flight = cloneGapState(t, aman.AirportState{Flights: []aman.AMANFlight{flight}}).Flights[0]
 				svc.deps.Geometry = geometry
 			}
 			updated, err := svc.reconcileFlight(t.Context(), state, flight, observation, now)
 			require.NoError(t, err)
 			require.Equal(t, scenario.wantFactState, updated.ActiveRouteFact.State)
+			require.False(t, updated.ArrivalPathChanged)
 			if scenario.wantFactState == aman.RouteFactActive {
 				require.Equal(t, direct.ID, updated.RouteProgress.RouteFactID)
 			}

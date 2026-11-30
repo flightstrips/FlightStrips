@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.12.3](https://github.com/flightstrips/FlightStrips/compare/backend/v3.12.2...backend/v3.12.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **aman:** resolve TESPT arrivals and keep TMA promotion active ([#1244](https://github.com/flightstrips/FlightStrips/issues/1244)) ([5f62703](https://github.com/flightstrips/FlightStrips/commit/5f62703ee36439a9fa0e6d1202fc77b2aa85ee79))
+
 ## [3.12.2](https://github.com/flightstrips/FlightStrips/compare/backend/v3.12.1...backend/v3.12.2) (2026-11-30)
 
 

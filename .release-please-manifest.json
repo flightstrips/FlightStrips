@@ -1,6 +1,6 @@
 {
   "euroscope-plugin": "2.7.3",
-  "backend": "3.12.0",
+  "backend": "3.12.1",
   "frontend": "2.12.0",
   "docs": "1.12.0"
 }

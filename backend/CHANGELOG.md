@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.12.1](https://github.com/flightstrips/FlightStrips/compare/backend/v3.12.0...backend/v3.12.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **aman:** correct stable arrival order across intervening traffic ([#1237](https://github.com/flightstrips/FlightStrips/issues/1237)) ([032d0d0](https://github.com/flightstrips/FlightStrips/commit/032d0d0cc2ae229df96ae805bd8fd92def128f7d))
+* **stand:** prefer stands A30–A34 for VIP flights ([#1238](https://github.com/flightstrips/FlightStrips/issues/1238)) ([c2ccd09](https://github.com/flightstrips/FlightStrips/commit/c2ccd094a281b045b3900d9978540f4931a9baeb))
+
 ## [3.12.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.11.1...backend/v3.12.0) (2026-11-29)
 
 

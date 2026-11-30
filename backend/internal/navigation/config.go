@@ -13,7 +13,7 @@ const (
 	SourceAIRACNet              = "airacnet"
 	SourceVIFF                  = "viff"
 	SourceSector                = "sector"
-	DefaultTerminalGeometryPath = "config/aman/ekch-terminal-2611.json"
+	DefaultTerminalGeometryPath = "config/aman/ekch-terminal-2612.json"
 )
 
 // Config identifies the navigation provider and the airport terminal

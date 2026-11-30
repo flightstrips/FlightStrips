@@ -28,8 +28,24 @@ func TestVIFFPrimaryFallsBackForControllerAmendmentsUntilFeedCatchesUp(t *testin
 	cache := postgres.NewNavigationCache(pool)
 	terminal := sectorTestConfig()
 	now := fixture.EKCH().Provenance.ImportedAt.Add(time.Hour)
-	path := filepath.Join(t.TempDir(), "synthetic.sct")
-	require.NoError(t, os.WriteFile(path, []byte(localTestSector+"[FIXES]\nEDIT N055.54.00.000 E012.30.00.000\n"), 0600))
+	clock := func() time.Time { return now }
+	directory := t.TempDir()
+	previousPath := filepath.Join(directory, "2608.sct")
+	require.NoError(t, os.WriteFile(previousPath, []byte(localTestSector), 0600))
+	previous, _, err := assembleMaterializer(Config{Source: SourceSector, SectorFilePath: previousPath, Now: clock}, terminal, cache, nil)
+	require.NoError(t, err)
+	require.NoError(t, previous.Refresh(t.Context(), materializer.Request{Airport: "EKCH"}))
+
+	// vIFF restarts after rollover with an expired manifest and the current sector file.
+	terminal.ApplicabilityFrom = terminal.ApplicabilityUntil
+	terminal.ApplicabilityUntil = terminal.ApplicabilityFrom.AddDate(0, 0, 28)
+	terminal.Dataset.Cycle = "2609"
+	terminal.Dataset.EffectiveFrom = terminal.ApplicabilityFrom
+	terminal.Dataset.EffectiveUntil = terminal.ApplicabilityUntil
+	now = terminal.ApplicabilityFrom.Add(time.Hour)
+	path := filepath.Join(directory, "2609.sct")
+	currentSector := strings.Replace(localTestSector, "AIRAC 2608", "AIRAC 2609", 1)
+	require.NoError(t, os.WriteFile(path, []byte(currentSector+"[FIXES]\nEDIT N055.54.00.000 E012.30.00.000\n"), 0600))
 	var caughtUp atomic.Bool
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -54,12 +70,15 @@ func TestVIFFPrimaryFallsBackForControllerAmendmentsUntilFeedCatchesUp(t *testin
 		require.NoError(t, json.NewEncoder(w).Encode([]flight{{"EDIT123", "ENGM", "EKCH", edited}, {"OTHER456", "ENGM", "EKCH", old}}))
 	}))
 	defer server.Close()
-	cfg := Config{Source: SourceVIFF, SectorFilePath: path, VIFFBaseURL: server.URL, HTTPClient: server.Client(), Now: func() time.Time { return now }}
+	cfg := Config{Source: SourceVIFF, SectorFilePath: path, VIFFBaseURL: server.URL, HTTPClient: server.Client(), Now: clock}
 	importer, arrivals, err := assembleMaterializer(cfg, terminal, cache, nil)
 	require.NoError(t, err)
 	require.NoError(t, importer.Refresh(t.Context(), materializer.Request{Airport: "EKCH"}))
 	version, err := cache.ActiveVersion(t.Context(), "EKCH")
 	require.NoError(t, err)
+	require.Equal(t, "2609", version.Cycle)
+	require.True(t, importer.Health("EKCH").CacheReady)
+	require.Zero(t, requests.Load(), "rollover uses the sector file without an online catalog")
 	entry, group := navdata.FixID("SOK"), aman.RunwayGroupID("SOUTH")
 	q := navdata.RouteQuery{Version: version, Callsign: "EDIT123", Origin: "ENGM", Destination: "EKCH", FiledRoute: "ENROUTE DCT SOK", TerminalEntry: &entry, RunwayGroup: &group}
 	source := &Source{Materializer: importer, Geometry: cache, Terminal: terminal, routeSource: SourceVIFF}

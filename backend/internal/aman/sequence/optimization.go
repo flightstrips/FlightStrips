@@ -169,7 +169,8 @@ func tryStableSTARExchange(policy preparedPolicy, entries []allocatedEntry, i, j
 	}
 	entries[i], entries[j] = trialLeft, trialRight
 	if !stableExchangeSpacingValid(policy, entries, i) || !stableExchangeSpacingValid(policy, entries, j) ||
-		!stableExchangeHoldingValid(policy, entries, i, j) {
+		!stableExchangeHoldingValid(policy, entries, i, j) ||
+		!stableExchangePreservesHoldingGaps(policy, entries, i, j, &left, &right) {
 		entries[i], entries[j] = left, right
 		return false
 	}
@@ -195,6 +196,38 @@ func stableExchangeHoldingValid(policy preparedPolicy, entries []allocatedEntry,
 				entry.time.Before(holdingPlacementNotBefore(policy, entries, &entry.flight, entry.time, index)) {
 				return false
 			}
+		}
+	}
+	return true
+}
+
+func stableExchangePreservesHoldingGaps(policy preparedPolicy, entries []allocatedEntry, i, j int, left, right *allocatedEntry) bool {
+	if !policy.AllowCrossFeederOvertake || policy.allowInboundGapFill {
+		return true
+	}
+	for index := range entries {
+		if index == i || index == j {
+			continue
+		}
+		// An unchanged inbound can use a gap when an older hold cannot fit
+		// between its neighbors. The check skips the inbound and its later
+		// holding reservation, so the trailing neighbor can be two slots away.
+		if (index < i-2 || index > i+1) && (index < j-2 || index > j+1) {
+			continue
+		}
+		entry := &entries[index]
+		if entry.flight.ArrivalQueueTime == nil || entry.flight.ReleaseRank != nil ||
+			!entry.time.Before(holdingPlacementNotBefore(policy, entries, &entry.flight, entry.time, index)) {
+			continue
+		}
+		// Compare against the original order so only a lost holding-gap
+		// exception can veto this exchange.
+		swappedLeft, swappedRight := entries[i], entries[j]
+		entries[i], entries[j] = *left, *right
+		wasValid := !entry.time.Before(holdingPlacementNotBefore(policy, entries, &entry.flight, entry.time, index))
+		entries[i], entries[j] = swappedLeft, swappedRight
+		if wasValid {
+			return false
 		}
 	}
 	return true

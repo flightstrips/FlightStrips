@@ -290,6 +290,66 @@ func TestStableSTARExchangeChecksSeparationFromEarlierHold(t *testing.T) {
 	}
 }
 
+func TestStableSTARExchangePreservesUnchangedInboundHoldingGap(t *testing.T) {
+	start := testTime()
+	for _, scenario := range []struct {
+		name          string
+		heavyToLight  time.Duration
+		mediumToLight time.Duration
+		wantSwap      bool
+	}{
+		{"exception lost", 180 * time.Second, 90 * time.Second, false},
+		{"exception retained", 180 * time.Second, 120 * time.Second, true},
+		{"hold could already use the gap", 90 * time.Second, 90 * time.Second, true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			policy := continuousCPHPolicy(start)
+			policy.AllowCrossFeederOvertake = true
+			for i := range policy.SeparationRules {
+				rule := &policy.SeparationRules[i]
+				rule.Minimum = 90 * time.Second
+				if rule.Trailing == "L" {
+					switch rule.Leading {
+					case "H":
+						rule.Minimum = scenario.heavyToLight
+					case "M":
+						rule.Minimum = scenario.mediumToLight
+					}
+				}
+			}
+			input := sequence.Input{Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{
+				queueFlight("BACK", "A", start, "H", 1, start),
+				queueFlight("INBOUND", "A", start, "M", 2, start.Add(90*time.Second)),
+				queueFlight("BETWEEN", "A", start, "M", 3, start.Add(180*time.Second)),
+				queueFlight("FRONT", "A", start, "M", 4, start.Add(270*time.Second)),
+				queueFlight("HELD", "A", start, "L", 5, start.Add(450*time.Second)),
+			}}
+			for i := range input.Flights {
+				input.Flights[i].ProtectCurrentSlot = true
+			}
+			back, inbound, front, held := &input.Flights[0], &input.Flights[1], &input.Flights[3], &input.Flights[4]
+			later := start.Add(time.Minute)
+			back.SelectedSTARFamily, front.SelectedSTARFamily = "MONAK", "MONAK"
+			back.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &later, TerminalDigest: "terminal"}
+			front.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &start, TerminalDigest: "terminal"}
+			held.STARFamily, held.HoldingQueueID, held.ActiveHoldingSince = "ERNOV", "ERNOV", &start
+			inbound.STARFamily, inbound.HoldingQueueID, inbound.ArrivalQueueTime = "TUDLO", "TUDLO", &later
+
+			result, err := sequence.Generate(input)
+			require.NoError(t, err)
+			require.False(t, result.HasConflicts())
+			want := []aman.Callsign{"BACK", "INBOUND", "BETWEEN", "FRONT", "HELD"}
+			if scenario.wantSwap {
+				want[0], want[3] = want[3], want[0]
+				require.Len(t, result.Movements, 2)
+			} else {
+				require.Empty(t, result.Movements)
+			}
+			require.Equal(t, want, entryIDs(result))
+		})
+	}
+}
+
 func TestStableSTARExchangeRechecksAfterNeighborChanges(t *testing.T) {
 	start := testTime()
 	policy := continuousCPHPolicy(start)

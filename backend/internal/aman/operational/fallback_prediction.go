@@ -22,7 +22,8 @@ func (s *Service) resolveFlightSTAR(f aman.AMANFlight, o aman.FlightObservation,
 		family := navdata.FeederID(*f.ControllerSTARFamily)
 		for _, path := range s.deps.Terminal.Paths {
 			if path.Feeder == family && path.RunwayGroup == group {
-				return starResolution{feeder: family}
+				observed := s.resolveObservationSTAR(o, group)
+				return starResolution{feeder: family, atFeederEntry: observed.feeder == family && observed.atFeederEntry}
 			}
 		}
 		return starResolution{reason: aman.STARRunwayUnavailable}
@@ -138,8 +139,10 @@ func (s *Service) fallbackPredictionForRunway(ctx context.Context, state aman.Ai
 	if projection.DistanceToGoNM == nil {
 		if resolved.atFeederEntry {
 			if entry := resolved.filedTerminalEntry(stringValue(observation.FiledRoute), path); entry != nil {
-				path.Legs = trajectory.TerminalContinuationFromFix(path.Legs, *entry)
-				path.Digest += ":entry:" + string(*entry)
+				path, err = trajectory.TerminalFallbackPathAtEntry(path, *entry)
+				if err != nil {
+					return flight, err
+				}
 				snapshot.TerminalPaths = []navdata.TerminalPath{path}
 			}
 		}

@@ -65,9 +65,11 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		// Rate policy survives loss of holding timing, prediction or assignment.
 		// Due/observed admissions still require the schedule at their entry time.
 		traffic.Spacing = s.releaseStreamSpacings(*state, traffic.RunwayGroupID, traffic.STARFamily)
-		if f.HoldingStack != nil {
+		confirmedStack := holdingStackID(f) != ""
+		clearedToHold := f.HoldingClearance != nil && f.HoldingClearance.HoldType == aman.HoldingClearanceEnroute && strings.TrimSpace(f.HoldingClearance.Hold) != ""
+		if confirmedStack {
 			traffic.EntryAt = f.HoldingStack.FirstObservedAt
-		} else if f.HoldingClearance != nil {
+		} else if clearedToHold {
 			traffic.EntryAt = f.HoldingClearance.ObservedAt
 		}
 		observation := f.LatestObservation
@@ -77,7 +79,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		fresh := f.DataStatus == aman.DataFresh && observation != nil && observation.Surveillance != nil &&
 			observation.Surveillance.ObservedAt != nil && !observation.Surveillance.ObservedAt.After(at) &&
 			at.Sub(*observation.Surveillance.ObservedAt) <= tmaSurveillanceFresh
-		held := holdingStackID(f) != "" || f.HoldingClearance != nil && f.HoldingClearance.HoldType == aman.HoldingClearanceEnroute && f.HoldingClearance.Hold != ""
+		held := confirmedStack || clearedToHold
 		if f.TMAEntry != nil && f.TMAEntry.LastContainment == aman.TMAInside && aman.ConfirmedActiveHoldingSince(f) == nil {
 			traffic.InApproach = true
 		}

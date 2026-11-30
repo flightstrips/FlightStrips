@@ -1289,15 +1289,17 @@ func (s *Service) reconcileFlightPrimary(ctx context.Context, state aman.Airport
 	if !s.deps.DisablePredictionFiltering {
 		flight = prediction.ExpireFilter(flight, now)
 	}
-	starChanged := flight.ControllerSTARFamily == nil && previousObservation != nil && stringValue(previousObservation.AssignedSTAR) != stringValue(observation.AssignedSTAR)
+	observedSTARChanged := previousObservation != nil && stringValue(previousObservation.AssignedSTAR) != stringValue(observation.AssignedSTAR)
+	starChanged := flight.ControllerSTARFamily == nil && observedSTARChanged
 	routeChanged := previousObservation != nil && stringValue(previousObservation.FiledRoute) != stringValue(observation.FiledRoute)
-	if starChanged || routeChanged {
+	if observedSTARChanged || routeChanged {
 		group, _ := s.selectedGroup(flight, state.RunwayGroups)
 		previous := s.resolveFlightSTAR(flight, *previousObservation, group)
 		current := s.resolveFlightSTAR(flight, observation, group)
 		if previous.feeder != current.feeder || previous.reason != current.reason {
 			flight.ArrivalPathChanged = true
 		} else if previous.atFeederEntry != current.atFeederEntry {
+			starChanged = starChanged || observedSTARChanged
 			path, err := s.deps.Geometry.TerminalPath(ctx, navdata.AirportID(observation.Destination), current.feeder, group)
 			if err != nil {
 				// Retry geometry on the next usable observation so a route fact

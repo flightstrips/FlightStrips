@@ -307,7 +307,7 @@ func requireDomainClass(t *testing.T, err error, class aman.ErrorClass) {
 
 func TestLiveDirectToValidatesFallbackOnlyForwardTerminalPath(t *testing.T) {
 	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
-	for _, scenario := range []string{"accepted", "unauthorized", "passed_fix", "off_path", "incomplete_terminal", "wrong_runway", "no_accepted_prediction", "retained_route_accepted", "retained_route_passed_fix", "stale_terminal_progress"} {
+	for _, scenario := range []string{"accepted", "accepted_shortened_terminal", "stale_shortened_terminal", "unauthorized", "passed_fix", "off_path", "incomplete_terminal", "wrong_runway", "no_accepted_prediction", "retained_route_accepted", "retained_route_passed_fix", "stale_terminal_progress"} {
 		t.Run(scenario, func(t *testing.T) {
 			geo := geometry(now)
 			geo.snapshot.ManifestRevision = 1
@@ -315,7 +315,14 @@ func TestLiveDirectToValidatesFallbackOnlyForwardTerminalPath(t *testing.T) {
 			geo.snapshot.TerminalPaths = []navdata.TerminalPath{path}
 			at, speed, altitude := now, 300.0, 10000
 			input := trajectory.Input{Airport: "EKCH", Feeder: "FEEDER", FeederFix: "KEMAX", RunwayGroup: "GROUP", FlightPlanRevision: 7, Observation: aman.SurveillanceFact{LatitudeDegrees: 54.75, LongitudeDegrees: 11.75, ObservedAt: &at, GroundspeedKnots: &speed, AltitudeFeet: &altitude}}
-			projected, err := trajectory.ProjectTerminalFallback(geo.snapshot, path, input, trajectory.Config{})
+			predictionSnapshot := geo.snapshot
+			if scenario == "accepted_shortened_terminal" || scenario == "stale_shortened_terminal" {
+				shortened, err := trajectory.TerminalFallbackPathAtEntry(path, "PASSED")
+				require.NoError(t, err)
+				path = shortened
+				predictionSnapshot.TerminalPaths = []navdata.TerminalPath{path}
+			}
+			projected, err := trajectory.ProjectTerminalFallback(predictionSnapshot, path, input, trajectory.Config{})
 			require.NoError(t, err)
 			flight := routedFlight()
 			flight.ActiveRouteKey, flight.RouteProgress = nil, nil
@@ -339,6 +346,8 @@ func TestLiveDirectToValidatesFallbackOnlyForwardTerminalPath(t *testing.T) {
 				geo.snapshot.TerminalPaths[0].Coverage = navdata.CoveragePartial
 			case "stale_terminal_progress":
 				geo.snapshot.ManifestRevision++
+			case "stale_shortened_terminal":
+				geo.snapshot.TerminalPaths[0].Digest = "updated-terminal-digest"
 			case "wrong_runway":
 				other := aman.RunwayGroupID("OTHER")
 				flight.SelectedRunwayGroup = &other
@@ -350,7 +359,7 @@ func TestLiveDirectToValidatesFallbackOnlyForwardTerminalPath(t *testing.T) {
 			svc, err := New(Dependencies{Repository: repo, Strips: &stripReader{strip: &internalModels.Strip{Callsign: "SAS123", Session: 42, TrackingController: "EKCH_A_APP"}}, Geometry: geo, Publisher: pub, Reconciler: rec, Now: func() time.Time { return now }, NewID: func() string { return "fallback-direct" }})
 			require.NoError(t, err)
 			err = svc.ReportDirectTo(t.Context(), 42, "EKCH", "SAS123", controller, &target, now)
-			if scenario != "accepted" && scenario != "retained_route_accepted" {
+			if scenario != "accepted" && scenario != "accepted_shortened_terminal" && scenario != "retained_route_accepted" {
 				require.Error(t, err)
 				require.Zero(t, repo.commits)
 				require.Zero(t, pub.calls)

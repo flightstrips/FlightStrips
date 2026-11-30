@@ -67,12 +67,14 @@ func TestAssignedSTARResolvesPublishedFamilyAcrossRunways(t *testing.T) {
 func TestTESPTReassignmentKeepsDirectWhenEffectiveJoinMatches(t *testing.T) {
 	for _, scenario := range []struct {
 		name, filedRoute string
-		outage           bool
+		outage, override bool
 		wantFactState    aman.RouteFactState
 	}{
-		{"same join", "DCT HOLD", false, aman.RouteFactActive},
-		{"same join after navigation outage", "DCT HOLD", true, aman.RouteFactActive},
-		{"changed join", "DCT ENTRY", false, aman.RouteFactExpired},
+		{"same join", "DCT HOLD", false, false, aman.RouteFactActive},
+		{"same join after navigation outage", "DCT HOLD", true, false, aman.RouteFactActive},
+		{"changed join", "DCT ENTRY", false, false, aman.RouteFactExpired},
+		{"same join with controller selection", "DCT HOLD", false, true, aman.RouteFactActive},
+		{"changed join with controller selection", "DCT ENTRY", false, true, aman.RouteFactExpired},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			now := time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC)
@@ -87,7 +89,11 @@ func TestTESPTReassignmentKeepsDirectWhenEffectiveJoinMatches(t *testing.T) {
 			svc.deps.Geometry = geometry
 			observation.AssignedSTAR = stringPointer("TESPI4C")
 			observation.FiledRoute = &scenario.filedRoute
-			flight, err := svc.reconcileFlight(t.Context(), state, newFlight(observation, now), observation, now)
+			flight := newFlight(observation, now)
+			if scenario.override {
+				flight.ControllerSTARFamily = stringPointer("TESPI")
+			}
+			flight, err := svc.reconcileFlight(t.Context(), state, flight, observation, now)
 			require.NoError(t, err)
 			direct := aman.RouteFact{ID: "confirmed-downstream", Callsign: flight.Callsign, Fix: "END", State: aman.RouteFactActive,
 				DatasetVersion: navigationDatasetID(geometry.version), ObservedAt: now, ReceivedAt: now}

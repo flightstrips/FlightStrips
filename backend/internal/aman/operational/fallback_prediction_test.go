@@ -83,12 +83,18 @@ func TestTESPTTerminalFallbackUsesTheEffectiveFiledJoin(t *testing.T) {
 		{"DCT END", "END", []string{"END", "ONWARD"}},
 		{"DCT ENTRY", "HOLD", []string{"HOLD", "END", "ONWARD"}},
 	} {
-		observation.FiledRoute = &tc.filedRoute
-		flight, err := svc.reconcileFlight(t.Context(), state, newFlight(observation, now), observation, now)
-		require.NoError(t, err)
-		require.Equal(t, aman.PredictionBasisFallback, flight.Prediction.Basis)
-		require.Equal(t, tc.fixes, flight.Prediction.RemainingRouteFixes)
-		require.Equal(t, "basic-terminal:validated-terminal:entry:"+tc.join, flight.Prediction.GeometryDigest)
+		t.Run(tc.filedRoute, func(t *testing.T) {
+			observation.FiledRoute = &tc.filedRoute
+			for _, family := range []*string{nil, stringPointer("TESPI")} {
+				flight := newFlight(observation, now)
+				flight.ControllerSTARFamily = family
+				flight, err := svc.reconcileFlight(t.Context(), state, flight, observation, now)
+				require.NoError(t, err)
+				require.Equal(t, aman.PredictionBasisFallback, flight.Prediction.Basis)
+				require.Equal(t, tc.fixes, flight.Prediction.RemainingRouteFixes)
+				require.Equal(t, "basic-terminal:validated-terminal:entry:"+tc.join, flight.Prediction.GeometryDigest)
+			}
+		})
 	}
 }
 

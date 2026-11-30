@@ -195,9 +195,9 @@ func (s *Service) ReportDirectTo(ctx context.Context, session int32, airport, ca
 				if prior != nil {
 					digest = prior.GeometryDigest
 				}
-				terminal, terminalErr := trajectory.TerminalFallbackRoute(snapshot, input)
-				if terminalErr == nil && terminal.Digest == digest {
-					route = terminal
+				terminalSnapshot, terminal, terminalErr := trajectory.TerminalFallbackRoute(snapshot, input, digest)
+				if terminalErr == nil {
+					snapshot, route = terminalSnapshot, terminal
 				} else {
 					if flight.ActiveRouteKey == nil {
 						return domain(aman.ErrorDegradedOrIncompleteGeometry, "accepted fallback geometry is unavailable")

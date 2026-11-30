@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.12.2](https://github.com/flightstrips/FlightStrips/compare/backend/v3.12.1...backend/v3.12.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **aman:** update EKCH to AIRAC 2612 ([#1242](https://github.com/flightstrips/FlightStrips/issues/1242)) ([7cbda29](https://github.com/flightstrips/FlightStrips/commit/7cbda296fbbb80fcdf1315bf2ded04c4408ffaf0))
+
 ## [3.12.1](https://github.com/flightstrips/FlightStrips/compare/backend/v3.12.0...backend/v3.12.1) (2026-11-30)
 
 

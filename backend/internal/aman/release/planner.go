@@ -285,7 +285,7 @@ func plan(input Input, previewHorizon time.Duration) Result {
 				// Preserve known queue order. If an unheld leader lost its timing,
 				// its earlier runway slot still protects it in this stream.
 				if older.EntryAt.Before(flight.EntryAt) && (older.Eligible || !older.EntryAt.IsZero()) ||
-					older.Unknown && !older.InApproach && !older.SlotAt.IsZero() && older.SlotAt.Before(flight.SlotAt) {
+					older.Unknown && older.EntryAt.IsZero() && !older.InApproach && !older.SlotAt.IsZero() && older.SlotAt.Before(flight.SlotAt) {
 					olderPending = true
 					break
 				}

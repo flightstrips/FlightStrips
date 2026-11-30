@@ -1295,8 +1295,21 @@ func (s *Service) reconcileFlightPrimary(ctx context.Context, state aman.Airport
 		group, _ := s.selectedGroup(flight, state.RunwayGroups)
 		previous := s.resolveFlightSTAR(flight, *previousObservation, group)
 		current := s.resolveFlightSTAR(flight, observation, group)
-		if previous.feeder != current.feeder || previous.atFeederEntry != current.atFeederEntry || previous.reason != current.reason {
+		if previous.feeder != current.feeder || previous.reason != current.reason {
 			flight.ArrivalPathChanged = true
+		} else if previous.atFeederEntry != current.atFeederEntry {
+			path, err := s.deps.Geometry.TerminalPath(ctx, navdata.AirportID(observation.Destination), current.feeder, group)
+			if err != nil {
+				// Retry geometry on the next usable observation so a route fact
+				// can be revalidated against the resolved path.
+				invalidateRunwayPath(&flight)
+			} else {
+				previousEntry := previous.filedTerminalEntry(stringValue(previousObservation.FiledRoute), path)
+				currentEntry := current.filedTerminalEntry(stringValue(observation.FiledRoute), path)
+				if (previousEntry == nil) != (currentEntry == nil) || previousEntry != nil && *previousEntry != *currentEntry {
+					flight.ArrivalPathChanged = true
+				}
+			}
 		}
 	}
 	// Takeoff is confirmed history, including while the source is missing or

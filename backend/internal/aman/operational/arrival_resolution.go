@@ -7,6 +7,7 @@ import (
 	"FlightStrips/internal/aman/navdata"
 	"FlightStrips/internal/aman/sequence"
 	"FlightStrips/internal/aman/terminal"
+	"FlightStrips/internal/aman/trajectory"
 )
 
 type starResolution struct {
@@ -19,7 +20,10 @@ type starResolution struct {
 // filedTerminalEntry lets a filed route join the selected arrival downstream
 // of its assigned STAR entry. The trajectory composer continues from that fix.
 func (r starResolution) filedTerminalEntry(route string, path navdata.TerminalPath) *navdata.FixID {
-	legs := r.terminalLegs(path)
+	legs := path.Legs
+	if r.atFeederEntry {
+		legs = trajectory.TerminalContinuationFromFix(legs, path.FeederFix)
+	}
 	fixes := make(map[navdata.FixID]struct{})
 	for _, leg := range legs {
 		if leg.FromFix != nil {
@@ -42,17 +46,6 @@ func (r starResolution) filedTerminalEntry(route string, path navdata.TerminalPa
 		return legs[0].FromFix
 	}
 	return nil
-}
-
-func (r starResolution) terminalLegs(path navdata.TerminalPath) []navdata.ProcedureLeg {
-	if r.atFeederEntry {
-		for i, leg := range path.Legs {
-			if leg.FromFix != nil && *leg.FromFix == path.FeederFix {
-				return path.Legs[i:]
-			}
-		}
-	}
-	return path.Legs
 }
 
 // resolveObservationSTAR identifies only published, configured procedures.

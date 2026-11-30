@@ -410,6 +410,18 @@ func TestMissingTimingConsumesOnePlaceAndPreservesIndependentIntake(t *testing.T
 	require.Empty(t, GuidancePlans(in))
 }
 
+func TestMissingTimingUsesSlotOrderOnlyWithoutHoldEntry(t *testing.T) {
+	in := fixture(2)
+	leader, follower := &in.Traffic[0], &in.Traffic[1]
+	follower.STARFamily, follower.HoldingID = leader.STARFamily, leader.HoldingID
+	follower.SlotAt = leader.SlotAt.Add(-time.Minute)
+	follower.Unknown = true
+	follower.EntryAt = leader.EntryAt.Add(30 * time.Second)
+	require.NotNil(t, Plan(in).Decisions[0].Reservation, "the later observed hold entry takes precedence over the earlier slot")
+	follower.EntryAt = time.Time{}
+	require.Nil(t, Plan(in).Decisions[0].Reservation, "the earlier slot protects the leader when its hold order is unavailable")
+}
+
 func TestFutureReservationCanAdvanceButDueReservationCannotBePostponed(t *testing.T) {
 	in := fixture(1)
 	r := Plan(in).Decisions[0].Reservation

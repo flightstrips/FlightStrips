@@ -137,9 +137,11 @@ func (s *Service) fallbackPredictionForRunway(ctx context.Context, state aman.Ai
 	}
 	if projection.DistanceToGoNM == nil {
 		if resolved.atFeederEntry {
-			path.Legs = resolved.terminalLegs(path)
-			path.Digest += ":entry:" + string(path.FeederFix)
-			snapshot.TerminalPaths = []navdata.TerminalPath{path}
+			if entry := resolved.filedTerminalEntry(stringValue(observation.FiledRoute), path); entry != nil {
+				path.Legs = trajectory.TerminalContinuationFromFix(path.Legs, *entry)
+				path.Digest += ":entry:" + string(*entry)
+				snapshot.TerminalPaths = []navdata.TerminalPath{path}
+			}
 		}
 		projection, err = trajectory.ProjectTerminalFallback(snapshot, path, input, config)
 		if err != nil {

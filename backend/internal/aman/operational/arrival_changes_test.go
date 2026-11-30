@@ -64,6 +64,62 @@ func TestAssignedSTARResolvesPublishedFamilyAcrossRunways(t *testing.T) {
 	}
 }
 
+func TestTESPTReassignmentKeepsDirectWhenEffectiveJoinMatches(t *testing.T) {
+	for _, scenario := range []struct {
+		name, filedRoute string
+		outage           bool
+		wantFactState    aman.RouteFactState
+	}{
+		{"same join", "DCT HOLD", false, aman.RouteFactActive},
+		{"same join after navigation outage", "DCT HOLD", true, aman.RouteFactActive},
+		{"changed join", "DCT ENTRY", false, aman.RouteFactExpired},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			now := time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC)
+			svc, state, observation, materializer := arrivalChangeFixture(now)
+			svc.deps.Terminal.Paths = []terminal.Path{{Feeder: "TESPI", RunwayGroup: "ARRIVAL-22", STARSuffix: "4C", FeederEntrySTAR: "TESPT4C", FeederFix: "HOLD"}}
+			geometry := svc.deps.Geometry.(arrivalChangeGeometry)
+			geometry.path.FeederFix = "HOLD"
+			if scenario.filedRoute == "DCT HOLD" {
+				hold := navdata.FixID("HOLD")
+				geometry.route.Legs[0].ToFix = &hold
+			}
+			svc.deps.Geometry = geometry
+			observation.AssignedSTAR = stringPointer("TESPI4C")
+			observation.FiledRoute = &scenario.filedRoute
+			flight, err := svc.reconcileFlight(t.Context(), state, newFlight(observation, now), observation, now)
+			require.NoError(t, err)
+			direct := aman.RouteFact{ID: "confirmed-downstream", Callsign: flight.Callsign, Fix: "END", State: aman.RouteFactActive,
+				DatasetVersion: navigationDatasetID(geometry.version), ObservedAt: now, ReceivedAt: now}
+			flight.ActiveRouteFact = &direct
+			flight, err = svc.reconcileFlight(t.Context(), state, flight, observation, now)
+			require.NoError(t, err)
+			require.Equal(t, direct.ID, flight.RouteProgress.RouteFactID)
+			initialCalls := materializer.calls
+			observation.AssignedSTAR = stringPointer("TESPT4C")
+			if scenario.outage {
+				svc.deps.Geometry = unavailableGeometry{}
+				flight, err = svc.reconcileFlight(t.Context(), state, flight, observation, now)
+				require.Error(t, err)
+				require.Nil(t, flight.ActiveRouteKey)
+				require.Equal(t, direct, *flight.ActiveRouteFact)
+				svc.deps.Geometry = geometry
+			}
+			updated, err := svc.reconcileFlight(t.Context(), state, flight, observation, now)
+			require.NoError(t, err)
+			require.Equal(t, scenario.wantFactState, updated.ActiveRouteFact.State)
+			if scenario.wantFactState == aman.RouteFactActive {
+				require.Equal(t, direct.ID, updated.RouteProgress.RouteFactID)
+			}
+			if scenario.outage || scenario.wantFactState == aman.RouteFactExpired {
+				require.Equal(t, initialCalls+1, materializer.calls)
+			} else {
+				require.Equal(t, initialCalls, materializer.calls, "an unchanged join reuses its accepted geometry")
+			}
+		})
+	}
+}
+
 type arrivalChangeGeometry struct {
 	terminalIdentityGeometry
 	holdings []navdata.HoldingPattern

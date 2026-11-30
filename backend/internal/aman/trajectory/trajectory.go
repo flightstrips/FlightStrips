@@ -786,6 +786,11 @@ func terminalContinuation(route, terminal []navdata.ProcedureLeg) []navdata.Proc
 	if !ok {
 		return terminal
 	}
+	return TerminalContinuationFromFix(terminal, join)
+}
+
+// TerminalContinuationFromFix returns the legs that follow the selected join.
+func TerminalContinuationFromFix(terminal []navdata.ProcedureLeg, join navdata.FixID) []navdata.ProcedureLeg {
 	for terminalIndex := range terminal {
 		if terminal[terminalIndex].FromFix != nil && *terminal[terminalIndex].FromFix == join {
 			return terminal[terminalIndex:]

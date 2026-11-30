@@ -405,3 +405,22 @@ func TestPostponementKeepsAcceptedFutureStreamOrder(t *testing.T) {
 	require.Equal(t, "ready", state.ReleaseBuffer.Status, "the nominal landing mismatch must not stop intake")
 	require.Contains(t, state.ReleaseBuffer.AdvisoryReasons, "approach_release_timing_conflict")
 }
+
+func TestCancelledHoldCannotBlockFreshSameStreamLeader(t *testing.T) {
+	svc, state, at := approachFixture(t)
+	state.Flights = state.Flights[:1]
+	leader := &state.Flights[0]
+	leader.Slot.Time = leader.Slot.Time.Add(5 * time.Minute)
+	laterSlot := *leader.Slot
+	laterSlot.Time = laterSlot.Time.Add(4 * time.Minute)
+	missing := aman.AMANFlight{Callsign: "MISSING", State: aman.StateAirborne, DataStatus: aman.DataStale,
+		SelectedSTARFamily: leader.SelectedSTARFamily, SelectedFeederFix: leader.SelectedFeederFix,
+		SelectedRunwayGroup: leader.SelectedRunwayGroup, Slot: &laterSlot}
+	state.Flights = append(state.Flights, missing)
+	baseline := cloneGapState(t, state)
+	svc.refreshHoldingPlans(&baseline)
+	require.NotNil(t, baseline.Flights[0].ApproachRelease)
+	state.Flights[1].HoldingClearance = &aman.HoldingClearance{ObservedAt: at.Add(-time.Hour)}
+	svc.refreshHoldingPlans(&state)
+	require.NotNil(t, state.Flights[0].ApproachRelease, "a cancelled hold must not be used as evidence of earlier hold entry")
+}

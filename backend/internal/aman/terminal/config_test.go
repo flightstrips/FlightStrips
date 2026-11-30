@@ -135,6 +135,7 @@ func TestLegacyFeederConfigurationMaterializesWithoutExplicitMetadata(t *testing
 		config.Paths[i].Feeder = navdata.FeederID(config.Paths[i].STARFamily)
 		config.Paths[i].STARFamily = ""
 		config.Paths[i].FeederFix = ""
+		config.Paths[i].FeederEntrySTAR = ""
 		config.Paths[i].HoldingToFeederSeconds = nil
 	}
 	require.Equal(t, navdata.FeederID("TESPI"), config.Paths[0].Feeder)

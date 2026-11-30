@@ -525,7 +525,8 @@
       "mergeFix": "ERPUK",
       "selectedHolding": "EKCH-ROSBI-PRIMARY-LOW",
       "publishedHeadingMagneticDeg": 216,
-      "starSuffix": "4A"
+      "starSuffix": "4A",
+      "feederEntryStar": "TESPT4A"
     },
     {
       "starFamily": "TESPI",
@@ -545,7 +546,8 @@
       "mergeFix": "ERPUK",
       "selectedHolding": "EKCH-ROSBI-PRIMARY-LOW",
       "publishedHeadingMagneticDeg": 216,
-      "starSuffix": "4A"
+      "starSuffix": "4A",
+      "feederEntryStar": "TESPT4A"
     },
     {
       "starFamily": "TUDLO",
@@ -712,7 +714,8 @@
       "mergeFix": "ABEGI",
       "selectedHolding": "EKCH-ROSBI-PRIMARY-LOW",
       "publishedHeadingMagneticDeg": 36,
-      "starSuffix": "4C"
+      "starSuffix": "4C",
+      "feederEntryStar": "TESPT4C"
     },
     {
       "starFamily": "TESPI",
@@ -733,7 +736,8 @@
       "mergeFix": "ABEGI",
       "selectedHolding": "EKCH-ROSBI-PRIMARY-LOW",
       "publishedHeadingMagneticDeg": 36,
-      "starSuffix": "4C"
+      "starSuffix": "4C",
+      "feederEntryStar": "TESPT4C"
     },
     {
       "starFamily": "TUDLO",
@@ -909,7 +913,8 @@
       "mergeFix": "AGTIC",
       "selectedHolding": "EKCH-ROSBI-PRIMARY-LOW",
       "publishedHeadingMagneticDeg": 298,
-      "starSuffix": "3B"
+      "starSuffix": "3B",
+      "feederEntryStar": "TESPT3B"
     },
     {
       "starFamily": "TUDLO",

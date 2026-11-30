@@ -59,12 +59,17 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		} else if f.ApproachRelease != nil {
 			traffic.RunwayGroupID = f.ApproachRelease.RunwayGroupID
 		}
+		if f.Slot != nil {
+			traffic.SlotAt = f.Slot.Time
+		}
 		// Rate policy survives loss of holding timing, prediction or assignment.
 		// Due/observed admissions still require the schedule at their entry time.
 		traffic.Spacing = s.releaseStreamSpacings(*state, traffic.RunwayGroupID, traffic.STARFamily)
-		if f.HoldingStack != nil {
+		confirmedStack := holdingStackID(f) != ""
+		clearedToHold := f.HoldingClearance != nil && f.HoldingClearance.HoldType == aman.HoldingClearanceEnroute && strings.TrimSpace(f.HoldingClearance.Hold) != ""
+		if confirmedStack {
 			traffic.EntryAt = f.HoldingStack.FirstObservedAt
-		} else if f.HoldingClearance != nil {
+		} else if clearedToHold {
 			traffic.EntryAt = f.HoldingClearance.ObservedAt
 		}
 		observation := f.LatestObservation
@@ -74,7 +79,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		fresh := f.DataStatus == aman.DataFresh && observation != nil && observation.Surveillance != nil &&
 			observation.Surveillance.ObservedAt != nil && !observation.Surveillance.ObservedAt.After(at) &&
 			at.Sub(*observation.Surveillance.ObservedAt) <= tmaSurveillanceFresh
-		held := holdingStackID(f) != "" || f.HoldingClearance != nil && f.HoldingClearance.HoldType == aman.HoldingClearanceEnroute && f.HoldingClearance.Hold != ""
+		held := confirmedStack || clearedToHold
 		if f.TMAEntry != nil && f.TMAEntry.LastContainment == aman.TMAInside && aman.ConfirmedActiveHoldingSince(f) == nil {
 			traffic.InApproach = true
 		}
@@ -126,7 +131,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 						input.BlockedReason = reason
 					}
 				}
-				if p := f.Prediction.HoldingPlan; f.ApproachRelease == nil && p != nil && held && !p.ApproachReleaseTime.After(horizon) && traffic.Eligible {
+				if p := f.Prediction.HoldingPlan; f.ApproachRelease == nil && p != nil && held && !p.ApproachReleaseTime.After(horizon) && traffic.Eligible && !traffic.Unknown {
 					traffic.Reservation = &aman.ApproachReleaseReservation{Episode: traffic.Episode, HoldingID: traffic.HoldingID,
 						STARFamily: traffic.STARFamily, FeederFix: traffic.FeederFix, RunwayGroupID: traffic.RunwayGroupID,
 						HoldingEntryAt: traffic.EntryAt, ReleaseAt: p.ApproachReleaseTime, Transit: traffic.Transit, RouteDigest: traffic.RouteDigest, PolicyVersion: release.PolicyVersion}

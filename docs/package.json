@@ -10,14 +10,14 @@
     "astro": "astro"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.43.1",
+    "@astrojs/starlight": "^0.43.2",
     "astro": "^7.4.13",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
-    "autoprefixer": "^10.7.0",
-    "postcss": "^8.5.33",
+    "autoprefixer": "^10.7.1",
+    "postcss": "^8.5.34",
     "tailwindcss": "^4.3.3"
   }
 }

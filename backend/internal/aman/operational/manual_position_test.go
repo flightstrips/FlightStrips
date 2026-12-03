@@ -106,7 +106,7 @@ func TestHoldingRepairKeepsResolvedIndirectControllerOrder(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []aman.Callsign{"A", "C", "B"}, []aman.Callsign{result.Entries[0].Callsign, result.Entries[1].Callsign, result.Entries[2].Callsign})
 	repaired := map[aman.Callsign]bool{}
-	require.False(t, enforceHoldingOrder(&input, result, state, at, repaired), "repair must not restore rejected FIFO edges")
+	require.False(t, enforceHoldingOrder(&input, result, state, at, repaired, nil), "repair must not restore rejected FIFO edges")
 	require.Empty(t, repaired)
 	for _, flight := range input.Flights {
 		require.Nil(t, flight.SlotNotBefore)

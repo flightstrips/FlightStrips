@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func TestRebuildReleaseConstraintUsesNewClearedLevelsWithoutResettingClock(t *testing.T) {
+func TestRebuildReleaseConstraintRetainsPendingClearedLevelsWithoutResettingClock(t *testing.T) {
 	at := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
 	hold := "H1"
 	makeFlight := func(id Callsign, level int32, rank int) AMANFlight {
@@ -22,7 +22,7 @@ func TestRebuildReleaseConstraintUsesNewClearedLevelsWithoutResettingClock(t *te
 	upper.ReplaceHoldingClearance(&HoldingClearance{Hold: "FIX", HoldType: HoldingClearanceEnroute, ClearedAltitude: &newLevel, ObservedAt: at.Add(time.Minute)})
 	precedes, applicable = RebuiltHoldingPrecedes(upper, lower)
 	require.True(t, applicable)
-	require.True(t, precedes, "a changed CFL cannot publish the former upper aircraft behind its new higher-level neighbor")
+	require.False(t, precedes, "the existing release order should remain in effect during the clearance delay")
 	require.Equal(t, at, *upper.HoldingEpisode.StartedAt)
 }
 

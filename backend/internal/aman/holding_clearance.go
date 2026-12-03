@@ -81,8 +81,35 @@ func (clearance *HoldingClearance) ConflictsWithNewerCFL(observation *FlightObse
 // Repeated blank strip snapshots must not supersede fresh physical holding evidence.
 // Callers only supply accepted, newer clearance facts.
 func (flight *AMANFlight) ReplaceHoldingClearance(clearance *HoldingClearance) {
+	var at time.Time
+	if clearance != nil {
+		at = clearance.ObservedAt
+	}
+	flight.ReplaceHoldingClearanceAt(clearance, at)
+}
+
+// ReplaceHoldingClearanceAt starts the stack-order timer when AMAN accepts
+// the fact, including newer strip revisions with delayed source timestamps.
+func (flight *AMANFlight) ReplaceHoldingClearanceAt(clearance *HoldingClearance, at time.Time) {
 	active := func(value *HoldingClearance) bool {
 		return value != nil && value.HoldType == HoldingClearanceEnroute && strings.TrimSpace(value.Hold) != ""
+	}
+	prior := flight.HoldingClearance
+	if active(prior) && active(clearance) && prior.Hold == clearance.Hold && ActiveHoldingEpisode(*flight) != nil &&
+		!sameHoldingLevel(prior.ClearedAltitude, clearance.ClearedAltitude) && !at.IsZero() {
+		original := prior.ClearedAltitude
+		at = at.UTC()
+		if pending := flight.PendingHoldingLevel; pending != nil {
+			original = pending.Previous
+			if pending.ChangedAt.After(at) {
+				at = pending.ChangedAt
+			}
+		}
+		if sameHoldingLevel(original, clearance.ClearedAltitude) {
+			flight.PendingHoldingLevel = nil
+		} else {
+			flight.PendingHoldingLevel = &PendingHoldingLevel{Previous: original, ChangedAt: at}
+		}
 	}
 	if active(flight.HoldingClearance) && clearance != nil && (!active(clearance) || clearance.Hold != flight.HoldingClearance.Hold) {
 		EndHoldingEpisode(flight, clearance.ObservedAt)
@@ -107,4 +134,11 @@ func (flight *AMANFlight) ReplaceHoldingClearance(clearance *HoldingClearance) {
 		}
 	}
 	flight.HoldingClearance = clearance
+}
+
+func sameHoldingLevel(a, b *int32) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }

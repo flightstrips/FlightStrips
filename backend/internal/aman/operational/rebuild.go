@@ -17,7 +17,7 @@ func (s *Service) RebuildArrivalSequence(ctx context.Context, auth aman.CommandC
 		before := state
 		state.Flights = append([]aman.AMANFlight(nil), state.Flights...)
 		state.RunwayGroups = append([]aman.RunwayGroupPolicy(nil), state.RunwayGroups...)
-		setProtectedSameSTARWarnings(state.RunwayGroups, nil)
+		setProtectedSameSTARWarnings(state.RunwayGroups, nil, nil)
 		state.ReleaseBuffer = nil
 		diagnostics := []aman.RebuildDiagnostic{}
 		tma := make(map[aman.Callsign]bool)
@@ -301,11 +301,18 @@ func refreshRebuiltTiming(flight *aman.AMANFlight, before aman.AMANFlight, input
 	flight.FrozenAt, flight.FrozenOperationalTETA, flight.FrozenSlot = &at, &estimate, &captured
 }
 
-// Clear the old release ordering when a controller changes its sequence.
+// Clear automatic release ordering when a controller changes the sequence.
 func invalidateHoldingRebuild(state *aman.AirportState, id aman.Callsign) {
 	index := flightIndex(state.Flights, id)
 	if index < 0 {
 		return
+	}
+	if episode := aman.ActiveHoldingEpisode(state.Flights[index]); episode != nil {
+		for i := range state.Flights {
+			if member := aman.ActiveHoldingEpisode(state.Flights[i]); member != nil && member.HoldingID == episode.HoldingID {
+				state.Flights[i].HoldingStackReleaseOrder = nil
+			}
+		}
 	}
 	reservation := state.Flights[index].HoldingReleaseReservation
 	if reservation == nil {
@@ -325,6 +332,7 @@ func resetRebuiltTiming(f *aman.AMANFlight) {
 	f.ManualPosition = nil
 	f.FreezeReason, f.FrozenAt, f.FrozenOperationalTETA, f.FrozenSlot = aman.FreezeNone, nil, nil, nil
 	f.HoldingReleaseReservation, f.ApproachRelease, f.RunwayGapException = nil, nil, nil
+	f.HoldingStackReleaseOrder, f.PendingHoldingLevel = nil, nil
 	f.ETAReview, f.PredictionFilter, f.RawTETASamples = nil, nil, nil
 	// Route timing and passed-fix facts describe physical progress, not the
 	// discarded plan. Remove manual/holding clocks and expose that evidence.

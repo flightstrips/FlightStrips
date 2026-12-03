@@ -1336,7 +1336,7 @@ func (s *Service) reconcileFlightPrimary(ctx context.Context, state aman.Airport
 	flight.Callsign, flight.DataStatus = observation.Callsign, observation.SourceStatus
 	if clearance := observation.HoldingClearance; clearance != nil &&
 		flight.HoldingClearance.PredatesStripSnapshot(clearance.StripRevision, clearance.ObservedAt) {
-		flight.ReplaceHoldingClearance(cloneHoldingClearance(observation.HoldingClearance))
+		flight.ReplaceHoldingClearanceAt(cloneHoldingClearance(observation.HoldingClearance), now)
 	}
 	if activeHoldingReleaseBasis(flight) == nil {
 		flight.HoldingReleaseBasis = nil
@@ -2040,13 +2040,22 @@ type sequenceChanges struct {
 }
 
 func (s *Service) resequence(state *aman.AirportState, now time.Time) sequenceChanges {
-	return s.resequencePreservingTMA(state, now, "")
+	changes, _ := s.resequenceCurrent(state, now, nil, "")
+	s.applySettledHoldingStackOrders(state, now, &changes)
+	return changes
 }
 
-func (s *Service) resequencePreservingTMA(state *aman.AirportState, now time.Time, runwayGroup aman.RunwayGroupID) sequenceChanges {
-	releaseGroundReservationsAheadOfHolding(state)
-	for i := range state.Flights {
-		discardAutomaticPreliminarySlot(&state.Flights[i])
+func (s *Service) resequencePreservingTMA(state *aman.AirportState, now time.Time, group aman.RunwayGroupID) sequenceChanges {
+	changes, _ := s.resequenceCurrent(state, now, nil, group)
+	return changes
+}
+
+func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, scope *holdingStackScope, runwayGroup aman.RunwayGroupID) (sequenceChanges, bool) {
+	if scope == nil {
+		releaseGroundReservationsAheadOfHolding(state)
+		for i := range state.Flights {
+			discardAutomaticPreliminarySlot(&state.Flights[i])
+		}
 	}
 	defer func() {
 		for index := range state.Flights {
@@ -2060,9 +2069,14 @@ func (s *Service) resequencePreservingTMA(state *aman.AirportState, now time.Tim
 	if runwayGroup != "" {
 		sequence.PreserveTMASlots(&input, runwayGroup)
 	}
+	var runways map[aman.RunwayGroupID]bool
+	if scope != nil {
+		runways = scope.runways
+		input = scope.input(input)
+	}
 	if len(input.Flights) == 0 || len(input.Policies) == 0 {
-		setProtectedSameSTARWarnings(state.RunwayGroups, nil)
-		return sequenceChanges{}
+		setProtectedSameSTARWarnings(state.RunwayGroups, nil, runways)
+		return sequenceChanges{}, false
 	}
 	offers := make([]aman.QueueOffer, 0)
 	for _, flight := range state.Flights {
@@ -2072,17 +2086,45 @@ func (s *Service) resequencePreservingTMA(state *aman.AirportState, now time.Tim
 		offers = append(offers, flight.QueueOffers...)
 	}
 	repaired := make(map[aman.Callsign]bool)
+	if scope != nil && len(scope.advance) > 0 {
+		for i := range input.Flights {
+			flight := &input.Flights[i]
+			if !scope.advance[flight.Callsign] {
+				if flight.CurrentSlot != nil && flight.FreezeReason == aman.FreezeNone {
+					flight.ProtectCurrentSlot = true
+				}
+				continue
+			}
+			earliest := now.Add(flight.HoldingTransit + time.Nanosecond)
+			if flight.PromotionNotBefore != nil && flight.PromotionNotBefore.After(earliest) {
+				earliest = *flight.PromotionNotBefore
+			}
+			if flight.SlotNotBefore != nil && flight.SlotNotBefore.After(earliest) {
+				earliest = *flight.SlotNotBefore
+			}
+			flight.OperationalTETA, flight.SlotNotBefore = earliest, &earliest
+			flight.FreezeReason, flight.FrozenAt, flight.FrozenOperationalTETA, flight.CapturedSlot = aman.FreezeNone, nil, nil, nil
+			flight.ProtectCurrentSlot = false
+			repaired[flight.Callsign] = true
+		}
+	}
+	canCommit := func(result sequence.Result) bool {
+		if scope != nil {
+			return scope.retainedSpacing.Allows(result)
+		}
+		return result.CanCommit()
+	}
 	allocate := func(input *sequence.Input, repaired map[aman.Callsign]bool) (sequence.Result, []sequence.VacancyPromotion, error) {
 		for pass := 0; ; pass++ {
 			var result sequence.Result
 			var promotions []sequence.VacancyPromotion
 			var err error
-			if input.Revision == 0 {
+			if input.Revision == 0 || scope != nil {
 				result, err = sequence.Generate(*input)
 			} else {
 				result, promotions, err = sequence.GenerateWithVacancyPromotions(*input, offers, now)
 			}
-			if err != nil || !result.CanCommit() || !enforceHoldingOrder(input, result, *state, now, repaired) {
+			if err != nil || !canCommit(result) || !enforceHoldingOrder(input, result, *state, now, repaired, scope) {
 				return result, promotions, err
 			}
 			// Each pass propagates a release bound to later entrants.
@@ -2093,7 +2135,7 @@ func (s *Service) resequencePreservingTMA(state *aman.AirportState, now time.Tim
 	}
 	result, promotions, err := allocate(&input, repaired)
 	var exitRepairs map[aman.Callsign]*aman.Slot
-	if err == nil && result.HasConflicts() {
+	if err == nil && scope == nil && result.HasConflicts() {
 		trial, captures := sequence.RepairExitedTMASlots(input, result.Warnings, now)
 		if len(captures) != 0 {
 			// Keep the baseline until the recapture passes allocation and
@@ -2106,15 +2148,15 @@ func (s *Service) resequencePreservingTMA(state *aman.AirportState, now time.Tim
 			}
 		}
 	}
-	if err != nil || !result.CanCommit() {
+	if err != nil || !canCommit(result) {
 		if err == nil {
-			setProtectedSameSTARWarnings(state.RunwayGroups, result.Warnings)
+			setProtectedSameSTARWarnings(state.RunwayGroups, result.Warnings, runways)
 		}
 		slog.Debug("AMAN resequence rejected", "airport", state.Airport, "revision", input.Revision,
 			"at", now, "warnings", result.Warnings, "error", err, "input", input, "offers", offers)
-		return sequenceChanges{}
+		return sequenceChanges{}, false
 	}
-	setProtectedSameSTARWarnings(state.RunwayGroups, result.Warnings)
+	setProtectedSameSTARWarnings(state.RunwayGroups, result.Warnings, runways)
 	entries := make(map[aman.Callsign]sequence.CandidateEntry, len(result.Entries))
 	for _, entry := range result.Entries {
 		entries[entry.Callsign] = entry
@@ -2177,14 +2219,14 @@ func (s *Service) resequencePreservingTMA(state *aman.AirportState, now time.Tim
 		changes.Spacing = sequence.SpacingDiagnostics(input)
 		changes.STAROrder = sequence.STAROrderDiagnostics(input, result)
 	}
-	return changes
+	return changes, true
 }
 
 // Re-run allocation with a release-derived lower bound when an automatic
 // holding target conflicts with its queue. Stable and automatic captures may
 // need delaying too; keeping them fixed used to leave persistent EAT conflicts.
 // Manual targets, unavailable timing and due admissions remain commitments.
-func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state aman.AirportState, now time.Time, repaired map[aman.Callsign]bool) bool {
+func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state aman.AirportState, now time.Time, repaired map[aman.Callsign]bool, scope *holdingStackScope) bool {
 	precedence, err := sequence.ManualPositionPrecedence(*input)
 	if err != nil {
 		return false
@@ -2204,6 +2246,9 @@ func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state am
 	}
 	for i := range input.Flights {
 		later := &input.Flights[i]
+		if scope != nil && !scope.movable[later.Callsign] {
+			continue
+		}
 		source := sources[later.Callsign]
 		laterSlot, ok := entries[later.Callsign]
 		if !ok || later.PreserveTMASlot || later.HoldingQueueTime == nil || later.HoldingTransit <= 0 ||
@@ -2261,7 +2306,7 @@ func candidateHoldingRelease(flight sequence.Flight, slot sequence.CandidateEntr
 	return slot.Time.Add(-flight.HoldingTransit)
 }
 
-func setProtectedSameSTARWarnings(groups []aman.RunwayGroupPolicy, warnings []sequence.Warning) {
+func setProtectedSameSTARWarnings(groups []aman.RunwayGroupPolicy, warnings []sequence.Warning, runways map[aman.RunwayGroupID]bool) {
 	byGroup := make(map[aman.RunwayGroupID][]aman.RunwayGroupSequenceWarning)
 	for _, warning := range warnings {
 		if warning.Code != sequence.WarningProtectedSameSTAR || warning.RelatedCallsign == nil || warning.STARFamily == "" {
@@ -2273,7 +2318,9 @@ func setProtectedSameSTARWarnings(groups []aman.RunwayGroupPolicy, warnings []se
 		})
 	}
 	for index := range groups {
-		groups[index].SequenceWarnings = byGroup[groups[index].ID]
+		if runways == nil || runways[groups[index].ID] {
+			groups[index].SequenceWarnings = byGroup[groups[index].ID]
+		}
 	}
 }
 
@@ -2613,6 +2660,13 @@ func sequenceInputWithAircraft(state aman.AirportState, config terminal.Configur
 			pending.ProtectCurrentSlot = false
 		}
 		pending := &input.Flights[len(input.Flights)-1]
+		if order := aman.ActiveHoldingStackReleaseOrder(flight); order != nil {
+			pending.HoldingStackID = aman.ActiveHoldingEpisode(flight).HoldingID
+			pending.HoldingStackRank = &order.Rank
+			if release := flight.ApproachRelease; release != nil {
+				pending.HoldingReleaseAt = &release.ReleaseAt
+			}
+		}
 		if !retainedTimingUnavailable(flight) && !holdingSlotProtected(flight) && flight.Prediction.OperationalReason != aman.OperationalReasonManualOverride {
 			if earliest := promotionNotBefore(flight); earliest != nil {
 				lower := earliest.Add(-aman.MaxScheduledGain)

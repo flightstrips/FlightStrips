@@ -142,7 +142,7 @@ func committedTMATarget(entry allocatedEntry) bool {
 }
 
 func (f Flight) committedReservation() *aman.Slot {
-	if f.priorCommittedSlot != nil {
+	if f.usePriorCommittedSlot {
 		return f.priorCommittedSlot
 	}
 	return f.CurrentSlot

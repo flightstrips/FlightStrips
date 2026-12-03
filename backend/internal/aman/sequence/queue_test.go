@@ -654,6 +654,163 @@ func TestVacancyPromotionRejectsStaleCrossRunwayTooEarlyAndFrozenOffers(t *testi
 	}
 }
 
+func TestVacancyPromotionRecoversIndependentMoveAfterBatchConflict(t *testing.T) {
+	input, offer, start := vacancyInputWithConflictingOffer()
+	bridge, follower := input.Flights[1], input.Flights[3]
+
+	result, promotions, err := sequence.GenerateWithVacancyPromotions(input, []aman.QueueOffer{offer}, start)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, bridge.CurrentSlot.Time, candidateEntry(result, bridge.Callsign).Time)
+	require.Equal(t, follower.OperationalTETA, candidateEntry(result, follower.Callsign).Time)
+	require.Len(t, promotions, 1)
+	require.Equal(t, follower.Callsign, promotions[0].Callsign)
+	require.NotContains(t, result.Operations, sequence.Operation{Callsign: bridge.Callsign, Kind: "vacancy_promotion"})
+}
+
+func TestVacancyPromotionRecoversCrossFeederGapFillOnAnotherRunway(t *testing.T) {
+	input, offer, at := vacancyInputWithConflictingOffer()
+	gap, _ := starGapInput()
+	gap.Policies[0].RunwayGroupID = "B"
+	for i := range gap.Flights {
+		flight := &gap.Flights[i]
+		flight.RunwayGroupID = "B"
+		flight.CurrentSlot.RunwayGroupID = "B"
+		flight.CapturedSlot.RunwayGroupID = "B"
+	}
+	input.Policies = append(input.Policies, gap.Policies...)
+	input.Flights = append(input.Flights, gap.Flights...)
+
+	result, promotions, err := sequence.GenerateWithVacancyPromotions(input, []aman.QueueOffer{offer}, at)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, input.Flights[1].CurrentSlot.Time, entryFor(t, result, "BRIDGE").Time)
+	require.Equal(t, input.Flights[3].OperationalTETA, entryFor(t, result, "FOLLOWER").Time)
+	require.Equal(t, at.Add(12*time.Minute), entryFor(t, result, "CTN480").Time)
+	require.Equal(t, gap.Flights[1].CurrentSlot.Time, entryFor(t, result, "FIN3WR").Time)
+	require.Len(t, promotions, 2)
+	require.Equal(t, aman.Callsign("CTN480"), promotions[1].Callsign)
+	require.Contains(t, result.Operations, sequence.Operation{Callsign: "CTN480", Kind: "gap_fill"})
+}
+
+func TestVacancyPromotionRecoversDependentMovesOnAnotherRunway(t *testing.T) {
+	input, conflictingOffer, at := vacancyInputWithConflictingOffer()
+	other, _, _ := vacancyInputWithConflictingOffer()
+	group := aman.RunwayGroupID("B")
+	other.Policies[0].RunwayGroupID = group
+	for i := range other.Flights {
+		flight := &other.Flights[i]
+		flight.Callsign = "B-" + flight.Callsign
+		flight.RunwayGroupID = group
+		flight.CurrentSlot.RunwayGroupID = group
+	}
+	bridge, follower := &other.Flights[1], &other.Flights[3]
+	follower.State = aman.StateUnstable
+	follower.OperationalTETA = bridge.CurrentSlot.Time
+	expiry := at.Add(time.Minute)
+	advanceBridge := queueOffer(bridge.Callsign, group, 1, bridge.OperationalTETA, 1, input.Revision, expiry)
+	replaceBridge := queueOffer(follower.Callsign, group, 2, bridge.CurrentSlot.Time, 1, input.Revision, expiry)
+	input.Policies = append(input.Policies, other.Policies...)
+	input.Flights = append(input.Flights, other.Flights...)
+
+	// On B, moving the bridge only works if its replacement keeps the
+	// same-STAR pair separated. The unrelated conflict on A forces recovery.
+	result, promotions, err := sequence.GenerateWithVacancyPromotions(input, []aman.QueueOffer{conflictingOffer, advanceBridge, replaceBridge}, at)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, input.Flights[1].CurrentSlot.Time, entryFor(t, result, "BRIDGE").Time)
+	require.Equal(t, input.Flights[3].OperationalTETA, entryFor(t, result, "FOLLOWER").Time)
+	require.Equal(t, advanceBridge.CandidateSlot.Time, entryFor(t, result, bridge.Callsign).Time)
+	require.Equal(t, replaceBridge.CandidateSlot.Time, entryFor(t, result, follower.Callsign).Time)
+	require.Len(t, promotions, 3)
+}
+
+func TestVacancyPromotionKeepsDependentMovesWithRejectedOfferOnSameRunway(t *testing.T) {
+	input, invalidOffer, at := vacancyInputWithConflictingOffer()
+	later, _, _ := vacancyInputWithConflictingOffer()
+	for i := range later.Flights {
+		f := &later.Flights[i]
+		f.Callsign = "LATER-" + f.Callsign
+		f.STARFamily = "LATER-" + f.STARFamily
+		f.OperationalTETA = f.OperationalTETA.Add(20 * time.Minute)
+		f.CurrentSlot.Time = f.CurrentSlot.Time.Add(20 * time.Minute)
+		f.CurrentSlot.Sequence += len(input.Flights)
+		f.DemandArrivalAt, f.PromotionNotBefore = &f.OperationalTETA, &f.OperationalTETA
+	}
+	bridge, follower := &later.Flights[1], &later.Flights[3]
+	follower.State, follower.OperationalTETA = aman.StateUnstable, bridge.CurrentSlot.Time
+	expiry := at.Add(time.Minute)
+	advance := queueOffer(bridge.Callsign, bridge.RunwayGroupID, 5, bridge.OperationalTETA, 1, input.Revision, expiry)
+	replace := queueOffer(follower.Callsign, follower.RunwayGroupID, 6, bridge.CurrentSlot.Time, 1, input.Revision, expiry)
+	input.Flights = append(input.Flights, later.Flights...)
+
+	// With the first bridge unfilled its old neighbors violate same-STAR
+	// spacing. The later bridge and its replacement can still move together.
+	result, promotions, err := sequence.GenerateWithVacancyPromotions(input, []aman.QueueOffer{replace, invalidOffer, advance}, at)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, input.Flights[1].CurrentSlot.Time, entryFor(t, result, "BRIDGE").Time)
+	require.Equal(t, advance.CandidateSlot.Time, entryFor(t, result, bridge.Callsign).Time)
+	require.Equal(t, replace.CandidateSlot.Time, entryFor(t, result, follower.Callsign).Time)
+	require.Len(t, promotions, 3)
+}
+
+func TestVacancyPassKeepsValidRepairWithoutPromotions(t *testing.T) {
+	now := testTime()
+	first, second, repaired := now.Add(2*time.Minute), now.Add(3*time.Minute), now.Add(4*time.Minute)
+	in := sequence.Input{
+		Revision: 7,
+		Policies: []sequence.Policy{queuePolicy("A", now, 30), queuePolicy("B", now, 30)},
+		Flights: []sequence.Flight{
+			queueFlight("A-LEAD", "A", first, "M", 1, first),
+			queueFlight("A-REPAIR", "A", second, "M", 2, second),
+			queueFlight("B-LEAD", "B", first, "M", 1, first),
+			queueFlight("B-CONFLICT", "B", second, "M", 2, second),
+		},
+	}
+	for i := range in.Flights {
+		f := &in.Flights[i]
+		f.FreezeReason = aman.FreezeManual
+		f.FrozenAt, f.FrozenOperationalTETA = &now, &f.OperationalTETA
+		f.CapturedSlot = cloneQueueSlot(f.CurrentSlot)
+	}
+	// A prior repair pass has updated the capture, but the committed slots
+	// still describe the starting sequence on both runways.
+	in.Flights[1].CapturedSlot.Time = repaired
+
+	result, promotions, err := sequence.GenerateWithVacancyPromotions(in, nil, now)
+	require.NoError(t, err)
+	require.Empty(t, promotions)
+	require.True(t, result.HasConflicts(), "the original conflict remains visible")
+	require.Len(t, result.Warnings, 1)
+	require.Equal(t, aman.RunwayGroupID("B"), result.Warnings[0].RunwayGroupID)
+	require.Equal(t, repaired, entryFor(t, result, "A-REPAIR").Time)
+	require.Equal(t, second, entryFor(t, result, "B-CONFLICT").Time)
+	require.True(t, result.CanCommit(), "an independent repair can commit without a vacancy promotion")
+}
+
+func vacancyInputWithConflictingOffer() (sequence.Input, aman.QueueOffer, time.Time) {
+	start := testTime()
+	group := aman.RunwayGroupID("A")
+	policy := queuePolicy(group, start, 60)
+	policy.SameSTARSpacing = sequence.SameSTARSpacing{Enabled: true, ActivationRatePerHour: 4, MinimumEmptySlots: 2}
+	leading := queueFlight("LEADING", group, start.Add(8*time.Minute), "M", 1, start.Add(8*time.Minute))
+	bridge := queueFlight("BRIDGE", group, start.Add(6*time.Minute), "M", 2, start.Add(9*time.Minute))
+	trailing := queueFlight("TRAILING", group, start.Add(10*time.Minute), "M", 3, start.Add(10*time.Minute))
+	follower := queueFlight("FOLLOWER", group, start.Add(11*time.Minute), "M", 4, start.Add(14*time.Minute))
+	bridge.State = aman.StateUnstable
+	leading.STARFamily, bridge.STARFamily, trailing.STARFamily, follower.STARFamily = "COMMON", "BRIDGE", "COMMON", "FOLLOWER"
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{leading, bridge, trailing, follower}}
+	for i := range input.Flights {
+		flight := &input.Flights[i]
+		flight.ProtectCurrentSlot = true
+		flight.DemandArrivalAt = &flight.OperationalTETA
+		flight.PromotionNotBefore = &flight.OperationalTETA
+	}
+	offer := queueOffer(bridge.Callsign, group, 1, start.Add(6*time.Minute), 1, input.Revision, start.Add(time.Minute))
+	return input, offer, start
+}
+
 func TestVacancyPromotionIsDeterministicAcrossReplay(t *testing.T) {
 	start := testTime()
 	target := queueFlight("TARGET", "A", start.Add(time.Minute), "M", 3, start.Add(2*time.Minute))

@@ -2063,7 +2063,7 @@ func (s *Service) resequence(state *aman.AirportState, now time.Time) sequenceCh
 		} else {
 			result, promotions, err = sequence.GenerateWithVacancyPromotions(input, offers, now)
 		}
-		if err != nil || result.HasConflicts() {
+		if err != nil || !result.CanCommit() {
 			if err == nil {
 				setProtectedSameSTARWarnings(state.RunwayGroups, result.Warnings)
 			}

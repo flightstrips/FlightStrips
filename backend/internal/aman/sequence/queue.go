@@ -2,6 +2,7 @@ package sequence
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -53,7 +54,8 @@ type offerKey struct {
 // order for Unstable traffic; a Stable flight no longer depends on a prior
 // offer for a slot which is already empty. Every promotion is checked again
 // for lifecycle, TETA, runway, manual/freeze boundaries, Stable order, WTC,
-// and same-STAR spacing before it is applied.
+// and same-STAR spacing before it is applied. A result may retain spacing
+// warnings for unchanged committed pairs, including when no flight is promoted.
 func GenerateWithVacancyPromotions(input Input, offers []aman.QueueOffer, at time.Time) (Result, []VacancyPromotion, error) {
 	if input.Revision == 0 {
 		return Result{}, nil, fmt.Errorf("vacancy promotion requires a committed airport revision")
@@ -66,9 +68,14 @@ func GenerateWithVacancyPromotions(input Input, offers []aman.QueueOffer, at tim
 		return Result{}, nil, err
 	}
 	baseline, err := generate(input, nil)
-	if err != nil || baseline.HasConflicts() {
+	if err != nil {
 		return baseline, nil, err
 	}
+	conflicts := ExistingSpacingConflicts(input, baseline)
+	if !conflicts.Allows(baseline) {
+		return baseline, nil, nil
+	}
+	baseline.retainedSpacing = conflicts
 	// Stable exchanges are already accepted in the baseline. Carry their
 	// reservations and order into compaction and the final regeneration.
 	working := vacancyBaselineInput(input, baseline)
@@ -96,6 +103,7 @@ func GenerateWithVacancyPromotions(input Input, offers []aman.QueueOffer, at tim
 	})
 
 	promotionSlots := make(map[aman.Callsign]aman.Slot)
+	gapFilled := make(map[aman.Callsign]bool)
 	promotions := make([]VacancyPromotion, 0)
 	groupIDs := make([]aman.RunwayGroupID, 0, len(prepared))
 	for group := range prepared {
@@ -160,23 +168,15 @@ func GenerateWithVacancyPromotions(input Input, offers []aman.QueueOffer, at tim
 			})
 		}
 		promotions = compactStableFlights(policy, entries, promotionSlots, promotions, at)
-		allocated := make([]allocatedEntry, 0, len(entries))
-		for _, entry := range entries {
-			allocated = append(allocated, allocatedEntry{flight: entry.flight, time: entry.slot.Time, reason: CandidateReason(entry.slot.Reason)})
-		}
-		for _, entry := range fillSequenceGaps(policy, allocated, at) {
+		for _, entry := range fillSequenceGaps(policy, allocatedQueueEntries(entries), at) {
 			previous := entries[queueEntryIndex(entries, entry.flight.Callsign)]
 			if !entry.time.Before(previous.slot.Time) {
 				continue
 			}
-			for i := range working.Flights {
-				if working.Flights[i].Callsign == entry.flight.Callsign {
-					working.Flights[i].Operations = append(working.Flights[i].Operations, "gap_fill")
-				}
-			}
 			to := previous.slot
 			to.Time, to.Reason = entry.time, string(ReasonQueuePromotion)
 			promotionSlots[entry.flight.Callsign] = to
+			gapFilled[entry.flight.Callsign] = true
 			if entry.flight.CurrentSlot != nil {
 				found := false
 				for i := range promotions {
@@ -192,18 +192,16 @@ func GenerateWithVacancyPromotions(input Input, offers []aman.QueueOffer, at tim
 		}
 	}
 
-	for i := range working.Flights {
-		if _, promoted := promotionSlots[working.Flights[i].Callsign]; promoted {
-			working.Flights[i].Operations = append(working.Flights[i].Operations, "vacancy_promotion")
-		}
-	}
 	result, err := generate(working, promotionSlots)
-	if err != nil {
-		return Result{}, nil, err
-	}
-	if result.HasConflicts() {
-		fallback, fallbackErr := Generate(input)
-		return fallback, nil, fallbackErr
+	if err != nil || !conflicts.Allows(result) {
+		result, promotionSlots = recoverVacancyPromotions(working, policies, prepared, baseline, conflicts, promotionSlots, gapFilled, at)
+		if len(promotionSlots) == 0 {
+			return baseline, nil, nil
+		}
+		promotions = slices.DeleteFunc(promotions, func(promotion VacancyPromotion) bool {
+			_, accepted := promotionSlots[promotion.Callsign]
+			return !accepted
+		})
 	}
 	// Report changes against the original committed reservations, rather than
 	// the intermediate baseline used to validate vacancy opportunities.
@@ -212,25 +210,154 @@ func GenerateWithVacancyPromotions(input Input, offers []aman.QueueOffer, at tim
 		originals[flight.Callsign] = flight
 	}
 	result.Movements = []SlotMovement{}
+	finalEntries := make(map[aman.Callsign]CandidateEntry, len(result.Entries))
 	for _, entry := range result.Entries {
+		finalEntries[entry.Callsign] = entry
 		if movement := movementFor(preparedFlight{Flight: originals[entry.Callsign]}, entry); movement != nil {
 			result.Movements = append(result.Movements, *movement)
 		}
 	}
 	for index := range promotions {
-		promotions[index].From = *originals[promotions[index].Callsign].CurrentSlot
-		for _, entry := range result.Entries {
-			if entry.Callsign != promotions[index].Callsign {
-				continue
-			}
-			promotions[index].To = aman.Slot{
+		promotion := &promotions[index]
+		promotion.From = *originals[promotion.Callsign].CurrentSlot
+		if entry, exists := finalEntries[promotion.Callsign]; exists {
+			promotion.To = aman.Slot{
 				Time: entry.Time, RunwayGroupID: entry.RunwayGroupID, Sequence: entry.Sequence,
 				Revision: input.Revision, Reason: string(entry.Reason),
 			}
-			break
 		}
 	}
+	for _, entry := range result.Entries {
+		if _, promoted := promotionSlots[entry.Callsign]; !promoted {
+			continue
+		}
+		if gapFilled[entry.Callsign] {
+			result.Operations = append(result.Operations, Operation{Callsign: entry.Callsign, Kind: "gap_fill"})
+		}
+		result.Operations = append(result.Operations, Operation{Callsign: entry.Callsign, Kind: "vacancy_promotion"})
+	}
+	result.retainedSpacing = conflicts
 	return result, promotions, nil
+}
+
+// Recover runway batches before retrying individual moves. A promotion can
+// depend on another arrival taking its old slot to preserve spacing. Each
+// individual retry sees the last validated queue and uses the placement rules
+// that produced the proposal.
+func recoverVacancyPromotions(input Input, policies map[aman.RunwayGroupID]preparedPolicy, prepared map[aman.RunwayGroupID][]preparedFlight, result Result, conflicts RetainedSpacing, proposals map[aman.Callsign]aman.Slot, gapFilled map[aman.Callsign]bool, at time.Time) (Result, map[aman.Callsign]aman.Slot) {
+	callsigns := make([]aman.Callsign, 0, len(proposals))
+	for callsign := range proposals {
+		callsigns = append(callsigns, callsign)
+	}
+	sort.Slice(callsigns, func(i, j int) bool {
+		a, b := proposals[callsigns[i]], proposals[callsigns[j]]
+		if a.RunwayGroupID != b.RunwayGroupID {
+			return a.RunwayGroupID < b.RunwayGroupID
+		}
+		if !a.Time.Equal(b.Time) {
+			return a.Time.Before(b.Time)
+		}
+		return callsigns[i] < callsigns[j]
+	})
+	slots := make(map[aman.Callsign]aman.Slot)
+	try := func(batch []aman.Callsign) bool {
+		for _, callsign := range batch {
+			slots[callsign] = proposals[callsign]
+		}
+		trial, err := generate(input, slots)
+		if err == nil && conflicts.Allows(trial) {
+			result = trial
+			return true
+		}
+		for _, callsign := range batch {
+			delete(slots, callsign)
+		}
+		return false
+	}
+	originals := make(map[aman.Callsign]time.Time, len(proposals))
+	for _, entry := range result.Entries {
+		originals[entry.Callsign] = entry.Time
+	}
+	for len(callsigns) > 0 {
+		group := proposals[callsigns[0]].RunwayGroupID
+		end := 1
+		for end < len(callsigns) && proposals[callsigns[end]].RunwayGroupID == group {
+			end++
+		}
+		batch := callsigns[:end]
+		runwaySize := len(batch)
+		callsigns = callsigns[end:]
+		if len(batch) > 1 && try(batch) {
+			continue
+		}
+
+		// Flights whose moves share runway time can depend on each other.
+		// Keep overlapping moves together when an unrelated offer on the
+		// same runway invalidates the runway-wide trial.
+		for len(batch) > 0 {
+			end := 1
+			through := originals[batch[0]]
+			for end < len(batch) && !proposals[batch[end]].Time.After(through) {
+				if original := originals[batch[end]]; original.After(through) {
+					through = original
+				}
+				end++
+			}
+			dependent := batch[:end]
+			if len(dependent) > 1 && len(dependent) < runwaySize && try(dependent) {
+				batch = batch[end:]
+				continue
+			}
+			for _, callsign := range dependent {
+				proposal := proposals[callsign]
+				entries, err := baselineQueueEntries(input.Revision, group, prepared[group], result)
+				if err == nil && canRetryVacancyPromotion(policies[group], entries, callsign, proposal.Time, at, gapFilled[callsign]) {
+					try([]aman.Callsign{callsign})
+				}
+			}
+			batch = batch[end:]
+		}
+	}
+	return result, slots
+}
+
+func canRetryVacancyPromotion(policy preparedPolicy, entries []queueEntry, callsign aman.Callsign, candidate, at time.Time, gapFill bool) bool {
+	index := queueEntryIndex(entries, callsign)
+	if index < 0 || !candidate.Before(entries[index].slot.Time) {
+		return false
+	}
+	target := entries[index]
+	allocated := allocatedQueueEntries(entries)
+	if gapFill {
+		if !policy.AllowCrossFeederOvertake || !gapFillEligible(target.flight) || !isGridSlot(policy, candidate) {
+			return false
+		}
+		// Check the proposed gap and the old slot in the latest validated
+		// layout, since a rejected move may have restored a boundary.
+		trailing := sort.Search(index, func(i int) bool { return !allocated[i].time.Before(candidate) })
+		if trailing == 0 || trailing == index || !candidate.Before(allocated[trailing].time) {
+			return false
+		}
+		lower, ok := gapFillLowerBound(policy, allocated, trailing-1, index, at)
+		if !ok || candidate.Before(lower) {
+			return false
+		}
+		valid, _, _ := gapFillPlacement(policy, slices.Delete(allocated, index, index+1), target.flight, candidate)
+		return valid
+	}
+	if crossesProtectedTime(entries, candidate, target.slot.Time) || crossesStableOrder(entries, target.flight, candidate) {
+		return false
+	}
+	valid, _, _ := placement(policy, slices.Delete(allocated, index, index+1), target.flight, candidate)
+	return valid
+}
+
+func allocatedQueueEntries(entries []queueEntry) []allocatedEntry {
+	allocated := make([]allocatedEntry, 0, len(entries))
+	for _, entry := range entries {
+		allocated = append(allocated, allocatedEntry{flight: entry.flight, time: entry.slot.Time, reason: CandidateReason(entry.slot.Reason)})
+	}
+	return allocated
 }
 
 func vacancyBaselineInput(input Input, baseline Result) Input {

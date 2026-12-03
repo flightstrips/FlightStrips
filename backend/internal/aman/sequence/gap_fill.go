@@ -52,7 +52,6 @@ func fillSequenceGaps(policy preparedPolicy, entries []allocatedEntry, at time.T
 	for len(moved) < len(entries) {
 		filled := false
 		for gap := 0; gap+1 < len(entries) && !filled; gap++ {
-			leading := entries[gap]
 			trailing := entries[gap+1]
 			// Inspect each vacant interval independently. Candidates can already
 			// be inside a wider same-STAR interval, or have no later same-STAR
@@ -63,31 +62,11 @@ func fillSequenceGaps(policy preparedPolicy, entries []allocatedEntry, at time.T
 				if moved[flight.Callsign] || !gapFillEligible(flight) {
 					continue
 				}
-				lower := promotionLowerBound(policy, flight, at)
-				if flight.SlotNotBefore != nil && flight.SlotNotBefore.After(lower) {
-					lower = *flight.SlotNotBefore
-				}
-				for _, crossed := range entries[gap+1 : index] {
-					if !canPassForGap(flight, crossed.flight) {
-						// An earlier filler from the same stream is an order
-						// boundary, but space after it can still be usable.
-						if boundary := crossed.time.Add(time.Nanosecond); boundary.After(lower) {
-							lower = boundary
-						}
-					}
-				}
-				if !lower.Before(trailing.time) {
-					continue
-				}
-				if index+1 < len(entries) && !adjacentValid(policy, entries[index-1], entries[index+1]) {
-					// Removing a flight must not expose an invalid wake or
-					// same-STAR pair at the slot it vacates.
+				lower, ok := gapFillLowerBound(policy, entries, gap, index, at)
+				if !ok {
 					continue
 				}
 				remaining := slices.Delete(slices.Clone(entries), index, index+1)
-				if boundary := leading.time.Add(requiredGap(policy, leading.flight, flight, lower)); boundary.After(lower) {
-					lower = boundary
-				}
 				candidate, ok := nextGridAtOrAfter(policy, lower)
 				for attempts := 0; ok && candidate.Before(trailing.time) && attempts <= len(remaining)+len(policy.Gaps)+len(policy.Closures)+len(policy.rates); attempts++ {
 					// Cross-stream committed order is relaxed only for this empty
@@ -115,6 +94,31 @@ func fillSequenceGaps(policy preparedPolicy, entries []allocatedEntry, at time.T
 		}
 	}
 	return entries
+}
+
+func gapFillLowerBound(policy preparedPolicy, entries []allocatedEntry, gap, index int, at time.Time) (time.Time, bool) {
+	if index+1 < len(entries) && !adjacentValid(policy, entries[index-1], entries[index+1]) {
+		// Moving this aircraft must leave valid wake and STAR spacing at its old slot.
+		return time.Time{}, false
+	}
+	flight := entries[index].flight
+	lower := promotionLowerBound(policy, flight, at)
+	if flight.SlotNotBefore != nil && flight.SlotNotBefore.After(lower) {
+		lower = *flight.SlotNotBefore
+	}
+	for _, crossed := range entries[gap+1 : index] {
+		if !canPassForGap(flight, crossed.flight) {
+			// A reservation that cannot be crossed can still have usable space after it.
+			if boundary := crossed.time.Add(time.Nanosecond); boundary.After(lower) {
+				lower = boundary
+			}
+		}
+	}
+	leading := entries[gap]
+	if boundary := leading.time.Add(requiredGap(policy, leading.flight, flight, lower)); boundary.After(lower) {
+		lower = boundary
+	}
+	return lower, lower.Before(entries[gap+1].time)
 }
 
 func gapFillEligible(flight preparedFlight) bool {

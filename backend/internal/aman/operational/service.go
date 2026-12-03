@@ -2067,6 +2067,8 @@ func (s *Service) resequence(state *aman.AirportState, now time.Time) sequenceCh
 			if err == nil {
 				setProtectedSameSTARWarnings(state.RunwayGroups, result.Warnings)
 			}
+			slog.Debug("AMAN resequence rejected", "airport", state.Airport, "revision", input.Revision,
+				"at", now, "warnings", result.Warnings, "error", err, "input", input, "offers", offers)
 			return sequenceChanges{}
 		}
 		if !enforceHoldingOrder(&input, result, *state, now, repaired) {
@@ -2075,6 +2077,8 @@ func (s *Service) resequence(state *aman.AirportState, now time.Time) sequenceCh
 		// Each pass propagates a release bound to later entrants. A longer
 		// chain than the number of flights cannot be resolved in this cycle.
 		if pass >= len(input.Flights) {
+			slog.Debug("AMAN holding-order repair exhausted", "airport", state.Airport, "revision", input.Revision,
+				"at", now, "input", input, "offers", offers)
 			return sequenceChanges{}
 		}
 	}

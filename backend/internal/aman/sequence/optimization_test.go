@@ -477,7 +477,12 @@ func TestStableSlotExchangeReportsFinalSpacingConflicts(t *testing.T) {
 			require.Contains(t, result.Warnings, sequence.Warning{Severity: sequence.SeverityDegraded, Code: sequence.WarningUnknownWakeCategory, RunwayGroupID: "A", Callsign: "UNKNOWN"})
 			if frozen {
 				require.Equal(t, []aman.Callsign{"FIRST", "SECOND", "UNKNOWN"}, entryIDs(result))
-				require.Contains(t, result.Warnings, sequence.Warning{Severity: sequence.SeverityConflict, Code: sequence.WarningProtectedSpacing, RunwayGroupID: "A", Callsign: "SECOND", RelatedCallsign: flightIDPointer("FIRST")})
+				warning := result.Warnings[0]
+				require.Equal(t, sequence.WarningProtectedSpacing, warning.Code)
+				require.Equal(t, aman.Callsign("SECOND"), warning.Callsign)
+				require.Equal(t, flightIDPointer("FIRST"), warning.RelatedCallsign)
+				require.Equal(t, 90*time.Second, warning.Spacing.Actual)
+				require.Greater(t, warning.Spacing.Wake, warning.Spacing.Actual)
 			} else {
 				require.Equal(t, []aman.Callsign{"SECOND", "FIRST", "UNKNOWN"}, entryIDs(result))
 				require.Len(t, result.Warnings, 1)

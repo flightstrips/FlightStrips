@@ -1251,7 +1251,7 @@ func (s *Service) applyConfirmedGoAround(state aman.AirportState, index int, aut
 	entry := flight.TMAEntry
 	flight.FeederETA, flight.DerivedFeederETA = nil, nil
 	expireActiveRouteFact(flight)
-	updatedPrediction := *flight.Prediction
+	updatedPrediction := flight.Prediction.WithoutRouteProjection()
 	aman.EndHoldingEpisode(flight, auth.ReceivedAt)
 	flight.SelectedHolding, flight.HoldingStack, flight.HoldingReleaseBasis = nil, nil, nil
 	updatedPrediction.HoldingFixETA, updatedPrediction.HoldingPlan, updatedPrediction.HoldingPlanBlockedBy = nil, nil, nil

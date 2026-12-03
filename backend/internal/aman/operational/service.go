@@ -1691,6 +1691,9 @@ func (s *Service) applyProjectedPrediction(ctx context.Context, state aman.Airpo
 			raw.Confidence = aman.ConfidenceMedium
 		}
 	}
+	if raw.Calculation == nil {
+		raw.RouteEstimate = calculationLegs(projection.Remaining, nil, legDurations)
+	}
 	raw.RemainingRouteFixes = make([]string, len(projection.Remaining))
 	for i, leg := range projection.Remaining {
 		raw.RemainingRouteFixes[i] = string(leg.To)
@@ -1706,8 +1709,10 @@ func (s *Service) applyProjectedPrediction(ctx context.Context, state aman.Airpo
 		candidateFeeder = derivedFeeder.ETA
 	}
 	rejoined := prior != nil && prior.RecoveryCandidateFix != "" && projection.Progress != nil && projection.Progress.RecoveryCandidateFix == ""
+	directCleared := flight.Prediction != nil && flight.Prediction.RouteProjectionPending &&
+		flight.ActiveRouteFact != nil && flight.ActiveRouteFact.State == aman.RouteFactCleared
 	bypassFilter := flight.Prediction == nil || isPreliminaryPrediction(flight.Prediction) || flight.ArrivalPathChanged || flight.RunwayChangePending || starChanged ||
-		directChanged || groupChanged || flight.State == aman.StateGoAround || projection.ReacquiredProgress || rejoined || predictionRefreshRequested(ctx) || flight.Prediction != nil && flight.Prediction.Basis != raw.Basis
+		directChanged || directCleared || groupChanged || flight.State == aman.StateGoAround || projection.ReacquiredProgress || rejoined || predictionRefreshRequested(ctx) || flight.Prediction != nil && flight.Prediction.Basis != raw.Basis
 	filtered, accepted, filterOutcome := prediction.Filter(flight, raw, candidateFeeder, bypassFilter, s.deps.DisablePredictionFiltering)
 	flight = filtered
 	metrics.RecordAMANPredictionFilter(ctx, filterOutcome)
@@ -3527,8 +3532,10 @@ func invalidEssentialReason(surveillance aman.SurveillanceFact) string {
 func markPredictionNonPublishable(flight *aman.AMANFlight, reason string) {
 	flight.ApproachEntry = nil
 	flight.PredictionFailureReason = &reason
+	pendingPathChange := flight.ArrivalPathChanged || flight.RunwayChangePending ||
+		flight.Prediction != nil && flight.Prediction.RouteProjectionPending
 	retained := flight.Slot != nil || flight.FreezeReason != aman.FreezeNone && flight.FreezeReason != "" ||
-		(flight.ArrivalPathChanged || flight.RunwayChangePending) && flight.Prediction != nil && !isPreliminaryPrediction(flight.Prediction) && !flight.Prediction.OperationalTETA.IsZero()
+		pendingPathChange && flight.Prediction != nil && !isPreliminaryPrediction(flight.Prediction) && !flight.Prediction.OperationalTETA.IsZero()
 	if retained {
 		flight.DataStatus = aman.DataStale
 	}
@@ -3685,7 +3692,7 @@ func predictorLegs(legs []trajectory.RemainingLeg) []predictor.RouteLeg {
 }
 
 func calculationLegs(legs []trajectory.RemainingLeg, noWindDurations, durations []time.Duration) []aman.PredictionLeg {
-	if len(legs) != len(durations) || len(legs) != len(noWindDurations) {
+	if len(legs) != len(durations) || (noWindDurations != nil && len(legs) != len(noWindDurations)) {
 		return nil
 	}
 	result := make([]aman.PredictionLeg, len(legs))
@@ -3699,7 +3706,10 @@ func calculationLegs(legs []trajectory.RemainingLeg, noWindDurations, durations 
 			StartLatitude: leg.Start.LatitudeDeg, StartLongitude: leg.Start.LongitudeDeg,
 			EndLatitude: leg.End.LatitudeDeg, EndLongitude: leg.End.LongitudeDeg,
 			DistanceNM: leg.DistanceNM, CourseTrueDegrees: leg.CourseTrueDegrees,
-			NoWindDuration: noWindDurations[i], Duration: durations[i],
+			Duration: durations[i],
+		}
+		if noWindDurations != nil {
+			result[i].NoWindDuration = noWindDurations[i]
 		}
 	}
 	return result

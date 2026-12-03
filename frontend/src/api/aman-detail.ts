@@ -27,6 +27,10 @@ export interface AMANFlightDetail {
   };
   position: AMANPosition | null;
   calculation: AMANCalculation | null;
+  route_estimate?: {
+    distance_to_go_nm: number | null;
+    legs: AMANRouteGeometryLeg[];
+  };
   filed_route_geometry: AMANFiledRouteGeometry | null;
   teta_basis: AMANTETABasis | null;
   slot_basis: AMANSlotBasis | null;

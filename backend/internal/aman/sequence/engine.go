@@ -114,8 +114,13 @@ type Flight struct {
 	FrozenOperationalTETA *time.Time
 	CapturedSlot          *aman.Slot
 	CurrentSlot           *aman.Slot
-	HoldingStackID        string
-	HoldingAltitudeFeet   *int
+	// The vacancy pass may rewrite CurrentSlot to its tentative baseline.
+	priorCommittedSlot  *aman.Slot
+	TMAContainment      aman.TMAContainment
+	ExitedTMA           bool
+	PreserveTMASlot     bool
+	HoldingStackID      string
+	HoldingAltitudeFeet *int
 	// HoldingQueueTime is the first observed or predicted entry into the
 	// selected hold. HoldingQueueID also covers flights still approaching it.
 	// HoldingTransit is the current physical time from that hold to landing.
@@ -221,6 +226,7 @@ const (
 	WarningProtectedSlotInvalid WarningCode = "protected_slot_invalid"
 	WarningProtectedSpacing     WarningCode = "protected_spacing_conflict"
 	WarningProtectedSameSTAR    WarningCode = "protected_same_star_spacing"
+	WarningExposedTMASpacing    WarningCode = "exposed_tma_spacing_conflict"
 	WarningUnknownSTARFamily    WarningCode = "unknown_star_family"
 )
 
@@ -246,8 +252,7 @@ type Result struct {
 	retainedSpacing RetainedSpacing
 }
 
-// HasConflicts reports whether the result contains a protected-policy
-// conflict. Degraded unknown-category output remains usable.
+// HasConflicts reports whether the result contains a blocking policy conflict.
 func (r Result) HasConflicts() bool {
 	return !RetainedSpacing{}.Allows(r)
 }
@@ -689,17 +694,30 @@ func generateGroup(policy preparedPolicy, flights []preparedFlight, promotions m
 	allocated = prioritizeHeldAircraft(policy, allocated)
 	// Validate protected spacing against the final slot order: a Stable
 	// exchange can resolve a conflict present in the captured reservations.
-	entries = nil
-	for _, entry := range allocated {
-		if entry.reason != ReasonRateWTC {
-			entries = append(entries, entry)
+	previousProtected := -1
+	for index, trailing := range allocated {
+		if trailing.reason == ReasonRateWTC {
+			continue
 		}
-	}
-	for index := 1; index < len(entries); index++ {
-		leading, trailing := entries[index-1], entries[index]
-		if warning, conflict := checkAdjacentSpacing(policy, leading, trailing); conflict {
-			warnings = append(warnings, warning)
+		previous := previousProtected
+		previousProtected = index
+		if previous < 0 {
+			continue
 		}
+		leading := allocated[previous]
+		if previous != index-1 && committedTMATarget(leading) && committedTMATarget(trailing) {
+			// These TMA targets still have an interleaver in the candidate.
+			continue
+		}
+		warning, conflict := checkAdjacentSpacing(policy, leading, trailing)
+		if !conflict {
+			continue
+		}
+		if exposedTMAPair(leading, trailing, flights) {
+			warning.Code = WarningExposedTMASpacing
+			warning.Severity = SeverityDegraded
+		}
+		warnings = append(warnings, warning)
 	}
 
 	return allocated, warnings, nil
@@ -843,6 +861,7 @@ func placementWithStableOrder(policy preparedPolicy, entries []allocatedEntry, f
 		return false, gap.Start.Add(-time.Nanosecond), gap.End
 	}
 	index := sort.Search(len(entries), func(i int) bool { return !entries[i].time.Before(candidate) })
+	placed := allocatedEntry{flight: flight, time: candidate}
 	valid := true
 	earlier, later := candidate.Add(-time.Nanosecond), candidate.Add(time.Nanosecond)
 	for i := range entries {
@@ -881,7 +900,7 @@ func placementWithStableOrder(policy preparedPolicy, entries []allocatedEntry, f
 			}
 		}
 		required := requiredGap(policy, leading.flight, flight, candidate)
-		if candidate.Sub(leading.time) < required {
+		if !adjacentValid(policy, leading, placed) {
 			valid = false
 			boundEarlier := leading.time.Add(-requiredGap(policy, flight, leading.flight, leading.time))
 			if boundEarlier.Before(earlier) {
@@ -903,7 +922,7 @@ func placementWithStableOrder(policy preparedPolicy, entries []allocatedEntry, f
 			}
 		}
 		required := requiredGap(policy, flight, trailing.flight, trailing.time)
-		if trailing.time.Sub(candidate) < required {
+		if !adjacentValid(policy, placed, trailing) {
 			valid = false
 			boundEarlier := trailing.time.Add(-required)
 			if boundEarlier.Before(earlier) {
@@ -958,7 +977,10 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 		// A new aircraft cannot pass one already in this hold. Different
 		// physical transit times also require more than runway separation
 		// when the later slot would otherwise yield an earlier release.
-		minimum := entry.time.Add(requiredGap(policy, *older, *flight, candidate))
+		minimum := entry.time
+		if !retainedTMAPair(*entry, allocatedEntry{flight: *flight, time: candidate}) {
+			minimum = minimum.Add(requiredGap(policy, *older, *flight, candidate))
+		}
 		if older.ReleaseRank != nil && flight.ReleaseRank != nil && older.HoldingTransit > 0 && flight.HoldingTransit > 0 {
 			minimum = entry.time.Add(flight.HoldingTransit - older.HoldingTransit)
 		}
@@ -1011,13 +1033,13 @@ func orderBefore(candidate, existing *int) bool {
 }
 
 func adjacentValid(policy preparedPolicy, leading, trailing allocatedEntry) bool {
-	return !spacingBetween(policy, leading, trailing).violated()
+	return retainedTMAPair(leading, trailing) || !spacingBetween(policy, leading, trailing).violated()
 }
 
 const rebuildTMAInterval = 90 * time.Second
 
 func rebuiltTMAFlight(f preparedFlight) bool {
-	return f.FreezeReason == aman.FreezeTMA && f.CapturedSlot != nil && f.CapturedSlot.Reason == string(ReasonRebuildTMA)
+	return f.inTerminalArea() && f.FreezeReason == aman.FreezeTMA && f.CapturedSlot != nil && f.CapturedSlot.Reason == string(ReasonRebuildTMA)
 }
 
 func requiredGap(policy preparedPolicy, leading, trailing preparedFlight, trailingAt time.Time) time.Duration {

@@ -90,6 +90,25 @@ func holdingPriorityExchangeFixture() (*Service, aman.AirportState, time.Time) {
 	return service, state, now
 }
 
+func TestConfirmedHoldInsideTMAKeepsRoutineHoldingPriority(t *testing.T) {
+	t.Run("slot exchange", func(t *testing.T) {
+		service, state, now := holdingPriorityExchangeFixture()
+		state.Flights[1].TMAEntry = &aman.TMAEntryState{LastContainment: aman.TMAInside, LastObservedAt: now}
+		service.resequence(&state, now)
+		require.False(t, state.Flights[1].Slot.Time.Before(now.Add(10*time.Minute)))
+		require.False(t, state.Flights[1].Slot.Time.After(now.Add(20*time.Minute)))
+		require.True(t, state.Flights[0].Slot.Time.After(state.Flights[1].Slot.Time))
+	})
+	t.Run("release order", func(t *testing.T) {
+		service, state, now := holdingOrderRepairFixture(aman.FreezeNone)
+		state.Flights[1].TMAEntry = &aman.TMAEntryState{LastContainment: aman.TMAInside, LastObservedAt: now}
+		service.resequence(&state, now)
+		require.Equal(t, now.Add(28*time.Minute), state.Flights[1].Slot.Time)
+		require.Equal(t, now.Add(11*time.Minute), state.Flights[1].Prediction.HoldingPlan.ApproachReleaseTime)
+		require.Nil(t, state.Flights[1].Prediction.HoldingPlanBlockedBy)
+	})
+}
+
 func TestHoldingPriorityRetainsOperationalCommitments(t *testing.T) {
 	for _, scenario := range []string{"manual held", "manual inbound", "manual order", "manual ETA", "superstable", "TMA freeze", "in approach", "past hold", "accepted release", "stale held", "stale inbound", "disconnected", "ended holding", "unconfirmed holding", "physical bound"} {
 		t.Run(scenario, func(t *testing.T) {

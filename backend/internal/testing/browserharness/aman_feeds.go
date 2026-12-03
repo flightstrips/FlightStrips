@@ -49,7 +49,7 @@ func (h *amanSuite) feed(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, map[string]any{"general": map[string]any{"update_timestamp": at}, "pilots": pilots, "prefiles": []any{}})
 	case r.URL.Path == "/api/v1/airac/current":
-		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"cycle": "2611", "effective_date": "2026-10-29T00:00:00Z", "expiration_date": "2026-11-26T00:00:00Z"}})
+		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"cycle": "2612", "effective_date": "2026-11-26T00:00:00Z", "expiration_date": "2026-12-24T00:00:00Z"}})
 	case r.URL.Path == "/api/v1/airports/EKCH":
 		writeJSON(w, map[string]any{"status": "success", "data": map[string]any{"icao": "EKCH", "name": "Copenhagen E2E", "coordinates": map[string]any{"lat": 55.618, "lon": 12.656}}})
 	case r.URL.Path == "/api/v1/procedures":

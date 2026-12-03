@@ -81,13 +81,15 @@ type Hub struct {
 	send          chan internalMessage
 	layoutUpdates chan layoutUpdateMessage
 
-	register      chan *Client
+	register         chan *Client
 	snapshotRequests chan *Client
-	unregister    chan *Client
-	cidOnline     chan cidOnlineMessage
-	cidDisconnect chan cidDisconnectMessage
-	sessionSynced chan int32
-	amanRefresh   chan string
+	unregister       chan *Client
+	cidOnline        chan cidOnlineMessage
+	cidDisconnect    chan cidDisconnectMessage
+	sessionSynced    chan int32
+	amanRefresh      chan string
+	// amanAuthorityRefresh carries sessions whose FMP authority changed.
+	amanAuthorityRefresh *sessionRefreshQueue
 
 	handlers shared.MessageHandlers[frontend.EventType, *Client]
 
@@ -104,18 +106,21 @@ type Hub struct {
 	clxMu        sync.RWMutex
 	clxOverrides map[int32]map[string]bool
 
-	snapshotBuilder     *SnapshotBuilder
-	standActionService  *services.StandActionService
-	standCapabilities   *sat.StandCapabilityRegistry
-	standSnapshotLocks  sync.Map
-	airports            *config.AirportRegistry
-	textPilotInputs     func(string) *pkgModels.TextPilotInputs
-	amanStateProvider   AMANStateProvider
-	amanCommandService  aman.CommandService
-	amanCoordination    *coordinationrequest.Service
-	amanMutations       bool
-	amanNow             func() time.Time
-	amanRoleForPosition func(string) string
+	snapshotBuilder      *SnapshotBuilder
+	standActionService   *services.StandActionService
+	standCapabilities    *sat.StandCapabilityRegistry
+	standSnapshotLocks   sync.Map
+	airports             *config.AirportRegistry
+	textPilotInputs      func(string) *pkgModels.TextPilotInputs
+	amanStateProvider    AMANStateProvider
+	amanTimelineMu       sync.Mutex
+	amanTimelineFamilies map[int32]map[string]bool
+	amanCommandService   aman.CommandService
+	amanCoordination     *coordinationrequest.Service
+	amanMutations        bool
+	amanNow              func() time.Time
+	amanRoleForPosition  func(string) string
+	forcedFMP            *forcedFMPRegistry
 }
 
 // AMANStateProvider returns the latest complete persisted replacement event
@@ -222,6 +227,8 @@ func NewHub(deps HubDependencies) (*Hub, error) {
 		cidDisconnect:         make(chan cidDisconnectMessage),
 		sessionSynced:         make(chan int32),
 		amanRefresh:           make(chan string, 16),
+		amanAuthorityRefresh:  newSessionRefreshQueue(),
+		forcedFMP:             newForcedFMPRegistry(),
 		clients:               make(map[*Client]bool),
 		handlers:              handlers,
 		stripService:          deps.Strips,
@@ -232,7 +239,6 @@ func NewHub(deps HubDependencies) (*Hub, error) {
 		amanCoordination:      deps.AMANCoordination,
 		amanMutations:         deps.AMANMutations,
 		amanNow:               deps.Now,
-		amanRoleForPosition:   configuredAMANRole,
 		messages:              make(map[int32][]frontend.MessageReceivedEvent),
 		messageDeliveries:     make(map[int32]map[int64]messageDelivery),
 		metarCache:            make(map[int32]string),
@@ -240,6 +246,7 @@ func NewHub(deps HubDependencies) (*Hub, error) {
 		depAtisCodeCache:      make(map[int32]string),
 		clxOverrides:          make(map[int32]map[string]bool),
 	}
+	hub.forcedFMP.validateGrant = hub.forcedFMPStillValid
 	if deps.AMANCommands != nil {
 		registerAMANCommandHandlers(&hub.handlers)
 	}
@@ -553,13 +560,18 @@ func (hub *Hub) sendInitialEvent(ctx context.Context, client *Client) {
 	}
 	client.boardReady = event.OwnPluginReady
 	client.initialPending = false
+	var availableFamilies map[string]bool
 	if hub.amanStateProvider != nil {
 		amanState, stateErr := hub.amanStateProvider.CurrentAMANState(aman.WithSession(ctx, client.session), client.airport)
 		if stateErr != nil {
 			slog.Error("Failed to load initial AMAN state", slog.Any("error", stateErr), slog.String("airport", client.airport))
 		} else {
 			client.Enqueue(amanState)
+			availableFamilies = availableSTARFamilies(amanState.Data)
 		}
+	}
+	if hub.amanCommandService != nil {
+		hub.sendAMANFMPAuthority(ctx, client, availableFamilies)
 	}
 	if hub.amanCoordination != nil {
 		hub.sendAMANCoordinationSnapshot(ctx, client)
@@ -573,6 +585,7 @@ func (hub *Hub) sendAMANCoordinationSnapshot(ctx context.Context, client *Client
 	identity := client.messageIdentity(ctx)
 	result, err := hub.amanCoordination.Snapshot(ctx, coordinationrequest.CommandContext{
 		SessionID: identity.session, Airport: identity.airport, Actor: client.GetCid(), Role: hub.amanRoleForIdentity(identity), ReceivedAt: hub.amanNow().UTC(),
+		Controller: coordinationrequest.ControllerID(strings.TrimSpace(identity.callsign)), FMPAuthority: hub.holdsForcedFMP(identity, client.GetCid()),
 	})
 	if err != nil {
 		slog.Error("Failed to project AMAN coordination", slog.Any("error", err))
@@ -968,6 +981,7 @@ func (hub *Hub) associateClientWithSession(client *Client, session int32, contro
 }
 
 func (hub *Hub) handleSessionSynced(session int32) {
+	hub.refreshAMANFMPAuthority(session)
 	hasWaitingClients := false
 	for client := range hub.clients {
 		if client.session == WaitingForEuroscopeConnectionSessionId {
@@ -991,6 +1005,7 @@ func (hub *Hub) handleSessionSynced(session int32) {
 }
 
 func (hub *Hub) handleCidOnline(msg cidOnlineMessage) {
+	hub.refreshAMANFMPAuthority(msg.session)
 	for _, client := range hub.associateCidOnlineClients(msg) {
 		hub.sendInitialEvent(context.Background(), client)
 	}
@@ -1004,10 +1019,16 @@ func (hub *Hub) handleMembershipDisconnected(cid string, session int32) {
 }
 func (hub *Hub) handlePluginMembershipDisconnected(msg cidDisconnectMessage) {
 	cid, session := msg.cid, msg.session
+	if session != 0 {
+		hub.refreshAMANFMPAuthority(session)
+	}
 	for client := range hub.clients {
 		if client.GetCid() == cid && (session == 0 || client.session == session) {
 			if msg.membership != "" && client.selection.explicit() && (client.selection.instance != msg.instance || client.selection.membership != msg.membership) {
 				continue
+			}
+			if session == 0 {
+				hub.refreshAMANFMPAuthority(client.session)
 			}
 			if client.selection.board != nil {
 				client.initialPending = client.boardDefinition != nil
@@ -1148,6 +1169,7 @@ func (hub *Hub) setClxOverride(session int32, overrideKey string) {
 }
 
 func (hub *Hub) SendControllerOnline(session int32, callsign string, position string, identifier string, ownedSectors []string) {
+	hub.controllerAMANPresenceChanged(session)
 	hub.broadcastController(session, frontend.ControllerOnlineEvent{
 		Controller: hub.controllerPayload(session, callsign, position, identifier, ownedSectors),
 	})
@@ -1226,6 +1248,7 @@ func (hub *Hub) broadcastController(session int32, event frontend.OutgoingMessag
 }
 
 func (hub *Hub) SendControllerOffline(session int32, callsign string, position string, identifier string) {
+	hub.controllerAMANPresenceChanged(session)
 	section := ""
 	if pos, err := config.GetPositionBasedOnFrequency(position); err == nil {
 		section = pos.Section
@@ -1992,6 +2015,11 @@ func (hub *Hub) cachedAtisEvent(session int32) *frontend.AtisUpdateEvent {
 }
 
 func (hub *Hub) Run(ctx context.Context) {
+	stopRetries := context.AfterFunc(ctx, hub.forcedFMP.stopClearRetries)
+	defer func() {
+		stopRetries()
+		hub.forcedFMP.stopClearRetries()
+	}()
 	retryTicker := time.NewTicker(5 * time.Second)
 	defer retryTicker.Stop()
 	for {
@@ -2017,6 +2045,10 @@ func (hub *Hub) Run(ctx context.Context) {
 			hub.handlePluginMembershipDisconnected(msg)
 		case session := <-hub.sessionSynced:
 			hub.handleSessionSynced(session)
+		case <-hub.amanAuthorityRefresh.wake():
+			for _, session := range hub.amanAuthorityRefresh.drain() {
+				hub.publishAMANFMPAuthority(ctx, session)
+			}
 		case airport := <-hub.amanRefresh:
 			for client := range hub.clients {
 				if client.airport == airport {
@@ -2048,6 +2080,9 @@ func (hub *Hub) Run(ctx context.Context) {
 						fanout++
 					}
 				}
+			}
+			if state, ok := message.message.(frontend.AMANStateEvent); ok {
+				hub.refreshAMANAuthorityOnTimelineChange(message.session, state.Data)
 			}
 			metrics.RecordHubDispatch(ctx, hubSource, kind, depth, fanout, time.Since(started))
 			metrics.RecordStandWebsocketFanout(ctx, string(message.message.GetType()), fanout)

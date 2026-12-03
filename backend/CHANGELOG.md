@@ -1,5 +1,28 @@
 # Changelog
 
+## [3.12.2](https://github.com/flightstrips/FlightStrips/compare/backend/v3.12.1...backend/v3.12.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **aman:** update EKCH to AIRAC 2612 ([#1242](https://github.com/flightstrips/FlightStrips/issues/1242)) ([7cbda29](https://github.com/flightstrips/FlightStrips/commit/7cbda296fbbb80fcdf1315bf2ded04c4408ffaf0))
+
+## [3.12.1](https://github.com/flightstrips/FlightStrips/compare/backend/v3.12.0...backend/v3.12.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **aman:** correct stable arrival order across intervening traffic ([#1237](https://github.com/flightstrips/FlightStrips/issues/1237)) ([032d0d0](https://github.com/flightstrips/FlightStrips/commit/032d0d0cc2ae229df96ae805bd8fd92def128f7d))
+* **stand:** prefer stands A30–A34 for VIP flights ([#1238](https://github.com/flightstrips/FlightStrips/issues/1238)) ([c2ccd09](https://github.com/flightstrips/FlightStrips/commit/c2ccd094a281b045b3900d9978540f4931a9baeb))
+
+## [3.12.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.11.1...backend/v3.12.0) (2026-11-29)
+
+
+### Features
+
+* **aman:** add FORCE FMP and let controllers sequence their STAR families ([#1210](https://github.com/flightstrips/FlightStrips/issues/1210)) ([ecc67cb](https://github.com/flightstrips/FlightStrips/commit/ecc67cbaed38378dd6a2d2abac2b06dba16ee4d8))
+* **stand:** serve every GSX profile the same stand and pushback data ([3dd185a](https://github.com/flightstrips/FlightStrips/commit/3dd185a9c15f52f52ccb6ea3d9d83419871975a4))
+
 ## [3.11.1](https://github.com/flightstrips/FlightStrips/compare/backend/v3.11.0...backend/v3.11.1) (2026-11-24)
 
 

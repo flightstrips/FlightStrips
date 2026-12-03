@@ -234,7 +234,7 @@ func TestLocalSectorColdDatabase(t *testing.T) {
 	if path == "" {
 		t.Skip("set FLIGHTSTRIPS_TEST_SECTOR_FILE to check a local SCT")
 	}
-	config, err := terminal.LoadFile("../../config/aman/ekch-terminal-2611.json")
+	config, err := terminal.LoadFile("../../config/aman/ekch-terminal-2612.json")
 	require.NoError(t, err)
 	pool, _ := testdata.SetupTestDB(t)
 	cache := postgres.NewNavigationCache(pool)

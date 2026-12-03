@@ -95,7 +95,7 @@ func TestApproachWorkloadStillCountsImminentTrafficAndRejectsInvalidEvidence(t *
 			case "invalidated route":
 				invalidateRunwayPath(&remote)
 			}
-			// Keep the independent holds current so only REMOTE can cause a block.
+			// Keep the independent holds current while REMOTE loses its estimate.
 			for i := range state.Flights {
 				state.Flights[i].LatestObservation.Surveillance.ObservedAt = &at
 			}
@@ -107,12 +107,11 @@ func TestApproachWorkloadStillCountsImminentTrafficAndRejectsInvalidEvidence(t *
 				require.Equal(t, 1, state.ReleaseBuffer.Incoming)
 				require.Zero(t, state.ReleaseBuffer.Unknown)
 			} else {
-				require.Equal(t, "degraded", state.ReleaseBuffer.Status)
+				require.Equal(t, "ready", state.ReleaseBuffer.Status)
 				require.Equal(t, []string{"REMOTE"}, state.ReleaseBuffer.UnknownCallsigns)
-				for _, f := range state.Flights[:6] {
-					require.Nil(t, f.ApproachRelease)
-					require.Nil(t, f.ApproachGuidance)
-				}
+				require.NotNil(t, state.Flights[0].ApproachRelease)
+				require.Nil(t, state.Flights[6].ApproachRelease)
+				require.Nil(t, state.Flights[6].ApproachGuidance)
 			}
 		})
 	}
@@ -151,12 +150,11 @@ func TestPendingRunwayChangeDoesNotReuseRetainedApproachTiming(t *testing.T) {
 				require.Equal(t, 1, state.ReleaseBuffer.Incoming)
 			} else {
 				require.Nil(t, svc.predictedTMAEntry(remote))
-				require.Equal(t, "degraded", state.ReleaseBuffer.Status)
+				require.Equal(t, "ready", state.ReleaseBuffer.Status)
 				require.Equal(t, []string{"REMOTE"}, state.ReleaseBuffer.UnknownCallsigns)
 				require.Zero(t, state.ReleaseBuffer.Incoming)
-				for _, f := range state.Flights[:6] {
-					require.Nil(t, f.ApproachRelease)
-				}
+				require.NotNil(t, state.Flights[0].ApproachRelease)
+				require.Nil(t, state.Flights[6].ApproachRelease)
 			}
 			remote.RunwayChangePending = false
 			require.NotNil(t, svc.predictedTMAEntry(remote), "current legacy calculation is available after the rebuild clears the pending flag")

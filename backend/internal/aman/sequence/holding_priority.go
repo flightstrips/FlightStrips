@@ -24,7 +24,7 @@ func prioritizeHeldAircraft(policy preparedPolicy, entries []allocatedEntry) []a
 		// A held aircraft's smoothed/frozen prediction may still reflect its old
 		// delay. The current physical release bound establishes reachability.
 		if held.time.Before(*held.flight.PromotionNotBefore) ||
-			!automaticTargetReachable(policy, incoming) {
+			!automaticTargetReachable(policy, &incoming.flight, incoming.time) {
 			continue
 		}
 		remaining := slices.Clone(entries)

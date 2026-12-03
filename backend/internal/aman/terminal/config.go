@@ -172,6 +172,7 @@ type Path struct {
 	Feeder                      navdata.FeederID     `json:"feeder"`
 	STARFamily                  navdata.STARFamilyID `json:"starFamily,omitempty"`
 	STARSuffix                  string               `json:"starSuffix,omitempty"`
+	FeederEntrySTAR             string               `json:"feederEntryStar,omitempty"`
 	FeederFix                   navdata.FixID        `json:"feederFix,omitempty"`
 	HoldingToFeederSeconds      *int64               `json:"holdingToFeederSeconds,omitempty"`
 	RunwayGroup                 aman.RunwayGroupID   `json:"runwayGroup"`
@@ -203,6 +204,9 @@ func (p *Path) UnmarshalJSON(encoded []byte) error {
 // assigned procedure for another runway or AIRAC revision being guessed.
 func MatchesSTAR(feeder Feeder, path Path, assigned string) bool {
 	assigned = strings.ToUpper(strings.TrimSpace(assigned))
+	if path.FeederEntrySTAR != "" && assigned == path.FeederEntrySTAR {
+		return true
+	}
 	for _, name := range append([]navdata.FeederID{feeder.ID}, feeder.Aliases...) {
 		prefix := string(name)
 		if prefix == "" || !strings.HasPrefix(assigned, prefix) {
@@ -717,6 +721,11 @@ func (c Configuration) Validate(refs ReferenceSet) error {
 			} else if countCanonicalFix(path.Fixes, path.FeederFix, aliases) != 1 {
 				add(&errs, fmt.Sprintf("paths[%d].feederFix", i), "must occur exactly once on the terminal path after normalization")
 			}
+		}
+		if path.FeederEntrySTAR != "" && (path.FeederFix == "" || path.STARSuffix == "" ||
+			!strings.HasSuffix(path.FeederEntrySTAR, path.STARSuffix) || path.FeederEntrySTAR == path.STARSuffix ||
+			strings.ToUpper(path.FeederEntrySTAR) != path.FeederEntrySTAR || strings.ContainsAny(path.FeederEntrySTAR, " \t\r\n")) {
+			add(&errs, fmt.Sprintf("paths[%d].feederEntryStar", i), "requires an uppercase STAR designator for the configured suffix and feeder fix")
 		}
 		family := path.STARFamily
 		if family == "" {

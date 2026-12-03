@@ -63,7 +63,7 @@ func TestGoldenEKCHConfigurationValidatesAndBuildsCandidate(t *testing.T) {
 		require.NotNil(t, path.PublishedHeadingMagneticDeg, path.Feeder)
 		require.Equal(t, wantHeadings[path.RunwayGroup], *path.PublishedHeadingMagneticDeg, path.Feeder)
 	}
-	fragment, err := config.Candidate(refs, time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC))
+	fragment, err := config.Candidate(refs, time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	require.Equal(t, []navdata.TimelineMapping{
 		{ID: 1, Left: starFamilyPtr("TESPI"), Right: starFamilyPtr("TUDLO")},
@@ -78,36 +78,36 @@ func TestGoldenEKCHConfigurationValidatesAndBuildsCandidate(t *testing.T) {
 	require.Len(t, fragment.Paths, len(config.Feeders)*len(config.RunwayGroups))
 	require.Len(t, fragment.Holdings, len(config.OverlayHoldings))
 	wantDigests := map[string]string{
-		"TESPI/ARRIVAL-04L": "dd6d85cfe9fd7811f26ad62ea247617cedd33c6e9717713c3cb33d0f3ca6bb16",
-		"TESPI/ARRIVAL-04R": "12cf37f1bd71002d2c5ccbfb22f5af88d5c8c359e85c2f247fe0a92197398348",
-		"TUDLO/ARRIVAL-04L": "6e38ad10510514616dc050b4d79973e5ac59a0d4afc3c06ba2b8202648a8377c",
-		"TUDLO/ARRIVAL-04R": "5b3b821d49c9aa6f30318f7d3a5fef8709e62f306624b6aa5c846f4019e8339b",
-		"MONAK/ARRIVAL-04L": "70ad2c83d8720ed0c3f01059deae4c75b10c125cd80f9c33f7b4ec1aa3f3dbdd",
-		"MONAK/ARRIVAL-04R": "1c4d96cfe27a289fef6803eba680af9107935be4d2ebaf2f18a5500044624630",
-		"TIDVU/ARRIVAL-04L": "2690056c42564342da19c47e892c347659904f0199d7ffa6658c706a03c6cdab",
-		"TIDVU/ARRIVAL-04R": "600bf810ba7641c0abc072c3437de1cbf43ad5922cf57ef6b3b56eb6b7fda739",
-		"ERNOV/ARRIVAL-04L": "db7a35056558b2482b21c300e4b8f92ef386d781f97fc776f5bba16a7fde7ca7",
-		"ERNOV/ARRIVAL-04R": "f8c6a9d9a80c5e468d5be3638c8d5f2b57cfb3f59d91848e8cf35a74ca7c9af8",
-		"TESPI/ARRIVAL-22L": "540bdccaacdf383382c8470e20498bfd11a1902e81ddcad2f2d6ead647343da1",
-		"TESPI/ARRIVAL-22R": "d986a68149030ac66a85d6bdd601c6a25cb26ed4ca901194ec2918d0bbc7144e",
-		"TUDLO/ARRIVAL-22L": "6ddc93a342134c286c01f6981a132aaa428cc98769d8d1e130952d2ecca33627",
-		"TUDLO/ARRIVAL-22R": "cb5b17760b9b4bf27b62d29bc4c823a9192c841df92c58d21208f2c157f6b604",
-		"MONAK/ARRIVAL-22L": "fd67541ea4fd7375d228165f60506b1eae89e8e9647f67f65b76c156f8e5b8ab",
-		"MONAK/ARRIVAL-22R": "868c6707eeaee7d92aa12c7cc89d950703c60fcd94213c958326d0b350bce659",
-		"TIDVU/ARRIVAL-22L": "0d2cf5664b9e5fbc2aea3f0cb7b66657bab93865bda13ba5bc9f175bfa12bb53",
-		"TIDVU/ARRIVAL-22R": "f50c31b7338f4b2a7c8e9e71182d97a77e193f9443312c19734516d6061803f5",
-		"ERNOV/ARRIVAL-22L": "76a1d7dfe5d1a04d92a1a82fdbe87afa2de70eea8ee7964224321d441314530c",
-		"ERNOV/ARRIVAL-22R": "b8036ef788ef1eb9feca9200d7e7b78258db4b4ccf52f14b1e30e860175fc3e6",
-		"TESPI/ARRIVAL-12":  "0e452ce4ee6aecdbb1b7fcffbcfe21c996587c5a5a391f76882bd7104e0a7d44",
-		"TUDLO/ARRIVAL-12":  "bee8018a2498c11752a971b77d042c48650473e045f6e7bb74274627b9ac4df8",
-		"MONAK/ARRIVAL-12":  "387b43d63c39b0c20fe1297f05ce5adf97f9556ab4286e4098840b16e8f21330",
-		"TIDVU/ARRIVAL-12":  "e8b16017a23d7558c46755b33e998f15981e4da8160bdc06e929f1847b92f936",
-		"ERNOV/ARRIVAL-12":  "76217dc29f5bddaaa98d36a825cce606c46544e817fa2334340a1e5663506597",
-		"TESPI/ARRIVAL-30":  "e5df0748cbdefb1a125ab1f035e85ec645f374eba703b0a11718e6fedac2da09",
-		"TUDLO/ARRIVAL-30":  "d2c99d75a3cb990e5f407d65f074ddea46e79e0a06b900baff48b0952591a2de",
-		"MONAK/ARRIVAL-30":  "08f3a3d98e79b6bf3cbddcdeed4fc08ef5846fe54b7fd5b003832333f460cc26",
-		"TIDVU/ARRIVAL-30":  "aafe4d42c81ffd7e00bdfee7ff2200fe26e3aadaaa8e1442ad76463f2deda2f5",
-		"ERNOV/ARRIVAL-30":  "b721ebed61e1ba5e142e65fb249e7e47702733707c58d9d2b1ffde3112c16213",
+		"TESPI/ARRIVAL-04L": "6a9d3bb6b03a2ddbef30f8a318c18f62d18f86da7f36d2e4158ae57d9bbcc859",
+		"TESPI/ARRIVAL-04R": "f0d047278541c01627cc85dd191d725c0824fc6801bc72e73a9461ec8e83bece",
+		"TUDLO/ARRIVAL-04L": "c053fa4ab183b5eba7f0144786a84f9c917642135f25e80a3bc0b45eecbb1d06",
+		"TUDLO/ARRIVAL-04R": "283ead6511994d1399f05fba0274b4dbbdfe596d650a952384a37f21a9fc5498",
+		"MONAK/ARRIVAL-04L": "36eb843b69471643812fbd9c5e212001b40cd9afc9168847872f4dbcf2186271",
+		"MONAK/ARRIVAL-04R": "c8057ebb60873bba4cdeb6d633b5506d8c9125b818193b52490736f240d235ed",
+		"TIDVU/ARRIVAL-04L": "49e0cc6f975150aacd35ef9826cd0757149f461a29fedb9d2f0d8c1c16da1828",
+		"TIDVU/ARRIVAL-04R": "1293fc642c872579f6b6b0e81820480fb757a52532f4dc26bc7571d115777a66",
+		"ERNOV/ARRIVAL-04L": "da7f0312a5da94a5599a235e08bf7f71a63e995fd064ade485163d168bb47f58",
+		"ERNOV/ARRIVAL-04R": "ed0889fe7093e6b9e93bceb144a228ad8b0b5f3f149f452af19f481a800195cf",
+		"TESPI/ARRIVAL-22L": "6de3be19d3351a5046a4d02fb9a3c9e1370f81d058c531a08d8bab1529e00839",
+		"TESPI/ARRIVAL-22R": "138676f91b6730e589edeb4dd74f3a7129a3e0d38e87db50174bef96af2e51db",
+		"TUDLO/ARRIVAL-22L": "7432d6ee4173776027273e6c06b26e7ccecc8fe8b87822e5f21f70ef7775eea8",
+		"TUDLO/ARRIVAL-22R": "a320515b5e6185734d78f3c9e7c1a72bece8f6f3e4c1068ea6e8fba4b64045bd",
+		"MONAK/ARRIVAL-22L": "809fac1161bc60b7f4db0738efcfff1bfd5f00db2b708bf8ce9edcdfbd2c64d9",
+		"MONAK/ARRIVAL-22R": "1ccc500e0b91348d559ff677919164f9c2fa4d5a0dace4bb00a4f704e3994c21",
+		"TIDVU/ARRIVAL-22L": "ad5c5d3e6a57c4361467aea296575626a17c7d739492e8339c03699d56f2e1e6",
+		"TIDVU/ARRIVAL-22R": "8cf210e2dc46fe92e71d606a715e4198b71904ddf664ced89d5b2e5d44cdd8ad",
+		"ERNOV/ARRIVAL-22L": "663a856079468a54327c77dc172974b3f17c132a545cc7f91ba06fdb7e3d5809",
+		"ERNOV/ARRIVAL-22R": "770d145b08d3b70dfe7c329d6d431ec4d4fd15bc140ab2b647003e72f3826115",
+		"TESPI/ARRIVAL-12":  "8fa4d4ed5b4cc17d66ec7650005e06489a86c964918d35fbd5c923b778cd3209",
+		"TUDLO/ARRIVAL-12":  "0c4246aec06c7b386e16e4897b94f4450f54297cbc6b5801fac63063a8a3315f",
+		"MONAK/ARRIVAL-12":  "b9bc6832601a487f22f2bc42717b167bb9f9fb4f7fe4333985a1f39d435d435c",
+		"TIDVU/ARRIVAL-12":  "49d31169035e3b9179b708699e0e57f0948b164e9111311abaa5e0859d0e71e6",
+		"ERNOV/ARRIVAL-12":  "13eb8078254c3f0142f08eb142f3bbf792b17f4d919dbd4f83f0ad231d060276",
+		"TESPI/ARRIVAL-30":  "f5ecb197844cc74c9d3a3aa4ff1a9199a3e21a69f807f44e7c8c4d827bb70d11",
+		"TUDLO/ARRIVAL-30":  "38a65a71f8ba80cc96feebea1c02de6f2256ce4746b7aaab0d307722bbb61426",
+		"MONAK/ARRIVAL-30":  "8ca9bcbcfa02fd2f045003cb65169e28750902fb5f9d17b9c5fdd6993d6b2479",
+		"TIDVU/ARRIVAL-30":  "32dba5eeee21d057630fcc64e8b999f5855505f9784c8707058343efce564721",
+		"ERNOV/ARRIVAL-30":  "e2b92832e8ba5e1492b848b0131ebb9a002a6f4e57157c69840e1ff500b88508",
 	}
 	for _, path := range fragment.Paths {
 		key := string(path.STARFamily) + "/" + string(path.RunwayGroup)
@@ -135,6 +135,7 @@ func TestLegacyFeederConfigurationMaterializesWithoutExplicitMetadata(t *testing
 		config.Paths[i].Feeder = navdata.FeederID(config.Paths[i].STARFamily)
 		config.Paths[i].STARFamily = ""
 		config.Paths[i].FeederFix = ""
+		config.Paths[i].FeederEntrySTAR = ""
 		config.Paths[i].HoldingToFeederSeconds = nil
 	}
 	require.Equal(t, navdata.FeederID("TESPI"), config.Paths[0].Feeder)
@@ -142,7 +143,7 @@ func TestLegacyFeederConfigurationMaterializesWithoutExplicitMetadata(t *testing
 	require.Empty(t, config.Paths[0].FeederFix)
 	require.Nil(t, config.Paths[0].HoldingToFeederSeconds)
 
-	fragment, err := config.Candidate(referencesFor(t, config), time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC))
+	fragment, err := config.Candidate(referencesFor(t, config), time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	require.Equal(t, navdata.FeederID("TESPI"), fragment.Paths[0].Feeder)
 	require.Empty(t, fragment.Paths[0].STARFamily)
@@ -155,7 +156,7 @@ func TestCandidateMaterializesExplicitTerminalPathMetadata(t *testing.T) {
 	seconds := int64(3*60 + 15)
 	config.Paths[0].HoldingToFeederSeconds = &seconds
 
-	fragment, err := config.Candidate(referencesFor(t, config), time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC))
+	fragment, err := config.Candidate(referencesFor(t, config), time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	path := fragment.Paths[0]
 	require.Equal(t, navdata.FeederID("TESPI"), path.Feeder, "legacy family remains populated")
@@ -168,10 +169,10 @@ func TestCandidateMaterializesExplicitTerminalPathMetadata(t *testing.T) {
 
 func TestGoldenEKCHConfigurationMatchesIndependentOfficialContent(t *testing.T) {
 	config := goldenConfig(t)
-	require.Equal(t, "EKCH-AIP-2611-V1", config.ConfigVersion)
-	require.Equal(t, "2611", config.Dataset.Cycle)
-	require.Equal(t, time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC), config.ApplicabilityFrom)
-	require.Equal(t, time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC), config.ApplicabilityUntil)
+	require.Equal(t, "EKCH-AIP-2612-V1", config.ConfigVersion)
+	require.Equal(t, "2612", config.Dataset.Cycle)
+	require.Equal(t, time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC), config.ApplicabilityFrom)
+	require.Equal(t, time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC), config.ApplicabilityUntil)
 	require.Equal(t, config.ApplicabilityFrom, config.Dataset.EffectiveFrom)
 	require.Equal(t, config.ApplicabilityUntil, config.Dataset.EffectiveUntil)
 	require.Equal(t, []aman.RunwayGroupID{"ARRIVAL-04L", "ARRIVAL-04R", "ARRIVAL-22L", "ARRIVAL-22R", "ARRIVAL-12", "ARRIVAL-30"}, groupIDs(config.RunwayGroups))
@@ -429,17 +430,17 @@ func TestSameSTARSpacingValidation(t *testing.T) {
 func TestSTARFamilyPolicyValidationAndDeterministicDigest(t *testing.T) {
 	config := goldenConfig(t)
 	refs := referencesFor(t, config)
-	baseline, err := config.Candidate(refs, time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC))
+	baseline, err := config.Candidate(refs, time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 
 	slices.Reverse(config.STARFamilyPolicies)
-	reordered, err := config.Candidate(refs, time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC))
+	reordered, err := config.Candidate(refs, time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	require.Equal(t, baseline.Digest, reordered.Digest)
 	require.Equal(t, baseline.STARFamilyPolicies, reordered.STARFamilyPolicies)
 
 	config.STARFamilyPolicies[0].HoldingSequencePolicy = navdata.HoldingSequenceLowestAltitudeFirst
-	enabled, err := config.Candidate(refs, time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC))
+	enabled, err := config.Candidate(refs, time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	require.NotEqual(t, baseline.Digest, enabled.Digest)
 	require.Equal(t, navdata.HoldingSequenceLowestAltitudeFirst, enabled.STARFamilyPolicies[4].HoldingSequencePolicy)
@@ -457,18 +458,18 @@ func TestSTARFamilyPolicyValidationAndDeterministicDigest(t *testing.T) {
 func TestTimelineMappingValidationAndDeterministicDigest(t *testing.T) {
 	config := goldenConfig(t)
 	refs := referencesFor(t, config)
-	baseline, err := config.Candidate(refs, time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC))
+	baseline, err := config.Candidate(refs, time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 
 	slices.Reverse(config.TimelineMappings)
-	reordered, err := config.Candidate(refs, time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC))
+	reordered, err := config.Candidate(refs, time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	require.Equal(t, baseline.Digest, reordered.Digest)
 	require.Equal(t, baseline.TimelineMappings, reordered.TimelineMappings)
 
 	changedFamily := navdata.STARFamilyID("MONAK")
 	config.TimelineMappings[0].Left = &changedFamily
-	changed, err := config.Candidate(refs, time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC))
+	changed, err := config.Candidate(refs, time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	require.NotEqual(t, baseline.Digest, changed.Digest)
 
@@ -594,7 +595,7 @@ func TestPublishedAndOverlayHoldingsNormalizeEquivalently(t *testing.T) {
 	second, err := navdata.HoldingDigest(config.OverlayHoldings[0].canonical())
 	require.NoError(t, err)
 	require.Equal(t, first, second)
-	fragment, err := config.Candidate(refs, time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC))
+	fragment, err := config.Candidate(refs, time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	require.NotContains(t, fragment.Holdings, published, "published canonical holding replaces identical AIP fallback")
 	require.Len(t, fragment.Holdings, len(config.OverlayHoldings)-1)
@@ -605,7 +606,7 @@ func TestCandidateUsesAirportScopedFixOverrideForERNOV22(t *testing.T) {
 	refs := referencesFor(t, config)
 	setFixPosition(refs.Fixes, "CH647", 26.327641, -83.227989)
 
-	fragment, err := config.Candidate(refs, time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC))
+	fragment, err := config.Candidate(refs, time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	pathIndex := slices.IndexFunc(fragment.Paths, func(path navdata.TerminalPath) bool {
 		return path.Feeder == "ERNOV" && path.RunwayGroup == "ARRIVAL-22L"
@@ -631,7 +632,7 @@ func TestLegacyCDAFixAliasNormalizesToCurrentOLPIB(t *testing.T) {
 		}
 	}
 	require.NoError(t, config.Validate(refs))
-	fragment, err := config.Candidate(refs, time.Date(2026, 10, 29, 1, 0, 0, 0, time.UTC))
+	fragment, err := config.Candidate(refs, time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	for _, path := range fragment.Paths {
 		for _, leg := range path.Legs {
@@ -721,7 +722,7 @@ func goldenConfig(t *testing.T) Configuration {
 func goldenConfigPath(t *testing.T) string {
 	_, file, _, ok := runtime.Caller(0)
 	require.True(t, ok)
-	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", "config", "aman", "ekch-terminal-2611.json"))
+	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", "config", "aman", "ekch-terminal-2612.json"))
 }
 
 func referencesFor(t *testing.T, config Configuration) ReferenceSet {

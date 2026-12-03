@@ -20,15 +20,11 @@ requests are paced too, and longer `Retry-After` values are respected by both
 consumers. There are no callsign/profile requests or flight-plan creation calls.
 The existing departures polling remains separate.
 
-This mode needs an existing, validated terminal manifest in the backend's
-PostgreSQL navigation cache, compatible with the terminal configuration and
-currently effective. It validates/rebuilds the terminal fragment locally on
-startup and does **not** refresh fixes, procedures or cycles from AIRAC.NET.
-Preserve the existing database when deploying; do not deploy against an empty
-navigation cache. An empty, corrupt, expired or incompatible cache leaves
-navigation unready with a diagnostic, rather than fabricating terminal geometry.
-The bundled configuration's cycle 2611 expires on 26 November 2026; this mode
-does not obtain the next terminal dataset automatically.
+vIFF needs a validated terminal manifest for the active AIRAC cycle. With a
+matching `NAVIGATION_SECTOR_FILE`, the materializer can build that manifest from
+the sector file and terminal configuration at startup if the PostgreSQL cache has
+no compatible current manifest. Update both files together for each AIRAC
+rollover. vIFF mode does not download the next terminal dataset from AIRAC.NET.
 
 Each route must match the flight's callsign, origin and destination, and reach
 a configured arrival entry at the cached coordinates. A filed downstream arrival
@@ -61,9 +57,9 @@ Bulk arrivals does not supply the filed route revision or airway labels, and
 vIFF may lag the VATSIM/EuroScope flight plan. Live routes are checked again every
 30 seconds; TMA-frozen routes retain their existing geometry.
 
-Before enabling this mode in production, verify the current EKCH manifest is
-readable, deploy with `NAVIGATION_SOURCE=viff`, and confirm a newly observed
-arrival obtains a route with `viff` provenance. The navigation integration test
-`TestVIFFStartupRoutesAndRestartWithoutAIRACNet` exercises cached startup, shared
-CDM/AMAN arrivals, canonical route persistence, terminal continuation and restart
-while all external HTTP except the mock bulk endpoint is blocked.
+Before deploying a new cycle, run the [sector-file acceptance checks](sector.md#validation-and-deployment)
+with the exact sector file and terminal configuration going to production.
+After deployment, confirm that a newly observed arrival obtains a route with
+`viff` provenance and check the release buffer in the live session. The
+navigation integration tests cover startup, canonical route persistence and
+recovery with vIFF as primary and the sector file available locally.

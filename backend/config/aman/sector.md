@@ -49,7 +49,7 @@ from `backend/` with these PowerShell variables, replacing the example path:
 $env:AMAN_SOURCE_MODE = "euroscope"
 $env:NAVIGATION_SOURCE = "sector"
 $env:NAVIGATION_SECTOR_FILE = "C:/path/to/Copenhagen.sct"
-$env:NAVIGATION_TERMINAL_GEOMETRY_PATH = "config/aman/ekch-terminal-2611.json"
+$env:NAVIGATION_TERMINAL_GEOMETRY_PATH = "config/aman/ekch-terminal-2612.json"
 go run ./cmd/server
 ```
 

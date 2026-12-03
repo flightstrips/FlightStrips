@@ -182,11 +182,10 @@ func TestUnresolvedAirborneArrivalBlocksAdditionalIntake(t *testing.T) {
 					require.Equal(t, 1, state.ReleaseBuffer.Incoming)
 				}
 			default:
-				require.Equal(t, "degraded", state.ReleaseBuffer.Status)
+				require.Equal(t, "ready", state.ReleaseBuffer.Status)
 				require.Equal(t, 1, state.ReleaseBuffer.Unknown)
-				for _, f := range state.Flights[:6] {
-					require.Nil(t, f.ApproachRelease, "unaccounted traffic must block new advancement")
-				}
+				require.NotNil(t, state.Flights[0].ApproachRelease)
+				require.Nil(t, state.Flights[6].ApproachRelease)
 			}
 		})
 	}

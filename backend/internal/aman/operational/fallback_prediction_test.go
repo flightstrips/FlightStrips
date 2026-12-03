@@ -62,6 +62,42 @@ func TestProviderFailureProducesFreshFallbackAndFeederETA(t *testing.T) {
 	require.NotEqual(t, aman.PredictionBasisFallback, recovered.Prediction.Basis)
 }
 
+func TestTESPTTerminalFallbackUsesTheEffectiveFiledJoin(t *testing.T) {
+	now := time.Date(2026, 11, 30, 18, 30, 0, 0, time.UTC)
+	svc, state, observation := fallbackFixture(t, now)
+	svc.deps.Terminal.Paths[0].STARSuffix = "4C"
+	svc.deps.Terminal.Paths[0].FeederEntrySTAR = "TESPT4C"
+	svc.deps.Terminal.Paths[0].FeederFix = "HOLD"
+	geometry := svc.deps.Geometry.(arrivalChangeGeometry)
+	geometry.path.FeederFix = "HOLD"
+	end, onward := navdata.FixID("END"), navdata.FixID("ONWARD")
+	geometry.path.Legs = append(geometry.path.Legs, navdata.ProcedureLeg{ID: "AFTER", PathTerminator: navdata.PathTF, FromFix: &end, ToFix: &onward})
+	geometry.fixes = append(geometry.fixes, navdata.Fix{ID: onward, Position: navdata.Coordinate{LatitudeDeg: 55.4, LongitudeDeg: 12.4}})
+	svc.deps.Geometry = geometry
+	observation.AssignedSTAR = stringPointer("TESPT4C")
+
+	for _, tc := range []struct {
+		filedRoute, join string
+		fixes            []string
+	}{
+		{"DCT END", "END", []string{"END", "ONWARD"}},
+		{"DCT ENTRY", "HOLD", []string{"HOLD", "END", "ONWARD"}},
+	} {
+		t.Run(tc.filedRoute, func(t *testing.T) {
+			observation.FiledRoute = &tc.filedRoute
+			for _, family := range []*string{nil, stringPointer("TESPI")} {
+				flight := newFlight(observation, now)
+				flight.ControllerSTARFamily = family
+				flight, err := svc.reconcileFlight(t.Context(), state, flight, observation, now)
+				require.NoError(t, err)
+				require.Equal(t, aman.PredictionBasisFallback, flight.Prediction.Basis)
+				require.Equal(t, tc.fixes, flight.Prediction.RemainingRouteFixes)
+				require.Equal(t, "basic-terminal:validated-terminal:entry:"+tc.join, flight.Prediction.GeometryDigest)
+			}
+		})
+	}
+}
+
 func TestFallbackDoesNotInventTimingForDisconnectedOrStaleAircraft(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	for _, scenario := range []string{"disconnected", "stale", "missing-speed"} {

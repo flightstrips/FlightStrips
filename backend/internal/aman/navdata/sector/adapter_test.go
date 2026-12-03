@@ -118,9 +118,10 @@ func TestLocalSectorTerminalCompatibility(t *testing.T) {
 	if path == "" {
 		t.Skip("set FLIGHTSTRIPS_TEST_SECTOR_FILE to check a local SCT")
 	}
-	config, err := terminal.LoadFile("../../../../config/aman/ekch-terminal-2611.json")
+	config, err := terminal.LoadFile("../../../../config/aman/ekch-terminal-2612.json")
 	require.NoError(t, err)
-	a, err := Load(path, config, testNow)
+	now := func() time.Time { return config.Dataset.EffectiveFrom.Add(time.Hour) }
+	a, err := Load(path, config, now)
 	require.NoError(t, err)
 	t.Logf("Parsed %d named fixes", a.FixCount())
 	airport, err := a.Airport(t.Context(), a.version, "EKCH")
@@ -133,7 +134,7 @@ func TestLocalSectorTerminalCompatibility(t *testing.T) {
 			fixes = append(fixes, navdata.Fix{ID: id, Position: position, Provenance: a.provenance})
 		}
 	}
-	_, err = config.Candidate(terminal.ReferenceSet{Version: a.version, Airport: airport, Runways: runways, Fixes: fixes}, testNow())
+	_, err = config.Candidate(terminal.ReferenceSet{Version: a.version, Airport: airport, Runways: runways, Fixes: fixes}, now())
 	require.NoError(t, err)
 	entry, group := navdata.FixID("ERNOV"), aman.RunwayGroupID("ARRIVAL-22L")
 	q := navdata.RouteQuery{Version: a.version, Origin: "ESSA", Destination: "EKCH", FiledRoute: "DCT ERNOV", TerminalEntry: &entry, RunwayGroup: &group}

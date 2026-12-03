@@ -11,13 +11,19 @@ import (
 type Audience struct {
 	Controller ControllerID
 	Role       string
+	// FMPAuthority marks a forced FMP holder whose role is not an FMP role.
+	FMPAuthority bool
+}
+
+func matchesRecipient(recipient, controller ControllerID, role string) bool {
+	return recipient != "" && (recipient == controller || recipient == ControllerID(role))
 }
 
 // Project returns the request read model visible to one audience. Controllers
 // receive only pending requests assigned to them. The originating FMP position
 // retains every state so supersession and later decisions remain observable.
 func Project(requests []Request, audience Audience) ([]Request, error) {
-	authorizedFMP := aman.IsFMPRole(audience.Role)
+	authorizedFMP := audience.FMPAuthority || aman.IsFMPRole(audience.Role)
 
 	projected := make([]Request, 0, len(requests))
 	for _, request := range requests {
@@ -27,7 +33,7 @@ func Project(requests []Request, audience Audience) ([]Request, error) {
 		request.RecipientStatus = request.effectiveRecipientStatus()
 		forOriginatingFMP := authorizedFMP && request.SubmittedRole == audience.Role
 		forRecipient := request.State == StatePending && request.RecipientStatus != RecipientUnassigned &&
-			request.RecipientController == audience.Controller
+			matchesRecipient(request.RecipientController, audience.Controller, audience.Role)
 		if forOriginatingFMP || forRecipient {
 			projected = append(projected, request)
 		}

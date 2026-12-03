@@ -3,10 +3,13 @@ package trajectory
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"FlightStrips/internal/aman/navdata"
 )
+
+const terminalFallbackEntrySeparator = ":entry:"
 
 // ValidateTerminalFallbackGeometry applies equally to cached-route and
 // terminal-only estimates: neither may invent an unvalidated terminal journey.
@@ -17,17 +20,47 @@ func ValidateTerminalFallbackGeometry(snapshot navdata.ActiveGeometrySnapshot, p
 	return nil
 }
 
-// TerminalFallbackRoute exposes the same validated terminal-only geometry for
-// live clearance validation without acquiring or inventing a filed route.
-func TerminalFallbackRoute(snapshot navdata.ActiveGeometrySnapshot, input Input) (navdata.RouteGeometry, error) {
+// TerminalFallbackPathAtEntry selects the continuation and records its
+// entry in the path digest so other consumers can reconstruct it.
+func TerminalFallbackPathAtEntry(path navdata.TerminalPath, entry navdata.FixID) (navdata.TerminalPath, error) {
+	if !slices.ContainsFunc(path.Legs, func(leg navdata.ProcedureLeg) bool {
+		return leg.FromFix != nil && *leg.FromFix == entry || leg.ToFix != nil && *leg.ToFix == entry
+	}) {
+		return navdata.TerminalPath{}, fmt.Errorf("terminal fallback entry %s is not on the path", entry)
+	}
+	legs := TerminalContinuationFromFix(path.Legs, entry)
+	if len(legs) == 0 {
+		return navdata.TerminalPath{}, fmt.Errorf("terminal fallback entry %s has no onward path", entry)
+	}
+	path.Legs = legs
+	path.Digest += terminalFallbackEntrySeparator + string(entry)
+	return path, nil
+}
+
+// TerminalFallbackRoute reconstructs the exact terminal-only geometry accepted
+// by prediction, including its entry, for live clearance validation.
+func TerminalFallbackRoute(snapshot navdata.ActiveGeometrySnapshot, input Input, digest string) (navdata.ActiveGeometrySnapshot, navdata.RouteGeometry, error) {
 	path := selectedTerminalPath(snapshot.TerminalPaths, input)
 	if path == nil || input.Airport != "" && path.Airport != input.Airport {
-		return navdata.RouteGeometry{}, fmt.Errorf("selected terminal path is unavailable")
+		return snapshot, navdata.RouteGeometry{}, fmt.Errorf("selected terminal path is unavailable")
 	}
 	if err := ValidateTerminalFallbackGeometry(snapshot, *path); err != nil {
-		return navdata.RouteGeometry{}, err
+		return snapshot, navdata.RouteGeometry{}, err
 	}
-	return terminalFallbackRoute(*path), nil
+	route := terminalFallbackRoute(*path)
+	if route.Digest == digest {
+		return snapshot, route, nil
+	}
+	entry, ok := strings.CutPrefix(digest, route.Digest+terminalFallbackEntrySeparator)
+	if !ok {
+		return snapshot, navdata.RouteGeometry{}, fmt.Errorf("accepted fallback digest does not match the terminal path")
+	}
+	shortened, err := TerminalFallbackPathAtEntry(*path, navdata.FixID(entry))
+	if err != nil {
+		return snapshot, navdata.RouteGeometry{}, err
+	}
+	snapshot.TerminalPaths = []navdata.TerminalPath{shortened}
+	return snapshot, terminalFallbackRoute(shortened), nil
 }
 
 func terminalFallbackRoute(path navdata.TerminalPath) navdata.RouteGeometry {

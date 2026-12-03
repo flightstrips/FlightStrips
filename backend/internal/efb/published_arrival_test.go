@@ -8,7 +8,7 @@ import (
 )
 
 func TestConfiguredArrivalDataWithoutNavigationService(t *testing.T) {
-	config, err := terminal.LoadFile(filepath.Join("..", "..", "config", "aman", "ekch-terminal-2611.json"))
+	config, err := terminal.LoadFile(filepath.Join("..", "..", "config", "aman", "ekch-terminal-2612.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestConfiguredArrivalDataWithoutNavigationService(t *testing.T) {
 }
 
 func TestCurrentSTARNamesAndRunways(t *testing.T) {
-	config, err := terminal.LoadFile(filepath.Join("..", "..", "config", "aman", "ekch-terminal-2611.json"))
+	config, err := terminal.LoadFile(filepath.Join("..", "..", "config", "aman", "ekch-terminal-2612.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

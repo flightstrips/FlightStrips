@@ -67,6 +67,36 @@ func validateAirportDomains(doc *AirportDocument) error {
 	}
 	position := func(id, field string) error { return reference(positions, id, field) }
 	runway := func(id, field string) error { return reference(runways, normalizeRunway(id), field) }
+	if aman := doc.Services.AMAN; aman != nil {
+		const field = "services.aman.controllerSequencingFamilies"
+		frequencies := make(map[string]string, len(doc.Positions))
+		counts := make(map[string]int, len(doc.Positions))
+		for _, configured := range doc.Positions {
+			frequencies[configured.Name] = configured.Frequency
+			counts[configured.Frequency]++
+		}
+		sequencingPosition := func(name string) error {
+			if err := position(name, field); err != nil {
+				return err
+			}
+			if counts[frequencies[name]] != 1 {
+				return fmt.Errorf("%s: position %q must have a unique frequency", field, name)
+			}
+			return nil
+		}
+		for owner, rules := range aman.ControllerSequencingFamilies {
+			if err := sequencingPosition(owner); err != nil {
+				return err
+			}
+			for _, rule := range rules {
+				for _, neighbor := range slices.Concat(rule.AnyOffline, rule.AllOffline) {
+					if err := sequencingPosition(neighbor); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
 	for r := range doc.Geography.InitialCFLFT {
 		if err := runway(r, "geography.initial_cfl_ft"); err != nil {
 			return err

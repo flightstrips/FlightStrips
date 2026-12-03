@@ -1289,14 +1289,30 @@ func (s *Service) reconcileFlightPrimary(ctx context.Context, state aman.Airport
 	if !s.deps.DisablePredictionFiltering {
 		flight = prediction.ExpireFilter(flight, now)
 	}
-	starChanged := flight.ControllerSTARFamily == nil && previousObservation != nil && stringValue(previousObservation.AssignedSTAR) != stringValue(observation.AssignedSTAR)
+	observedSTARChanged := previousObservation != nil && stringValue(previousObservation.AssignedSTAR) != stringValue(observation.AssignedSTAR)
+	starChanged := flight.ControllerSTARFamily == nil && observedSTARChanged
 	routeChanged := previousObservation != nil && stringValue(previousObservation.FiledRoute) != stringValue(observation.FiledRoute)
-	if starChanged || routeChanged {
+	if observedSTARChanged || routeChanged {
 		group, _ := s.selectedGroup(flight, state.RunwayGroups)
 		previous := s.resolveFlightSTAR(flight, *previousObservation, group)
 		current := s.resolveFlightSTAR(flight, observation, group)
+		entryVariantChanged := previous.atFeederEntry != current.atFeederEntry
 		if previous.feeder != current.feeder || previous.reason != current.reason {
 			flight.ArrivalPathChanged = true
+		} else if current.reason == "" && (routeChanged || entryVariantChanged) {
+			starChanged = starChanged || observedSTARChanged && entryVariantChanged
+			path, err := s.deps.Geometry.TerminalPath(ctx, navdata.AirportID(observation.Destination), current.feeder, group)
+			if err != nil {
+				// The join cannot be verified. Expire the direct and keep the
+				// path invalidated until a projection accepts the amended route.
+				flight.ArrivalPathChanged = true
+			} else {
+				previousEntry := previous.filedTerminalEntry(stringValue(previousObservation.FiledRoute), path)
+				currentEntry := current.filedTerminalEntry(stringValue(observation.FiledRoute), path)
+				if (previousEntry == nil) != (currentEntry == nil) || previousEntry != nil && *previousEntry != *currentEntry {
+					flight.ArrivalPathChanged = true
+				}
+			}
 		}
 	}
 	// Takeoff is confirmed history, including while the source is missing or
@@ -1435,7 +1451,7 @@ func (s *Service) reconcileFlightPrimary(ctx context.Context, state aman.Airport
 	applyResolvedTerminalIdentity(&flight, terminalPath)
 	query := navdata.RouteQuery{Version: version, Origin: navdata.AirportID(observation.Origin), Destination: navdata.AirportID(observation.Destination), FiledRoute: *observation.FiledRoute, RunwayGroup: &group}
 	query.Callsign = observation.Callsign
-	query.TerminalEntry = filedTerminalEntry(*observation.FiledRoute, terminalPath)
+	query.TerminalEntry = resolved.filedTerminalEntry(*observation.FiledRoute, terminalPath)
 	var sourceRefresh time.Duration
 	if source, ok := s.deps.Materializer.(interface{ RouteRefreshInterval() time.Duration }); ok && flight.FreezeReason != aman.FreezeTMA {
 		sourceRefresh = source.RouteRefreshInterval()

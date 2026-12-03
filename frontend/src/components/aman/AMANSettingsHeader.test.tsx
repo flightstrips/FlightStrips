@@ -75,6 +75,15 @@ describe("AMANSettingsHeader", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("accepted releases conflict with stream spacing; waiting for complete approach workload data");
   });
 
+  it("shows missing estimates without showing a TMA pause", () => {
+    const current = structuredClone(state);
+    current.header!.release_buffer = {status: "ready", target: 10, in_approach: 2, reserved: 1, incoming: 0, projected: 3, unknown: 1, unknown_callsigns: ["SAS932"]};
+    render(<AMANSettingsHeader connectionState="connected" onRunwayGroupViewChange={vi.fn()} onViewChange={vi.fn()} presentationStatus="ready" selectedRunwayGroupID="ARRIVAL-22" state={current} view="holds" />);
+    expect(screen.queryByRole("button", {name: /TMA PAUSED/})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: /TMA ESTIMATES MISSING/}));
+    expect(screen.getByRole("dialog", {name: "TMA promotion status"})).toHaveTextContent("TMA promotion remains active. AMAN is waiting for current approach estimates for SAS932.");
+  });
+
   it("does not mark the header stale or degraded for weather fallback and an individual retained estimate", () => {
     const current = structuredClone(state);
     current.header!.readiness = {status: "ready", ready: true, blocked_reasons: []};

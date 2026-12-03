@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.12.1](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.12.0...frontend/v2.12.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **aman:** update EKCH to AIRAC 2612 ([#1242](https://github.com/flightstrips/FlightStrips/issues/1242)) ([7cbda29](https://github.com/flightstrips/FlightStrips/commit/7cbda296fbbb80fcdf1315bf2ded04c4408ffaf0))
+
+## [2.12.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.11.1...frontend/v2.12.0) (2026-11-29)
+
+
+### Features
+
+* **aman:** add FORCE FMP and let controllers sequence their STAR families ([#1210](https://github.com/flightstrips/FlightStrips/issues/1210)) ([ecc67cb](https://github.com/flightstrips/FlightStrips/commit/ecc67cbaed38378dd6a2d2abac2b06dba16ee4d8))
+
 ## [2.11.1](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.11.0...frontend/v2.11.1) (2026-11-24)
 
 

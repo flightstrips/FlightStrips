@@ -1,6 +1,7 @@
 package sequence
 
 import (
+	"slices"
 	"time"
 
 	"FlightStrips/internal/aman"
@@ -21,6 +22,12 @@ func (s SpacingConflictDetails) violated() bool {
 	return s.Actual <= 0 || s.Actual < max(s.Rate, s.Wake, s.SameSTAR)
 }
 
+func (s SpacingConflictDetails) worsens(previous spacingRequirements) bool {
+	return s.Rate > max(previous.base, s.Actual) ||
+		s.Wake > max(previous.wake, s.Actual) ||
+		s.SameSTAR > max(previous.sameSTAR, s.Actual)
+}
+
 func spacingBetween(policy preparedPolicy, leading, trailing allocatedEntry) SpacingConflictDetails {
 	required := requiredSpacing(policy, leading.flight, trailing.flight, trailing.time)
 	return SpacingConflictDetails{
@@ -31,7 +38,7 @@ func spacingBetween(policy preparedPolicy, leading, trailing allocatedEntry) Spa
 
 func checkAdjacentSpacing(policy preparedPolicy, leading, trailing allocatedEntry) (Warning, bool) {
 	spacing := spacingBetween(policy, leading, trailing)
-	if !spacing.violated() {
+	if retainedTMAPair(leading, trailing) || !spacing.violated() {
 		return Warning{}, false
 	}
 	related := leading.flight.Callsign
@@ -77,7 +84,7 @@ func ExistingSpacingConflicts(input Input, baseline Result) RetainedSpacing {
 	}
 	slots := make(map[aman.Callsign]*aman.Slot, len(input.Flights))
 	for _, flight := range input.Flights {
-		slots[flight.Callsign] = flight.CurrentSlot
+		slots[flight.Callsign] = flight.committedReservation()
 	}
 	for _, warning := range baseline.Warnings {
 		if warning.Severity != SeverityConflict || warning.Spacing == nil || warning.RelatedCallsign == nil {
@@ -121,7 +128,38 @@ func (r RetainedSpacing) Blocks(warning Warning) bool {
 	if !found || !current.LeadingAt.Equal(previous.LeadingAt) || !current.TrailingAt.Equal(previous.TrailingAt) {
 		return true
 	}
-	return current.Rate > max(previous.Rate, current.Actual) ||
-		current.Wake > max(previous.Wake, current.Actual) ||
-		current.SameSTAR > max(previous.SameSTAR, current.Actual)
+	return current.worsens(spacingRequirements{base: previous.Rate, wake: previous.Wake, sameSTAR: previous.SameSTAR})
+}
+
+func retainedTMAPair(leading, trailing allocatedEntry) bool {
+	return trailing.time.After(leading.time) && committedTMATarget(leading) && committedTMATarget(trailing) &&
+		trailing.flight.committedReservation().Sequence-leading.flight.committedReservation().Sequence == 1
+}
+
+func committedTMATarget(entry allocatedEntry) bool {
+	slot := entry.flight.committedReservation()
+	return entry.flight.inTerminalArea() && slot != nil && slot.RunwayGroupID == entry.flight.RunwayGroupID && slot.Time.Equal(entry.time)
+}
+
+func (f Flight) committedReservation() *aman.Slot {
+	if f.priorCommittedSlot != nil {
+		return f.priorCommittedSlot
+	}
+	return f.CurrentSlot
+}
+
+func exposedTMAPair(leading, trailing allocatedEntry, flights []preparedFlight) bool {
+	if !trailing.time.After(leading.time) || !committedTMATarget(leading) || !committedTMATarget(trailing) {
+		return false
+	}
+	first, last := leading.flight.committedReservation().Sequence, trailing.flight.committedReservation().Sequence
+	if last-first < 2 {
+		return false
+	}
+	// An aircraft that still participates must not be moved out of a gap
+	// if doing so would create a conflict between its former neighbors.
+	return !slices.ContainsFunc(flights, func(f preparedFlight) bool {
+		slot := f.committedReservation()
+		return f.State != aman.StateLanded && f.State != aman.StateRemoved && slot != nil && slot.Sequence > first && slot.Sequence < last
+	})
 }

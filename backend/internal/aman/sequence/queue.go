@@ -382,6 +382,7 @@ func vacancyBaselineInput(input Input, baseline Result) Input {
 		if !exists {
 			continue
 		}
+		flight.priorCommittedSlot = input.Flights[index].committedReservation()
 		flight.CurrentSlot.Sequence = entry.Sequence
 		if entry.Reason == ReasonStable {
 			flight.CurrentSlot.Time = entry.Time
@@ -484,7 +485,7 @@ func compactStableFlights(policy preparedPolicy, entries []queueEntry, promotion
 }
 
 func stablePromotionEligible(flight preparedFlight) bool {
-	if (flight.State != aman.StateStable && !flight.HoldingSlotProtected) || flight.ManualOrder != nil || flight.ReleaseRank != nil || flight.CurrentSlot == nil {
+	if flight.PreserveTMASlot || (flight.State != aman.StateStable && !flight.HoldingSlotProtected) || flight.ManualOrder != nil || flight.ReleaseRank != nil || flight.CurrentSlot == nil {
 		return false
 	}
 	switch flight.FreezeReason {
@@ -787,7 +788,7 @@ func queueEntries(revision aman.SequenceRevision, flights []preparedFlight) ([]q
 }
 
 func queueEligible(flight preparedFlight) bool {
-	return (flight.State == aman.StateUnstable || flight.State == aman.StateStable) && flight.FreezeReason == aman.FreezeNone && flight.ManualOrder == nil && flight.ReleaseRank == nil
+	return !flight.PreserveTMASlot && (flight.State == aman.StateUnstable || flight.State == aman.StateStable) && flight.FreezeReason == aman.FreezeNone && flight.ManualOrder == nil && flight.ReleaseRank == nil
 }
 
 func crossesProtectedOrder(entries []queueEntry, candidateIndex, targetIndex int) bool {

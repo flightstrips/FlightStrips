@@ -1008,6 +1008,7 @@ type TMAEntryState struct {
 	LastContainment TMAContainment
 	LastObservedAt  time.Time
 	FreezeTriggered bool
+	HasBeenInside   bool
 }
 
 func (s TMAEntryState) Validate() error {

@@ -44,7 +44,7 @@ func TestManualFreezeApplyReleaseAndRoutineRecompute(t *testing.T) {
 	require.Nil(t, value.CapturedSlot)
 }
 
-func TestRateChangePreservesExplicitFrozenSlotsAndReportsSpacingConflict(t *testing.T) {
+func TestRateChangeRespacesOutsideTMAAndRecapturesFrozenSlot(t *testing.T) {
 	start := testTime()
 	superstable := protectedFlight("SUPER", "A", start, "M", start, aman.FreezeSuperstable)
 	manual := protectedFlight("MANUAL", "A", start.Add(2*time.Minute), "M", start.Add(2*time.Minute), aman.FreezeManual)
@@ -53,9 +53,116 @@ func TestRateChangePreservesExplicitFrozenSlotsAndReportsSpacingConflict(t *test
 		Metadata: aman.CommandMetadata{CommandID: "reduce-rate", ExpectedRevision: 3}, RunwayGroupID: "A", ArrivalsPerHour: 20, EffectiveAt: start,
 	})
 	require.NoError(t, err)
-	require.Equal(t, []time.Time{start, start.Add(2 * time.Minute)}, entryTimes(decision.Candidate))
-	require.True(t, decision.Candidate.HasConflicts(), "new rate exposes the frozen-spacing conflict without moving either slot")
-	require.Equal(t, sequence.WarningProtectedSpacing, decision.Candidate.Warnings[0].Code)
+	require.Equal(t, []time.Time{start, start.Add(3 * time.Minute)}, entryTimes(decision.Candidate))
+	require.False(t, decision.Candidate.HasConflicts())
+	protected := policyFlight(t, decision.Input, "MANUAL")
+	require.Equal(t, aman.FreezeManual, protected.FreezeReason)
+	require.Equal(t, start.Add(3*time.Minute), protected.CapturedSlot.Time)
+	require.Equal(t, manual.FrozenOperationalTETA, protected.FrozenOperationalTETA)
+	require.Equal(t, start.Add(2*time.Minute), manual.CapturedSlot.Time)
+}
+
+func TestRateChangeAcceptsRetainedTMASpacingAndSeparatesNewPlacements(t *testing.T) {
+	start := testTime()
+	trailingAt := start.Add(82 * time.Second)
+	lead := protectedFlight("LEAD", "A", start, "M", start, aman.FreezeTMA)
+	lead.CurrentSlot = slot(start, "A", 1)
+	trail := flight("TRAIL", "A", trailingAt, "M")
+	trail.TMAContainment, trail.CurrentSlot = aman.TMAInside, slot(trailingAt, "A", 2)
+	policy := simplePolicy("A", start, 44)
+	input := sequence.Input{Revision: 3, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{lead, trail}}
+	command := sequence.SetRateCommand{
+		Metadata: aman.CommandMetadata{CommandID: "reduce-rate", ExpectedRevision: 3}, RunwayGroupID: "A", ArrivalsPerHour: 40, EffectiveAt: start,
+	}
+
+	decision, err := sequence.ApplyRate(input, command)
+	require.NoError(t, err)
+	require.False(t, decision.Candidate.HasConflicts())
+	require.Equal(t, []time.Time{start, trailingAt}, entryTimes(decision.Candidate))
+	require.Empty(t, decision.Candidate.Warnings)
+
+	input.Policies[0] = wtcPolicy("A", start, 44)
+	input.Flights[0].WakeCategory = "H"
+	input.Flights = append(input.Flights, flight("NEW", "A", start.Add(time.Minute), "M"))
+	decision, err = sequence.ApplyRate(input, command)
+	require.NoError(t, err)
+	require.False(t, decision.Candidate.HasConflicts())
+	require.Empty(t, decision.Candidate.Warnings)
+	require.Equal(t, []time.Time{start, trailingAt, start.Add(4*time.Minute + 30*time.Second)}, entryTimes(decision.Candidate))
+}
+
+func TestTMAWakeChangeRecordsNewConflictWithoutRejectingRetainedTargets(t *testing.T) {
+	start := testTime()
+	trailAt := start.Add(90 * time.Second)
+	lead := protectedFlight("LEAD", "A", start, "M", start, aman.FreezeTMA)
+	trail := protectedFlight("TRAIL", "A", trailAt, "M", trailAt, aman.FreezeTMA)
+	lead.CurrentSlot, trail.CurrentSlot = slot(start, "A", 1), slot(trailAt, "A", 2)
+	before := sequence.Input{Policies: []sequence.Policy{continuousCPHPolicy(start)}, Flights: []sequence.Flight{lead, trail}}
+	for _, scenario := range []struct {
+		name     string
+		category sequence.WakeCategory
+		seconds  float64
+	}{
+		{name: "heavy", category: "H", seconds: 120},
+		{name: "unknown uses fallback", category: "", seconds: 180},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			lead := lead
+			lead.WakeCategory = scenario.category
+			after := sequence.Input{Policies: before.Policies, Flights: []sequence.Flight{lead, trail}}
+			require.Equal(t, []sequence.TMAWakeSpacingChange{{
+				RunwayGroup: "A", LeadingCallsign: lead.Callsign, Callsign: trail.Callsign, SlotGapSeconds: 90, RequiredWakeSeconds: scenario.seconds,
+			}}, sequence.NewTMAWakeSpacingConflicts(before, after))
+			require.Empty(t, sequence.NewTMAWakeSpacingConflicts(after, after), "an unchanged conflict does not produce a new event")
+			candidate, err := sequence.Generate(after)
+			require.NoError(t, err)
+			require.False(t, candidate.HasConflicts())
+			require.Equal(t, []time.Time{start, trailAt}, entryTimes(candidate))
+		})
+	}
+}
+
+func TestRateChangeRespacesFrozenFlightAfterObservedTMAExit(t *testing.T) {
+	start := testTime()
+	trailAt := start.Add(82 * time.Second)
+	lead := protectedFlight("LEAD", "A", start, "M", start, aman.FreezeTMA)
+	trail := protectedFlight("TRAIL", "A", trailAt, "M", trailAt, aman.FreezeTMA)
+	lead.TMAContainment, trail.TMAContainment = aman.TMAInside, aman.TMAOutside
+	lead.CurrentSlot, trail.CurrentSlot = slot(start, "A", 1), slot(trailAt, "A", 2)
+	policy := simplePolicy("A", start, 44)
+	policy.ContinuousSpacing = true
+	input := sequence.Input{Revision: 3, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{lead, trail}}
+	decision, err := sequence.ApplyRate(input, sequence.SetRateCommand{
+		Metadata: aman.CommandMetadata{CommandID: "reduce-rate", ExpectedRevision: 3}, RunwayGroupID: "A", ArrivalsPerHour: 40, EffectiveAt: start,
+	})
+	require.NoError(t, err)
+	require.Empty(t, decision.Candidate.Warnings)
+	require.Equal(t, []time.Time{start, start.Add(90 * time.Second)}, entryTimes(decision.Candidate))
+	require.Equal(t, start.Add(90*time.Second), policyFlight(t, decision.Input, trail.Callsign).CapturedSlot.Time)
+}
+
+func TestFutureRateChangeAcceptsExistingProtectedSpacingConflict(t *testing.T) {
+	start := testTime()
+	trailAt := start.Add(2 * time.Minute)
+	lead := protectedFlight("LEAD", "A", start, "M", start, aman.FreezeManual)
+	trail := protectedFlight("TRAIL", "A", trailAt, "M", trailAt, aman.FreezeTMA)
+	trail.CurrentSlot = slot(trailAt, "A", 2)
+	input := sequence.Input{Revision: 3, Policies: []sequence.Policy{simplePolicy("A", start, 20)}, Flights: []sequence.Flight{lead, trail}}
+	future := start.Add(30 * time.Minute)
+	command := sequence.SetRateCommand{
+		Metadata: aman.CommandMetadata{CommandID: "future-rate", ExpectedRevision: 3}, RunwayGroupID: "A", ArrivalsPerHour: 15, EffectiveAt: future,
+	}
+	decision, err := sequence.ApplyRate(input, command)
+	require.NoError(t, err)
+	require.True(t, decision.Changed)
+	require.True(t, decision.Candidate.HasConflicts(), "the previous spacing conflict still exists")
+	require.Equal(t, []time.Time{start, trailAt}, entryTimes(decision.Candidate))
+	require.Equal(t, []sequence.RatePoint{{EffectiveAt: start, ArrivalsPerHour: 20}, {EffectiveAt: future, ArrivalsPerHour: 15}}, decision.Input.Policies[0].Rates)
+
+	command.EffectiveAt = start.Add(time.Minute)
+	_, err = sequence.ApplyRate(input, command)
+	requireDomainClass(t, err, aman.ErrorInvalidTransition)
+	require.ErrorContains(t, err, "LEAD and TRAIL")
 }
 
 func TestRateTimelineImmediateFutureSameInstantAndRunwayIsolation(t *testing.T) {

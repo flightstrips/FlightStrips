@@ -389,7 +389,7 @@ func starInversions(entries []allocatedEntry) int {
 
 func stableSwapEligible(entry *allocatedEntry) bool {
 	flight := &entry.flight
-	return entry.reason == ReasonStable && flight.SelectedSTARFamily != "" &&
+	return !flight.PreserveTMASlot && entry.reason == ReasonStable && flight.SelectedSTARFamily != "" &&
 		flight.State == aman.StateStable && flight.ProtectCurrentSlot &&
 		flight.FreezeReason == aman.FreezeNone && flight.ManualOrder == nil && !hasHoldingPriority(flight)
 }

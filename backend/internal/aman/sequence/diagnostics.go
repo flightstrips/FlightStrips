@@ -13,6 +13,79 @@ type Operation struct {
 	Kind     string
 }
 
+type TMAWakeSpacingChange struct {
+	RunwayGroup         aman.RunwayGroupID `json:"runway_group_id"`
+	LeadingCallsign     aman.Callsign      `json:"leading_callsign"`
+	Callsign            aman.Callsign      `json:"callsign"`
+	SlotGapSeconds      float64            `json:"slot_gap_seconds"`
+	PreviousWakeSeconds float64            `json:"previous_wake_seconds"`
+	RequiredWakeSeconds float64            `json:"required_wake_seconds"`
+}
+
+// NewTMAWakeSpacingConflicts records category changes that create a wake
+// conflict between retained TMA targets. Existing pairs remain usable.
+func NewTMAWakeSpacingConflicts(before, after Input) []TMAWakeSpacingChange {
+	type position struct {
+		group aman.RunwayGroupID
+		order int
+	}
+	previous := make(map[aman.Callsign]*Flight, len(before.Flights))
+	for i := range before.Flights {
+		f := &before.Flights[i]
+		previous[f.Callsign] = f
+	}
+	current := make(map[position]*Flight, len(after.Flights))
+	for i := range after.Flights {
+		f := &after.Flights[i]
+		if f.CurrentSlot != nil && f.CurrentSlot.RunwayGroupID == f.RunwayGroupID && f.inTerminalArea() &&
+			f.State != aman.StateLanded && f.State != aman.StateRemoved {
+			current[position{f.RunwayGroupID, f.CurrentSlot.Sequence}] = f
+		}
+	}
+	var policies map[aman.RunwayGroupID]preparedPolicy
+	var result []TMAWakeSpacingChange
+	for pos, trailing := range current {
+		leading, adjacent := current[position{pos.group, pos.order - 1}]
+		if !adjacent {
+			continue
+		}
+		oldLeading, oldTrailing := previous[leading.Callsign], previous[trailing.Callsign]
+		if oldLeading == nil || oldTrailing == nil {
+			continue
+		}
+		a, b := oldLeading.CurrentSlot, oldTrailing.CurrentSlot
+		if a == nil || b == nil || a.RunwayGroupID != pos.group || b.RunwayGroupID != pos.group || b.Sequence-a.Sequence != 1 ||
+			!a.Time.Equal(leading.CurrentSlot.Time) || !b.Time.Equal(trailing.CurrentSlot.Time) {
+			continue
+		}
+		oldCategories := categoryPair{normalizeCategory(oldLeading.WakeCategory), normalizeCategory(oldTrailing.WakeCategory)}
+		newCategories := categoryPair{normalizeCategory(leading.WakeCategory), normalizeCategory(trailing.WakeCategory)}
+		if oldCategories == newCategories {
+			continue
+		}
+		if policies == nil {
+			var err error
+			policies, err = preparePolicies(after.Policies)
+			if err != nil {
+				return nil
+			}
+		}
+		policy, exists := policies[pos.group]
+		if !exists {
+			continue
+		}
+		previousGap := policy.wakeGap(oldCategories.leading, oldCategories.trailing)
+		newGap := policy.wakeGap(newCategories.leading, newCategories.trailing)
+		gap := b.Time.Sub(a.Time)
+		if gap > 0 && gap >= previousGap && gap < newGap {
+			result = append(result, TMAWakeSpacingChange{RunwayGroup: pos.group, LeadingCallsign: leading.Callsign, Callsign: trailing.Callsign,
+				SlotGapSeconds: gap.Seconds(), PreviousWakeSeconds: previousGap.Seconds(), RequiredWakeSeconds: newGap.Seconds()})
+		}
+	}
+	slices.SortFunc(result, func(a, b TMAWakeSpacingChange) int { return strings.Compare(string(a.Callsign), string(b.Callsign)) })
+	return result
+}
+
 // STAROrderSnapshot records the evidence available when a same-STAR pair is
 // first placed together or changes committed relative order. A nil PreviousOrder
 // means at least one flight had no reservation; nil progress is explicit evidence

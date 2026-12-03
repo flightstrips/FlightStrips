@@ -15,7 +15,8 @@ import (
 func LogCommittedChanges(ctx context.Context, before, after aman.AirportState, audits []aman.AuditRecord, commandID string) {
 	operations := map[string][]string{}
 	for _, record := range audits {
-		if record.Category != "aman.sequence_operation" && record.Category != "aman.queue_promotion" && record.Category != "aman.spacing_evaluated" {
+		if record.Category != "aman.sequence_operation" && record.Category != "aman.queue_promotion" &&
+			record.Category != "aman.spacing_evaluated" && record.Category != "aman.tma_wake_spacing_conflict" && record.Category != "aman.tma_spacing_exposed" {
 			continue
 		}
 		var detail struct {

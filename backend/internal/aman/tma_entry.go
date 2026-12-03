@@ -18,6 +18,7 @@ func ObserveTMAContainment(previous *TMAEntryState, contained bool, observedAt t
 	next := TMAEntryState{
 		LastContainment: containment,
 		LastObservedAt:  observedAt,
+		HasBeenInside:   contained,
 	}
 	if err := next.Validate(); err != nil {
 		return TMAEntryState{}, false, err
@@ -40,5 +41,6 @@ func ObserveTMAContainment(previous *TMAEntryState, contained bool, observedAt t
 
 	triggered := !previous.FreezeTriggered && previous.LastContainment == TMAOutside && containment == TMAInside
 	next.FreezeTriggered = previous.FreezeTriggered || triggered
+	next.HasBeenInside = contained || previous.HasBeenInside || previous.LastContainment == TMAInside || previous.FreezeTriggered
 	return next, triggered, nil
 }

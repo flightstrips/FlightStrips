@@ -461,7 +461,7 @@ type Prediction struct {
 	RouteEstimate []PredictionLeg
 	// RouteProjectionPending withholds the previous geometry while its
 	// prediction remains usable for timing after a route clearance changes.
-	RouteProjectionPending bool `json:"RouteProjectionPending,omitempty"`
+	RouteProjectionPending bool
 }
 
 // WithoutRouteProjection keeps the accepted timing while invalidating the

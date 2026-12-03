@@ -75,10 +75,10 @@ for (const width of [1920, 1280, 1024]) {
     await expect(holding).toContainText("UTC");
     await expect(page.getByLabel("Initial runway ETA")).toHaveText("21:27:37");
     await expect(page.getByLabel("Current runway ETA")).toHaveText("21:29:03");
-    await expect(page.getByLabel("Current runway STA")).toHaveText("21:27:37");
-    await expect(page.getByLabel("Current total delay")).toHaveText("−1′26″");
+    await expect(page.getByLabel("Current runway STA")).toHaveText("21:40:00");
+    await expect(page.getByLabel("Current total delay")).toHaveText("+10′57″");
     await expect(page.getByLabel("Current accumulated delay")).toHaveText("−1′26″");
-    for (const field of ["Initial STA-FF", "Current STA-FF", "Initial runway STA", "Initial accumulated delay"]) {
+    for (const field of ["Initial STA-FF", "Current STA-FF", "Initial runway STA", "Initial total delay", "Initial accumulated delay"]) {
       await expect(page.getByLabel(field, {exact: true})).toBeEmpty();
     }
     await expect(page.getByRole("button", {name: "Technical evidence"})).toHaveAttribute("aria-expanded", "false");
@@ -166,6 +166,37 @@ test("refreshes EAT from HTTP detail and clears it without substituting another 
   await expect(page.getByLabel("Holding information")).not.toContainText("UTC");
   await expect(page.getByLabel("Holding fix", {exact: true})).toHaveText("ROSBI");
   await page.getByLabel("Flight information summary").screenshot({path: testInfo.outputPath("flight-information-no-eat.png"), animations: "disabled"});
+});
+
+test("draws the estimated route and gives the next waypoint label priority", async ({page}) => {
+  const response = {
+    ...flightInformationDetail,
+    flight: {...flightInformationDetail.flight, wake_category: "L", direct_to: null},
+    position: {latitude: 54.9, longitude: 12, altitude_feet: 20000, groundspeed_knots: 199, track_true_degrees: 48, observed_at: "2026-10-20T21:00:00Z"},
+    calculation: null,
+    teta_basis: {...flightInformationDetail.teta_basis!, prediction_basis: "reta"},
+    route_estimate: {
+      distance_to_go_nm: 44.6,
+      legs: [
+        {id: "next", from: "CURRENT_POSITION", to: "OLPIB", start_latitude: 54.9, start_longitude: 12, end_latitude: 55.2, end_longitude: 12.5},
+        {id: "nearby", from: "OLPIB", to: "CH626", start_latitude: 55.2, start_longitude: 12.5, end_latitude: 55.195, end_longitude: 12.508},
+      ],
+    },
+    filed_route_geometry: {
+      reasons: [],
+      legs: [{id: "filed", from: "EDDH", to: "EKCH", start_latitude: 53.63, start_longitude: 9.99, end_latitude: 55.62, end_longitude: 12.65}],
+    },
+  };
+  await page.route(detailURL, (route) => route.fulfill({json: response}));
+  await page.goto("/visual-tests/flight-information-preview.html?api");
+  await expect(page.getByLabel("Route via OLPIB")).toHaveText("ROUTE45nmOLPIB");
+  await page.getByRole("button", {name: "Technical evidence"}).click();
+  const map = page.getByTestId("aman-route-map");
+  await expect(map.locator('path[stroke="#f3d02e"]')).toBeVisible();
+  await expect(map.locator('path[stroke="#0891b2"]')).toBeVisible();
+  await expect(map.locator('path[stroke-dasharray="7 9"]')).toBeAttached();
+  await expect(map.getByText("OLPIB", {exact: true})).toBeInViewport();
+  await expect(map.getByText("CH626", {exact: true})).toHaveCount(0);
 });
 
 test("opens real technical evidence and supports keyboard closing and reopening", async ({page}) => {

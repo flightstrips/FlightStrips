@@ -235,6 +235,10 @@ func TestRETALateReleaseSpacesFollowersFromObservedDeparture(t *testing.T) {
 	at := first.Prediction.InputObservedAt
 	require.Equal(t, aman.PredictionBasisRETA, first.Prediction.Basis)
 	require.Nil(t, first.Prediction.Calculation, "RETA must not invent a performance calculation")
+	require.Len(t, first.Prediction.RouteEstimate, 2)
+	require.Equal(t, "TESPI", first.Prediction.RouteEstimate[0].To)
+	require.Equal(t, "TNO", first.Prediction.RouteEstimate[1].To)
+	require.Equal(t, first.Prediction.RawTETA.Sub(at), first.Prediction.RouteEstimate[0].Duration+first.Prediction.RouteEstimate[1].Duration)
 	first.TMAEntry = &aman.TMAEntryState{LastContainment: aman.TMAInside, LastObservedAt: at}
 	first.ApproachRelease = &aman.ApproachReleaseReservation{Episode: "ORIGIN/1", HoldingID: "ORIGIN", STARFamily: first.STARFamilyIdentity(), FeederFix: *first.SelectedFeederFix,
 		RunwayGroupID: *first.SelectedRunwayGroup, ReleaseAt: at.Add(-3 * time.Minute), HoldingEntryAt: at.Add(-5 * time.Minute), Transit: 12 * time.Minute, RouteDigest: first.Prediction.GeometryDigest, PolicyVersion: "test"}
@@ -254,7 +258,10 @@ func TestRETALateReleaseSpacesFollowersFromObservedDeparture(t *testing.T) {
 	// Route evidence must survive the same persisted aggregate used after restart.
 	encoded, err := json.Marshal(state)
 	require.NoError(t, err)
-	require.NoError(t, json.Unmarshal(encoded, &state))
+	var restored aman.AirportState
+	require.NoError(t, json.Unmarshal(encoded, &restored))
+	require.Equal(t, first.Prediction.RouteEstimate, restored.Flights[0].Prediction.RouteEstimate)
+	state = restored
 	svc.refreshHoldingPlans(&state)
 	require.NotNil(t, state.Flights[0].ApproachRelease.ReleasedAt)
 	require.Equal(t, at, *state.Flights[0].ApproachRelease.ReleasedAt)

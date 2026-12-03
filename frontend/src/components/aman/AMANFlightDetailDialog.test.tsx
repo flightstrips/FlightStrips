@@ -164,10 +164,10 @@ describe("AMAN flight detail dialog integration", () => {
     expect(screen.getByLabelText("Initial runway STA")).toHaveTextContent("10:20:00");
     expect(screen.getByLabelText("Current STA-FF")).toHaveTextContent("10:14:00");
     expect(screen.getByLabelText("Current runway ETA")).toHaveTextContent("10:19:00");
-    expect(screen.getByLabelText("Current runway STA")).toHaveTextContent("10:18:00");
-    expect(screen.getByLabelText("Initial total delay")).toHaveTextContent("0′00″");
+    expect(screen.getByLabelText("Current runway STA")).toHaveTextContent("10:24:00");
+    expect(screen.getByLabelText("Initial total delay")).toHaveTextContent("+2′00″");
     expect(screen.getByLabelText("Initial accumulated delay")).toBeEmptyDOMElement();
-    expect(screen.getByLabelText("Current total delay")).toHaveTextContent("−1′00″");
+    expect(screen.getByLabelText("Current total delay")).toHaveTextContent("+5′00″");
     expect(screen.getByLabelText("Current accumulated delay")).toHaveTextContent("−1′00″");
     expect(screen.getByLabelText("Route via CH626")).toHaveTextContent("ROUTE35nmCH626");
     expect(screen.getByRole("button", {name: "Technical evidence"})).toHaveTextContent("Trajectory");
@@ -192,6 +192,9 @@ describe("AMAN flight detail dialog integration", () => {
     fireEvent.click(screen.getByRole("button", {name: "Technical evidence"}));
     expect(dialog).toHaveTextContent("Freeze protectionTMA entry protection");
     expect(screen.getByText("TMA entry protection")).toHaveClass("bg-cyan-950", "text-cyan-200");
+    expect(screen.getByLabelText("Current runway ETA")).toHaveTextContent("10:19:00");
+    expect(screen.getByLabelText("Current runway STA")).toBeEmptyDOMElement();
+    expect(screen.getByLabelText("Current total delay")).toBeEmptyDOMElement();
   });
 
   it("retains every STAR waypoint and its time on longer arrivals", async () => {

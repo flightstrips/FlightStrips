@@ -179,7 +179,7 @@ function RouteLabels({legs}: {legs: MapRouteLeg[]}) {
     const occupied: Array<{bottom: number; left: number; right: number; top: number}> = [];
     const visible: MapRouteLeg[] = [];
 
-    for (const leg of [...legs].reverse()) {
+    for (const leg of legs) {
       const point = map.latLngToContainerPoint(leg.end);
       const width = Math.max(44, Math.min(104, leg.to.length * 6.25 + 8));
       const bounds = {bottom: point.y + 25, left: point.x + 17, right: point.x + 17 + width, top: point.y + 7};
@@ -190,14 +190,14 @@ function RouteLabels({legs}: {legs: MapRouteLeg[]}) {
       visible.push(leg);
     }
 
-    return visible.reverse();
+    return visible;
   }, [legs, map, viewportRevision]);
 
   return <>{visibleLegs.map((leg) => <Marker icon={routeLabelIcon(leg.to)} key={`fix-label-${leg.id}`} position={leg.end} />)}</>;
 }
 
 function RouteMap({detail}: {detail: AMANFlightDetail}) {
-  const legs = detail.calculation?.legs ?? [];
+  const legs = detail.calculation?.legs ?? detail.route_estimate?.legs ?? [];
   const filedRouteLegs = detail.filed_route_geometry?.legs ?? [];
   const filedMapLegs = mapRouteLegs(filedRouteLegs);
   const routeMapLegs = mapRouteLegs(legs, filedMapLegs.at(-1)?.end[1]);
@@ -207,8 +207,7 @@ function RouteMap({detail}: {detail: AMANFlightDetail}) {
   const aircraftPosition = detail.position ? [detail.position.latitude, mapLongitude(referenceLongitude, detail.position.longitude)] as LatLngTuple : undefined;
   const allCoordinates = [
     ...(aircraftPosition ? [aircraftPosition] : []),
-    ...filedRouteCoordinates,
-    ...routeCoordinates,
+    ...(routeCoordinates.length > 0 ? routeCoordinates : filedRouteCoordinates),
   ];
   if (allCoordinates.length === 0) return <div className="grid min-h-72 place-items-center bg-slate-950 text-sm text-slate-400">Route geometry is not available for this prediction.</div>;
   const initialCenter = allCoordinates[0];
@@ -324,17 +323,18 @@ function FlightInformationSummary({detail, callsign, estimate, onClose, onToggle
   const callsignAndSequence = sequence ? `${flight?.callsign ?? callsign} / ${sequence}` : flight?.callsign ?? callsign;
   const feeder = flight?.feeder ?? flight?.feeder_fix ?? "";
   const initialRunwayETA = detail?.initial_timing?.runway_eta;
+  const initialRunwaySTA = detail?.initial_timing?.runway_sta;
   const currentRunwayETA = detail?.teta_basis?.operational_teta;
-  // The annotated flight-information design uses accepted RETA in the current
-  // STA cell and RETA − TETA for both current delay cells. The committed slot
-  // remains available separately in the operational slot evidence.
+  const currentRunwaySTA = detail?.slot_basis?.time;
   const currentRETA = detail?.teta_basis?.raw_reta;
   const feederSTA = flight?.feeder_sta;
   const currentFeederETA = flight?.feeder_eta;
   const route = (detail?.star_route ?? []).map(({fix, eta}) => ({fix, time: stripTime(eta).slice(0, 5)}));
   const directTo = flight?.direct_to;
-  const trajectoryKind = directTo ? "DCT" : detail?.calculation?.legs.length ? "ROUTE" : "";
-  const trajectoryFix = directTo ?? detail?.calculation?.legs[0]?.to ?? "";
+  const trajectory = detail?.calculation ?? detail?.route_estimate;
+  const trajectoryKind = directTo ? "DCT" : trajectory?.legs.length ? "ROUTE" : "";
+  const trajectoryFix = directTo ?? trajectory?.legs[0]?.to ?? "";
+  const distanceToGo = trajectory?.distance_to_go_nm;
   const holdingEAT = stripTime(detail?.holding_plan?.approach_release_time);
   // Prefer live board quality so recovery is reflected before refreshed HTTP detail arrives.
   const basicEstimate = estimate ? estimate.basic_estimate : detail?.teta_basis?.prediction_basis === "basic_terminal";
@@ -381,24 +381,24 @@ function FlightInformationSummary({detail, callsign, estimate, onClose, onToggle
 
       <div className={`${headerCell} text-[clamp(8px,1.086cqw,18px)]`} style={{gridColumn: 7, gridRow: 1}}>INITIAL</div>
       <div aria-label="Initial runway ETA" className={`${bodyCell} text-[clamp(8px,1.086cqw,18px)] tabular-nums`} style={{gridColumn: 7, gridRow: 2}}>{stripTime(initialRunwayETA)}</div>
-      <div aria-label="Initial runway STA" className={`${bodyCell} text-[clamp(8px,1.086cqw,18px)] tabular-nums`} style={{gridColumn: 7, gridRow: 3}}>{stripTime(detail?.initial_timing?.runway_sta)}</div>
+      <div aria-label="Initial runway STA" className={`${bodyCell} text-[clamp(8px,1.086cqw,18px)] tabular-nums`} style={{gridColumn: 7, gridRow: 3}}>{stripTime(initialRunwaySTA)}</div>
       <div className={`${headerCell} text-[clamp(8px,1.086cqw,18px)]`} style={{gridColumn: 8, gridRow: 1}}>CURRENT</div>
       <div aria-label="Current runway ETA" className={`${bodyCell} text-[clamp(8px,1.086cqw,18px)] tabular-nums`} style={{gridColumn: 8, gridRow: 2}}>{stripTime(currentRunwayETA)}</div>
-      <div aria-label="Current runway STA" title="Accepted RETA (UTC)" className={`${bodyCell} text-[clamp(8px,1.086cqw,18px)] tabular-nums`} style={{gridColumn: 8, gridRow: 3}}>{stripTime(currentRETA)}</div>
+      <div aria-label="Current runway STA" title="Committed runway slot (UTC)" className={`${bodyCell} text-[clamp(8px,1.086cqw,18px)] tabular-nums`} style={{gridColumn: 8, gridRow: 3}}>{stripTime(currentRunwaySTA)}</div>
 
       <div className={`${accentHeaderCell} text-[clamp(9px,1.206cqw,20px)]`} style={{gridColumn: 9, gridRow: 1}}>{runwayAndSequence}</div>
       <div className={`${bodyCell} text-[clamp(9px,1.206cqw,20px)]`} style={{gridColumn: 9, gridRow: 2}}>TOTAL</div>
       <div className={`${bodyCell} text-[clamp(9px,1.206cqw,20px)]`} style={{gridColumn: 9, gridRow: 3}}>ACC</div>
 
       <div className={`${headerCell} text-[clamp(8px,1.086cqw,18px)]`} style={{gridColumn: 10, gridRow: 1}}>INITIAL</div>
-      <div aria-label="Initial total delay" className={`${bodyCell} text-[clamp(8px,1.086cqw,18px)] tabular-nums`} style={{gridColumn: 10, gridRow: 2}}>{stripDifference(initialRunwayETA, initialRunwayETA)}</div>
+      <div aria-label="Initial total delay" title="STA − ETA" className={`${bodyCell} text-[clamp(8px,1.086cqw,18px)] tabular-nums`} style={{gridColumn: 10, gridRow: 2}}>{stripDifference(initialRunwaySTA, initialRunwayETA)}</div>
       <div aria-label="Initial accumulated delay" className={`${bodyCell} text-[clamp(8px,1.086cqw,18px)]`} style={{gridColumn: 10, gridRow: 3}} />
       <div className={`${headerCell} text-[clamp(8px,1.086cqw,18px)]`} style={{gridColumn: 11, gridRow: 1}}>CURRENT</div>
-      <div aria-label="Current total delay" title="RETA − TETA" className={`${bodyCell} text-[clamp(8px,1.086cqw,18px)] tabular-nums`} style={{gridColumn: 11, gridRow: 2}}>{stripDifference(currentRETA, currentRunwayETA)}</div>
+      <div aria-label="Current total delay" title="STA − ETA" className={`${bodyCell} text-[clamp(8px,1.086cqw,18px)] tabular-nums`} style={{gridColumn: 11, gridRow: 2}}>{stripDifference(currentRunwaySTA, currentRunwayETA)}</div>
       <div aria-label="Current accumulated delay" title="RETA − TETA" className={`${bodyCell} text-[clamp(8px,1.086cqw,18px)] tabular-nums`} style={{gridColumn: 11, gridRow: 3}}>{stripDifference(currentRETA, currentRunwayETA)}</div>
 
       <button aria-expanded={technicalOpen} aria-label="Technical evidence" className={`${accentHeaderCell} text-[clamp(9px,1.206cqw,20px)] hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-black`} onClick={onToggleTechnical} style={{gridColumn: 12, gridRow: 1}} type="button">Trajectory</button>
-      <div aria-label={directTo ? `Direct to ${trajectoryFix}` : `Route via ${trajectoryFix}`} className={`${bodyCell} grid-rows-3 text-[clamp(8px,1.086cqw,18px)]`} style={{gridColumn: 12, gridRow: "2 / 4"}}><span>{trajectoryKind}</span><span className="font-normal">{detail?.calculation?.distance_to_go_nm === null || detail?.calculation?.distance_to_go_nm === undefined ? "" : `${Math.round(detail.calculation.distance_to_go_nm)}nm`}</span><span>{trajectoryFix}</span></div>
+      <div aria-label={directTo ? `Direct to ${trajectoryFix}` : `Route via ${trajectoryFix}`} className={`${bodyCell} grid-rows-3 text-[clamp(8px,1.086cqw,18px)]`} style={{gridColumn: 12, gridRow: "2 / 4"}}><span>{trajectoryKind}</span><span className="font-normal">{distanceToGo == null ? "" : `${Math.round(distanceToGo)}nm`}</span><span>{trajectoryFix}</span></div>
 
       {/* Firefox includes unscaled divider dimensions in scroll overflow unless the decorative layer is clipped. */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-clip">

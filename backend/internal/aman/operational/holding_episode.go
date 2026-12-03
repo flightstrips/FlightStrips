@@ -58,6 +58,9 @@ func observeHoldingEpisode(flight *aman.AMANFlight, projection trajectory.Result
 	copy := *fact
 	episode.LastObservation = &copy
 	flight.HoldingEpisode = &episode
+	if old != nil && old.ID != episode.ID {
+		flight.PendingHoldingLevel, flight.HoldingStackReleaseOrder = nil, nil
+	}
 	if r := flight.HoldingReleaseReservation; r != nil && (episode.ID != r.EpisodeID || episode.HoldingID != r.HoldingID) {
 		flight.HoldingReleaseReservation = nil
 	}

@@ -629,6 +629,8 @@ func cloneInput(input Input) Input {
 		}
 		copy.Flights[index].SlotNotBefore = cloneTime(flight.SlotNotBefore)
 		copy.Flights[index].ReleaseRank = cloneInt(flight.ReleaseRank)
+		copy.Flights[index].HoldingStackRank = cloneInt(flight.HoldingStackRank)
+		copy.Flights[index].HoldingReleaseAt = cloneTime(flight.HoldingReleaseAt)
 		copy.Flights[index].HoldingStartedAt = cloneTime(flight.HoldingStartedAt)
 		copy.Flights[index].ManualOrder = cloneInt(flight.ManualOrder)
 		if flight.ManualPosition != nil {

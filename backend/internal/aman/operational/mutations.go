@@ -1337,7 +1337,9 @@ func (s *Service) flightMutationWithAudit(action string, callsign aman.Callsign,
 		state.Flights[index] = updated
 		var promotions sequenceChanges
 		if changed {
-			invalidateHoldingRebuild(&state, callsign)
+			if action != "set_manual_feeder_eta" && action != "reset_manual_feeder_eta" {
+				invalidateHoldingRebuild(&state, callsign)
+			}
 			if manualETASlotPending(updated) && sequenceEligible(updated) {
 				input := s.sequenceInput(state)
 				candidate, err := sequence.Generate(input)

@@ -383,6 +383,7 @@ func vacancyBaselineInput(input Input, baseline Result) Input {
 			continue
 		}
 		flight.priorCommittedSlot = input.Flights[index].committedReservation()
+		flight.usePriorCommittedSlot = true
 		flight.CurrentSlot.Sequence = entry.Sequence
 		if entry.Reason == ReasonStable {
 			flight.CurrentSlot.Time = entry.Time

@@ -70,14 +70,14 @@ describe("aircraft map restrictions", () => {
     expect(isRestrictedTwrPoint("F2", "hp", "A35K", "H")).toBe(false);
   });
 
-  it("allows A1 and E1 holding points for A345-family aircraft only", () => {
-    for (const aircraftType of ["A345", "A346", "B778", "B779"]) {
+  it("allows A1 and E1 holding points for A345- and A35K-family aircraft", () => {
+    for (const aircraftType of ["A345", "A346", "B778", "B779", "A35K", "B773", "B77W"]) {
       expect(isRestrictedTwrPoint("A1", "hp", aircraftType, "H")).toBe(false);
       expect(isRestrictedTwrPoint("E1", "hp", aircraftType, "H")).toBe(false);
     }
 
-    expect(isRestrictedTwrPoint("A1", "hp", "A35K", "H")).toBe(true);
-    expect(isRestrictedTwrPoint("E1", "hp", "A35K", "H")).toBe(true);
+    expect(isRestrictedTwrPoint("A2", "hp", "B77W", "H")).toBe(true);
+    expect(isRestrictedTwrPoint("A1", "hp", "A388", "J")).toBe(true);
   });
 
   it("allows B1 for all aircraft and B3 except for A345-family aircraft", () => {

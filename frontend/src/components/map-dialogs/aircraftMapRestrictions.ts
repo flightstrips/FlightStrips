@@ -114,7 +114,7 @@ export function isRestrictedTwrPoint(
 
   if (pointType !== "hp" || profile === "j") return false;
   if (label === "F1" || label === "F2") return false;
-  if (profile === "a345" && (label === "A1" || label === "E1")) return false;
+  if ((profile === "a345" || profile === "a35k") && (label === "A1" || label === "E1")) return false;
   const apronRestrictions = getAircraftMapRestrictions(aircraftType, aircraftCategory, "apron-taxi");
   return isRestrictedMapPoint(label, apronRestrictions);
 }

@@ -7,7 +7,9 @@ import EstStandCell from "@/components/est/EstStandCell";
 import EstStandMenu, { type EstMenuAnchor } from "@/components/est/EstStandMenu";
 import EstStandStatusDialog from "@/components/est/EstStandStatusDialog";
 import EstViewButtons from "@/components/est/EstViewButtons";
+import { ApronTaxiMapDialog } from "@/components/map-dialogs/ApronTaxiMapDialog";
 import { PushbackMapDialog } from "@/components/map-dialogs/PushbackMapDialog";
+import { isTextPilot, TEXT_STATIONS } from "@/lib/text-pilot";
 import { StripListPopup } from "@/components/StripListPopup.tsx";
 import { plannedDepartureSortModes } from "@/lib/stripSortModes";
 import { isActiveStripTransfer } from "@/components/strip/shared";
@@ -111,6 +113,9 @@ export default function EST() {
   const pickupStrip = useWebSocketStore((state) => state.pickupStrip);
   const cdmDeicePlatformUpdate = useWebSocketStore((state) => state.cdmDeicePlatformUpdate);
   const startRequestAndTransfer = useWebSocketStore((state) => state.startRequestAndTransfer);
+  const prepareStartRequestTransfer = useWebSocketStore((state) => state.prepareStartRequestTransfer);
+  const assumeStripAndWait = useWebSocketStore((state) => state.assumeStripAndWait);
+  const openTextPilotMenu = useWebSocketStore((state) => state.openTextPilotMenu);
   const setStartReq = useWebSocketStore((state) => state.setStartReq);
   const toggleMarked = useWebSocketStore((state) => state.toggleMarked);
   const updateStrip = useWebSocketStore((state) => state.updateStrip);
@@ -137,6 +142,7 @@ export default function EST() {
   );
   const [deIceOpen, setDeIceOpen] = useState(false);
   const [pushbackCallsign, setPushbackCallsign] = useState<string | null>(null);
+  const [apronTaxiCallsign, setApronTaxiCallsign] = useState<string | null>(null);
   const [flightPlanCallsign, setFlightPlanCallsign] = useState<string | null>(null);
   const [blockedStands, setBlockedStands] = useState<Record<string, true>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -229,6 +235,7 @@ export default function EST() {
     setStatusAnchor(null);
     setDeIceOpen(false);
     setPushbackCallsign(null);
+    setApronTaxiCallsign(null);
     setFlightPlanCallsign(null);
   }
 
@@ -304,10 +311,28 @@ export default function EST() {
       return;
     }
 
+    const { stand } = menuState;
+    const strip = menuStrip;
     setStartTransferPending(true);
     try {
-      if (await startRequestAndTransfer(menuStrip.callsign)) {
-        setActionState(menuState.stand, menuStrip);
+      if (isTextPilot(strip)) {
+        // The SI message is the last contact with a text pilot, so the transfer is sent with it.
+        const target = await prepareStartRequestTransfer(strip.callsign);
+        if (!target) {
+          return;
+        }
+        closeMenu();
+        openTextPilotMenu({
+          callsign: strip.callsign,
+          variant: "si",
+          initialSelected: TEXT_STATIONS.some((station) => station.frequency === target) ? [`freq:${target}`] : [],
+          startRequestTransfer: true,
+          onSubmitted: () => setActionState(stand, strip),
+        });
+        return;
+      }
+      if (await startRequestAndTransfer(strip.callsign)) {
+        setActionState(stand, strip);
         closeMenu();
       }
     } finally {
@@ -324,12 +349,26 @@ export default function EST() {
     closeMenu();
   }
 
+  // Text pilots are moved by the message's actions once it is sent, so the strip is only assumed here.
+  async function assumeTextPilot(strip: FrontendStrip, stand: string, openMap: (callsign: string) => void) {
+    closeMenu();
+    if (!(await assumeStripAndWait(strip.callsign))) {
+      return;
+    }
+    setActionState(stand, strip);
+    openMap(strip.callsign);
+  }
+
   function handlePush() {
     if (!menuStrip || !menuState) {
       return;
     }
     if (isActiveStripTransfer(stripTransfers[menuStrip.callsign])) {
       closeMenu();
+      return;
+    }
+    if (isTextPilot(menuStrip)) {
+      void assumeTextPilot(menuStrip, menuState.stand, setPushbackCallsign);
       return;
     }
 
@@ -345,6 +384,10 @@ export default function EST() {
     }
     if (isActiveStripTransfer(stripTransfers[menuStrip.callsign])) {
       closeMenu();
+      return;
+    }
+    if (isTextPilot(menuStrip)) {
+      void assumeTextPilot(menuStrip, menuState.stand, setApronTaxiCallsign);
       return;
     }
 
@@ -625,6 +668,16 @@ export default function EST() {
         }}
         callsign={pushbackCallsign ?? ""}
         initialReleasePoint={strips.find((strip) => strip.callsign === pushbackCallsign)?.release_point}
+      />
+
+      <ApronTaxiMapDialog
+        open={!!apronTaxiCallsign}
+        onOpenChange={(open) => {
+          if (!open) {
+            setApronTaxiCallsign(null);
+          }
+        }}
+        callsign={apronTaxiCallsign ?? ""}
       />
 
       {flightPlanCallsign && (

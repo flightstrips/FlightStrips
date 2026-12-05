@@ -183,13 +183,21 @@ function selectMandatoryRoute(currentRoute: string | undefined, routes: string[]
   return normalizedRoutes[0] ?? "";
 }
 
+// Destinations in Swedish airspace that need ATCC Malmö approval before clearance.
+const MALMO_APPROVAL_DESTINATIONS = new Set(["ESMS", "ESMT", "ESTA", "ESMK"]);
+const MALMO_APPROVAL_REMARK = "This destination requires approval from ATCC Malmo. Please coordinate with APP Copenhagen and/or ACC Sweden before assigning this clearance. Report Routing and Altitude requested";
+
+function requiresMalmoApproval(destination: string | undefined) {
+  return MALMO_APPROVAL_DESTINATIONS.has((destination ?? "").trim().toUpperCase());
+}
+
 function clxNitosRemarks(strip: FrontendStrip | undefined) {
   const ecfmpRemarks = getEcfmpNitosRemarks(strip?.ecfmp_restrictions);
   const clxRemarks = effectiveClxFaults(strip)
     .map(fault => fault.nitos_remark.trim())
     .filter(Boolean);
   const pdcRemarks = strip?.pdc_request_remarks?.trim();
-  const remarks = [...ecfmpRemarks, ...clxRemarks];
+  const remarks = [...(requiresMalmoApproval(strip?.destination) ? [MALMO_APPROVAL_REMARK] : []), ...ecfmpRemarks, ...clxRemarks];
   if (strip) {
     const rnavRemark = rnavAssumptionRemark(strip.aircraft_type, strip.remarks);
     if (rnavRemark) remarks.push(rnavRemark);
@@ -276,6 +284,7 @@ export default function FlightPlanDialog({
   const mandatoryRouteToClear = selectMandatoryRoute(strip?.route, mandatoryRoute?.routes ?? []);
   const hasMandatoryRoute = !!mandatoryRoute;
   const hasGroundStop = !!getGroundStopRestriction(strip?.ecfmp_restrictions);
+  const needsMalmoApproval = requiresMalmoApproval(strip?.destination);
   const hasProhibit = !!getProhibitRestriction(strip?.ecfmp_restrictions);
   const flViolated = isFlightLevelViolated(strip?.ecfmp_restrictions, strip?.requested_altitude);
   const ctotSlotDisplay = getCtotSlotDisplay({
@@ -407,7 +416,7 @@ export default function FlightPlanDialog({
                 value={strip.destination}
                 disabled
                 className={CLS_BTN_DISABLED}
-                style={{ ...fieldStyle(100), ...(hasGroundStop ? ecfmpStyle("red") : {}) }}
+                style={{ ...fieldStyle(100), ...(hasGroundStop ? ecfmpStyle("red") : needsMalmoApproval ? ecfmpStyle("yellow") : {}) }}
               />
             </div>
             <div className="grid items-center" style={gridGroupStyle}>
@@ -669,6 +678,7 @@ export default function FlightPlanDialog({
                   overflowWrap: nitosRemarksFit.overflowWrap,
                   paddingInline: NITOS_REMARKS_INLINE_PADDING,
                   paddingBlock: nitosRemarksFit.paddingBlock,
+                  ...(needsMalmoApproval ? ecfmpStyle("yellow") : {}),
                 }}
               />
             </div>

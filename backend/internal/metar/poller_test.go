@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -237,4 +238,56 @@ func TestFetch_EmptyResponse_ReturnsEmptyString(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "", metar)
+}
+
+func TestGetMETARFetchesOnDemandAndCaches(t *testing.T) {
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		assert.Equal(t, "/EKCH", r.URL.Path)
+		_, _ = w.Write([]byte("EKCH 191150Z 24012KT 9999 Q1012\n"))
+	}))
+	defer srv.Close()
+	p := newTestPoller(srv, nil)
+
+	assert.Equal(t, "EKCH 191150Z 24012KT 9999 Q1012", p.GetMETAR(context.Background(), " ekch "))
+	assert.Equal(t, "EKCH 191150Z 24012KT 9999 Q1012", p.GetMETAR(context.Background(), "EKCH"))
+	assert.Equal(t, 1, requests, "a fresh cached METAR must not be refetched")
+
+	p.atisMu.Lock()
+	p.metarFetched["EKCH"] = time.Now().Add(-time.Hour)
+	p.atisMu.Unlock()
+	p.GetMETAR(context.Background(), "EKCH")
+	assert.Equal(t, 2, requests, "a stale cached METAR must be refetched")
+}
+
+func TestGetMETARSharedFetchSurvivesFirstCallerCancellation(t *testing.T) {
+	started := make(chan struct{})
+	var startOnce sync.Once
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		startOnce.Do(func() { close(started) })
+		<-release
+		_, _ = w.Write([]byte("EKCH 191150Z 24012KT 9999 Q1012"))
+	}))
+	defer srv.Close()
+	p := newTestPoller(srv, nil)
+
+	firstCtx, cancelFirst := context.WithCancel(context.Background())
+	first := make(chan string)
+	go func() { first <- p.GetMETAR(firstCtx, "EKCH") }()
+	<-started
+	second := make(chan string)
+	go func() { second <- p.GetMETAR(context.Background(), "EKCH") }()
+
+	cancelFirst()
+	assert.Equal(t, "", <-first, "a cancelled caller stops waiting")
+	close(release)
+	assert.Equal(t, "EKCH 191150Z 24012KT 9999 Q1012", <-second, "the other caller still gets the shared result")
+}
+
+func TestGetMETARReturnsEmptyWhenFeedFails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+	defer srv.Close()
+	assert.Equal(t, "", newTestPoller(srv, nil).GetMETAR(context.Background(), "EKCH"))
 }

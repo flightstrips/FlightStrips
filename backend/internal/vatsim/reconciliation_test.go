@@ -158,6 +158,15 @@ func (s *reconciliationTestStrips) UpdateArrivalETA(_ context.Context, session i
 	return 0, nil
 }
 
+func (s *reconciliationTestStrips) GetByCallsign(_ context.Context, session int32, callsign string) (*models.Strip, error) {
+	for _, strip := range s.bySession[session] {
+		if strip.Callsign == callsign {
+			return strip, nil
+		}
+	}
+	return nil, pgx.ErrNoRows
+}
+
 func (s *reconciliationTestStrips) UpdateFallbackArrivalETA(_ context.Context, session int32, callsign string, eta *models.ArrivalETA, now time.Time) (*models.ArrivalETA, bool, error) {
 	for _, strip := range s.bySession[session] {
 		if strip.Callsign != callsign {

@@ -352,6 +352,11 @@ func (r *Reconciler) reconcileSession(ctx context.Context, snapshot Snapshot, se
 				writeLegacyETA = r.legacyETAForAirport(session.Airport)
 			}
 			etaChanged, err := r.updateArrivalETA(ctx, session.ID, strip, flight, writeLegacyETA)
+			if errors.Is(err, pgx.ErrNoRows) {
+				// The strip disappeared during the ETA update. Skip it for this snapshot.
+				delete(existing, flight.Callsign)
+				continue
+			}
 			if err != nil {
 				return err
 			}
@@ -393,8 +398,15 @@ func (r *Reconciler) reconcileSession(ctx context.Context, snapshot Snapshot, se
 	// callsign's physical departure block is only visible to an earlier arrival
 	// on the next pass over the identical snapshot, causing one-cycle churn.
 	var retainedLookupErr error
+	arrivalFlights := make([]Flight, 0, len(relevantFlights))
 	for _, flight := range relevantFlights {
 		strip := existing[flight.Callsign]
+		if strip == nil {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(flight.FlightPlan.Destination), airport) {
+			arrivalFlights = append(arrivalFlights, flight)
+		}
 		if r.lifecycle != nil && strings.EqualFold(strings.TrimSpace(flight.FlightPlan.Origin), airport) {
 			if pilotLifecycle, ok := r.lifecycle.(pilotDepartureLifecycle); ok {
 				managed, err := pilotLifecycle.ReconcilePilotDeparture(ctx, session.ID, strip, departureFlightInfo(flight, snapshot.Timestamp))
@@ -437,12 +449,6 @@ func (r *Reconciler) reconcileSession(ctx context.Context, snapshot Snapshot, se
 	}
 	if retainedLookupErr != nil {
 		return retainedLookupErr
-	}
-	arrivalFlights := make([]Flight, 0, len(relevantFlights))
-	for _, flight := range relevantFlights {
-		if strings.EqualFold(strings.TrimSpace(flight.FlightPlan.Destination), airport) {
-			arrivalFlights = append(arrivalFlights, flight)
-		}
 	}
 	if err := r.processArrivalFlights(ctx, session.ID, existing, arrivalFlights); err != nil {
 		return err

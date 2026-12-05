@@ -1,5 +1,7 @@
 // Standard arrival taxi routing at EKCH, offered as the default clearance until the pilot types
-// what ATC actually said. Same stand grouping as the default exit taxiway on arrival strips.
+// what ATC actually said. It reuses only the strip's K3 stand group (22L via C); it does not follow
+// the strip's other default exits (K2, A_04L, the G stands), so the preliminary route can start on a
+// different taxiway than the exit shown on the arrival strip.
 import { K3_EXIT_STANDS } from '@/components/strip/defaultExitTaxiway';
 
 /** Default arrival clearance for a landing runway and stand, or null when there is none. */

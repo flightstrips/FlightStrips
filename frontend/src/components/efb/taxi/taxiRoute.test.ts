@@ -533,9 +533,42 @@ describe('first hold along the route', () => {
   it.each(['KZAx30A4.22R', 'KZ.A/Ax12/30A4.22R', 'A.30x30Y', 'V1VY.L', 'KZA.30', 'G.12'])('stops at the earliest hold bar for %s', (clearance) => {
     const route = /^(A|V1)/.test(clearance) ? computeArrivalRoute(clearance.startsWith('A') ? '04L' : '22L', 'A21', clearance) : computeTaxiRoute(clearance.startsWith('G') ? 'G6' : 'Z3', clearance);
     const holds = route.marks.filter((mark) => mark.type === 'hold');
-    if (!holds.length) return;
+    expect(holds.length).toBeGreaterThan(0);
     const a = arcs(routePoints(route));
     expect(route.holdAt).toBe(Math.min(...holds.map((mark) => a[mark.g] - holdBack(mark))));
+  });
+});
+
+describe('review findings on routing', () => {
+  it('reaches an earlier hold via its standard taxiway before the onward clearance', () => {
+    const route = computeTaxiRoute('Z3', 'KZAx30.22R/AA4.22R');
+    expect(levels(route, 'err')).toEqual([]);
+    expect(route.legs.filter((leg) => leg.past).map((leg) => leg.name)).toEqual(['K', 'Z', 'A', 'A1']);
+    expect(levels(route, 'info')).toContain('Joined 22R via A1 (standard routing)');
+    expect(route.legs.filter((leg) => !leg.past).map((leg) => `${leg.name}${leg.connector ? '~' : ''}`)).toEqual(['A1~', 'A', 'A4']);
+    expect(marks(route)).toEqual(['cross:30', 'hold:22R']);
+    // The onward hold short of 22R is at A4, not where the aircraft turned back at A1.
+    const hold = route.marks.find((mark) => mark.type === 'hold')!;
+    const a4 = route.legs.find((leg) => leg.name === 'A4')!;
+    const before = route.legs.slice(0, route.legs.indexOf(a4)).reduce((n, leg) => n + leg.pts.length, 0);
+    expect(hold.g).toBeGreaterThanOrEqual(before);
+  });
+
+  it('keeps a hold bar set back before the route start at the start', () => {
+    const route = computeTaxiRoute('K1', 'K1.12');
+    expect(route.marks.some((mark) => mark.type === 'hold')).toBe(true);
+    expect(route.holdAt).toBe(0);
+  });
+
+  it('requires an explicit runway leg to move along the runway', () => {
+    // From 04L, A meets runway 30 where it leaves the runway; heading 300 from there does not reach A again.
+    expect(levels(computeArrivalRoute('04L', 'A21', 'A30A'), 'err')).toEqual(['Heading 30 on the runway does not reach A']);
+    expect(legNames(computeTaxiRoute('Z3', 'KZA30K2'))).toEqual(['K', 'Z', 'A', '30', 'K2>']);
+  });
+
+  it('rejects a holding point for the other end of the assigned runway', () => {
+    expect(levels(computeTaxiRoute('B', 'B1Bx30', { departureRunway: '22R' }), 'err')).toEqual(['Holding point B1 is for runway 04R, which conflicts with assigned runway 22R.']);
+    expect(levels(computeTaxiRoute('B', 'B1Bx30', { departureRunway: '04R' }), 'err')).toEqual([]);
   });
 });
 

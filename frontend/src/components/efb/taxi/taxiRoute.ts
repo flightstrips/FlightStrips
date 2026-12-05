@@ -79,7 +79,9 @@ function moveLeadingDestination(parsed: ParsedClearance, net: TaxiNetwork, assig
   if (!rest.some((item) => item.type === 'twy' || item.type === 'rwy')) return unchanged;
   // The runway end the clearance leads to: as written, otherwise the one its holding point serves.
   const impliedEnd = runwayItem?.end ?? (holdingPoint ? HOLDING_POINTS[holdingPoint.name] : null);
-  if (assigned && assigned.end !== assigned.name && impliedEnd && tokens[impliedEnd] === assigned.name && impliedEnd !== assigned.end) {
+  // Any other runway end than the assigned one conflicts: the other end of the same runway, or a
+  // holding point of a different runway (B1 serves 04R, not an assigned 22R).
+  if (assigned && assigned.end !== assigned.name && impliedEnd && impliedEnd !== assigned.end) {
     return {
       ...unchanged,
       conflict: runwayItem?.end
@@ -621,20 +623,38 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
     const segmentHold = parsed.items.find((hold) => hold.type === 'hold' && hold.segment === item.segment
       && (onHold(cur, hold.name) || !res.legs.some((leg) => leg.segment === item.segment && leg.nodes.some((node) => onHold(node.n, hold.name)))));
     if (!segmentHold) return item.segment;
-    const toSegmentHold = search(g, cur, (n) => onHold(n, segmentHold.name), okFor(item), true);
-    if (!toSegmentHold) return item.segment;
-
     // Movement up to the hold belongs to the earlier clearance. Movement from it can reuse the same taxiway.
-    if (toSegmentHold.steps.length) {
-      appendLeg(toSegmentHold.steps, item.segment, { name: itemLabel(item), runway: item.type === 'rwy' });
+    const toSegmentHold = search(g, cur, (n) => onHold(n, segmentHold.name), okFor(item), true);
+    if (toSegmentHold) {
+      if (toSegmentHold.steps.length) {
+        appendLeg(toSegmentHold.steps, item.segment, { name: itemLabel(item), runway: item.type === 'rwy' });
+      }
+      cur = toSegmentHold.node;
+      return onwardSegment;
     }
-    cur = toSegmentHold.node;
+    // Like the final hold, an earlier hold the cleared taxiway does not reach is joined via its
+    // standard taxiway (22R via A1).
+    const holdLabel = itemLabel(segmentHold);
+    const via = HOLD_SHORT_VIA[`${item.name}>${holdLabel}`] ?? HOLD_SHORT_VIA[holdLabel];
+    if (!via) return item.segment;
+    const toVia = search(g, cur, (n) => on(n, via), okFor(item), true);
+    const viaToHold = toVia && search(g, toVia.node, (n) => onHold(n, segmentHold.name), (e) => e.name === via);
+    if (!toVia || !viaToHold) return item.segment;
+    if (toVia.steps.length) appendLeg(toVia.steps, item.segment, { name: itemLabel(item), runway: item.type === 'rwy' });
+    appendLeg(viaToHold.steps, item.segment, { name: via });
+    say('info', `Joined ${holdLabel} via ${via} (standard routing)`);
+    // The onward clearance continues on the cleared taxiway, so return along the standard taxiway to it.
+    const back = search(g, viaToHold.node, (n) => n === toVia.node, (e) => e.name === via);
+    if (back?.steps.length) appendLeg(back.steps, onwardSegment, { name: via, connector: true });
+    cur = back ? back.node : viaToHold.node;
     return onwardSegment;
   }
 
   for (let i = 0; i < route.length - 1; i++) {
     const segment = continueFromPriorHold(route[i], route[i + 1].segment);
-    const r = search(g, cur, (n) => on(n, names[i + 1]), okFor(route[i]), true);
+    // An explicit runway leg ("A30A") must taxi along the runway before joining the next taxiway,
+    // even where that taxiway already meets the current node. Taxiways can join where they meet.
+    const r = search(g, cur, (n) => on(n, names[i + 1]), okFor(route[i]), !heading(route[i]));
     if (!r) {
       say('err', route[i].type === 'rwy' ? `Heading ${disp(i)} on the runway does not reach ${disp(i + 1)}` : `${disp(i)} does not connect to ${disp(i + 1)}`);
       return finish(route[i]);
@@ -716,18 +736,24 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
       const onwardEdge = nextLeg === res.stub ? stubEdge : legSteps[li + 1]?.[0]?.e;
       // Reversing along the incoming edge leaves the aircraft on the same side of the runway.
       const turnsBack = onwardEdge !== undefined && onwardEdge === legSteps[li]?.at(-1)?.e;
+      // A leg that reverses the previous one starts where that leg stopped; its first node is that stop.
+      const reversesPrevious = li > 0 && legSteps[li]?.[0]?.e !== undefined && legSteps[li]?.[0]?.e === legSteps[li - 1]?.at(-1)?.e;
       const onwardRunway = nextLeg
         ? (nextLeg.runway ? findRunway(nextLeg.name, net)?.name : undefined)
         : (stoppedAt?.type === 'rwy' ? stoppedAt.name : undefined);
       for (const x of leg.nodes) {
+        // Where a leg reverses the previous one, the aircraft already stopped short of the runway there.
+        const reversalStop = reversesPrevious && x === leg.nodes[0];
         const endOfLeg = x === leg.nodes.at(-1);
         const atEnd = endOfLeg && !nextLeg && !res.stub;
-        // At a segment boundary, permission to proceed through the junction belongs to the onward leg.
-        const segment = endOfLeg ? onwardSegment : leg.segment;
+        // At a segment boundary, permission to proceed through the junction belongs to the onward leg,
+        // unless the onward leg turns back: then the aircraft stopped there under this leg's clearance.
+        const segment = endOfLeg && !turnsBack ? onwardSegment : leg.segment;
         // A new hold can end movement on a taxiway from the earlier clearance.
         const activeHold = segment === parsed.activeSegment || (atEnd && x.n === terminalHoldNode);
         for (const name of g.nodes[x.n].names) {
           const explicitHold = activeHold && pendingHolds.has(name);
+          if (reversalStop && isRunway(name)) continue;
           if (isRunway(name)) {
             if (!explicitHold && (name === incomingRunway || (endOfLeg && (turnsBack || name === onwardRunway)))) continue;
             // An active hold short outranks a crossing clearance for the same runway: keep the hold
@@ -744,7 +770,7 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
           }
           if (explicitHold) pendingHolds.delete(name);
         }
-        if (activeHold) {
+        if (activeHold && !reversalStop) {
           for (const name of g.nodes[x.n].holdFor ?? []) {
             if (!pendingHolds.delete(name)) continue;
             res.marks.push({ type: 'hold', name, label: label[name], runway: true, atHoldPoint: true, g: offset + x.k });
@@ -762,7 +788,8 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
     const holdMarks = res.marks.filter((m) => m.type === 'hold');
     if (holdMarks.length) {
       const a = arcs(routePoints(res));
-      const stops = holdMarks.map((mark) => ({ mark, at: a[mark.g] - holdBack(mark) })).sort((x, y) => x.at - y.at);
+      // A bar set back before the start of the route (a release point inside the setback) sits at the start.
+      const stops = holdMarks.map((mark) => ({ mark, at: Math.max(0, a[mark.g] - holdBack(mark)) })).sort((x, y) => x.at - y.at);
       firstHold = stops[0].mark;
       res.holdAt = stops[0].at;
     }

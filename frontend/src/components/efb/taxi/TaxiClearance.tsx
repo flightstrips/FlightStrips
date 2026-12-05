@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import chartUrl from '@/assets/efb/taxi/ekch-taxi-chart.png';
 import {
-  EKCH_TAXI_NETWORK, MAX_CLEARANCE_LENGTH, RUNWAY_HOLD_BACK, arcs, atArc, findRunway, holdBack, itemLabel, routePoints, sliceArc, unit,
+  EKCH_TAXI_NETWORK, RUNWAY_HOLD_BACK, arcs, atArc, findRunway, holdBack, itemLabel, routePoints, sliceArc, unit,
   type Point, type TaxiRoute,
 } from './taxiRoute';
 import type { TaxiClearanceState } from './useTaxiClearance';
@@ -89,7 +89,7 @@ export function TaxiClearanceMap({ route, preliminary = false, departureRunway =
   const routeColor = preliminary ? PRELIMINARY : ROUTE, routeDim = preliminary ? PRELIMINARY_DIM : ROUTE_DIM;
   const net = EKCH_TAXI_NETWORK;
   const svgRef = useRef<SVGSVGElement>(null);
-  const drag = useRef<{ x: number; y: number; view: ViewBox } | null>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
   const arrowId = `taxi-arrow-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const all = routePoints(route);
   // The view frames where the flight is and where it is going (release point and departure runway, or
@@ -126,14 +126,19 @@ export function TaxiClearanceMap({ route, preliminary = false, departureRunway =
   const zoom = (factor: number) => setView((current) => ({ ...current, vb: zoomView(current.vb, factor) }));
 
   const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
-    drag.current = { x: event.clientX, y: event.clientY, view: vb };
+    drag.current = { x: event.clientX, y: event.clientY };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
-    const start = drag.current, svg = svgRef.current;
-    if (!start || !svg) return;
-    const scale = Math.max(start.view.w / svg.clientWidth, start.view.h / svg.clientHeight);
-    setView((current) => ({ ...current, vb: { ...start.view, x: start.view.x - (event.clientX - start.x) * scale, y: start.view.y - (event.clientY - start.y) * scale } }));
+    const last = drag.current, svg = svgRef.current;
+    if (!last || !svg) return;
+    // Move the current view by this pointer step, so a refit during the drag is not undone.
+    const dx = event.clientX - last.x, dy = event.clientY - last.y;
+    drag.current = { x: event.clientX, y: event.clientY };
+    setView((current) => {
+      const scale = Math.max(current.vb.w / svg.clientWidth, current.vb.h / svg.clientHeight);
+      return { ...current, vb: { ...current.vb, x: current.vb.x - dx * scale, y: current.vb.y - dy * scale } };
+    });
   };
   const onPointerUp = () => { drag.current = null; };
 
@@ -216,11 +221,18 @@ export function TaxiClearanceMap({ route, preliminary = false, departureRunway =
     const w = text.length * 0.62 * 20 * z;
     return { x0: anchor === 'start' ? x : x - w, y0: y - 18 * z, x1: anchor === 'start' ? x + w : x, y1: y + 6 * z };
   };
+  // Where a hold bar sits and which way the route runs through it. A bar that would fall before the
+  // start of the route sits at the start, facing along the route (there is no incoming direction).
+  const holdBar = (mark: TaxiRoute['marks'][number], s: number) => {
+    const at = Math.max(0, s - holdBack(mark)), pos = atArc(all, a, at);
+    const u = at >= 12 ? unit(atArc(all, a, at - 12), pos) : unit(pos, atArc(all, a, at + 12));
+    return { pos, u, n: [-u[1], u[0]] as Point };
+  };
   for (const mark of route.marks) {
     const s = a[mark.g];
     if (s === undefined) continue;
     if (mark.type === 'hold') {
-      const back = holdBack(mark), pos = atArc(all, a, s - back), u = unit(atArc(all, a, s - back - 12), pos), n: Point = [-u[1], u[0]], half = 36;
+      const { pos, u, n } = holdBar(mark, s), half = 36;
       keepClear(pos, half);
       taken.push(textBox(pos[0] - n[0] * (half + 14 * z) - u[0] * 10 * z, pos[1] - n[1] * (half + 14 * z) - u[1] * 10 * z + 7 * z, `HOLD SHORT ${mark.label}`, n[0] < 0 ? 'start' : 'end'));
     } else {
@@ -300,7 +312,7 @@ export function TaxiClearanceMap({ route, preliminary = false, departureRunway =
         const s = a[mark.g];
         if (s === undefined) return null;
         if (mark.type === 'hold') {
-          const back = holdBack(mark), pos = atArc(all, a, s - back), u = unit(atArc(all, a, s - back - 12), pos), n: Point = [-u[1], u[0]], half = 36;
+          const { pos, u, n } = holdBar(mark, s), half = 36;
           const ends = { x1: pos[0] - n[0] * half, y1: pos[1] - n[1] * half, x2: pos[0] + n[0] * half, y2: pos[1] + n[1] * half };
           return (
             <g key={i}>
@@ -317,16 +329,18 @@ export function TaxiClearanceMap({ route, preliminary = false, departureRunway =
         const co = CROSS_OFFSET * Math.max(1, z * 0.7);
         const rails = [1, -1].map((side) => seg.map((p): Point => [p[0] + n[0] * co * side, p[1] + n[1] * co * side]));
         const ra = arcs(rails[0]), mid = atArc(rails[0], ra, ra[ra.length - 1] / 2);
+        // Earlier clearances are grey; crossings beyond the first hold short are dimmed like the route.
+        const crossColor = mark.g <= pastUntil ? PAST : s > holdAt ? routeDim : CROSS;
         return (
           <g key={i}>
             {rails.map((rail, j) => (
               <g key={j}>
                 <polyline points={polyline(rail)} fill="none" stroke="#000" strokeOpacity={0.6} strokeWidth={12} strokeLinecap="round" />
-                <polyline points={polyline(rail)} fill="none" stroke={mark.g <= pastUntil ? PAST : CROSS} strokeWidth={7} strokeLinecap="round" />
-                {[rail[0], rail[rail.length - 1]].map((p, k) => <circle key={k} cx={p[0]} cy={p[1]} r={6} fill={mark.g <= pastUntil ? PAST : CROSS} stroke="#000" strokeWidth={2} />)}
+                <polyline points={polyline(rail)} fill="none" stroke={crossColor} strokeWidth={7} strokeLinecap="round" />
+                {[rail[0], rail[rail.length - 1]].map((p, k) => <circle key={k} cx={p[0]} cy={p[1]} r={6} fill={crossColor} stroke="#000" strokeWidth={2} />)}
               </g>
             ))}
-            <MapLabel x={mid[0] + n[0] * (16 + 14 * z)} y={mid[1] + n[1] * (16 + 14 * z) + 7 * z} z={z} fill={mark.g <= pastUntil ? PAST : CROSS} anchor={n[0] < 0 ? 'end' : 'start'}>CROSS {mark.label}</MapLabel>
+            <MapLabel x={mid[0] + n[0] * (16 + 14 * z)} y={mid[1] + n[1] * (16 + 14 * z) + 7 * z} z={z} fill={crossColor} anchor={n[0] < 0 ? 'end' : 'start'}>CROSS {mark.label}</MapLabel>
           </g>
         );
       })}
@@ -459,7 +473,7 @@ export function TaxiClearanceControls({ state }: { state: TaxiClearanceState }) 
             Start with the taxiway you vacate onto.
           </p>
         )}
-        <input id="efb-taxi-clearance" value={state.clearance} onChange={(event) => state.setClearance(event.target.value)} maxLength={MAX_CLEARANCE_LENGTH} placeholder="WRITE HERE" autoComplete="off" spellCheck={false} className={`${inputClass} mt-2`} />
+        <input id="efb-taxi-clearance" value={state.clearance} onChange={(event) => state.setClearance(event.target.value)} placeholder="WRITE HERE" autoComplete="off" spellCheck={false} className={`${inputClass} mt-2`} />
         <div aria-label="Clearance parts" className="efb-scroll mt-2 flex min-h-6 flex-nowrap items-center gap-0.5 overflow-x-auto whitespace-nowrap">
           {startChip && <span className={`${chip} ${chipClass.rp}`}>{startChip}</span>}
           {items.map((item, i) => (

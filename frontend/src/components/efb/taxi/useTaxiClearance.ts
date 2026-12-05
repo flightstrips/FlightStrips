@@ -110,13 +110,14 @@ export function useTaxiClearance({ callsign, mode = 'departure', atcReleasePoint
       setReleasePointValue(assigned.point);
       setSource(assigned.from);
     },
+    // Like the release point, clearing the field hands it back to the flight's next assignment.
     setLandingRunway(value: string) {
       setLandingRunwayValue(value.toUpperCase());
-      setEdited((current) => ({ ...current, runway: true }));
+      setEdited((current) => ({ ...current, runway: value.trim() !== '' }));
     },
     setArrivalStand(value: string) {
       setArrivalStandValue(value.toUpperCase());
-      setEdited((current) => ({ ...current, stand: true }));
+      setEdited((current) => ({ ...current, stand: value.trim() !== '' }));
     },
     setClearance(value: string) {
       // An empty field returns to the preliminary standard routing (arrivals).

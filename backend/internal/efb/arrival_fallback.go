@@ -97,7 +97,9 @@ func headwindRunway(config terminal.Configuration, direction, speedKt int) *stri
 	return &chosen.runway
 }
 
-func arrivalRunwayFromATIS(text string) *string {
+// arrivalRunwayFromATIS returns the one arrival runway the ATIS declares. ambiguous reports a
+// declaration of more than one runway, which is not the same as declaring none.
+func arrivalRunwayFromATIS(text string) (runway *string, ambiguous bool) {
 	text = strings.ToUpper(text)
 	for _, pattern := range []*regexp.Regexp{arrivalDeclarationPattern, arrivalRunwayInUsePattern, arrivalApproachPattern} {
 		runways := make(map[string]bool)
@@ -122,13 +124,13 @@ func arrivalRunwayFromATIS(text string) *string {
 			}
 		}
 		if len(runways) > 1 {
-			return nil
+			return nil, true
 		}
 		for runway := range runways {
-			return &runway
+			return &runway, false
 		}
 	}
-	return nil
+	return nil, false
 }
 
 func filedArrivalFeeder(config terminal.Configuration, route, destination string) *string {
@@ -171,11 +173,13 @@ func (a *WebAPI) addArrivalGuidance(ctx context.Context, result *snapshot) {
 		result.STAR = filedArrivalFeeder(a.terminal, *result.Route, result.Destination)
 		result.ArrivalGuidanceExpected = result.STAR != nil
 	}
+	// A fresh ATIS that declares several arrival runways is not replaced by a wind-based choice.
+	atisAmbiguous := false
 	if result.Runway == nil && result.ATIS != nil && !result.ATIS.Stale {
-		result.Runway = arrivalRunwayFromATIS(strings.Join(result.ATIS.Text, "\n"))
+		result.Runway, atisAmbiguous = arrivalRunwayFromATIS(strings.Join(result.ATIS.Text, "\n"))
 		result.ArrivalGuidanceExpected = result.ArrivalGuidanceExpected || result.Runway != nil
 	}
-	if result.Runway == nil && a.metar != nil {
+	if result.Runway == nil && !atisAmbiguous && a.metar != nil {
 		var raw string
 		if result.METAR != nil {
 			raw = *result.METAR

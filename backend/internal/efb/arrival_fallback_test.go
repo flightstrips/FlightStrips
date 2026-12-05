@@ -25,23 +25,29 @@ func arrivalTestConfig(t *testing.T) terminal.Configuration {
 }
 
 func TestArrivalRunwayFromATIS(t *testing.T) {
-	for _, tc := range []struct{ text, want string }{
-		{"EKCH ARR ATIS C\nRWY IN USE 22L\nWIND 040/12 KT", "22L"},
-		{"ARRIVAL RUNWAY 04L. DEPARTURE RUNWAY 04R", "04L"},
-		{"ILS APPROACH RWY 22R", "22R"},
-		{"LANDING RWY 30", "30"},
-		{"RUNWAY 22L CONDITION REPORT AT 1750Z", ""},
-		{"ARRIVAL RUNWAYS 04L AND 04R", ""},
-		{"RWY IN USE 22L\nRWY IN USE 04L", ""},
-		{"DEPARTURE RUNWAY 04R", ""},
-		{"DEPARTURE RWY IN USE 04R", ""},
-		{"DEPARTURE RWY IN USE 04R\nRWY IN USE 04R", "04R"},
-		{"ATIS C WIND 040/12 KT QNH 1022", ""},
+	for _, tc := range []struct {
+		text, want string
+		ambiguous  bool
+	}{
+		{"EKCH ARR ATIS C\nRWY IN USE 22L\nWIND 040/12 KT", "22L", false},
+		{"ARRIVAL RUNWAY 04L. DEPARTURE RUNWAY 04R", "04L", false},
+		{"ILS APPROACH RWY 22R", "22R", false},
+		{"LANDING RWY 30", "30", false},
+		{"RUNWAY 22L CONDITION REPORT AT 1750Z", "", false},
+		{"ARRIVAL RUNWAYS 04L AND 04R", "", true},
+		{"RWY IN USE 22L\nRWY IN USE 04L", "", true},
+		{"DEPARTURE RUNWAY 04R", "", false},
+		{"DEPARTURE RWY IN USE 04R", "", false},
+		{"DEPARTURE RWY IN USE 04R\nRWY IN USE 04R", "04R", false},
+		{"ATIS C WIND 040/12 KT QNH 1022", "", false},
 	} {
 		t.Run(tc.text, func(t *testing.T) {
-			got := arrivalRunwayFromATIS(tc.text)
+			got, ambiguous := arrivalRunwayFromATIS(tc.text)
 			if tc.want == "" && got != nil || tc.want != "" && (got == nil || *got != tc.want) {
 				t.Fatalf("runway=%v, want %q", got, tc.want)
+			}
+			if ambiguous != tc.ambiguous {
+				t.Fatalf("ambiguous=%v, want %v", ambiguous, tc.ambiguous)
 			}
 		})
 	}

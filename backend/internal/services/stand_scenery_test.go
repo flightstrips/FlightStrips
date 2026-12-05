@@ -207,3 +207,41 @@ STAND:EKCH:E26:N055.37.42.710:E012.38.33.451:30
 	assert.Equal(t, string(IncompatibleManualOverride), kept.Source)
 	assert.True(t, kept.Manual)
 }
+
+func TestPilotStandSelectionUsesTheAuthenticatedCIDForScenery(t *testing.T) {
+	pool, queries := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	registry, err := sat.LoadStandCapabilities(strings.NewReader(`
+STAND:EKCH:E25:N055.37.42.710:E012.38.33.450:30
+STAND:EKCH:E26:N055.37.42.710:E012.38.33.451:30
+`))
+	require.NoError(t, err)
+	policy, err := sat.LoadAirlineAssignment(strings.NewReader(`{
+  "rules": [{"id":"sas","callsigns":["SAS"],"stands":{"tier1":{"E25":100,"E26":100}}}],
+  "stand_groups": {}, "fallback_rules": {`+testFallbackJSON("E26")+`}
+}`), registry)
+	require.NoError(t, err)
+	assignments := postgres.NewStandAssignmentRepository(pool)
+	strips := postgres.NewStripRepository(pool)
+	allocations, err := NewStandAllocationService(pool, strips, assignments, registry, policy,
+		WithStandAllocationRandom(func() float64 { return 0 }),
+	)
+	require.NoError(t, err)
+	lookup := &pilotSceneryStub{scenery: "flytampa"}
+	allocations.SetPilotSceneries(lookup)
+	session := testdata.SeedTestSessionNamedWithSectors(t, queries, fmt.Sprintf("%s-%d", t.Name(), standAllocationSessionSequence.Add(1)), nil)
+	seedTestArrivalStrip(t, queries, session, "SAS952")
+	setArrivalETA(t, strips, session, "SAS952", time.Now().UTC().Add(20*time.Minute))
+	strip := loadStrip(t, strips, session, "SAS952")
+	require.Nil(t, strip.VatsimCID, "the strip has not been reconciled with VATSIM yet")
+	actions := NewStandActionService(allocations, assignments, strips, nil, nil, nil)
+
+	_, err = actions.AssignForPilot(ctx, session, "EKCH", "1234567", "SAS952", "E25", 0, false)
+	require.Error(t, err, "the pilot's FlyTampa scenery lacks E25")
+	_, err = assignments.GetAssignment(ctx, session, "SAS952")
+	assert.True(t, isNotFound(err))
+
+	result, err := actions.AssignForPilot(ctx, session, "EKCH", "1234567", "SAS952", "E26", 0, false)
+	require.NoError(t, err)
+	assert.Equal(t, "E26", result.Assignment.Stand)
+}

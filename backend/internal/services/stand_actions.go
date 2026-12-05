@@ -121,6 +121,16 @@ func (s *StandActionService) AssignForPilot(ctx context.Context, session int32, 
 	}
 	req.Stand, req.RequestStandSync = stand, true
 	req.AllowUnsuitable, req.ProtectReservations = allowUnsuitable, true
+	// A strip can reach the pilot before reconciliation gives it a VATSIM CID. Resolve the pilot's
+	// declared scenery with the authenticated CID, so a stand the scenery lacks is still refused.
+	if req.VatsimCID == nil {
+		if parsed := parseCID(cid); parsed != nil {
+			lookup := req
+			lookup.VatsimCID = parsed
+			resolved := s.allocations.withPilotScenery(ctx, lookup)
+			req.SceneryExcludedStands, req.SceneryName = resolved.SceneryExcludedStands, resolved.SceneryName
+		}
+	}
 	if req.Direction == sat.AssignmentDirectionArrival {
 		req.Stage, req.ExpiresAt = StageAssigned, nil
 	}

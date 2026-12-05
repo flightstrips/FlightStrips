@@ -132,6 +132,17 @@ func (p *Poller) pollOnce(ctx context.Context) {
 		if !fetched {
 			observation.metar, observation.err = p.fetch(ctx, airport)
 			observations[airport] = observation
+			// Cache each airport's observation and its fetch time once per poll. Later sessions for
+			// the same airport reuse it without making it look fresher than it is.
+			if observation.err == nil {
+				p.atisMu.Lock()
+				if p.metarCache == nil {
+					p.metarCache = make(map[string]string)
+				}
+				p.metarCache[airport] = observation.metar
+				p.recordMETARFetch(airport)
+				p.atisMu.Unlock()
+			}
 		}
 		metar, err := observation.metar, observation.err
 		if err != nil {
@@ -142,14 +153,6 @@ func (p *Poller) pollOnce(ctx context.Context) {
 			p.atisMu.RLock()
 			metar = p.metarCache[airport]
 			p.atisMu.RUnlock()
-		} else {
-			p.atisMu.Lock()
-			if p.metarCache == nil {
-				p.metarCache = make(map[string]string)
-			}
-			p.metarCache[airport] = metar
-			p.recordMETARFetch(airport)
-			p.atisMu.Unlock()
 		}
 
 		info := atisMap[strings.ToUpper(airport)]

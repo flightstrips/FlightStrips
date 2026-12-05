@@ -296,18 +296,34 @@ func TestPilotDepartureStandMismatchKeepsItsTimerWhenSceneryLeavesNoFallback(t *
 
 	// A1 is taken by the arrival, A2 is occupied and FlyTampa lacks E25.
 	flight := onlineFlight(f.strip.Callsign, 1)
-	state, err := f.service.Open(ctx, f.session, f.strip, flight)
+	_, err = f.service.Open(ctx, f.session, f.strip, flight)
+	require.True(t, noStandAvailable(err), "a pilot opening the EFB is told no stand is left, got %v", err)
+	state, err := f.service.Read(ctx, f.session, flight)
 	require.NoError(t, err)
+	require.NotNil(t, state, "the mismatch is saved even though the open reported the shortage")
 	require.Equal(t, PilotStandMismatch, state.State)
 	require.NotNil(t, state.MismatchSince)
 	started := *state.MismatchSince
 
+	// A feed poll keeps the shortage silent and the timer running.
 	f.clock.advance(time.Minute)
-	state, err = f.service.Open(ctx, f.session, f.strip, flight)
+	managed, err := f.service.reconcile(ctx, f.session, f.strip, flight)
+	require.NoError(t, err)
+	require.True(t, managed)
+	state, err = f.service.Read(ctx, f.session, flight)
 	require.NoError(t, err)
 	assert.Equal(t, PilotStandMismatch, state.State)
 	require.NotNil(t, state.MismatchSince)
 	assert.Equal(t, started, *state.MismatchSince, "the overwrite delay must keep counting")
+
+	// Reopening the EFB reports the shortage again without restarting the timer.
+	f.clock.advance(time.Minute)
+	_, err = f.service.Open(ctx, f.session, f.strip, flight)
+	require.True(t, noStandAvailable(err), "got %v", err)
+	state, err = f.service.Read(ctx, f.session, flight)
+	require.NoError(t, err)
+	require.NotNil(t, state.MismatchSince)
+	assert.Equal(t, started, *state.MismatchSince)
 	_, err = f.assignments.GetAssignment(ctx, f.session, f.strip.Callsign)
 	assert.True(t, isNotFound(err), "no excluded stand is assigned as a fallback")
 }

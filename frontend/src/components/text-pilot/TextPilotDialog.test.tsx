@@ -288,6 +288,13 @@ describe("text pilot composer", () => {
     fireEvent.click(screen.getByRole("button", { name: "SEND" }));
     await waitFor(() => expect(state.markTextPilotReadback).toHaveBeenCalledWith("EKCH_GND:SAS123"));
   });
+  it("sends the EST start request with the SI transfer", async () => {
+    state.textPilotDraft = { callsign: "SAS123", variant: "si", initialSelected: ["freq:121.730"], startRequestTransfer: true };
+    render(<TextPilotDialog />);
+    fireEvent.click(screen.getByRole("button", { name: "SEND" }));
+    await waitFor(() => expect(state.sendFrequencyMessage).toHaveBeenCalled());
+    expect(state.sendFrequencyMessage.mock.calls[0][2]).toEqual([{ type: ActionType.FrontendCoordinationTransferRequest, callsign: "SAS123", to: "121.730", start_req_transfer: true }]);
+  });
   it("locks station and message edits after an SI transfer succeeds but submission fails", async () => {
     state.textPilotDraft = { callsign: "SAS123", variant: "si", initialSelected: ["readback", "freq:121.730"] };
     state.sendFrequencyMessage.mockResolvedValueOnce({ submitted: false, applied_actions: 1, error: "Input busy" });

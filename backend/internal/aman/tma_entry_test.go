@@ -44,6 +44,20 @@ func TestObserveTMAContainmentIsIdempotentAndOrdered(t *testing.T) {
 	assertInvalidArgument(t, err)
 }
 
+func TestObserveTMAContainmentRemembersExitFromLegacyInsideBaseline(t *testing.T) {
+	at := time.Date(2026, time.September, 11, 12, 0, 0, 0, time.UTC)
+	previous := &TMAEntryState{LastContainment: TMAInside, LastObservedAt: at}
+	out, triggered, err := ObserveTMAContainment(previous, false, at.Add(time.Second))
+	require.NoError(t, err)
+	require.Equal(t, TMAOutside, out.LastContainment)
+	require.False(t, triggered)
+	require.False(t, out.FreezeTriggered)
+	require.True(t, out.HasBeenInside)
+	stillOutside, _, err := ObserveTMAContainment(&out, false, at.Add(2*time.Second))
+	require.NoError(t, err)
+	require.True(t, stillOutside.HasBeenInside)
+}
+
 func TestTMAEntryReplaySurvivesRestartAtEveryObservation(t *testing.T) {
 	base := time.Date(2026, time.September, 11, 12, 0, 0, 0, time.UTC)
 	observations := []bool{false, false, true, false, true}

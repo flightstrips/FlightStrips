@@ -242,12 +242,20 @@ type Result struct {
 	Entries    []CandidateEntry
 	Movements  []SlotMovement
 	Warnings   []Warning
+
+	retainedSpacing RetainedSpacing
 }
 
 // HasConflicts reports whether the result contains a protected-policy
 // conflict. Degraded unknown-category output remains usable.
 func (r Result) HasConflicts() bool {
 	return !RetainedSpacing{}.Allows(r)
+}
+
+// CanCommit includes any retained spacing explicitly validated for the
+// proposal. Warnings remain available for diagnostics and repair.
+func (r Result) CanCommit() bool {
+	return r.retainedSpacing.Allows(r)
 }
 
 type preparedPolicy struct {

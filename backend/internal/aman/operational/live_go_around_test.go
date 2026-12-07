@@ -124,6 +124,39 @@ func TestGoAroundPendingDecisionRejectsWithoutMutationAndConfirmsExactlyOnce(t *
 	require.Equal(t, aman.StateGoAround, secondEpisode.State.Flights[0].State)
 }
 
+func TestConfirmGoAroundClearsRouteEstimateUntilNextProjection(t *testing.T) {
+	service, state, now := recomputeFlightFixture(t)
+	flight := &state.Flights[0]
+	require.Equal(t, aman.PredictionBasisRETA, flight.Prediction.Basis)
+	require.NotEmpty(t, flight.Prediction.RouteEstimate)
+	flight.GoAroundConfirmation = pendingConfirmation(now)
+	auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+	confirm, err := service.ConfirmGoAround(auth, aman.ConfirmGoAroundCommand{
+		Metadata: aman.CommandMetadata{CommandID: "confirm-1", ExpectedRevision: state.Revision},
+		Callsign: flight.Callsign, EpisodeID: flight.GoAroundConfirmation.EpisodeID,
+	})
+	require.NoError(t, err)
+	confirmed, err := confirm(state)
+	require.NoError(t, err)
+	updated := confirmed.State.Flights[0]
+	require.Equal(t, aman.StateGoAround, updated.State)
+	require.True(t, updated.Prediction.Publishable)
+	require.False(t, updated.HasCurrentPredictionRoute())
+	require.Empty(t, updated.Prediction.RouteEstimate)
+	require.NotEmpty(t, flight.Prediction.RouteEstimate, "confirmation must preserve the input state")
+
+	at := now.Add(15 * time.Second)
+	observation := *updated.LatestObservation
+	position := *observation.Surveillance
+	position.ObservedAt = &at
+	observation.Surveillance, observation.ReconciledAt = &position, at
+	refreshed, err := service.reconcileFlight(t.Context(), confirmed.State, updated, observation, at)
+	require.NoError(t, err)
+	require.Equal(t, at, refreshed.Prediction.InputObservedAt)
+	require.True(t, refreshed.HasCurrentPredictionRoute())
+	require.NotEmpty(t, refreshed.Prediction.RouteEstimate)
+}
+
 func TestReconcileInvalidatesPendingGoAroundWhenEvidenceBecomesStaleOrLands(t *testing.T) {
 	base := time.Date(2026, time.September, 10, 12, 0, 0, 0, time.UTC)
 	service := liveGoAroundTestService(t, base)

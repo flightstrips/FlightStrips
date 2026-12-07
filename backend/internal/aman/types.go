@@ -456,6 +456,25 @@ type Prediction struct {
 	// produced this raw prediction. It is deliberately persisted with the
 	// prediction, but is served only from the on-demand flight-detail API.
 	Calculation *PredictionCalculation
+	// RouteEstimate retains the accepted route and leg times for estimates
+	// made without the performance and wind model.
+	RouteEstimate []PredictionLeg
+	// RouteProjectionPending withholds the previous geometry while its
+	// prediction remains usable for timing after a route clearance changes.
+	RouteProjectionPending bool
+}
+
+// WithoutRouteProjection keeps the accepted timing while invalidating the
+// route presented to controllers. A fresh prediction supplies the next route.
+func (p Prediction) WithoutRouteProjection() Prediction {
+	p.RouteProjectionPending = true
+	p.RouteEstimate = nil
+	return p
+}
+
+func (f AMANFlight) HasCurrentPredictionRoute() bool {
+	return f.Prediction != nil && f.Prediction.Publishable && !f.Prediction.RouteProjectionPending &&
+		!f.RunwayChangePending && !f.ArrivalPathChanged
 }
 
 // FeederETASource records which policy owns the current feeder-fix timing.
@@ -1327,6 +1346,11 @@ func (p Prediction) Validate() error {
 	}
 	if p.Calculation != nil {
 		if err := p.Calculation.Validate(); err != nil {
+			return err
+		}
+	}
+	for _, leg := range p.RouteEstimate {
+		if err := leg.Validate(); err != nil {
 			return err
 		}
 	}

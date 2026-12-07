@@ -273,6 +273,10 @@ func (s *Service) ReportDirectTo(ctx context.Context, session int32, airport, ca
 			ID: s.deps.NewID(), Callsign: state.Flights[flightIndex].Callsign, Fix: factFix, Issuer: report.ControllerCallsign,
 			ObservedAt: report.ObservedAt, ReceivedAt: now, DatasetVersion: dataset, State: factState,
 		}
+		if prediction := state.Flights[flightIndex].Prediction; prediction != nil {
+			pending := prediction.WithoutRouteProjection()
+			state.Flights[flightIndex].Prediction = &pending
+		}
 		state.Revision++
 		for index := range state.Flights {
 			if slot := state.Flights[index].Slot; slot != nil {

@@ -30,6 +30,7 @@ const FONT_SIZE_FIELD = scalePx(20);
 const FONT_SIZE_LABEL = scalePx(16);
 const FONT_SIZE_BUTTON = scalePx(24);
 const FIELD_HEIGHT = scalePx(50);
+const DEICE_FONT_SIZE = scalePx(18);
 const TEXTAREA_HEIGHT = scalePx(80);
 const DIALOG_WIDTH = scalePx(1000);
 const CLEARANCE_DIALOG_HEIGHT = scalePx(925);
@@ -763,6 +764,11 @@ export default function FlightPlanDialog({
                 className={CLS_BTN_EDITABLE}
                 style={{
                   ...fieldStyle(125),
+                  // "DE-ICE A/B/V" must stay on one line inside the field.
+                  fontSize: DEICE_FONT_SIZE,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  paddingInline: 0,
                   ...(deIceIndication ? { backgroundColor: DEICE_INDICATION_BG, color: DEICE_INDICATION_FG } : {}),
                 }}
               >

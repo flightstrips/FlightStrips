@@ -1062,6 +1062,8 @@ type AMANFlight struct {
 	HoldingStack              *HoldingStackState
 	HoldingEpisode            *HoldingEpisode
 	HoldingReleaseReservation *HoldingReleaseReservation
+	PendingHoldingLevel       *PendingHoldingLevel
+	HoldingStackReleaseOrder  *HoldingStackReleaseOrder
 	HoldingReleaseBasis       *HoldingReleaseBasis
 	ApproachRelease           *ApproachReleaseReservation
 	ApproachGuidance          *ApproachGuidancePlan
@@ -1635,6 +1637,14 @@ func (f AMANFlight) Validate() error {
 	}
 	if r := f.HoldingReleaseReservation; r != nil && (r.CommandID == "" || r.EpisodeID == "" || r.HoldingID == "" || r.Level < 0 || r.Rank < 1) {
 		return invalid("invalid rebuilt holding release reservation")
+	}
+	if pending := f.PendingHoldingLevel; pending != nil {
+		if err := requireUTCTime("pending holding level change", pending.ChangedAt); err != nil {
+			return err
+		}
+	}
+	if order := f.HoldingStackReleaseOrder; order != nil && (order.EpisodeID == "" || order.Rank < 1) {
+		return invalid("invalid holding stack release order")
 	}
 	if f.HoldingStack != nil {
 		if !isTrimmedNonEmpty(f.HoldingStack.HoldingID) || f.HoldingStack.Confirmed && f.HoldingStack.ConsecutiveObservations == 0 {

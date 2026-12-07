@@ -114,13 +114,15 @@ type Flight struct {
 	FrozenOperationalTETA *time.Time
 	CapturedSlot          *aman.Slot
 	CurrentSlot           *aman.Slot
-	// The vacancy pass may rewrite CurrentSlot to its tentative baseline.
-	priorCommittedSlot  *aman.Slot
-	TMAContainment      aman.TMAContainment
-	ExitedTMA           bool
-	PreserveTMASlot     bool
-	HoldingStackID      string
-	HoldingAltitudeFeet *int
+	// Candidate validation can use tentative slots while retaining the
+	// original reservation, including an explicit absence of one.
+	priorCommittedSlot    *aman.Slot
+	usePriorCommittedSlot bool
+	TMAContainment        aman.TMAContainment
+	ExitedTMA             bool
+	PreserveTMASlot       bool
+	HoldingStackID        string
+	HoldingAltitudeFeet   *int
 	// HoldingQueueTime is the first observed or predicted entry into the
 	// selected hold. HoldingQueueID also covers flights still approaching it.
 	// HoldingTransit is the current physical time from that hold to landing.
@@ -145,6 +147,8 @@ type Flight struct {
 	// flights. It does not create a persisted freeze.
 	ProtectCurrentSlot bool
 	ReleaseRank        *int
+	HoldingStackRank   *int
+	HoldingReleaseAt   *time.Time
 	RebuildTMA         bool
 	HoldingStartedAt   *time.Time
 }
@@ -172,15 +176,16 @@ type Input struct {
 type CandidateReason string
 
 const (
-	ReasonRateWTC           CandidateReason = "rate_wtc"
-	ReasonFreezeSuperstable CandidateReason = "freeze_superstable"
-	ReasonFreezeTMA         CandidateReason = "freeze_tma"
-	ReasonRebuildTMA        CandidateReason = "rebuild_tma"
-	ReasonFreezeManual      CandidateReason = "freeze_manual"
-	ReasonStable            CandidateReason = "stable"
-	ReasonQueuePromotion    CandidateReason = "queue_promotion"
-	ReasonGoAround          CandidateReason = "go_around"
-	ReasonGoAroundCascade   CandidateReason = "go_around_cascade"
+	ReasonRateWTC             CandidateReason = "rate_wtc"
+	ReasonFreezeSuperstable   CandidateReason = "freeze_superstable"
+	ReasonFreezeTMA           CandidateReason = "freeze_tma"
+	ReasonRebuildTMA          CandidateReason = "rebuild_tma"
+	ReasonFreezeManual        CandidateReason = "freeze_manual"
+	ReasonStable              CandidateReason = "stable"
+	ReasonQueuePromotion      CandidateReason = "queue_promotion"
+	ReasonHoldingStackReorder CandidateReason = "holding_stack_resequence"
+	ReasonGoAround            CandidateReason = "go_around"
+	ReasonGoAroundCascade     CandidateReason = "go_around_cascade"
 )
 
 // CandidateEntry is an uncommitted slot candidate. It deliberately contains
@@ -574,6 +579,12 @@ func prepareFlights(input []Flight, policies map[aman.RunwayGroupID]preparedPoli
 		if raw.HoldingStartedAt != nil && !validUTC(*raw.HoldingStartedAt) || raw.ReleaseRank != nil && *raw.ReleaseRank < 1 {
 			return nil, fmt.Errorf("flight %q has invalid rebuilt holding evidence", raw.Callsign)
 		}
+		if raw.HoldingStackRank != nil && (*raw.HoldingStackRank < 1 || raw.HoldingStackID == "") {
+			return nil, fmt.Errorf("invalid holding stack rank for flight %q", raw.Callsign)
+		}
+		if raw.HoldingReleaseAt != nil && !validUTC(*raw.HoldingReleaseAt) {
+			return nil, fmt.Errorf("invalid holding release time for flight %q", raw.Callsign)
+		}
 		if raw.HoldingAltitudeFeet != nil && *raw.HoldingAltitudeFeet < 0 {
 			return nil, fmt.Errorf("flight %q has invalid holding stack altitude", raw.Callsign)
 		}
@@ -763,7 +774,8 @@ func orderFlightsByPrecedence(flights []preparedFlight, includeAutomaticSTAR boo
 					if orderPrecedes(flight, other) || (flight.ManualOrder != nil && (other.ManualOrder == nil || *flight.ManualOrder < *other.ManualOrder)) {
 						continue
 					}
-					if flight.stableOrder != nil && other.stableOrder != nil && *flight.stableOrder < *other.stableOrder {
+					if !sameRankedHoldingStack(other.Flight, flight.Flight) &&
+						flight.stableOrder != nil && other.stableOrder != nil && *flight.stableOrder < *other.stableOrder {
 						continue
 					}
 					olderPending = true
@@ -892,7 +904,8 @@ func placementWithStableOrder(policy preparedPolicy, entries []allocatedEntry, f
 	}
 	if index > 0 {
 		leading := entries[index-1]
-		if orderAfter(flight.ManualOrder, leading.flight.ManualOrder) || (preserveStableOrder && orderAfter(flight.stableOrder, leading.flight.stableOrder)) {
+		if orderAfter(flight.ManualOrder, leading.flight.ManualOrder) ||
+			(preserveStableOrder && !sameRankedHoldingStack(flight.Flight, leading.flight.Flight) && orderAfter(flight.stableOrder, leading.flight.stableOrder)) {
 			valid = false
 			boundEarlier := leading.time.Add(-requiredGap(policy, flight, leading.flight, leading.time))
 			if boundEarlier.Before(earlier) {
@@ -914,7 +927,8 @@ func placementWithStableOrder(policy preparedPolicy, entries []allocatedEntry, f
 	}
 	if index < len(entries) {
 		trailing := entries[index]
-		if orderBefore(flight.ManualOrder, trailing.flight.ManualOrder) || (preserveStableOrder && orderBefore(flight.stableOrder, trailing.flight.stableOrder)) {
+		if orderBefore(flight.ManualOrder, trailing.flight.ManualOrder) ||
+			(preserveStableOrder && !sameRankedHoldingStack(flight.Flight, trailing.flight.Flight) && orderBefore(flight.stableOrder, trailing.flight.stableOrder)) {
 			valid = false
 			boundLater := trailing.time.Add(requiredGap(policy, trailing.flight, flight, trailing.time))
 			if boundLater.After(later) {
@@ -948,7 +962,7 @@ func placementWithStableOrder(policy preparedPolicy, entries []allocatedEntry, f
 // or is -1 when the candidate is being inserted.
 func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, flight *preparedFlight, candidate time.Time, candidateIndex int) time.Time {
 	bound := candidate
-	if flight.HoldingQueueTime == nil && flight.ArrivalQueueTime == nil && flight.ReleaseRank == nil {
+	if flight.HoldingQueueTime == nil && flight.ArrivalQueueTime == nil && flight.ReleaseRank == nil && flight.HoldingStackRank == nil {
 		return bound
 	}
 	for i := range entries {
@@ -981,15 +995,31 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 		if !retainedTMAPair(*entry, allocatedEntry{flight: *flight, time: candidate}) {
 			minimum = minimum.Add(requiredGap(policy, *older, *flight, candidate))
 		}
-		if older.ReleaseRank != nil && flight.ReleaseRank != nil && older.HoldingTransit > 0 && flight.HoldingTransit > 0 {
-			minimum = entry.time.Add(flight.HoldingTransit - older.HoldingTransit)
-		}
-		if older.HoldingQueueID == flight.HoldingQueueID && older.HoldingTransit > 0 && flight.HoldingTransit > 0 {
-			// EAT is published as HHMM, so successive releases need a
-			// visible minute of separation.
-			releaseMinimum := entry.time.Add(flight.HoldingTransit - older.HoldingTransit + time.Minute)
-			if releaseMinimum.After(minimum) {
-				minimum = releaseMinimum
+		if older.HoldingTransit > 0 && flight.HoldingTransit > 0 {
+			if sameRankedHoldingStack(older.Flight, flight.Flight) {
+				release := entry.time.Add(-older.HoldingTransit)
+				if older.HoldingReleaseAt != nil {
+					release = *older.HoldingReleaseAt
+				}
+				// A fixed approach admission can have an EAT earlier than
+				// slot minus transit. Its published minute sets the bound.
+				nextRelease := release.Truncate(time.Minute).Add(time.Minute)
+				minimum = nextRelease.Add(flight.HoldingTransit)
+				if flight.HoldingReleaseAt != nil && !flight.HoldingReleaseAt.Before(nextRelease) {
+					minimum = candidate
+				}
+			} else {
+				if older.ReleaseRank != nil && flight.ReleaseRank != nil {
+					minimum = entry.time.Add(flight.HoldingTransit - older.HoldingTransit)
+				}
+				if older.HoldingQueueID == flight.HoldingQueueID {
+					// EAT is published as HHMM, so successive releases need a
+					// visible minute of separation.
+					releaseMinimum := entry.time.Add(flight.HoldingTransit - older.HoldingTransit + time.Minute)
+					if releaseMinimum.After(minimum) {
+						minimum = releaseMinimum
+					}
+				}
 			}
 		}
 		if minimum.After(bound) {
@@ -1002,7 +1032,7 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 // Only the ordered gap-fill pass may relax cross-hold admission priority after
 // preferred arrivals have been tried. Rebuilt release ranks remain binding.
 func (p preparedPolicy) holdingPrecedes(older, later Flight) bool {
-	if older.ReleaseRank != nil && later.ReleaseRank != nil {
+	if sameRankedHoldingStack(older, later) || older.ReleaseRank != nil && later.ReleaseRank != nil {
 		return HoldingPrecedes(older, later)
 	}
 	if p.AllowCrossFeederOvertake && p.allowInboundGapFill && older.HoldingQueueID != later.HoldingQueueID {
@@ -1014,6 +1044,9 @@ func (p preparedPolicy) holdingPrecedes(older, later Flight) bool {
 // HoldingPrecedes prevents later arrivals from passing traffic already holding
 // on the same runway, including traffic at a different holding fix.
 func HoldingPrecedes(older, later Flight) bool {
+	if sameRankedHoldingStack(older, later) {
+		return *older.HoldingStackRank < *later.HoldingStackRank
+	}
 	if older.ReleaseRank != nil && later.ReleaseRank != nil {
 		return *older.ReleaseRank < *later.ReleaseRank
 	}
@@ -1022,6 +1055,10 @@ func HoldingPrecedes(older, later Flight) bool {
 	}
 	return older.RunwayGroupID == later.RunwayGroupID && older.HoldingQueueID != later.HoldingQueueID &&
 		older.ActiveHoldingSince != nil && later.ArrivalQueueTime != nil && older.ActiveHoldingSince.Before(*later.ArrivalQueueTime)
+}
+
+func sameRankedHoldingStack(a, b Flight) bool {
+	return a.HoldingStackRank != nil && b.HoldingStackRank != nil && a.HoldingStackID != "" && a.HoldingStackID == b.HoldingStackID
 }
 
 func orderAfter(candidate, existing *int) bool {

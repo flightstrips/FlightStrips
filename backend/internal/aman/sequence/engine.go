@@ -232,6 +232,7 @@ type Warning struct {
 	Callsign        aman.Callsign
 	RelatedCallsign *aman.Callsign
 	STARFamily      string
+	Spacing         *SpacingConflictDetails `json:",omitempty"`
 }
 
 // Result is ordered canonically by runway group, slot, and callsign. It uses
@@ -246,7 +247,7 @@ type Result struct {
 // HasConflicts reports whether the result contains a protected-policy
 // conflict. Degraded unknown-category output remains usable.
 func (r Result) HasConflicts() bool {
-	return slices.ContainsFunc(r.Warnings, func(w Warning) bool { return w.Severity == SeverityConflict })
+	return !RetainedSpacing{}.Allows(r)
 }
 
 type preparedPolicy struct {
@@ -640,10 +641,7 @@ func generateGroup(policy preparedPolicy, flights []preparedFlight, promotions m
 	sort.Slice(protected, func(i, j int) bool { return flightLess(protected[i], protected[j]) })
 	entries := []allocatedEntry{}
 	for _, flight := range protected {
-		slot := flight.CapturedSlot
-		if flight.ProtectCurrentSlot && flight.FreezeReason == aman.FreezeNone {
-			slot = flight.CurrentSlot
-		}
+		slot := protectedReservation(flight.Flight)
 		if promoted, ok := promotions[flight.Callsign]; ok {
 			slot = &promoted
 		}
@@ -691,15 +689,8 @@ func generateGroup(policy preparedPolicy, flights []preparedFlight, promotions m
 	}
 	for index := 1; index < len(entries); index++ {
 		leading, trailing := entries[index-1], entries[index]
-		if !adjacentValid(policy, leading, trailing) {
-			related := leading.flight.Callsign
-			code := WarningProtectedSpacing
-			family := ""
-			if sameSTARGap(policy, leading.flight, trailing.flight, trailing.time) > 0 && trailing.time.Sub(leading.time) < sameSTARGap(policy, leading.flight, trailing.flight, trailing.time) {
-				code = WarningProtectedSameSTAR
-				family = trailing.flight.STARFamily
-			}
-			warnings = append(warnings, Warning{Severity: SeverityConflict, Code: code, RunwayGroupID: policy.RunwayGroupID, Callsign: trailing.flight.Callsign, RelatedCallsign: &related, STARFamily: family})
+		if warning, conflict := checkAdjacentSpacing(policy, leading, trailing); conflict {
+			warnings = append(warnings, warning)
 		}
 	}
 
@@ -1012,10 +1003,7 @@ func orderBefore(candidate, existing *int) bool {
 }
 
 func adjacentValid(policy preparedPolicy, leading, trailing allocatedEntry) bool {
-	if !trailing.time.After(leading.time) {
-		return false
-	}
-	return trailing.time.Sub(leading.time) >= requiredGap(policy, leading.flight, trailing.flight, trailing.time)
+	return !spacingBetween(policy, leading, trailing).violated()
 }
 
 const rebuildTMAInterval = 90 * time.Second
@@ -1025,9 +1013,13 @@ func rebuiltTMAFlight(f preparedFlight) bool {
 }
 
 func requiredGap(policy preparedPolicy, leading, trailing preparedFlight, trailingAt time.Time) time.Duration {
+	return requiredSpacing(policy, leading, trailing, trailingAt).minimum()
+}
+
+func requiredSpacing(policy preparedPolicy, leading, trailing preparedFlight, trailingAt time.Time) spacingRequirements {
 	required := spacingRequirements{
 		base:     policy.intervalAt(trailingAt),
-		wake:     policy.fallback,
+		wake:     policy.wakeGap(leading.category, trailing.category),
 		sameSTAR: sameSTARGap(policy, leading, trailing, trailingAt),
 	}
 	if rebuiltTMAFlight(leading) && rebuiltTMAFlight(trailing) {
@@ -1035,10 +1027,14 @@ func requiredGap(policy preparedPolicy, leading, trailing preparedFlight, traili
 		// reconciliation; holding demand and the intake rate govern outsiders.
 		required.base, required.sameSTAR = rebuildTMAInterval, 0
 	}
-	if leading.known && trailing.known {
-		required.wake = policy.spacing[categoryPair{leading.category, trailing.category}]
+	return required
+}
+
+func (p preparedPolicy) wakeGap(leading, trailing WakeCategory) time.Duration {
+	if gap, known := p.spacing[categoryPair{leading, trailing}]; known {
+		return gap
 	}
-	return required.minimum()
+	return p.fallback
 }
 
 func sameSTARGap(policy preparedPolicy, leading, trailing preparedFlight, trailingAt time.Time) time.Duration {

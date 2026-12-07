@@ -52,6 +52,7 @@ beforeEach(() => {
   state.strip.clx_validation.faults = [];
   state.strip.owner = state.position;
   state.strip.route = "DCT LANGO";
+  state.strip.destination = "ENGM";
   state.readOnly = false;
   state.reconciling = false;
 });
@@ -167,5 +168,26 @@ describe("flight-plan TSAT and REA controls", () => {
     state.strip.status = "REA";
     rerender(<FlightPlanDialog callsign="SAS123" open />);
     expect(screen.getByRole("button", { name: "REA" })).toHaveTextContent("REA");
+  });
+});
+
+describe("ATCC Malmo approval warning", () => {
+  it.each(["ESMS", "ESMT", "ESTA", "ESMK"])("highlights %s and adds the coordination remark", (destination) => {
+    state.strip.destination = destination;
+    render(<FlightPlanDialog callsign="SAS123" open />);
+
+    expect(screen.getByDisplayValue(destination).style.backgroundColor).toBe("rgb(255, 215, 0)");
+    const remarks = screen.getByLabelText("INTERNAL remarks") as HTMLTextAreaElement;
+    expect(remarks.value).toContain("This destination requires approval from ATCC Malmo.");
+    expect(remarks.style.backgroundColor).toBe("rgb(255, 215, 0)");
+  });
+
+  it("does not warn for other destinations", () => {
+    render(<FlightPlanDialog callsign="SAS123" open />);
+
+    expect(screen.getByDisplayValue("ENGM").style.backgroundColor).toBe("");
+    const remarks = screen.getByLabelText("INTERNAL remarks") as HTMLTextAreaElement;
+    expect(remarks.value).not.toContain("ATCC Malmo");
+    expect(remarks.style.backgroundColor).toBe("");
   });
 });

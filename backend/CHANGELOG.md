@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.13.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.12.2...backend/v3.13.0) (2026-12-07)
+
+
+### Features
+
+* **aman:** resequence holding stacks after altitude changes ([#1255](https://github.com/flightstrips/FlightStrips/issues/1255)) ([650744f](https://github.com/flightstrips/FlightStrips/commit/650744f791dd36b7f1792c918beaec879ffc7272))
+
+
+### Bug Fixes
+
+* **aman:** preserve committed terminal arrival targets ([#1254](https://github.com/flightstrips/FlightStrips/issues/1254)) ([b1b99e3](https://github.com/flightstrips/FlightStrips/commit/b1b99e3c713feb41375ddc975d0c8389eccdea09))
+* **aman:** recover dependent vacancy promotions ([#1253](https://github.com/flightstrips/FlightStrips/issues/1253)) ([1879a5b](https://github.com/flightstrips/FlightStrips/commit/1879a5b4e48319f5718e6f0622fd900733bf130a))
+* **aman:** resolve TESPT arrivals and keep TMA promotion active ([#1244](https://github.com/flightstrips/FlightStrips/issues/1244)) ([5f62703](https://github.com/flightstrips/FlightStrips/commit/5f62703ee36439a9fa0e6d1202fc77b2aa85ee79))
+* **aman:** show current projected routes in flight information ([#1256](https://github.com/flightstrips/FlightStrips/issues/1256)) ([3de6611](https://github.com/flightstrips/FlightStrips/commit/3de6611829805db4d0315333c3b6765522e7a499))
+
 ## [3.12.2](https://github.com/flightstrips/FlightStrips/compare/backend/v3.12.1...backend/v3.12.2) (2026-11-30)
 
 

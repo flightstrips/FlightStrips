@@ -1855,7 +1855,7 @@ validation:
         - B4
 provenance:
 - path: backend/config/ekch.yaml
-  sha256: b99eade4c6d108cb27dc02b1ca902104bd05417e68f0a79670c052f01bc89c3e
+  sha256: 04e1e144ccf7b7e9a30d345a07e3decb96346815a69a692bc1b429576eb9d29e
 - path: backend/internal/shared/bays.go
   sha256: eef7c0322f60384bfd560237ff5fc2998a9de4bd80a510180be4e0810dcf104d
 - path: backend/internal/euroscope/hub.go

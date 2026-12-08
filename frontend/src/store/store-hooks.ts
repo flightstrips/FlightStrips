@@ -162,6 +162,10 @@ export const useIsTwr = () =>
     controllerOwnsTowerSectors(state.controllers.find((c) => c.position === state.position))
   );
 
+/** True when another controller in the session is working the SEQ PLN layout. */
+export const useSeqPlnOnline = () =>
+  useWebSocketStore((state) => state.onlineLayouts.includes('SEQPLN'));
+
 export const useIsClrDel = () =>
   useWebSocketStore((state) =>
     state.controllers.find((c) => c.position === state.position)?.section === "DEL"

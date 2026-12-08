@@ -35,8 +35,8 @@ func (s *autoAssumeSpyStripService) Positions() []string {
 // ---- buildMultipleOfflineBroadcastMessage ----
 
 func TestBuildMultipleOfflineBroadcastMessage_NoChanges(t *testing.T) {
-	msg := buildMultipleOfflineBroadcastMessage([]string{"EKCH_DEL", "EKCH_GND"}, nil)
-	assert.Equal(t, "EKCH_DEL, EKCH_GND went offline.", msg)
+	msg := buildMultipleOfflineBroadcastMessage([]string{"EKCH_CL_DEL", "EKCH_GND"}, nil)
+	assert.Equal(t, "EKCH_CL_DEL, EKCH_GND went offline.", msg)
 }
 
 func TestBuildMultipleOfflineBroadcastMessage_WithChanges(t *testing.T) {
@@ -44,8 +44,8 @@ func TestBuildMultipleOfflineBroadcastMessage_WithChanges(t *testing.T) {
 		{SectorName: "CLR", ToPosition: "EKCH_TWR"},
 		{SectorName: "GND", ToPosition: ""},
 	}
-	msg := buildMultipleOfflineBroadcastMessage([]string{"EKCH_DEL", "EKCH_GND"}, changes)
-	assert.Equal(t, "EKCH_DEL, EKCH_GND went offline. Sectors: CLR (to EKCH_TWR), GND (no coverage).", msg)
+	msg := buildMultipleOfflineBroadcastMessage([]string{"EKCH_CL_DEL", "EKCH_GND"}, changes)
+	assert.Equal(t, "EKCH_CL_DEL, EKCH_GND went offline. Sectors: CLR (to EKCH_TWR), GND (no coverage).", msg)
 }
 
 func TestAutoAssumeForSync_AlwaysIncludesMasterPosition(t *testing.T) {
@@ -199,7 +199,7 @@ func TestReconcileStaleControllers_SchedulesTimerForMissingController(t *testing
 		ControllerRepoVal: &testutil.MockControllerRepository{
 			ListFn: func(_ context.Context, _ int32) ([]*models.Controller, error) {
 				return []*models.Controller{
-					{Callsign: "EKCH_A_GND", Position: "121.900"},
+					{Callsign: "EKCH_AA_GND", Position: "121.900"},
 				}, nil
 			},
 		},
@@ -208,7 +208,7 @@ func TestReconcileStaleControllers_SchedulesTimerForMissingController(t *testing
 	hub := buildReconcileHub(server)
 	client := &Client{hub: hub, session: 1, callsign: "EKCH_TWR"}
 
-	// EKCH_A_GND is in the DB but absent from knownCallsigns → should get a timer.
+	// EKCH_AA_GND is in the DB but absent from knownCallsigns → should get a timer.
 	reconcileStaleControllers(context.Background(), client, 1, map[string]bool{"EKCH_TWR": true}, nil)
 
 	hub.offlineMu.Lock()
@@ -227,7 +227,7 @@ func TestReconcileStaleControllers_SkipsKnownControllers(t *testing.T) {
 		ControllerRepoVal: &testutil.MockControllerRepository{
 			ListFn: func(_ context.Context, _ int32) ([]*models.Controller, error) {
 				return []*models.Controller{
-					{Callsign: "EKCH_A_GND", Position: "121.900"},
+					{Callsign: "EKCH_AA_GND", Position: "121.900"},
 				}, nil
 			},
 		},
@@ -236,10 +236,10 @@ func TestReconcileStaleControllers_SkipsKnownControllers(t *testing.T) {
 	hub := buildReconcileHub(server)
 	client := &Client{hub: hub, session: 1, callsign: "EKCH_TWR"}
 
-	// EKCH_A_GND IS in knownCallsigns → no timer.
+	// EKCH_AA_GND IS in knownCallsigns → no timer.
 	reconcileStaleControllers(context.Background(), client, 1, map[string]bool{
 		"EKCH_TWR":   true,
-		"EKCH_A_GND": true,
+		"EKCH_AA_GND": true,
 	}, nil)
 
 	hub.offlineMu.Lock()
@@ -257,7 +257,7 @@ func TestReconcileStaleControllers_KnownControllerIsNotScheduled(t *testing.T) {
 		ControllerRepoVal: &testutil.MockControllerRepository{
 			ListFn: func(_ context.Context, _ int32) ([]*models.Controller, error) {
 				return []*models.Controller{
-					{Callsign: "EKCH_A_GND", Position: "121.900"},
+					{Callsign: "EKCH_AA_GND", Position: "121.900"},
 					{Callsign: "EKCH_TWR", Position: "118.700"},
 				}, nil
 			},
@@ -267,7 +267,7 @@ func TestReconcileStaleControllers_KnownControllerIsNotScheduled(t *testing.T) {
 	hub := buildReconcileHub(server)
 	client := &Client{hub: hub, session: 1, callsign: "EKCH_TWR"}
 
-	// Only EKCH_TWR is in the sync; EKCH_A_GND is stale.
+	// Only EKCH_TWR is in the sync; EKCH_AA_GND is stale.
 	reconcileStaleControllers(context.Background(), client, 1, map[string]bool{"EKCH_TWR": true}, nil)
 
 	hub.offlineMu.Lock()

@@ -76,12 +76,12 @@ func TestDepartureRoutingSequencingEligibility(t *testing.T) {
 		},
 		{
 			name: "explicit DEL still sequences without carrying SQ",
-			add:  []config.ControllerCoverage{{Name: "EKCH_DEL", Frequency: "119.905"}},
+			add:  []config.ControllerCoverage{{Name: "EKCH_CL_DEL", Frequency: "119.905"}},
 			want: [3]target{delivery, delivery, delivery}, wantAfterAD: []string{"118.580", "119.355"}, wantAfterShow: gw,
 		},
 		{
 			name: "explicit SQ precedes DEL and departure stages",
-			add:  []config.ControllerCoverage{{Name: "EKCH_B_GND", Frequency: "121.905"}, {Name: "EKCH_DEL", Frequency: "119.905"}},
+			add:  []config.ControllerCoverage{{Name: "EKCH_SP_GND", Frequency: "121.905"}, {Name: "EKCH_CL_DEL", Frequency: "119.905"}},
 			want: [3]target{sequence, sequence, sequence}, wantAfterAD: []string{"118.580", "119.355"}, wantAfterShow: gw,
 		},
 		{
@@ -98,13 +98,13 @@ func TestDepartureRoutingSequencingEligibility(t *testing.T) {
 		{
 			name: "combined SQ primary carrying AD keeps AD on sequence frequency",
 			omit: []string{"121.730"},
-			add:  []config.ControllerCoverage{{Name: "EKCH_B_GND", Frequency: "121.905", CoveredFrequencies: []string{"121.730"}}},
+			add:  []config.ControllerCoverage{{Name: "EKCH_SP_GND", Frequency: "121.905", CoveredFrequencies: []string{"121.730"}}},
 			want: [3]target{combined, sequence, sequence}, wantAfterAD: []string{"121.905", "118.580", "119.355"}, wantAfterShow: combined,
 		},
 		{
 			name: "combined AD primary carrying SQ keeps AD on sequence frequency",
 			// The fixture adds this carriage to C GND rather than A TWR.
-			add:         []config.ControllerCoverage{{Name: "EKCH_C_GND", Frequency: "121.730", CoveredFrequencies: []string{"121.905"}}},
+			add:         []config.ControllerCoverage{{Name: "EKCH_AD_GND", Frequency: "121.730", CoveredFrequencies: []string{"121.905"}}},
 			want:        [3]target{combinedAD, {"121.730", "SEQ PLN", "121.905"}, {"121.730", "SEQ PLN", "121.905"}},
 			wantAfterAD: []string{"118.580", "119.355"}, wantAfterShow: gw,
 		},
@@ -114,7 +114,7 @@ func TestDepartureRoutingSequencingEligibility(t *testing.T) {
 			coverage := []config.ControllerCoverage{
 				{Name: "EKCH_A_TWR", Frequency: "118.105", CoveredFrequencies: append([]string{"121.630"}, tt.carry...)},
 				{Name: "EKCH_D_TWR", Frequency: "119.355"},
-				{Name: "EKCH_C_GND", Frequency: "121.730"},
+				{Name: "EKCH_AD_GND", Frequency: "121.730"},
 				{Name: "EKCH_GE_TWR", Frequency: "121.830"},
 				{Name: "EKCH_GW_TWR", Frequency: "118.580"},
 			}

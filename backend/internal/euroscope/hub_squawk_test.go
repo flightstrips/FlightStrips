@@ -18,7 +18,7 @@ import (
 
 func TestResolveGenerateSquawkCid_PrefersConnectedDelOwner(t *testing.T) {
 	t.Cleanup(config.SetPositionsForTest([]config.Position{
-		{Name: "EKCH_DEL", Frequency: "121.730"},
+		{Name: "EKCH_CL_DEL", Frequency: "121.730"},
 	}))
 	t.Cleanup(config.SetOwnerCallsignPrefixesForTest([]string{"EKCH", "EKDK"}))
 
@@ -27,7 +27,7 @@ func TestResolveGenerateSquawkCid_PrefersConnectedDelOwner(t *testing.T) {
 		GetByPositionFn: func(_ context.Context, session int32, position string) ([]*models.Controller, error) {
 			assert.Equal(t, int32(7), session)
 			assert.Equal(t, "121.730", position)
-			return []*models.Controller{{Callsign: "EKCH_DEL", Position: position, Cid: &delCid}}, nil
+			return []*models.Controller{{Callsign: "EKCH_CL_DEL", Position: position, Cid: &delCid}}, nil
 		},
 	}
 	sectorRepo := &testutil.MockSectorOwnerRepository{
@@ -54,14 +54,14 @@ func TestResolveGenerateSquawkCid_PrefersConnectedDelOwner(t *testing.T) {
 }
 
 func TestSendPrivateMessageFromDelivery_TargetsDelWithoutBroadcast(t *testing.T) {
-	t.Cleanup(config.SetPositionsForTest([]config.Position{{Name: "EKCH_DEL", Frequency: "121.730"}}))
+	t.Cleanup(config.SetPositionsForTest([]config.Position{{Name: "EKCH_CL_DEL", Frequency: "121.730"}}))
 	t.Cleanup(config.SetOwnerCallsignPrefixesForTest([]string{"EKCH"}))
 	delCid := "DEL-CID"
 	hub := &Hub{
 		send: make(chan internalMessage, 2),
 		server: &testutil.MockServer{
 			ControllerRepoVal: &testutil.MockControllerRepository{GetByPositionFn: func(context.Context, int32, string) ([]*models.Controller, error) {
-				return []*models.Controller{{Callsign: "EKCH_DEL", Position: "121.730", Cid: &delCid}}, nil
+				return []*models.Controller{{Callsign: "EKCH_CL_DEL", Position: "121.730", Cid: &delCid}}, nil
 			}},
 			SectorRepoVal: &testutil.MockSectorOwnerRepository{ListBySessionFn: func(context.Context, int32) ([]*models.SectorOwner, error) {
 				return []*models.SectorOwner{{Sector: []string{"DEL"}, Position: "121.730"}}, nil
@@ -81,13 +81,13 @@ func TestSendPrivateMessageFromDelivery_TargetsDelWithoutBroadcast(t *testing.T)
 
 func TestResolveGenerateSquawkCid_FallsBackToMasterWhenDelOwnerHasNoEsClient(t *testing.T) {
 	t.Cleanup(config.SetPositionsForTest([]config.Position{
-		{Name: "EKCH_DEL", Frequency: "121.730"},
+		{Name: "EKCH_CL_DEL", Frequency: "121.730"},
 	}))
 	t.Cleanup(config.SetOwnerCallsignPrefixesForTest([]string{"EKCH", "EKDK"}))
 
 	controllerRepo := &testutil.MockControllerRepository{
 		GetByPositionFn: func(_ context.Context, _ int32, _ string) ([]*models.Controller, error) {
-			return []*models.Controller{{Callsign: "EKCH_DEL", Position: "121.730"}}, nil
+			return []*models.Controller{{Callsign: "EKCH_CL_DEL", Position: "121.730"}}, nil
 		},
 	}
 	sectorRepo := &testutil.MockSectorOwnerRepository{
@@ -114,7 +114,7 @@ func TestResolveGenerateSquawkCid_FallsBackToMasterWhenDelOwnerHasNoEsClient(t *
 
 func TestResolveGenerateSquawkCid_IgnoresControllersWithWrongPrefixOnDelFrequency(t *testing.T) {
 	t.Cleanup(config.SetPositionsForTest([]config.Position{
-		{Name: "EKCH_DEL", Frequency: "121.730"},
+		{Name: "EKCH_CL_DEL", Frequency: "121.730"},
 	}))
 	t.Cleanup(config.SetOwnerCallsignPrefixesForTest([]string{"EKCH", "EKDK"}))
 
@@ -124,7 +124,7 @@ func TestResolveGenerateSquawkCid_IgnoresControllersWithWrongPrefixOnDelFrequenc
 		GetByPositionFn: func(_ context.Context, _ int32, position string) ([]*models.Controller, error) {
 			return []*models.Controller{
 				{Callsign: "ESMS_DEL", Position: position, Cid: &wrongCid},
-				{Callsign: "EKCH_DEL", Position: position, Cid: &delCid},
+				{Callsign: "EKCH_CL_DEL", Position: position, Cid: &delCid},
 			}, nil
 		},
 	}

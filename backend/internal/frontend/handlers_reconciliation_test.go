@@ -27,7 +27,7 @@ func TestActionReconciliationReturnsCurrentSubscriptionState(t *testing.T) {
 		},
 	}
 	board := events.BoardContext{SessionID: 42, Airport: "EKCH", SubscriptionID: "existing"}
-	client := startQueuedTestClient(&Client{hub: hub, session: 42, airport: "EKCH", position: "121.630", callsign: "EKCH_A_GND",
+	client := startQueuedTestClient(&Client{hub: hub, session: 42, airport: "EKCH", position: "121.630", callsign: "EKCH_AA_GND",
 		selection: membershipSelection{board: &board}, user: validFrontendUser("1662909")})
 	t.Cleanup(func() { client.Close() })
 	require.NoError(t, handleActionReconciliation(t.Context(), client, Message{Message: []byte(`{"request_id":"refresh-1"}`)}))

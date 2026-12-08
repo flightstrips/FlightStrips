@@ -48,7 +48,7 @@ describe('hasLowerPositionOnline', () => {
 
   it('detects a distinct operational controller on a lower position', () => {
     expect(hasLowerPositionOnline([
-      controller('EKCH_DEL', '121.900', ['DEL']),
+      controller('EKCH_CL_DEL', '121.900', ['DEL']),
     ], ownPosition, ownCallsign)).toBe(true);
   });
 });

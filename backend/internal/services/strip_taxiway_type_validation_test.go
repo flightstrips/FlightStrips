@@ -18,15 +18,15 @@ func setupTaxiwayTypeValidationTestConfig(t *testing.T) {
 	t.Helper()
 
 	t.Cleanup(config.SetPositionsForTest([]config.Position{
-		{Name: "EKCH_DEL", Section: "DEL"},
-		{Name: "EKCH_A_GND", Section: "GND"},
+		{Name: "EKCH_CL_DEL", Section: "DEL"},
+		{Name: "EKCH_AA_GND", Section: "GND"},
 		{Name: "EKCH_A_TWR", Section: "TWR"},
 		{Name: "EKCH_GW_TWR", Section: "TWR"},
 		{Name: "TEST_GW_GND", Section: "GND"},
 	}))
 
 	t.Cleanup(config.SetLayoutsForTest(map[string][]config.LayoutVariant{
-		"EKCH_A_GND":  {{Layout: "AA"}},
+		"EKCH_AA_GND":  {{Layout: "AA"}},
 		"EKCH_A_TWR":  {{Layout: "TWTE"}},
 		"EKCH_GW_TWR": {{Layout: "GEGW"}},
 		"TEST_GW_GND": {{Layout: "GEGW"}},
@@ -63,7 +63,7 @@ func setupTaxiwayTypeValidationTestConfig(t *testing.T) {
 func TestApplyTaxiwayTypeValidation_ActivatesForApronCategoryRestriction(t *testing.T) {
 	setupTaxiwayTypeValidationTestConfig(t)
 
-	owner := "EKCH_A_GND"
+	owner := "EKCH_AA_GND"
 	category := "E"
 	releasePoint := "K1"
 	var persisted *models.ValidationStatus
@@ -261,7 +261,7 @@ func TestUpdateReleasePoint_ReevaluatesTaxiwayTypeValidation(t *testing.T) {
 func TestSetOwnerAndReevaluateDuplicateSquawkValidation_ReactivatesTaxiwayTypeValidationOnOwnerChange(t *testing.T) {
 	setupTaxiwayTypeValidationTestConfig(t)
 
-	oldOwner := "EKCH_DEL"
+	oldOwner := "EKCH_CL_DEL"
 	newOwner := "EKCH_A_TWR"
 	category := "E"
 	releasePoint := "A3"

@@ -1,6 +1,6 @@
 ---
 title: CLR DEL
-description: Kastrup Clearance Delivery — EKCH_DEL scope, bays, and issuing clearances.
+description: Kastrup Clearance Delivery — EKCH_CL_DEL scope, bays, and issuing clearances.
 sidebar:
   order: 1
 ---
@@ -9,7 +9,7 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 ![Clearance Delivery overview](../../../assets/ekch-clr-del-view.jpg)
 
-**CLR DEL** is the scope for **EKCH_DEL** when **121.905**, **121.630**, and **121.730** are all primed. Otherwise delivery uses [SEQ PLN](/ekch/seq-pln/). Uncleared departures sit in airline bays; issuing a clearance automatically moves the strip to **Cleared**.
+**CLR DEL** is the scope for **EKCH_CL_DEL** when **121.905**, **121.630**, and **121.730** are all primed. Otherwise delivery uses [SEQ PLN](/ekch/seq-pln/). Uncleared departures sit in airline bays; issuing a clearance automatically moves the strip to **Cleared**.
 
 <Aside type="caution">
 Planned departure strips in **Others**, **SAS**, **Norwegian**, and **CLR DEL** cannot be selected or dragged, regardless of strip size. Issuing a clearance via the ATC clearance window still moves them to the cleared workflow. The **PLANNED DEP** popup is unchanged.
@@ -153,4 +153,4 @@ See [Pre-departure clearance](/concepts/pre-departure-clearance/) and [Validatio
 
 - [AA + AD](/ekch/aa-ad/) — combined apron after handoff
 - [SEQ PLN](/ekch/seq-pln/) — startup sequencing
-- [Apron Departure](/ekch/apn-dep/) — B/C_GND split layout
+- [Apron Departure](/ekch/apn-dep/) — SP_GND/AD_GND split layout

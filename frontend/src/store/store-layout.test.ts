@@ -30,11 +30,11 @@ function initialEvent(layout: string): FrontendInitialEvent {
     controllers: [],
     strips: [],
     tactical_strips: [],
-    me: { callsign: "EKCH_B_GND", position: "EKCH_B_GND", identifier: "SQ", section: "GND", owned_sectors: [] },
+    me: { callsign: "EKCH_SP_GND", position: "EKCH_SP_GND", identifier: "SQ", section: "GND", owned_sectors: [] },
     airport: "EKCH",
     layout,
     reset_layout: layout,
-    callsign: "EKCH_B_GND",
+    callsign: "EKCH_SP_GND",
     runway_setup: { departure: [], arrival: [] },
     coordinations: [],
     messages: [],
@@ -79,9 +79,9 @@ function foreignStrip(): FrontendStrip {
     release_point: "",
     version: 1,
     sequence: 0,
-    next_controllers: ["EKCH_C_GND"],
+    next_controllers: ["EKCH_AD_GND"],
     previous_controllers: [],
-    owner: "EKCH_A_GND",
+    owner: "EKCH_AA_GND",
     pdc_state: "NONE",
     start_req: false,
     marked: false,
@@ -113,7 +113,7 @@ describe("session master metadata", () => {
     it("stays hidden across acceptance and reconnect but not rejection or cancellation", () => {
       const client = createMockClient();
       const store = createWebSocketStore(client);
-      const position = "EKCH_B_GND";
+      const position = "EKCH_SP_GND";
       const strip = { ...foreignStrip(), owner: position, bay: Bay.Cleared, start_req: true, tobt: "1420", tsat: "1425" };
       store.setState({ position, strips: [strip] });
       const hidden = () => {
@@ -122,22 +122,22 @@ describe("session master metadata", () => {
         return isEstDepartureTransferActive(state.stripTransfers[current.callsign], position, getEstDepartureTransferTarget(current, position))
           || isEstDepartureTransferred(current, position);
       };
-      const transfer = { callsign: strip.callsign, from: position, to: "EKCH_C_GND" };
+      const transfer = { callsign: strip.callsign, from: position, to: "EKCH_AD_GND" };
 
       expect(hidden()).toBe(false);
       client._emit(EventType.FrontendCoordinationTransferBroadcast, transfer);
       expect(hidden()).toBe(true);
-      client._emit(EventType.FrontendCoordinationRejectBroadcast, { callsign: strip.callsign, position: "EKCH_C_GND" });
+      client._emit(EventType.FrontendCoordinationRejectBroadcast, { callsign: strip.callsign, position: "EKCH_AD_GND" });
       expect(hidden()).toBe(false);
       client._emit(EventType.FrontendCoordinationTransferBroadcast, transfer);
       client._emit(EventType.FrontendCoordinationRejectBroadcast, { callsign: strip.callsign, position });
       expect(hidden()).toBe(false);
       client._emit(EventType.FrontendCoordinationTransferBroadcast, transfer);
-      client._emit(EventType.FrontendCoordinationAssumeBroadcast, { callsign: strip.callsign, position: "EKCH_C_GND" });
+      client._emit(EventType.FrontendCoordinationAssumeBroadcast, { callsign: strip.callsign, position: "EKCH_AD_GND" });
       expect(hidden()).toBe(true);
-      expect(store.getState().strips[0]).toMatchObject({ owner: "EKCH_C_GND", previous_controllers: [position], tobt: "1420", tsat: "1425", start_req: true });
+      expect(store.getState().strips[0]).toMatchObject({ owner: "EKCH_AD_GND", previous_controllers: [position], tobt: "1420", tsat: "1425", start_req: true });
       client._emit(EventType.FrontendOwnersUpdate, {
-        callsign: strip.callsign, owner: "EKCH_C_GND", next_owners: ["EKCH_TWR"], previous_owners: [position],
+        callsign: strip.callsign, owner: "EKCH_AD_GND", next_owners: ["EKCH_TWR"], previous_owners: [position],
       });
       expect(hidden()).toBe(true);
 
@@ -153,13 +153,13 @@ describe("session master metadata", () => {
       const client = createMockClient();
       const store = createWebSocketStore(client);
       store.setState({ strips: [foreignStrip()] });
-      client._emit(EventType.FrontendCoordinationTagRequestBroadcast, { callsign: "SAS123", from: "EKCH_A_GND", to: "EKCH_C_GND" });
-      client._emit(EventType.FrontendCoordinationAssumeBroadcast, { callsign: "SAS123", position: "EKCH_C_GND" });
-      expect(store.getState().strips[0].owner).toBe("EKCH_A_GND");
+      client._emit(EventType.FrontendCoordinationTagRequestBroadcast, { callsign: "SAS123", from: "EKCH_AA_GND", to: "EKCH_AD_GND" });
+      client._emit(EventType.FrontendCoordinationAssumeBroadcast, { callsign: "SAS123", position: "EKCH_AD_GND" });
+      expect(store.getState().strips[0].owner).toBe("EKCH_AA_GND");
       expect(store.getState().strips[0].previous_controllers).toEqual([]);
-      client._emit(EventType.FrontendCoordinationTransferBroadcast, { callsign: "SAS123", from: "EKCH_A_GND", to: "EKCH_C_GND" });
+      client._emit(EventType.FrontendCoordinationTransferBroadcast, { callsign: "SAS123", from: "EKCH_AA_GND", to: "EKCH_AD_GND" });
       client._emit(EventType.FrontendCoordinationAssumeBroadcast, { callsign: "SAS123", position: "EKCH_TWR" });
-      expect(store.getState().strips[0].owner).toBe("EKCH_A_GND");
+      expect(store.getState().strips[0].owner).toBe("EKCH_AA_GND");
       expect(store.getState().strips[0].previous_controllers).toEqual([]);
     });
 
@@ -170,9 +170,9 @@ describe("session master metadata", () => {
         ...initialEvent("AD"),
         strips: [{ ...foreignStrip(), previous_controllers: null }],
       });
-      client._emit(EventType.FrontendCoordinationTransferBroadcast, { callsign: "SAS123", from: "EKCH_A_GND", to: "EKCH_C_GND" });
-      client._emit(EventType.FrontendCoordinationAssumeBroadcast, { callsign: "SAS123", position: "EKCH_C_GND" });
-      expect(store.getState().strips[0].previous_controllers).toEqual(["EKCH_A_GND"]);
+      client._emit(EventType.FrontendCoordinationTransferBroadcast, { callsign: "SAS123", from: "EKCH_AA_GND", to: "EKCH_AD_GND" });
+      client._emit(EventType.FrontendCoordinationAssumeBroadcast, { callsign: "SAS123", position: "EKCH_AD_GND" });
+      expect(store.getState().strips[0].previous_controllers).toEqual(["EKCH_AA_GND"]);
     });
   });
 });
@@ -194,7 +194,7 @@ describe("manual companion layout behavior", () => {
     store.getState().selectStrip("SAS123");
     client._emit(EventType.FrontendDisconnect, {board, read_only: true});
     expect(store.getState().selectedCallsign).toBe("SAS123");
-    const coordinations = kind === "none" ? [] : [{callsign: "SAS123", from: "EKCH_A_GND", to: "EKCH_C_GND", is_tag_request: kind === "tag request"}];
+    const coordinations = kind === "none" ? [] : [{callsign: "SAS123", from: "EKCH_AA_GND", to: "EKCH_AD_GND", is_tag_request: kind === "tag request"}];
     client._emit(EventType.FrontendInitial, {...snapshot, board: {...board, subscription_id: "new"}, coordinations});
     expect(store.getState().selectedCallsign).toBe(kind === "transfer" ? null : "SAS123");
     expect(client.send).not.toHaveBeenCalled();
@@ -309,8 +309,8 @@ describe("manual companion layout behavior", () => {
   });
 
   it("sends SI selection without creating coordination or changing the strip locally", () => {
-    const strip = { ...foreignStrip(), owner: "EKCH_B_GND" };
-    store.setState({ position: "EKCH_B_GND", strips: [strip] });
+    const strip = { ...foreignStrip(), owner: "EKCH_SP_GND" };
+    store.setState({ position: "EKCH_SP_GND", strips: [strip] });
 
     store.getState().selectNextController("SAS123", "GW");
 
@@ -327,15 +327,15 @@ describe("manual companion layout behavior", () => {
   it("sends a combined startup request and transfer for an owned SEQ PLN strip", async () => {
     store.setState({
       displayedLayout: "SEQPLN",
-      position: "EKCH_B_GND",
-      strips: [{ ...foreignStrip(), owner: "EKCH_B_GND", bay: Bay.Cleared }],
+      position: "EKCH_SP_GND",
+      strips: [{ ...foreignStrip(), owner: "EKCH_SP_GND", bay: Bay.Cleared }],
     });
 
     await expect(store.getState().startRequestAndTransfer("SAS123")).resolves.toBe(true);
     expect(client.send).toHaveBeenCalledWith({
       type: ActionType.FrontendCoordinationTransferRequest,
       callsign: "SAS123",
-      to: "EKCH_C_GND",
+      to: "EKCH_AD_GND",
       start_req_transfer: true,
     });
   });
@@ -343,7 +343,7 @@ describe("manual companion layout behavior", () => {
   it("waits for the force-assume route before sending EST ready and transfer", async () => {
     store.setState({
       displayedLayout: "EST",
-      position: "EKCH_B_GND",
+      position: "EKCH_SP_GND",
       strips: [foreignStrip()],
     });
 
@@ -358,15 +358,15 @@ describe("manual companion layout behavior", () => {
       type: EventType.FrontendCoordinationForceAssumeResult,
       callsign: "SAS123",
       request_id: "SAS123-1",
-      owner: "EKCH_B_GND",
-      next_owners: ["EKCH_C_GND"],
+      owner: "EKCH_SP_GND",
+      next_owners: ["EKCH_AD_GND"],
     });
 
     await expect(transfer).resolves.toBe(true);
     expect(client.send).toHaveBeenNthCalledWith(2, {
       type: ActionType.FrontendCoordinationTransferRequest,
       callsign: "SAS123",
-      to: "EKCH_C_GND",
+      to: "EKCH_AD_GND",
       start_req_transfer: true,
     });
   });
@@ -375,7 +375,7 @@ describe("manual companion layout behavior", () => {
     const secondStrip = { ...foreignStrip(), callsign: "SAS456" };
     store.setState({
       displayedLayout: "EST",
-      position: "EKCH_B_GND",
+      position: "EKCH_SP_GND",
       strips: [foreignStrip(), secondStrip],
     });
 
@@ -395,15 +395,15 @@ describe("manual companion layout behavior", () => {
       type: EventType.FrontendCoordinationForceAssumeResult,
       callsign: "SAS456",
       request_id: "SAS456-2",
-      owner: "EKCH_B_GND",
-      next_owners: ["EKCH_C_GND"],
+      owner: "EKCH_SP_GND",
+      next_owners: ["EKCH_AD_GND"],
     });
 
     await expect(secondTransfer).resolves.toBe(true);
     expect(client.send).toHaveBeenLastCalledWith({
       type: ActionType.FrontendCoordinationTransferRequest,
       callsign: "SAS456",
-      to: "EKCH_C_GND",
+      to: "EKCH_AD_GND",
       start_req_transfer: true,
     });
   });
@@ -430,12 +430,12 @@ describe("manual companion layout behavior", () => {
     expect(client.send).toHaveBeenCalledTimes(1);
     client._emit(EventType.FrontendActionReconciliation, {
       ...initialEvent("AD"), type: EventType.FrontendActionReconciliation, request_id: "refresh-1",
-      strips: [serverStrip], coordinations: [{ callsign: "SAS123", from: "EKCH_A_GND", to: "EKCH_C_GND", is_tag_request: false }],
+      strips: [serverStrip], coordinations: [{ callsign: "SAS123", from: "EKCH_AA_GND", to: "EKCH_AD_GND", is_tag_request: false }],
     });
     expect(store.getState()).toMatchObject({ reconciling: false, readOnly: false,
       displayedLayout: "GND", followRecommendedLayout: false, selectedCallsign: "SAS123",
       validationDialogCallsign: "SAS123", contextMenu: { callsign: "SAS123", x: 1, y: 2 },
-      stripTransfers: { SAS123: { from: "EKCH_A_GND", to: "EKCH_C_GND" } } });
+      stripTransfers: { SAS123: { from: "EKCH_AA_GND", to: "EKCH_AD_GND" } } });
     expect(store.getState().strips).toEqual([serverStrip]);
     expect(client.send).toHaveBeenCalledTimes(1); // Never replay a rejected command.
     expect(client.setReadOnly).toHaveBeenLastCalledWith(false);
@@ -596,18 +596,18 @@ describe("manual companion layout behavior", () => {
 
   it("sends one assumption until confirmed and leaves newer transfers alone", () => {
     vi.useFakeTimers();
-    store.setState({ position: "EKCH_B_GND", strips: [foreignStrip()] });
+    store.setState({ position: "EKCH_SP_GND", strips: [foreignStrip()] });
     for (let i = 0; i < 9; i++) store.getState().assumeStrip("SAS123");
     expect(client.send).toHaveBeenCalledExactlyOnceWith({ type: ActionType.FrontendCoordinationAssumeRequest, callsign: "SAS123" });
     expect(store.getState().pendingAssumptions.SAS123).toBe(true);
-    client._emit(EventType.FrontendCoordinationTransferBroadcast, { callsign: "SAS123", from: "EKCH_A_GND", to: "EKCH_B_GND" });
-    client._emit(EventType.FrontendCoordinationAssumeBroadcast, { callsign: "SAS123", position: "EKCH_B_GND" });
-    client._emit(EventType.FrontendCoordinationTransferBroadcast, { callsign: "SAS123", from: "EKCH_B_GND", to: "EKCH_C_GND" });
+    client._emit(EventType.FrontendCoordinationTransferBroadcast, { callsign: "SAS123", from: "EKCH_AA_GND", to: "EKCH_SP_GND" });
+    client._emit(EventType.FrontendCoordinationAssumeBroadcast, { callsign: "SAS123", position: "EKCH_SP_GND" });
+    client._emit(EventType.FrontendCoordinationTransferBroadcast, { callsign: "SAS123", from: "EKCH_SP_GND", to: "EKCH_AD_GND" });
     store.getState().assumeStrip("SAS123");
     expect(store.getState().pendingAssumptions.SAS123).toBeUndefined();
     vi.advanceTimersByTime(5_000);
     expect(client.send).toHaveBeenCalledTimes(1);
-    expect(store.getState().stripTransfers.SAS123.to).toBe("EKCH_C_GND");
+    expect(store.getState().stripTransfers.SAS123.to).toBe("EKCH_AD_GND");
   });
 
   it("refreshes an unconfirmed assumption without resending it", () => {
@@ -623,7 +623,7 @@ describe("manual companion layout behavior", () => {
 
   it.each(["B/C", "K2"])("coordinates release point %s on an arrival owned by another controller", (releasePoint) => {
     const strip = { ...foreignStrip(), origin: "ENGM", destination: "EKCH", bay: Bay.TwyArr, release_point: "K1" };
-    store.setState({ position: "EKCH_B_GND", strips: [strip] });
+    store.setState({ position: "EKCH_SP_GND", strips: [strip] });
 
     store.getState().setReleasePoint(strip.callsign, releasePoint);
 
@@ -638,7 +638,7 @@ describe("manual companion layout behavior", () => {
 
   it("sends a release point reversal before the server echoes the first change", () => {
     const strip = { ...foreignStrip(), bay: Bay.TwyArr, release_point: "K1" };
-    store.setState({ position: "EKCH_B_GND", strips: [strip] });
+    store.setState({ position: "EKCH_SP_GND", strips: [strip] });
 
     store.getState().setReleasePoint(strip.callsign, "K2");
     store.getState().setReleasePoint(strip.callsign, "K1");
@@ -658,12 +658,12 @@ describe("manual companion layout behavior", () => {
   });
 
   it("skips unchanged edits and keeps owner-only field changes blocked after handoff", () => {
-    const strip = { ...foreignStrip(), owner: "EKCH_B_GND", route: "DCT LANGO", eobt: "1450" };
-    store.setState({ position: "EKCH_B_GND", strips: [strip] });
+    const strip = { ...foreignStrip(), owner: "EKCH_SP_GND", route: "DCT LANGO", eobt: "1450" };
+    store.setState({ position: "EKCH_SP_GND", strips: [strip] });
     store.getState().updateStrip("SAS123", { route: strip.route, eobt: " 1450 " });
     store.getState().assignRunway("SAS123", strip.runway);
     expect(client.send).not.toHaveBeenCalled();
-    client._emit(EventType.FrontendOwnersUpdate, { callsign: "SAS123", owner: "EKCH_C_GND", next_owners: [], previous_owners: [] });
+    client._emit(EventType.FrontendOwnersUpdate, { callsign: "SAS123", owner: "EKCH_AD_GND", next_owners: [], previous_owners: [] });
     store.getState().updateStrip("SAS123", { route: "OTHER", heading: 180 });
     store.getState().assignRunway("SAS123", "04L");
     store.getState().setReleasePoint("SAS123", "J4");

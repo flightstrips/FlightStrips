@@ -140,7 +140,7 @@ func TestHandleCdmReady_UsesOrchestrationMethod(t *testing.T) {
 		FrontendHubVal: &testutil.MockFrontendHub{},
 	}
 	hub := &Hub{server: server}
-	client := &Client{hub: hub, session: 42, position: "EKCH_DEL"}
+	client := &Client{hub: hub, session: 42, position: "EKCH_CL_DEL"}
 
 	payload, err := json.Marshal(frontendEvents.CdmReadyEvent{Callsign: "SAS321"})
 	require.NoError(t, err)
@@ -150,14 +150,14 @@ func TestHandleCdmReady_UsesOrchestrationMethod(t *testing.T) {
 	assert.True(t, cdmService.called)
 	assert.Equal(t, int32(42), cdmService.session)
 	assert.Equal(t, "SAS321", cdmService.callsign)
-	assert.Equal(t, "EKCH_DEL", cdmService.sourcePos)
+	assert.Equal(t, "EKCH_CL_DEL", cdmService.sourcePos)
 	assert.Equal(t, "ATC", cdmService.sourceRole)
 }
 
 func TestHandleCdmReadyRoutesReaSeparately(t *testing.T) {
 	cdmService := &spyCdmService{}
 	server := &testutil.MockServer{CdmServiceVal: cdmService}
-	client := &Client{hub: &Hub{server: server}, session: 42, position: "EKCH_DEL"}
+	client := &Client{hub: &Hub{server: server}, session: 42, position: "EKCH_CL_DEL"}
 
 	payload, err := json.Marshal(frontendEvents.CdmReadyEvent{Callsign: "SAS321", Rea: true})
 	require.NoError(t, err)
@@ -167,7 +167,7 @@ func TestHandleCdmReadyRoutesReaSeparately(t *testing.T) {
 	assert.False(t, cdmService.called)
 	assert.Equal(t, int32(42), cdmService.session)
 	assert.Equal(t, "SAS321", cdmService.callsign)
-	assert.Equal(t, "EKCH_DEL", cdmService.sourcePos)
+	assert.Equal(t, "EKCH_CL_DEL", cdmService.sourcePos)
 	assert.Equal(t, "ATC", cdmService.sourceRole)
 }
 
@@ -213,7 +213,7 @@ func TestHandleStartReq_ReportsReadyAndPersistsStartRequest(t *testing.T) {
 	stripService := services.NewStripService(stripRepo, services.WithStripEventPublisher(frontendHub))
 	server := &testutil.MockServer{CdmServiceVal: cdmService, StripRepoVal: stripRepo}
 	hub := &Hub{server: server, stripService: stripService}
-	client := &Client{hub: hub, session: 42, position: "EKCH_DEL"}
+	client := &Client{hub: hub, session: 42, position: "EKCH_CL_DEL"}
 
 	payload, err := json.Marshal(frontendEvents.StartReqEvent{Callsign: "SAS321", StartReq: true})
 	require.NoError(t, err)
@@ -222,7 +222,7 @@ func TestHandleStartReq_ReportsReadyAndPersistsStartRequest(t *testing.T) {
 	assert.True(t, cdmService.called)
 	assert.Equal(t, int32(42), cdmService.session)
 	assert.Equal(t, "SAS321", cdmService.callsign)
-	assert.Equal(t, "EKCH_DEL", cdmService.sourcePos)
+	assert.Equal(t, "EKCH_CL_DEL", cdmService.sourcePos)
 	assert.True(t, startReqPersisted)
 }
 
@@ -235,7 +235,7 @@ func TestHandleStartReq_ReportsReadyAgainWhenAlreadyActive(t *testing.T) {
 	}
 	stripService := services.NewStripService(stripRepo)
 	server := &testutil.MockServer{CdmServiceVal: cdmService, StripRepoVal: stripRepo}
-	client := &Client{hub: &Hub{server: server, stripService: stripService}, session: 42, position: "EKCH_DEL"}
+	client := &Client{hub: &Hub{server: server, stripService: stripService}, session: 42, position: "EKCH_CL_DEL"}
 
 	payload, err := json.Marshal(frontendEvents.StartReqEvent{Callsign: "SAS321", StartReq: true})
 	require.NoError(t, err)
@@ -264,7 +264,7 @@ func TestHandleClxUpdateTobt_UsesClxOrchestrationMethod(t *testing.T) {
 		send:         make(chan internalMessage, 1),
 		clxOverrides: make(map[int32]map[string]bool),
 	}
-	client := &Client{hub: hub, session: 42, position: "EKCH_B_GND"}
+	client := &Client{hub: hub, session: 42, position: "EKCH_SP_GND"}
 
 	payload, err := json.Marshal(frontendEvents.ClxUpdateTobtAction{Callsign: "SAS321"})
 	require.NoError(t, err)

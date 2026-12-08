@@ -80,7 +80,7 @@ func TestClearanceTobtAlignsEobtAfterPersistenceIncludingConfirmedEstimates(t *t
 			hub := &testutil.MockEuroscopeHub{
 				GetMasterCallsignFn: func(int32) string {
 					assert.True(t, persisted, "EOBT must be sent after persistence")
-					return "EKCH_DEL"
+					return "EKCH_CL_DEL"
 				},
 			}
 			controllers := &testutil.MockControllerRepository{
@@ -795,7 +795,7 @@ func TestTobtUpdatesSupersedeRetainedExpiredTsat(t *testing.T) {
 			if automatic {
 				applyAutoSyncedTobtUpdate(data, "1145")
 			} else {
-				applyConfirmedTobtUpdate(data, "1145", "EKCH_DEL", "ATC")
+				applyConfirmedTobtUpdate(data, "1145", "EKCH_CL_DEL", "ATC")
 				applyTobtRecalculationPolicy(data, "1145")
 			}
 			assert.Nil(t, data.ExpiredTsat)

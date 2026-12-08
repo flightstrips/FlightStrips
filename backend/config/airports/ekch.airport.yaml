@@ -25,16 +25,16 @@ geography:
   regions:
     repo_path: backend/config/ekch_regions.json
 positions:
-- name: EKCH_DEL
+- name: EKCH_CL_DEL
   frequency: '119.905'
   section: DEL
-- name: EKCH_A_GND
+- name: EKCH_AA_GND
   frequency: '121.630'
   section: GND
-- name: EKCH_B_GND
+- name: EKCH_SP_GND
   frequency: '121.905'
   section: GND
-- name: EKCH_C_GND
+- name: EKCH_AD_GND
   frequency: '121.730'
   section: GND
 - name: EKCH_GE_TWR
@@ -113,10 +113,10 @@ coverage:
     name_priority: 10
     active: []
     providers:
-    - EKCH_DEL
-    - EKCH_A_GND
-    - EKCH_B_GND
-    - EKCH_C_GND
+    - EKCH_CL_DEL
+    - EKCH_AA_GND
+    - EKCH_SP_GND
+    - EKCH_AD_GND
     - EKCH_GW_TWR
     - EKCH_GE_TWR
     - EKCH_D_TWR
@@ -127,10 +127,10 @@ coverage:
     name_priority: 0
     active: []
     providers:
-    - EKCH_B_GND
-    - EKCH_DEL
-    - EKCH_A_GND
-    - EKCH_C_GND
+    - EKCH_SP_GND
+    - EKCH_CL_DEL
+    - EKCH_AA_GND
+    - EKCH_AD_GND
     - EKCH_GW_TWR
     - EKCH_GE_TWR
     - EKCH_D_TWR
@@ -145,9 +145,9 @@ coverage:
       departure: false
       arrival: true
     providers:
-    - EKCH_A_GND
-    - EKCH_B_GND
-    - EKCH_C_GND
+    - EKCH_AA_GND
+    - EKCH_SP_GND
+    - EKCH_AD_GND
     - EKCH_GW_TWR
     - EKCH_GE_TWR
     - EKCH_D_TWR
@@ -162,9 +162,9 @@ coverage:
       departure: true
       arrival: false
     providers:
-    - EKCH_C_GND
-    - EKCH_B_GND
-    - EKCH_A_GND
+    - EKCH_AD_GND
+    - EKCH_SP_GND
+    - EKCH_AA_GND
     - EKCH_GW_TWR
     - EKCH_GE_TWR
     - EKCH_D_TWR
@@ -1230,67 +1230,67 @@ view:
     - online: []
       offline: []
       layout: AMAN
-    EKCH_DEL:
+    EKCH_CL_DEL:
     - online: []
       offline: []
       layout: SEQPLN
     - online:
-      - EKCH_A_GND
-      - EKCH_B_GND
-      - EKCH_C_GND
+      - EKCH_AA_GND
+      - EKCH_SP_GND
+      - EKCH_AD_GND
       offline: []
       layout: CLX
-    EKCH_A_GND:
+    EKCH_AA_GND:
     - online:
-      - EKCH_B_GND
-      - EKCH_C_GND
+      - EKCH_SP_GND
+      - EKCH_AD_GND
       offline: []
       layout: AA
     - online:
-      - EKCH_B_GND
+      - EKCH_SP_GND
       offline:
-      - EKCH_C_GND
+      - EKCH_AD_GND
       layout: AA
     - online: []
       offline:
-      - EKCH_B_GND
-      - EKCH_C_GND
+      - EKCH_SP_GND
+      - EKCH_AD_GND
       layout: AAAD
-    EKCH_B_GND:
+    EKCH_SP_GND:
     - online:
-      - EKCH_C_GND
+      - EKCH_AD_GND
       offline: []
       layout: SEQPLN
     - online:
-      - EKCH_A_GND
+      - EKCH_AA_GND
       offline:
-      - EKCH_C_GND
+      - EKCH_AD_GND
       layout: AD
     - online: []
       offline:
-      - EKCH_A_GND
-      - EKCH_C_GND
+      - EKCH_AA_GND
+      - EKCH_AD_GND
       layout: AAAD
-    EKCH_C_GND:
+    EKCH_AD_GND:
     - online:
-      - EKCH_A_GND
-      - EKCH_B_GND
+      - EKCH_AA_GND
+      - EKCH_SP_GND
       offline: []
       layout: AD
     - online:
-      - EKCH_B_GND
+      - EKCH_SP_GND
       offline:
-      - EKCH_A_GND
+      - EKCH_AA_GND
       layout: AD
     - online:
-      - EKCH_A_GND
+      - EKCH_AA_GND
       offline:
-      - EKCH_B_GND
+      - EKCH_SP_GND
       layout: AD
     - online: []
       offline:
-      - EKCH_A_GND
-      - EKCH_B_GND
+      - EKCH_AA_GND
+      - EKCH_SP_GND
       layout: AAAD
     EKCH_GE_TWR:
     - online: []
@@ -1487,14 +1487,14 @@ view:
   airborne_fallback_layout: TWTE
   message_areas:
     CLR-DEL:
-    - EKCH_DEL
-    - EKCH_A_GND
+    - EKCH_CL_DEL
+    - EKCH_AA_GND
     APRON ARR:
-    - EKCH_A_GND
-    - EKCH_B_GND
+    - EKCH_AA_GND
+    - EKCH_SP_GND
     APRON DEP:
-    - EKCH_C_GND
-    - EKCH_B_GND
+    - EKCH_AD_GND
+    - EKCH_SP_GND
     GND WEST:
     - EKCH_GW_TWR
     - EKCH_A_TWR
@@ -1510,8 +1510,8 @@ view:
     - EKCH_D_TWR
     - EKCH_A_TWR
     SEQ PLN:
-    - EKCH_B_GND
-    - EKCH_A_GND
+    - EKCH_SP_GND
+    - EKCH_AA_GND
 workflow:
   handler: ekch/v1
   settings:

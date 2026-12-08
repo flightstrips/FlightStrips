@@ -77,7 +77,7 @@ func TestAcknowledgeValidationStatus_AllowsPdcValidationForNonOwnerPosition(t *t
 				Callsign: "SAS123",
 				ValidationStatus: &models.ValidationStatus{
 					IssueType:      pdcInvalidValidationIssueType,
-					OwningPosition: "EKCH_DEL",
+					OwningPosition: "EKCH_CL_DEL",
 					Active:         true,
 					ActivationKey:  "activation-key",
 				},
@@ -108,7 +108,7 @@ func TestAcknowledgeValidationStatus_RejectsNonOwnerForNonPdcValidation(t *testi
 				Callsign: "SAS123",
 				ValidationStatus: &models.ValidationStatus{
 					IssueType:      "RUNWAY TYPE",
-					OwningPosition: "EKCH_DEL",
+					OwningPosition: "EKCH_CL_DEL",
 					Active:         true,
 					ActivationKey:  "activation-key",
 				},

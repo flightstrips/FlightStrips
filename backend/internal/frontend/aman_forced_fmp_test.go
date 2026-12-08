@@ -144,7 +144,7 @@ func TestForceFMPGivesApproachControllerFMPAuthority(t *testing.T) {
 }
 
 func TestForceFMPIsLimitedToApproachAndAreaControllers(t *testing.T) {
-	for callsign, allowed := range map[string]bool{"EKCH_W_APP": true, "EKDK_V_CTR": true, "EKCH_A_TWR": false, "EKCH_DEL": false, "EKDK_FMP": false} {
+	for callsign, allowed := range map[string]bool{"EKCH_W_APP": true, "EKDK_V_CTR": true, "EKCH_A_TWR": false, "EKCH_CL_DEL": false, "EKDK_FMP": false} {
 		t.Run(callsign, func(t *testing.T) {
 			var online []*internalModels.Controller
 			hub, client, _ := newForcedFMPTestHub(t, callsign, &online)

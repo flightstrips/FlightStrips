@@ -295,7 +295,7 @@ func TestForceAssumeStrip_ActiveCoordinationDoesNotBlock(t *testing.T) {
 		Callsign:       "SAS987",
 		Owner:          &existingOwner,
 		NextOwners:     []string{"EKCH_APP"},
-		PreviousOwners: []string{"EKCH_DEL"},
+		PreviousOwners: []string{"EKCH_CL_DEL"},
 		Version:        4,
 	}
 
@@ -317,7 +317,7 @@ func TestForceAssumeStrip_ActiveCoordinationDoesNotBlock(t *testing.T) {
 		},
 		SetNextAndPreviousOwnersFn: func(_ context.Context, _ int32, _ string, nextOwners []string, previousOwners []string) error {
 			assert.Equal(t, []string{"EKCH_APP"}, nextOwners)
-			assert.Equal(t, []string{"EKCH_DEL"}, previousOwners)
+			assert.Equal(t, []string{"EKCH_CL_DEL"}, previousOwners)
 			return nil
 		},
 		SetOwnerFn: func(_ context.Context, _ int32, _ string, owner *string, version int32) (int64, error) {
@@ -402,7 +402,7 @@ func TestForceAssumeStrip_AssumeInNextList_OwnerAppendedToPrevious(t *testing.T)
 		Callsign:       "SAS123",
 		Owner:          &existingOwner,
 		NextOwners:     []string{"EKCH_D_TWR", "EKCH_APP"},
-		PreviousOwners: []string{"EKCH_DEL"},
+		PreviousOwners: []string{"EKCH_CL_DEL"},
 		Version:        1,
 	}
 
@@ -426,7 +426,7 @@ func TestForceAssumeStrip_AssumeInNextList_OwnerAppendedToPrevious(t *testing.T)
 	err := svc.ForceAssumeStrip(context.Background(), 1, "SAS123", "EKCH_D_TWR")
 	require.NoError(t, err)
 	// Existing previous owners preserved + displaced owner appended.
-	assert.Equal(t, []string{"EKCH_DEL", "EKCH_A_TWR"}, savedPreviousOwners,
+	assert.Equal(t, []string{"EKCH_CL_DEL", "EKCH_A_TWR"}, savedPreviousOwners,
 		"displaced owner must be appended when assuming controller was in next list")
 }
 
@@ -440,7 +440,7 @@ func TestForceAssumeStrip_AssumeNotInNextList_OwnerNotAppendedToPrevious(t *test
 		Callsign:       "SAS123",
 		Owner:          &existingOwner,
 		NextOwners:     []string{"EKCH_APP"}, // EKCH_D_TWR not in list
-		PreviousOwners: []string{"EKCH_DEL", "EKCH_A_TWR"},
+		PreviousOwners: []string{"EKCH_CL_DEL", "EKCH_A_TWR"},
 		Version:        1,
 	}
 
@@ -464,6 +464,6 @@ func TestForceAssumeStrip_AssumeNotInNextList_OwnerNotAppendedToPrevious(t *test
 	err := svc.ForceAssumeStrip(context.Background(), 1, "SAS123", "EKCH_D_TWR")
 	require.NoError(t, err)
 	// Displaced owner removed; not re-appended because this was an unexpected force-assume.
-	assert.Equal(t, []string{"EKCH_DEL"}, savedPreviousOwners,
+	assert.Equal(t, []string{"EKCH_CL_DEL"}, savedPreviousOwners,
 		"displaced owner must not be appended when force-assuming outside of next list")
 }

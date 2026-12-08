@@ -20,7 +20,7 @@ import {
 
 describe("hasManualTobtSource", () => {
 	it("returns true when a controller has set the TOBT", () => {
-		expect(hasManualTobtSource("EKCH_DEL")).toBe(true);
+		expect(hasManualTobtSource("EKCH_CL_DEL")).toBe(true);
 	});
 
   it("returns false for auto-synced TOBT values", () => {

@@ -316,7 +316,6 @@ type InitialEvent struct {
 	Me                     Controller                 `json:"me"`
 	Layout                 string                     `json:"layout"`
 	ResetLayout            string                     `json:"reset_layout"`
-	OnlineLayouts          []string                   `json:"online_layouts"`
 	Airport                string                     `json:"airport"`
 	Callsign               string                     `json:"callsign"`
 	RunwaySetup            RunwayConfiguration        `json:"runway_setup"`
@@ -803,8 +802,6 @@ func (o UpdateOrderEvent) GetType() EventType {
 type LayoutUpdateEvent struct {
 	Layout      string `json:"layout,omitempty"`
 	ResetLayout string `json:"reset_layout,omitempty"`
-	// OnlineLayouts lists the layouts held by the other controllers in the session.
-	OnlineLayouts []string `json:"online_layouts"`
 }
 
 func (l LayoutUpdateEvent) Marshal() ([]byte, error) {

@@ -359,7 +359,6 @@ export interface FrontendInitialEvent {
   airport: string;
   layout: string;
   reset_layout?: string;
-  online_layouts?: string[];
   callsign: string;
   runway_setup: RunwayConfiguration;
   coordinations: Array<{ callsign: string; from: string; to: string; is_tag_request: boolean }>;
@@ -575,8 +574,6 @@ export interface FrontendLayoutUpdateEvent {
   type: EventType.FrontendLayoutUpdate;
   layout?: string;
   reset_layout?: string;
-  /** Layouts held by the other controllers in the session. */
-  online_layouts?: string[] | null;
 }
 
 export interface FrontendBroadcastEvent {

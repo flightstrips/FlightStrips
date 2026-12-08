@@ -162,9 +162,29 @@ export const useIsTwr = () =>
     controllerOwnsTowerSectors(state.controllers.find((c) => c.position === state.position))
   );
 
-/** True when another controller in the session is working the SEQ PLN layout. */
+// SEQ PLN is worked from 121.905 or 119.905.
+const SEQ_PLN_FREQUENCIES = ['121.905', '119.905'];
+
+const normalizeFrequency = (frequency: string) => {
+  const value = Number(frequency);
+  return Number.isFinite(value) ? value.toFixed(3) : frequency.trim();
+};
+
+export const hasSeqPlnOnline = (
+  controllers: FrontendController[],
+  ownPosition: string,
+  ownCallsign: string,
+) =>
+  controllers.some(
+    (c) =>
+      isOtherOperationalController(c, ownPosition, ownCallsign) &&
+      normalizeFrequency(ownPosition) !== normalizeFrequency(c.position) &&
+      SEQ_PLN_FREQUENCIES.includes(normalizeFrequency(c.position))
+  );
+
+/** True when another controller is online on a SEQ PLN frequency (121.905 or 119.905). */
 export const useSeqPlnOnline = () =>
-  useWebSocketStore((state) => state.onlineLayouts.includes('SEQPLN'));
+  useWebSocketStore((state) => hasSeqPlnOnline(state.controllers, state.position, state.callsign));
 
 export const useIsClrDel = () =>
   useWebSocketStore((state) =>

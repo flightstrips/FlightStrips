@@ -196,7 +196,6 @@ func (b *SnapshotBuilder) build(ctx context.Context, request InitialSnapshotRequ
 		Airport:        request.Airport,
 		Layout:         layout,
 		ResetLayout:    resetLayout,
-		OnlineLayouts:  b.onlineLayouts(request.Position, controllers),
 		RunwaySetup: frontendEvents.RunwayConfiguration{
 			Departure:         cloneStringSlice(dbSession.ActiveRunways.DepartureRunways),
 			Arrival:           cloneStringSlice(dbSession.ActiveRunways.ArrivalRunways),
@@ -257,18 +256,6 @@ func (b *SnapshotBuilder) build(ctx context.Context, request InitialSnapshotRequ
 	}
 
 	return event, b.cachedAtisEvent(request.SessionID), nil
-}
-
-// onlineLayouts lists the stored layouts of the other operational controllers.
-func (b *SnapshotBuilder) onlineLayouts(position string, controllers []*internalModels.Controller) []string {
-	layouts := make(map[string]string, len(controllers))
-	for _, controller := range controllers {
-		if controller == nil || controller.Layout == nil || isObserverController(controller, b.euroscopeHub) {
-			continue
-		}
-		layouts[controller.Position] = *controller.Layout
-	}
-	return otherControllerLayouts(layouts, position)
 }
 
 func (b *SnapshotBuilder) buildFrequencyLayout(position string, controllers []*internalModels.Controller, activeRunways []string) string {

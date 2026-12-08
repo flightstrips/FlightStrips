@@ -216,8 +216,6 @@ export interface WebSocketState {
   callsign: string;
   layout: string;
   resetLayoutRecommendation: string;
-  /** Layouts held by the other controllers in the session. */
-  onlineLayouts: string[];
   displayedLayout: string;
   readOnly: boolean;
   reconciling: boolean;
@@ -416,7 +414,6 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
     callsign: '',
     layout: '',
     resetLayoutRecommendation: '',
-    onlineLayouts: [],
     displayedLayout: '',
     readOnly: wsClient.hasBoardSelection?.() ?? false,
     reconciling: false,
@@ -1490,7 +1487,6 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
         const normalizedLayout = normalizeLayout(data.layout);
         state.layout = normalizedLayout;
         state.resetLayoutRecommendation = normalizeLayout(data.reset_layout || data.layout);
-        state.onlineLayouts = data.online_layouts ?? [];
         if (sameLogicalBoard && state.displayedLayout && !state.followRecommendedLayout) {
           // A replacement snapshot reconciles data without discarding the
           // controller's chosen view on the same airport/physical instance.
@@ -1789,9 +1785,6 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       produce((state: WebSocketState) => {
         if (data.reset_layout !== undefined || data.layout !== undefined) {
           state.resetLayoutRecommendation = normalizeLayout(data.reset_layout || data.layout || state.layout);
-        }
-        if (data.online_layouts !== undefined) {
-          state.onlineLayouts = data.online_layouts ?? [];
         }
         if (data.layout !== undefined) {
           const normalizedLayout = normalizeLayout(data.layout);

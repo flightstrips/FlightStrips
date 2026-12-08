@@ -2098,9 +2098,8 @@ func (hub *Hub) Run(ctx context.Context) {
 				resetLayout, hasResetLayout := msg.resetLayoutMap[client.position]
 				if hasLayout || hasResetLayout {
 					client.Enqueue(frontend.LayoutUpdateEvent{
-						Layout:        layout,
-						ResetLayout:   resetLayout,
-						OnlineLayouts: otherControllerLayouts(msg.layoutMap, client.position),
+						Layout:      layout,
+						ResetLayout: resetLayout,
 					})
 					fanout++
 				}
@@ -2108,20 +2107,6 @@ func (hub *Hub) Run(ctx context.Context) {
 			metrics.RecordHubDispatch(ctx, hubSource, "layout", depth, fanout, time.Since(started))
 		}
 	}
-}
-
-// otherControllerLayouts returns the distinct layouts held by every position
-// except the given one, sorted for stable payloads.
-func otherControllerLayouts(layouts map[string]string, position string) []string {
-	result := []string{}
-	for other, layout := range layouts {
-		if other == position || layout == "" || slices.Contains(result, layout) {
-			continue
-		}
-		result = append(result, layout)
-	}
-	slices.Sort(result)
-	return result
 }
 
 func buildFrontendController(callsign string, position string, sectorsMap map[string]*internalModels.SectorOwner) frontend.Controller {

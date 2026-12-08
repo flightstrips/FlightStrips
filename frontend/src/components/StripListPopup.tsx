@@ -270,6 +270,7 @@ export function StripListPopup<T extends FrontendStrip>({
                       fullWidth={true}
                       onStripMoved={handleDismiss}
                       clearanceFromPlannedBay={allowClearanceFromPlannedDepartures}
+                      ignoreLocalHidden
                     />
                   </div>
                 </div>

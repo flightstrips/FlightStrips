@@ -20,8 +20,8 @@ import { CLS_CMDBTN, CLS_CMD_BEVEL } from "@/components/strip/shared";
 import { Bay } from "@/api/models";
 import { FRONTEND_VERSION } from "@/lib/app-version";
 import { effectiveStripMarked, toggleEffectiveStripMark } from "@/lib/strip-marking";
-import { isArrivalFlight } from "@/components/bays/stripMovement";
-import { useLocalHiddenStrips } from "@/store/localHiddenStrips";
+import { HiddenStripsDialog } from "@/components/strip/HiddenStripsDialog";
+import { useLocallyHiddenArrivals } from "@/store/localHiddenStrips";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 
@@ -122,12 +122,8 @@ export default function CommandBar() {
   const selectedCallsign = useSelectedCallsign();
   const selectStrip = useSelectStrip();
   const strips = useStrips();
-  const airport = useWebSocketStore((state) => state.airport);
-  const locallyHiddenCallsigns = useLocalHiddenStrips((state) => state.hidden);
-  const unhideLocallyHidden = useLocalHiddenStrips((state) => state.unhide);
-  const hiddenArrivalsToUnhide = strips
-    .filter((strip) => locallyHiddenCallsigns.includes(strip.callsign) && isArrivalFlight(strip, airport))
-    .map((strip) => strip.callsign);
+  const hiddenArrivalCount = useLocallyHiddenArrivals().length;
+  const [hiddenOpen, setHiddenOpen] = useState(false);
   const markArmed = useMarkArmed();
   const setMarkArmed = useSetMarkArmed();
   const move = useWebSocketStore((state) => state.move);
@@ -325,13 +321,13 @@ export default function CommandBar() {
         <div className="relative flex items-center">
           <VACSBTN />
         </div>
-        {hiddenArrivalsToUnhide.length > 0 && (
+        {hiddenArrivalCount > 0 && (
           <button
             type="button"
-            aria-label="Unhide locally hidden arrivals"
-            title="Unhide locally hidden arrivals"
+            aria-label="Show locally hidden arrivals"
+            title="Show locally hidden arrivals"
             className={CLS_CMDBTN}
-            onClick={() => unhideLocallyHidden(hiddenArrivalsToUnhide)}
+            onClick={() => setHiddenOpen(true)}
           >
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" />
@@ -339,6 +335,7 @@ export default function CommandBar() {
             </svg>
           </button>
         )}
+        <HiddenStripsDialog open={hiddenOpen} onOpenChange={setHiddenOpen} />
         <CommandBarSettings />
         <div className="bg-bay-light text-black h-[calc(4.72dvh-14px)] my-[7px] w-[5.08vw] ml-[5px] mr-3 flex items-center justify-center text-[0.5625vw] font-bold shadow-[inset_2px_0_0_var(--color-bay-shadow),_inset_0_2px_0_var(--color-bay-shadow)]">
           <Time />

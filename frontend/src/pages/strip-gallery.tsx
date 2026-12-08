@@ -5,6 +5,8 @@ import { WebSocketClient } from "@/api/websocket";
 import { ActionType, Bay, CommunicationType, EventType, type FrontendStrip, type MessageReceived, type TacticalStrip } from "@/api/models";
 import { createWebSocketStore } from "@/store/store";
 import { WebSocketStoreContext } from "@/store/store-context";
+import { useLocalHiddenStrips } from "@/store/localHiddenStrips";
+import { HiddenStripsDialog } from "@/components/strip/HiddenStripsDialog";
 import {
   EQUAL_COLUMN_CLASSES,
   GEGW_COLUMN_CLASSES,
@@ -420,10 +422,33 @@ function makeGallery(): GalleryItem[] {
   ];
 }
 
+function HiddenMenuPreview() {
+  const [open, setOpen] = useState(true);
+  return (
+    <main className="h-screen w-screen bg-bay-border">
+      {!open && <button type="button" className="m-4 bg-white px-3 py-2" onClick={() => setOpen(true)}>Open HIDDEN menu</button>}
+      <HiddenStripsDialog open={open} onOpenChange={setOpen} />
+    </main>
+  );
+}
+
 export default function StripGalleryPage() {
   const params = new URLSearchParams(window.location.search);
   const showInboundCtot = params.get("inboundCtot") === "1";
+  const showLocalMini = params.get("mini") === "1";
+  // ?hidden=1 opens the HIDDEN menu with a few arrivals hidden by LCL HIDE.
+  const showHiddenMenu = params.get("hidden") === "1";
+  const hiddenArrivals = showHiddenMenu ? [
+    flight({ callsign: "SAS1442", origin: "ESSA", destination: "EKCH", bay: Bay.Final, eldt: "1412", aircraft_type: "A20N" }),
+    flight({ callsign: "NAX23K", origin: "ENGM", destination: "EKCH", bay: Bay.Stand, eldt: "1355", aircraft_type: "B38M" }),
+    flight({ callsign: "DLH6CV", origin: "EDDF", destination: "EKCH", bay: Bay.Final, eldt: "1430", aircraft_type: "A321" }),
+  ] : [];
   const [store] = useState(() => {
+    // ?mini=1 renders every flight strip as if this controller used LCL MINI.
+    useLocalHiddenStrips.setState({
+      hidden: [...(showLocalMini ? [baseFlight.callsign, "OYABC"] : []), ...hiddenArrivals.map((strip) => strip.callsign)],
+      shown: [],
+    });
     const nextStore = createWebSocketStore(new WebSocketClient("ws://127.0.0.1/unused"));
     const galleryFlight = showInboundCtot ? flight({ origin: "ESSA", destination: "EKCH" }) : baseFlight;
     const rejectPreviewStandRequest = (action: ActionType, callsign: string) => {
@@ -446,7 +471,7 @@ export default function StripGalleryPage() {
         { callsign: "EKCH_A_GND", position: "121.905", identifier: "AD", section: "AD", owned_sectors: ["AD"] },
         { callsign: "EKCH_TWR", position: "118.100", identifier: "TW", section: "TW", owned_sectors: ["TW"] },
       ],
-      strips: [galleryFlight],
+      strips: [galleryFlight, ...hiddenArrivals],
       amanConnectionState: "connected",
       inboundDepartures: showInboundCtot ? {
         session_id: 1,
@@ -475,6 +500,14 @@ export default function StripGalleryPage() {
   const gallery = makeGallery();
   const requestedShot = params.get("shot");
   const visibleGallery = requestedShot ? gallery.filter((item) => item.id === requestedShot) : gallery;
+
+  if (showHiddenMenu) {
+    return (
+      <WebSocketStoreContext.Provider value={store}>
+        <HiddenMenuPreview />
+      </WebSocketStoreContext.Provider>
+    );
+  }
 
   if (requestedShot) {
     const item = visibleGallery[0];

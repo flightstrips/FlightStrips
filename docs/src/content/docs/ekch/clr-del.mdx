@@ -79,6 +79,8 @@ across all scopes and EST. TOBT colors and past-TOBT/EOBT warnings stop once
 a departure enters TWY DEP and remain disabled for later stages and inbounds.
 CTOT coloring is unchanged.
 
+Once startup is given by a START REQ transfer (SI in SEQ PLN **STARTUP** or **START REQ+TRF** on EST), the TSAT freezes: TOBT and TSAT lose their coloring in every scope, the EST READY outline stays green, and moving to **PUSH BACK** skips the TSAT window check.
+
 On EST, a departure's READY, TOBT and TSAT are hidden during transfer from
 the current position and remain hidden after the receiving controller accepts
 it. CTOT remains visible. A rejected or cancelled transfer restores the

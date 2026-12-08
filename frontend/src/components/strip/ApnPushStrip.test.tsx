@@ -66,6 +66,26 @@ describe("apron startup and pushback frequency display", () => {
   });
 });
 
+describe("STARTUP TSAT colouring", () => {
+  const tsatCell = () => screen.getByText("TSAT").parentElement!;
+  const tsatNow = () => {
+    const now = new Date();
+    return `${String(now.getUTCHours()).padStart(2, "0")}${String(now.getUTCMinutes()).padStart(2, "0")}`;
+  };
+
+  it("colours the TSAT window while apron controls startup", () => {
+    state.displayedLayout = "AAAD";
+    render(<ApnPushStrip callsign="SAS123" bay={Bay.Cleared} tsat={tsatNow()} />);
+    expect(tsatCell().style.backgroundColor).not.toBe("");
+  });
+
+  it("freezes the TSAT without colouring once a START REQ transfer gave startup", () => {
+    state.displayedLayout = "AAAD";
+    render(<ApnPushStrip callsign="SAS123" bay={Bay.Cleared} tsat={tsatNow()} aobt={tsatNow()} />);
+    expect(tsatCell().style.backgroundColor).toBe("");
+  });
+});
+
 describe("REQ callsign coloring", () => {
   it("keeps both callsign rows on the normal background while the strip flashes", () => {
     vi.useFakeTimers();

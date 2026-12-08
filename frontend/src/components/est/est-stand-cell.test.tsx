@@ -182,6 +182,27 @@ describe("EstStandCell", () => {
     });
   });
 
+  it("keeps the ready outline green once START REQ+TRF gave startup, even past TSAT", () => {
+    render(
+      <EstStandCell
+        stand={stand}
+        strip={makeStrip({ bay: Bay.Cleared, start_req: true, tobt: "1300", tsat: "1300", aobt: "1302" })}
+        blocked={false}
+        selected={false}
+        actionActive={false}
+        blinking={false}
+        startReqActive
+        ctotImproved={false}
+        nowMs={Date.UTC(2026, 6, 14, 14, 21, 0)}
+        onClick={() => {}}
+      />,
+    );
+
+    expect(screen.getByRole("button")).toHaveStyle({
+      boxShadow: "inset 2px 2px 2px rgba(0, 0, 0, 0.25), inset 0 0 0 2px #00FF26",
+    });
+  });
+
   it("outlines a ready stand in green when TSAT is within the start request window", () => {
     render(
       <EstStandCell

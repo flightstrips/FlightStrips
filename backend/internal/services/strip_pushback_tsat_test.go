@@ -576,3 +576,41 @@ func TestFullEuroscopeSyncDoesNotRecordAtotOnAirborneObservation(t *testing.T) {
 	require.NoError(t, svc.syncEuroscopeStrip(context.Background(), 781, "", incoming, "EKCH"))
 	assert.Zero(t, cdm.calls)
 }
+
+func TestPushbackSkipsTsatWindowOnceStartupGivenByTransfer(t *testing.T) {
+	now := time.Now().UTC()
+	tobt, tsat := now.Add(-30*time.Minute).Format("1504"), now.Add(-20*time.Minute).Format("1504")
+	newService := func(strip *models.Strip, prepareCalls *int) *StripService {
+		return &StripService{
+			stripReader: &testutil.MockStripRepository{GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) { return strip, nil }},
+			validationStore: &validationStoreFake{
+				setValidationStatusFn: func(_ context.Context, _ int32, _ string, status *models.ValidationStatus) error {
+					strip.ValidationStatus = status
+					return nil
+				},
+				clearValidationStatusFn: func(context.Context, int32, string) error { strip.ValidationStatus = nil; return nil },
+			},
+			publisher: &testutil.MockFrontendHub{},
+			cdmService: pushbackCdmStub{prepare: func(context.Context, int32, string) (string, string, bool, error) {
+				*prepareCalls++
+				return tsat, "", true, nil
+			}},
+		}
+	}
+
+	t.Run("startup given by START REQ transfer", func(t *testing.T) {
+		aobt := now.Add(-15 * time.Minute).Format("1504")
+		strip := &models.Strip{Callsign: "SAS779", Origin: "EKCH", CdmData: &models.CdmData{Tobt: &tobt, Tsat: &tsat, Aobt: &aobt},
+			ValidationStatus: &models.ValidationStatus{IssueType: pushbackTsatValidationIssueType, Active: true}}
+		calls := 0
+		require.NoError(t, newService(strip, &calls).validatePushbackTiming(context.Background(), 779, strip, "121.630"))
+		assert.Nil(t, strip.ValidationStatus, "a stale TSAT PUSHBACK validation is cleared")
+		assert.Equal(t, 0, calls, "the frozen TSAT is not recalculated")
+	})
+
+	t.Run("apron controls startup", func(t *testing.T) {
+		strip := &models.Strip{Callsign: "SAS779", Origin: "EKCH", CdmData: &models.CdmData{Tobt: &tobt, Tsat: &tsat}}
+		calls := 0
+		require.ErrorContains(t, newService(strip, &calls).validatePushbackTiming(context.Background(), 779, strip, "121.630"), "override")
+	})
+}

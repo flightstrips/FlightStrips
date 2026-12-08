@@ -280,6 +280,9 @@ func (s *StripService) validatePushbackTiming(ctx context.Context, session int32
 	if !ok || s.validationStore == nil {
 		return nil
 	}
+	if startupGivenByTransfer(strip) {
+		return s.clearPushbackTimingValidation(ctx, session, strip)
+	}
 	now := time.Now().UTC()
 	initialTobt := valueOrEmptyStripTime(strip.EffectiveTobt())
 	initialTsat := valueOrEmptyStripTime(strip.EffectiveTsat())
@@ -365,6 +368,25 @@ func (s *StripService) validatePushbackTiming(ctx context.Context, session int32
 		}
 		shared.PublishStripUpdate(ctx, s.publisher, session, strip.Callsign)
 	}
+	return nil
+}
+
+// startupGivenByTransfer reports whether startup was already given when the
+// strip was handed over with START REQ (SEQ PLN SI or EST START REQ+TRF). That
+// transfer records AOBT, so the TSAT is frozen and the pushback TSAT window no
+// longer applies.
+func startupGivenByTransfer(strip *internalModels.Strip) bool {
+	return strings.TrimSpace(valueOrEmptyStripTime(strip.EffectiveAobt())) != ""
+}
+
+func (s *StripService) clearPushbackTimingValidation(ctx context.Context, session int32, strip *internalModels.Strip) error {
+	if strip == nil || strip.ValidationStatus == nil || strip.ValidationStatus.IssueType != pushbackTsatValidationIssueType {
+		return nil
+	}
+	if err := s.validationStore.ClearValidationStatus(ctx, session, strip.Callsign); err != nil {
+		return err
+	}
+	shared.PublishStripUpdate(ctx, s.publisher, session, strip.Callsign)
 	return nil
 }
 

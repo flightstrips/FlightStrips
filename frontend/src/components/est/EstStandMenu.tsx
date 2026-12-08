@@ -85,7 +85,7 @@ export default function EstStandMenu({
     return { left, top };
   }, [anchor]);
 
-  const { tobtBg, tsatBg } = useCDMColors({ bay: strip.bay as Bay, tsat: strip.tsat, tobt: strip.tobt, phase: strip.phase });
+  const { tobtBg, tsatBg } = useCDMColors({ bay: strip.bay as Bay, tsat: strip.tsat, tobt: strip.tobt, phase: strip.phase, aobt: strip.aobt });
   const cdmTextColor = (bg: string | undefined) => (!bg || bg === CDM_GREEN ? "black" : "white");
   // TSAT has not yet entered its green window (more than 5 min ahead).
   const tsatNotYetGreen = !!strip.tsat && !tsatBg && tobtBg !== CDM_RED

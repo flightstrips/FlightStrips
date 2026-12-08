@@ -51,6 +51,10 @@ describe("isTsatWithinStartRequestWindow", () => {
 });
 
 describe("computeCDMColors", () => {
+  it("freezes TOBT and TSAT without colours once startup was given", () => {
+    expect(computeCDMColors("0954", "0954", Date.UTC(2026, 6, 14, 10, 0), Bay.Cleared, "", true)).toEqual({ tobtBg: "", tsatBg: "" });
+  });
+
   it.each([
     ["1020", "1000", "", CDM_ORANGE],
     ["1020", "1018", "", ""],

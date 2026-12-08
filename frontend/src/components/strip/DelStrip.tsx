@@ -46,6 +46,7 @@ export function DelStrip({
   tobt,
   tobtSetBy,
   tsat,
+  aobt,
   ctot,
   phase,
   arrival,
@@ -84,7 +85,7 @@ export function DelStrip({
     bay,
   );
   const showClearedCallsignHighlight = usePdcClearedCallsignBlink(pdcStatus);
-  const { tobtBg, tsatBg } = useCDMColors({ bay: bay ?? Bay.Unknown, tsat: tsat ?? "", tobt: tobt ?? "", phase });
+  const { tobtBg, tsatBg } = useCDMColors({ bay: bay ?? Bay.Unknown, tsat: tsat ?? "", tobt: tobt ?? "", phase, aobt });
   const { ctotBg, ctotColor, showCtot } = useCTOTColor(ctot ?? "");
 	const emphasizeTobtTime = hasManualTobtSource(tobtSetBy);
   const hasCtot = Boolean(ctot?.trim());

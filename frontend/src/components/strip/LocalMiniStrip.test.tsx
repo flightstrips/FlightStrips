@@ -12,6 +12,9 @@ const state = vi.hoisted(() => ({
   transitionAltitude: 5000,
 }));
 
+const cdm = vi.hoisted(() => ({ tobtBg: "", tsatBg: "" }));
+vi.mock("@/hooks/useCDMColors", () => ({ useCDMColors: () => cdm }));
+
 vi.mock("@/store/store-hooks", () => ({
   useControllers: () => [{ callsign: "EKCH_A_GND", position: "121.730", identifier: "AD" }],
   useSelectedCallsign: () => null,
@@ -20,6 +23,8 @@ vi.mock("@/store/store-hooks", () => ({
   useMarkArmed: () => false,
   useStripTransfers: () => ({}),
   useTransitionAltitude: () => state.transitionAltitude,
+  useAirport: () => "EKCH",
+  useMetar: () => "EKCH 160950Z 24008KT CAVOK 18/10 Q1013",
   useRunwaySetup: () => ({ runway_status: {} }),
   useWebSocketStore: (selector: (store: typeof state) => unknown) => selector(state),
 }));
@@ -85,6 +90,33 @@ describe("LocalMiniStrip", () => {
     renderMini("PUSH");
 
     expect(screen.getByTestId("local-mini-owner").textContent).toBe("");
+  });
+
+  it("keeps the cleared-PDC callsign highlight on clearance strips", () => {
+    renderMini("CLROK", { pdcStatus: "CLEARED" });
+
+    expect(screen.getByText("SAS123").parentElement!.style.backgroundColor).toBe("var(--color-pdc-cleared)");
+  });
+
+  it.each([
+    ["CLR", "1155", "tobtBg"],
+    ["CLROK", "1155", "tobtBg"],
+    ["PUSH", "1205", "tsatBg"],
+  ] as const)("keeps the CDM colour on the %s time cell", (status, time, key) => {
+    cdm.tobtBg = "";
+    cdm.tsatBg = "";
+    cdm[key] = "rgb(255, 0, 0)";
+    renderMini(status);
+
+    expect(screen.getByText(time).parentElement!.style.backgroundColor).toBe("rgb(255, 0, 0)");
+    cdm[key] = "";
+  });
+
+  it("shows QNH and GROUND/AIRBORNE on controlzone strips", () => {
+    renderMini("CONTROLZONE", { positionAltitude: 500 });
+
+    expect(screen.getByText("1013")).toBeInTheDocument();
+    expect(screen.getByText("AIRBORNE")).toBeInTheDocument();
   });
 
   it("opens the context menu from the callsign so it can be unminimised", () => {

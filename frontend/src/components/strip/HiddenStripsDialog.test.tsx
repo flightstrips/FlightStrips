@@ -65,6 +65,21 @@ describe("HiddenStripsDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("brings back an arrival even while a validation is active", () => {
+    state.strips = state.strips.map((strip) =>
+      strip.callsign === "SAS2"
+        ? { ...strip, owner: "121.905", validation_status: { issue_type: "WRONG SQUAWK", message: "", owning_position: "121.905", active: true, activation_key: "k1" } } as FrontendStrip
+        : strip,
+    );
+    const onOpenChange = vi.fn();
+    render(<HiddenStripsDialog open onOpenChange={onOpenChange} />);
+
+    fireEvent.click(screen.getByText("SAS2"));
+
+    expect(useLocalHiddenStrips.getState().hidden).toEqual(["KLM1", "DEP1"]);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   it("renders nothing when closed", () => {
     render(<HiddenStripsDialog open={false} onOpenChange={vi.fn()} />);
 

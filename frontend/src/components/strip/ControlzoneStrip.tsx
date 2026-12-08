@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Bay, type FrontendStrip } from "@/api/models";
 import { useAirport, useMetar } from "@/store/store-hooks";
 import { decodeMetar } from "@/lib/metarDecode";
+import { getControlzoneStatus } from "@/lib/controlzoneStatus";
 import {
   COLOR_MANUAL_BLUE,
   FONT,
@@ -36,20 +37,10 @@ const SQUAWK_FONT = "0.83vw";   // 16px
 const PRIMARY_FONT = "0.52vw";  // 10px
 const META_VALUE_FONT = "0.47vw";
 const META_LABEL_FONT = "0.39vw";
-const EKCH_ELEVATION_FEET = 17;
-const EKCH_AIRBORNE_THRESHOLD_AGL = 200;
 
 interface Props {
   strip: FrontendStrip;
   selectable?: boolean;
-}
-
-function getControlzoneStatus(positionAltitude: number | undefined, airport: string): "GROUND" | "AIRBORNE" {
-  if (airport !== "EKCH" || positionAltitude == null) {
-    return "GROUND";
-  }
-
-  return positionAltitude > EKCH_ELEVATION_FEET + EKCH_AIRBORNE_THRESHOLD_AGL ? "AIRBORNE" : "GROUND";
 }
 
 export function ControlzoneStrip({ strip, selectable }: Props) {

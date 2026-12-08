@@ -135,6 +135,7 @@ export function Strip({ strip, status, halfStripVariant, myPosition, selectable,
     validationStatus: strip.validation_status,
     ecfmp_restrictions: strip.ecfmp_restrictions,
     requested_altitude: strip.requested_altitude,
+    positionAltitude: strip.position_altitude,
     arrival: strip.destination === airport && strip.origin !== airport,
   };
 

@@ -111,6 +111,8 @@ interface StripListPopupProps<T extends FrontendStrip> {
   myPosition: string;
   rowHalfStripVariant?: HalfStripVariant;
   allowClearanceFromPlannedDepartures?: boolean;
+  /** Let rows be picked while a validation is active (for local-only actions such as unhiding). */
+  skipValidationGuard?: boolean;
 }
 
 export function StripListPopup<T extends FrontendStrip>({
@@ -122,6 +124,7 @@ export function StripListPopup<T extends FrontendStrip>({
   myPosition,
   rowHalfStripVariant = "LOCKED-ARR",
   allowClearanceFromPlannedDepartures = false,
+  skipValidationGuard = false,
 }: StripListPopupProps<T>) {
   const selectStrip = useWebSocketStore((state) => state.selectStrip);
   const listRef = useRef<HTMLDivElement>(null);
@@ -154,7 +157,7 @@ export function StripListPopup<T extends FrontendStrip>({
   };
 
   const handleRowClick = (strip: T) => {
-    if (isValidationBlockingForPosition(strip.validation_status, myPosition, strip.owner)) {
+    if (!skipValidationGuard && isValidationBlockingForPosition(strip.validation_status, myPosition, strip.owner)) {
       setValidationDialogCallsign(strip.callsign);
       setValidationDialogOpen(true);
       return;

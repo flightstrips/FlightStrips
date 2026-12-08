@@ -22,6 +22,8 @@ export function HiddenStripsDialog({ open, onOpenChange }: Props) {
       rowHalfStripVariant="LOCKED-ARR"
       strips={hiddenArrivals}
       sortModes={arrivalSortModes}
+      // Unhiding is local only, so an active validation must not block it.
+      skipValidationGuard
       onRowClick={(strip) => {
         unhide([strip.callsign]);
         onOpenChange(false);

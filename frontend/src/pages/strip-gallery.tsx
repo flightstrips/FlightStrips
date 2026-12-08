@@ -204,6 +204,8 @@ function ProductionBayFixture({ item }: { item: GalleryItem }) {
 function makeGallery(): GalleryItem[] {
   const owner = "121.905";
   const common = { myPosition: owner, selectable: false };
+  // Arrival fixtures share the departure callsign, so keep them visible when ?mini=1 marks it locally hidden.
+  const arrivalFixture = { ignoreLocalHidden: true };
 
   return [
     {
@@ -316,7 +318,7 @@ function makeGallery(): GalleryItem[] {
         { label: "Runway / HP or TWY", targetX: 68, side: "bottom" },
         { label: "Flight plan", targetX: 84 },
       ],
-      strip: <Strip strip={flight({ origin: "ESSA", destination: "EKCH", bay: Bay.Final, runway: "04L", sid: "", release_point: "" })} status="FINAL-ARR" {...common} />,
+      strip: <Strip strip={flight({ origin: "ESSA", destination: "EKCH", bay: Bay.Final, runway: "04L", sid: "", release_point: "" })} status="FINAL-ARR" {...common} {...arrivalFixture} />,
     },
     {
       id: "apron-arrival",
@@ -330,7 +332,7 @@ function makeGallery(): GalleryItem[] {
         { label: "TWY", targetX: 66.5, side: "bottom" },
         { label: "Stand", targetX: 81.5 },
       ],
-      strip: <Strip strip={flight({ origin: "ESSA", destination: "EKCH", bay: Bay.Stand, sid: "" })} status="ARR" {...common} />,
+      strip: <Strip strip={flight({ origin: "ESSA", destination: "EKCH", bay: Bay.Stand, sid: "" })} status="ARR" {...common} {...arrivalFixture} />,
     },
     {
       id: "compact-flight",
@@ -345,7 +347,7 @@ function makeGallery(): GalleryItem[] {
         { label: "HP", targetX: 69.5 },
         { label: "Stand", targetX: 76.5, side: "bottom" },
       ],
-      strip: <Strip strip={flight({ origin: "ESSA", destination: "EKCH", bay: Bay.Final, sid: "" })} status="HALF" halfStripVariant="LOCKED-ARR" {...common} />,
+      strip: <Strip strip={flight({ origin: "ESSA", destination: "EKCH", bay: Bay.Final, sid: "" })} status="HALF" halfStripVariant="LOCKED-ARR" {...common} {...arrivalFixture} />,
     },
     {
       id: "control-zone",

@@ -1,4 +1,4 @@
-import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import { useMemo, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { TextPilotIndicator } from "./TextPilotIndicator";
 import { getStripBg } from "./types";
 import type { StripProps, StripStatus } from "./types";
@@ -17,6 +17,7 @@ import {
   getStripFrameColor,
   getStripOwnership,
   getValidationBlinkStyle,
+  usePdcClearedCallsignBlink,
   useStripBg,
   useStripCallsignInteraction,
 } from "./shared";
@@ -26,7 +27,11 @@ import { TWY_DEP_STRIP_WIDTH } from "./types";
 import { HALF_STRIP_VARIANT_BG, LIGHT_GRAY_STRIP_FRAME } from "./halfStripFrame";
 import { TAXI_MAP_POINTS } from "@/config/ekch";
 import { formatAltitude } from "@/lib/utils";
-import { useControllers, useMarkArmed, useStripTransfers, useTransitionAltitude, useWebSocketStore } from "@/store/store-hooks";
+import { useAirport, useControllers, useMarkArmed, useMetar, useStripTransfers, useTransitionAltitude, useWebSocketStore } from "@/store/store-hooks";
+import { useCDMColors } from "@/hooks/useCDMColors";
+import { decodeMetar } from "@/lib/metarDecode";
+import { getControlzoneStatus } from "@/lib/controlzoneStatus";
+import { Bay } from "@/api/models";
 
 /** Half the height of a full strip (4.72dvh), the same as a HalfStrip. */
 const MINI_H = "2.36dvh";
@@ -45,6 +50,8 @@ type Cell = {
   content: ReactNode;
   /** Highlight as an unexpected change. */
   yellow?: boolean;
+  /** Background from the full strip's cell (e.g. CDM colours). */
+  bg?: string;
   align?: "center" | "between";
   color?: string;
 };
@@ -87,6 +94,8 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
     eobt,
     tobt,
     tsat,
+    phase,
+    positionAltitude,
     aircraftType,
     aircraftCategory,
     holdingPoint,
@@ -132,10 +141,17 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
   const useOwnershipBg = status !== "CLR" && !isControlzone && !ignoreOwnershipBackground;
   const { bg, textWhite, callsignStyle } = useStripBg(runway, normalBg, isTagRequest, isUnconcerned && useOwnershipBg, bgPdcStatus, bay);
   const manualBlue = isManual && !(isTagRequest ? callsignStyle.color === "white" : textWhite) ? COLOR_MANUAL_BLUE : undefined;
-  const callsignBg = isSelected ? SELECTION_COLOR : callsignStyle.backgroundColor;
+  // Cleared PDCs highlight the callsign on clearance strips, as on DelStrip and ClxClearedStrip.
+  const showClearedCallsignHighlight = usePdcClearedCallsignBlink(isClearance ? pdcStatus : undefined);
+  const callsignBg = showClearedCallsignHighlight ? "var(--color-pdc-cleared)" : isSelected ? SELECTION_COLOR : callsignStyle.backgroundColor;
   const callsignColor = isControlzone
     ? COLOR_MANUAL_BLUE
+    : showClearedCallsignHighlight ? "white"
     : isSelected && isTagRequest ? "black" : manualBlue ?? callsignStyle.color ?? (textWhite ? "white" : "black");
+  const { tobtBg, tsatBg } = useCDMColors({ bay: bay ?? Bay.Unknown, tsat: tsat ?? "", tobt: tobt ?? "", phase });
+  const airport = useAirport();
+  const metar = useMetar();
+  const qnh = useMemo(() => decodeMetar(metar).qnh, [metar]);
 
   const standYellow = !!unexpectedChangeFields?.includes("stand");
   const standCell: Cell = {
@@ -160,7 +176,7 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
           cells: [
             { key: "dest", flex: 1, content: destination, color: manualBlue },
             { key: "eobt", flex: 1.5, content: labelled("EOBT", eobt), align: "between" },
-            { key: "tobt", flex: 1.5, content: labelled("TOBT", tobt), align: "between" },
+            { key: "tobt", flex: 1.5, content: labelled("TOBT", tobt), align: "between", bg: tobtBg || undefined },
           ],
         };
       case "CLROK":
@@ -173,7 +189,7 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
           cells: [
             { key: "dest", flex: 40 / 3, content: destination, color: manualBlue },
             { key: "eobt", flex: 20, content: labelled("EOBT", eobt), align: "between" },
-            { key: "tobt", flex: 20, content: labelled("TOBT", tobt), align: "between" },
+            { key: "tobt", flex: 20, content: labelled("TOBT", tobt), align: "between", bg: tobtBg || undefined },
           ],
         };
       case "TAXI-DEP":
@@ -210,7 +226,7 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
         };
       }
       case "CONTROLZONE":
-        // ControlzoneStrip: SI 30.6 | Callsign 120 | Squawk 80 | Type 52 | Status 60 | Blank 76
+        // ControlzoneStrip: SI 30.6 | Callsign 120 | Squawk 80 | QNH 52 | Status 60 | Blank 76
         return {
           width: "95%",
           flat: true,
@@ -218,8 +234,8 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
           callsignFlex: 120,
           cells: [
             { key: "squawk", flex: 80, content: assignedSquawk?.trim() || squawk?.trim() || "7000" },
-            { key: "type", flex: 52, content: typeContent },
-            { key: "status", flex: 60, content: "" },
+            { key: "qnh", flex: 52, content: labelled("QNH", qnh != null ? String(qnh) : "XXXX"), align: "between" },
+            { key: "status", flex: 60, content: getControlzoneStatus(positionAltitude, airport) },
             { key: "blank", flex: 76, content: "" },
           ],
         };
@@ -234,7 +250,7 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
           cells: [
             { key: "type", flex: 25 * (2 / 3), content: typeContent },
             { ...standCell, flex: 25 * (2 / 3), content: holdingPoint || stand },
-            { key: "tsat", flex: 25 * (2 / 3), content: labelled("TSAT", tsat), align: "between" },
+            { key: "tsat", flex: 25 * (2 / 3), content: labelled("TSAT", tsat), align: "between", bg: tsatBg || undefined },
             { key: "rwy", flex: 25 * (4 / 9), content: runway },
           ],
         };
@@ -307,7 +323,7 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
                 minWidth: 0,
                 fontSize: CELL_FONT,
                 borderRightColor: cellBorderColor,
-                backgroundColor: cell.yellow ? COLOR_UNEXPECTED_YELLOW : undefined,
+                backgroundColor: cell.yellow ? COLOR_UNEXPECTED_YELLOW : cell.bg,
                 color: cell.yellow ? "black" : cell.color,
                 cursor: cell.yellow ? "pointer" : undefined,
               }}

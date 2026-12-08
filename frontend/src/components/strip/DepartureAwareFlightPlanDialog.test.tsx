@@ -5,21 +5,24 @@ import { DepartureAwareFlightPlanDialog } from "./DepartureAwareFlightPlanDialog
 
 const state = vi.hoisted(() => ({
   strip: undefined as FrontendStrip | undefined,
+  isClrDel: false,
 }));
 
 vi.mock("@/store/store-hooks", () => ({
   useAirport: () => "EKCH",
   useStrip: () => state.strip,
+  useIsClrDel: () => state.isClrDel,
 }));
 
 vi.mock("@/components/FlightPlanDialog", () => ({
-  default: ({ mode, pdcAction }: { mode: string; pdcAction: string }) => (
-    <div data-testid="flight-plan-dialog" data-mode={mode} data-pdc-action={pdcAction} />
+  default: ({ mode, pdcAction, assumeOnClear }: { mode: string; pdcAction: string; assumeOnClear?: boolean }) => (
+    <div data-testid="flight-plan-dialog" data-mode={mode} data-pdc-action={pdcAction} data-assume-on-clear={String(!!assumeOnClear)} />
   ),
 }));
 
 describe("DepartureAwareFlightPlanDialog", () => {
   beforeEach(() => {
+    state.isClrDel = false;
     state.strip = {
       callsign: "TEST123",
       origin: "EKCH",
@@ -43,6 +46,19 @@ describe("DepartureAwareFlightPlanDialog", () => {
     expect(screen.getByTestId("flight-plan-dialog")).toHaveAttribute("data-pdc-action", "manual");
   });
 
+  it.each([
+    ["another scope keeps the clearance in its own STARTUP bay", false, "true"],
+    ["CLR DEL hands the clearance over as before", true, "false"],
+  ] as const)("%s", (_name, isClrDel, assumeOnClear) => {
+    state.isClrDel = isClrDel;
+    state.strip = { ...state.strip!, bay: Bay.NotCleared };
+
+    render(<DepartureAwareFlightPlanDialog callsign="TEST123" open onOpenChange={vi.fn()} />);
+
+    expect(screen.getByTestId("flight-plan-dialog")).toHaveAttribute("data-mode", "clearance");
+    expect(screen.getByTestId("flight-plan-dialog")).toHaveAttribute("data-assume-on-clear", assumeOnClear);
+  });
+
   it("keeps already-cleared planned departures in view mode", () => {
     state.strip = { ...state.strip!, bay: Bay.Cleared, pdc_state: "CLEARED" };
 
@@ -57,6 +73,7 @@ describe("DepartureAwareFlightPlanDialog", () => {
 
     expect(screen.getByTestId("flight-plan-dialog")).toHaveAttribute("data-mode", "view");
     expect(screen.getByTestId("flight-plan-dialog")).toHaveAttribute("data-pdc-action", "default");
+    expect(screen.getByTestId("flight-plan-dialog")).toHaveAttribute("data-assume-on-clear", "false");
   });
 
   it("does not allow clearance for planned arrivals", () => {

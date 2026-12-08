@@ -192,3 +192,45 @@ func TestAutoAssumeUnownedClearedStrip_ReportsVersionConflict(t *testing.T) {
 	require.ErrorContains(t, err, "strip changed")
 	assert.Empty(t, hub.OwnersUpdates)
 }
+
+func TestAutoAssumeForClearedStripByCid_AssumeOnClearKeepsClearingPosition(t *testing.T) {
+	for name, tc := range map[string]struct {
+		assume   bool
+		expected string
+	}{
+		"planned departure cleared from a scope": {assume: true, expected: "121.630"},
+		"ordinary clearance":                     {assume: false, expected: "121.905"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			strip := &models.Strip{Callsign: "SAS123", Origin: "EKCH", Destination: "ENGM", Bay: shared.BAY_CLEARED, Version: 7, NextOwners: []string{"121.905", "121.630"}}
+			var nextOwners, previousOwners []string
+			repo := &testutil.MockStripRepository{
+				GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) { return strip, nil },
+				SetNextAndPreviousOwnersFn: func(_ context.Context, _ int32, _ string, next, previous []string) error {
+					nextOwners, previousOwners = next, previous
+					return nil
+				},
+				SetOwnerFn: func(_ context.Context, _ int32, _ string, owner *string, _ int32) (int64, error) {
+					require.Equal(t, tc.expected, *owner)
+					return 1, nil
+				},
+			}
+			controllers := &testutil.MockControllerRepository{GetByCidFn: func(context.Context, string) (*models.Controller, error) {
+				return &models.Controller{Position: "121.630"}, nil
+			}}
+			route := &clearedHandoverRouteStub{target: "121.905"}
+			hub := &testutil.MockFrontendHub{}
+			service := newWorkflowTestService(repo, WithRouteRecalculator(route), WithStripEventPublisher(hub), WithControllerReader(controllers))
+
+			ctx := WithAssumeOnClear(context.Background(), tc.assume)
+			require.NoError(t, service.AutoAssumeForClearedStripByCid(ctx, 42, strip.Callsign, "CID"))
+			require.Len(t, hub.OwnersUpdates, 1)
+			assert.Equal(t, tc.expected, hub.OwnersUpdates[0].Owner)
+			if tc.assume {
+				assert.Zero(t, route.resolveCalls, "the clearance handover target is not consulted")
+				assert.Empty(t, nextOwners, "the route ahead of the clearing position is dropped")
+				assert.Empty(t, previousOwners)
+			}
+		})
+	}
+}

@@ -44,6 +44,25 @@ describe("strip move actions", () => {
     });
   });
 
+  it("asks the backend to keep a clearance for the clearing position", () => {
+    store.getState().move("OYABC", Bay.Cleared, true, false, undefined, false, true);
+
+    expect(client.send).toHaveBeenCalledWith({
+      type: ActionType.FrontendMove,
+      callsign: "OYABC",
+      bay: Bay.Cleared,
+      clearance: true,
+      confirmed_removal: false,
+      assume_on_clear: true,
+    });
+  });
+
+  it("only sends assume_on_clear with a clearance", () => {
+    store.getState().move("OYABC", Bay.Taxi, false, false, undefined, false, true);
+
+    expect(client.send).toHaveBeenCalledWith(expect.not.objectContaining({ assume_on_clear: true }));
+  });
+
   it("marks confirmed EST removals explicitly", () => {
     store.getState().move("OYABC", Bay.Hidden, false, true);
 

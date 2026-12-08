@@ -304,7 +304,8 @@ export interface WebSocketState {
   clearStandActionRejection: () => void;
 
   // actions
-  move: (callsign: string, bay: Bay, clearance?: boolean, confirmedRemoval?: boolean, insertAfter?: StripRef | null, manualPlacement?: boolean) => void;
+  /** assumeOnClear: a clearance makes this position the owner, so the strip lands in its own STARTUP bay. */
+  move: (callsign: string, bay: Bay, clearance?: boolean, confirmedRemoval?: boolean, insertAfter?: StripRef | null, manualPlacement?: boolean, assumeOnClear?: boolean) => void;
   moveToControlzone: (callsign: string) => void;
   generateSquawk: (callsign: string) => boolean;
   updateOrder: (callsign: string, insertAfter: StripRef | null) => void;
@@ -681,20 +682,21 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
     closeStripContextMenu: () => set({ contextMenu: null }),
     openValidationDialog,
     closeValidationDialog: () => set({ validationDialogCallsign: null }),
-    move: (callsign, bay, clearance = false, confirmedRemoval = false, insertAfter, manualPlacement = false) => set((state) => {
+    move: (callsign, bay, clearance = false, confirmedRemoval = false, insertAfter, manualPlacement = false, assumeOnClear = false) => set((state) => {
+          const assumeOnClearField = clearance && assumeOnClear ? { assume_on_clear: true } : {};
           const transfer = state.stripTransfers[callsign];
           if (transfer && !transfer.isTagRequest) return state;
           if (clearance && isTextPilot(state.strips.find(s => s.callsign === callsign))) {
-            void get().sendFrequencyMessage(callsign, "", [{ type: ActionType.FrontendMove, callsign, bay, clearance: true }], true).then(result => {
+            void get().sendFrequencyMessage(callsign, "", [{ type: ActionType.FrontendMove, callsign, bay, clearance: true, ...assumeOnClearField }], true).then(result => {
               if (result.cancelled || disposed) return;
               if (!result.submitted) {
                 toast.error(result.error ?? "Clearance text was not submitted");
-                get().openTextPilotMenu({ callsign, variant: "clearance", actions: result.applied_actions ? [] : [{ type: ActionType.FrontendMove, callsign, bay, clearance: true }] });
+                get().openTextPilotMenu({ callsign, variant: "clearance", actions: result.applied_actions ? [] : [{ type: ActionType.FrontendMove, callsign, bay, clearance: true, ...assumeOnClearField }] });
               }
             });
             return state;
           }
-          if (!sendGuardedStripEvent(callsign, { type: "move" }, {type: ActionType.FrontendMove, callsign, bay, clearance, confirmed_removal: confirmedRemoval, ...(manualPlacement ? { manual_placement: true } : {}), ...(insertAfter !== undefined ? { ordered: true, insert_after: insertAfter } : {})})) {
+          if (!sendGuardedStripEvent(callsign, { type: "move" }, {type: ActionType.FrontendMove, callsign, bay, clearance, confirmed_removal: confirmedRemoval, ...assumeOnClearField, ...(manualPlacement ? { manual_placement: true } : {}), ...(insertAfter !== undefined ? { ordered: true, insert_after: insertAfter } : {})})) {
             return state;
           }
 

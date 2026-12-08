@@ -597,6 +597,9 @@ type MoveEvent struct {
 	Clearance        bool                     `json:"clearance,omitempty"`
 	ConfirmedRemoval bool                     `json:"confirmed_removal,omitempty"`
 	ManualPlacement  bool                     `json:"manual_placement,omitempty"`
+	// AssumeOnClear makes a clearing position the owner instead of the
+	// configured clearance handover target, so the strip stays in its STARTUP bay.
+	AssumeOnClear bool `json:"assume_on_clear,omitempty"`
 	// Ordered makes the strip land immediately after InsertAfter (nil = top of bay) in the target bay.
 	Ordered     bool      `json:"ordered,omitempty"`
 	InsertAfter *StripRef `json:"insert_after,omitempty"`

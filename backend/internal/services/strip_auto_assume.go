@@ -37,8 +37,25 @@ func (s *StripService) AutoAssumeUnownedClearedStripByCid(ctx context.Context, s
 	return s.autoAssumeForClearedStrip(ctx, session, callsign, actingPosition, true)
 }
 
+type assumeOnClearContextKey struct{}
+
+// WithAssumeOnClear marks a frontend clearance as kept by the clearing position:
+// the strip is owned by that position instead of the clearance handover target.
+func WithAssumeOnClear(ctx context.Context, assume bool) context.Context {
+	if !assume {
+		return ctx
+	}
+	return context.WithValue(ctx, assumeOnClearContextKey{}, true)
+}
+
+func assumesOnClear(ctx context.Context) bool {
+	assume, _ := ctx.Value(assumeOnClearContextKey{}).(bool)
+	return assume
+}
+
 func (s *StripService) autoAssumeForClearedStrip(ctx context.Context, session int32, callsign string, actingPosition string, onlyIfUnowned bool) error {
-	if s.sectorOwnerRepo == nil && s.clearedOwnerResolver == nil {
+	keepForActingPosition := actingPosition != "" && assumesOnClear(ctx)
+	if s.sectorOwnerRepo == nil && s.clearedOwnerResolver == nil && !keepForActingPosition {
 		return nil
 	}
 
@@ -59,9 +76,12 @@ func (s *StripService) autoAssumeForClearedStrip(ctx context.Context, session in
 		return nil
 	}
 
-	targetPosition, resolved, err := s.resolveClearedStripOwner(ctx, session, strip)
-	if err != nil {
-		return err
+	targetPosition, resolved := actingPosition, true
+	if !keepForActingPosition {
+		targetPosition, resolved, err = s.resolveClearedStripOwner(ctx, session, strip)
+		if err != nil {
+			return err
+		}
 	}
 	if !resolved {
 		slog.DebugContext(ctx, "No clearance handover target sensed for auto-assume", slog.String("callsign", callsign))

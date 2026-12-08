@@ -929,6 +929,8 @@ export interface FrontendMoveEvent {
   clearance?: boolean;
   confirmed_removal?: boolean;
   manual_placement?: boolean;
+  /** A clearance makes the sending position the owner instead of the configured handover target. */
+  assume_on_clear?: boolean;
   ordered?: boolean;
   insert_after?: StripRef | null;
 }

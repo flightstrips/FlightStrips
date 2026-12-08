@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Bay } from "@/api/models";
 import { ClxHalfStrip } from "./ClxHalfStrip";
@@ -11,6 +11,32 @@ vi.mock("./shared", async importOriginal => {
     ...actual,
     useStripBg: (_runway: string | undefined, normalBg: string) => ({ bg: normalBg, textWhite: false }),
   };
+});
+
+vi.mock("./DepartureAwareFlightPlanDialog", () => ({
+  DepartureAwareFlightPlanDialog: ({ callsign, open }: { callsign: string; open: boolean }) =>
+    open ? <div data-testid="clearance-dialog">{callsign}</div> : null,
+}));
+
+describe("CLR DEL mini strip clearance", () => {
+  it("opens the clearance dialog for a planned departure", () => {
+    render(<ClxHalfStrip callsign="SAS123" bay={Bay.NotCleared} />);
+
+    fireEvent.click(screen.getByTestId("clx-half-strip"));
+
+    expect(screen.getByTestId("clearance-dialog")).toHaveTextContent("SAS123");
+  });
+
+  it.each([
+    ["an arrival", Bay.NotCleared, true],
+    ["a cleared departure", Bay.Cleared, false],
+  ] as const)("does not offer clearance for %s", (_name, bay, arrival) => {
+    render(<ClxHalfStrip callsign="SAS123" bay={bay} arrival={arrival} />);
+
+    fireEvent.click(screen.getByTestId("clx-half-strip"));
+
+    expect(screen.queryByTestId("clearance-dialog")).not.toBeInTheDocument();
+  });
 });
 
 describe("CLR DEL half-strip background", () => {

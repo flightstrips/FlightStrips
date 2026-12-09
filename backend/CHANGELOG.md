@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.14.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.13.0...backend/v3.14.0) (2026-12-09)
+
+
+### Features
+
+* **strip:** align RADIS board and dialogs with Figma ([#1175](https://github.com/flightstrips/FlightStrips/issues/1175)) ([6dd378f](https://github.com/flightstrips/FlightStrips/commit/6dd378f0de2289f749435e4b8b9f98f34f87bd3e))
+* **strip:** apply confirmed regional RADIS rules and sector definitions ([#1100](https://github.com/flightstrips/FlightStrips/issues/1100)) ([efaf5f4](https://github.com/flightstrips/FlightStrips/commit/efaf5f487f9a0d25eb2d35b876c1f917e785c6b2))
+
+
+### Bug Fixes
+
+* **session:** coalesce weather refreshes and verify airport isolation ([#1091](https://github.com/flightstrips/FlightStrips/issues/1091)) ([0fb5e06](https://github.com/flightstrips/FlightStrips/commit/0fb5e06958691e1bc5399527564af85de768733d))
+* **session:** configure regional airport eligibility and sector hints ([#1095](https://github.com/flightstrips/FlightStrips/issues/1095)) ([a066010](https://github.com/flightstrips/FlightStrips/commit/a066010161938f6b8d1e78ad92de201fd43ffa0f))
+
 ## [3.13.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.12.2...backend/v3.13.0) (2026-12-07)
 
 

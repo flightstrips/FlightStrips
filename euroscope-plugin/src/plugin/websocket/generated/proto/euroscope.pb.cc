@@ -144,6 +144,7 @@ inline constexpr TokenEvent::Impl_::Impl_(
             ::_pbi::ConstantInitialized()),
         frequency_messages_{false},
         vacs_relay_{false},
+        private_message_results_{false},
         _cached_size_{0} {}
 
 template <typename>
@@ -283,6 +284,9 @@ inline constexpr SendPrivateMessageEvent::Impl_::Impl_(
             &::google::protobuf::internal::fixed_address_empty_string,
             ::_pbi::ConstantInitialized()),
         message_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        request_id_(
             &::google::protobuf::internal::fixed_address_empty_string,
             ::_pbi::ConstantInitialized()),
         _cached_size_{0} {}
@@ -449,6 +453,34 @@ struct RemarksEventDefaultTypeInternal {
 
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
     PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 RemarksEventDefaultTypeInternal _RemarksEvent_default_instance_;
+
+inline constexpr PrivateMessageResultEvent::Impl_::Impl_(
+    ::_pbi::ConstantInitialized) noexcept
+      : request_id_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        callsign_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        error_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        queued_{false},
+        _cached_size_{0} {}
+
+template <typename>
+PROTOBUF_CONSTEXPR PrivateMessageResultEvent::PrivateMessageResultEvent(::_pbi::ConstantInitialized)
+    : _impl_(::_pbi::ConstantInitialized()) {}
+struct PrivateMessageResultEventDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR PrivateMessageResultEventDefaultTypeInternal() : _instance(::_pbi::ConstantInitialized{}) {}
+  ~PrivateMessageResultEventDefaultTypeInternal() {}
+  union {
+    PrivateMessageResultEvent _instance;
+  };
+};
+
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
+    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 PrivateMessageResultEventDefaultTypeInternal _PrivateMessageResultEvent_default_instance_;
 
 inline constexpr Position::Impl_::Impl_(
     ::_pbi::ConstantInitialized) noexcept
@@ -2213,12 +2245,12 @@ namespace flightstrips {
 namespace euroscope {
 namespace v1 {
 PROTOBUF_CONSTINIT const uint32_t EventType_internal_data_[] = {
-    4063232u, 0u, };
+    4128768u, 0u, };
 bool EventType_IsValid(int value) {
-  return 0 <= value && value <= 61;
+  return 0 <= value && value <= 62;
 }
 static ::google::protobuf::internal::ExplicitlyConstructed<std::string>
-    EventType_strings[62] = {};
+    EventType_strings[63] = {};
 
 static const char EventType_names[] = {
     "EVENT_AIRCRAFT_DISCONNECT"
@@ -2265,6 +2297,7 @@ static const char EventType_names[] = {
     "EVENT_MEMBERSHIP_REMOVED"
     "EVENT_PDC_REVERT_TO_VOICE"
     "EVENT_PDC_STATE_CHANGE"
+    "EVENT_PRIVATE_MESSAGE_RESULT"
     "EVENT_REMARKS"
     "EVENT_REQUESTED_ALTITUDE"
     "EVENT_ROUTE"
@@ -2331,36 +2364,37 @@ static const ::google::protobuf::internal::EnumEntry EventType_entries[] =
         {{&EventType_names[832], 24}, 58},
         {{&EventType_names[856], 25}, 48},
         {{&EventType_names[881], 22}, 46},
-        {{&EventType_names[903], 13}, 25},
-        {{&EventType_names[916], 24}, 8},
-        {{&EventType_names[940], 11}, 24},
-        {{&EventType_names[951], 12}, 19},
-        {{&EventType_names[963], 27}, 21},
-        {{&EventType_names[990], 28}, 54},
-        {{&EventType_names[1018], 26}, 49},
-        {{&EventType_names[1044], 18}, 20},
-        {{&EventType_names[1062], 9}, 28},
-        {{&EventType_names[1071], 12}, 7},
-        {{&EventType_names[1083], 11}, 16},
-        {{&EventType_names[1094], 18}, 18},
-        {{&EventType_names[1112], 10}, 5},
-        {{&EventType_names[1122], 11}, 1},
-        {{&EventType_names[1133], 33}, 17},
-        {{&EventType_names[1166], 13}, 0},
-        {{&EventType_names[1179], 18}, 60},
-        {{&EventType_names[1197], 17}, 61},
+        {{&EventType_names[903], 28}, 62},
+        {{&EventType_names[931], 13}, 25},
+        {{&EventType_names[944], 24}, 8},
+        {{&EventType_names[968], 11}, 24},
+        {{&EventType_names[979], 12}, 19},
+        {{&EventType_names[991], 27}, 21},
+        {{&EventType_names[1018], 28}, 54},
+        {{&EventType_names[1046], 26}, 49},
+        {{&EventType_names[1072], 18}, 20},
+        {{&EventType_names[1090], 9}, 28},
+        {{&EventType_names[1099], 12}, 7},
+        {{&EventType_names[1111], 11}, 16},
+        {{&EventType_names[1122], 18}, 18},
+        {{&EventType_names[1140], 10}, 5},
+        {{&EventType_names[1150], 11}, 1},
+        {{&EventType_names[1161], 33}, 17},
+        {{&EventType_names[1194], 13}, 0},
+        {{&EventType_names[1207], 18}, 60},
+        {{&EventType_names[1225], 17}, 61},
 };
 
 static const int EventType_entries_by_number[] = {
-    59,  // 0 -> EVENT_UNKNOWN
-    57,  // 1 -> EVENT_TOKEN
+    60,  // 0 -> EVENT_UNKNOWN
+    58,  // 1 -> EVENT_TOKEN
     39,  // 2 -> EVENT_LOGIN
     26,  // 3 -> EVENT_CONTROLLER_ONLINE
     25,  // 4 -> EVENT_CONTROLLER_OFFLINE
-    56,  // 5 -> EVENT_SYNC
+    57,  // 5 -> EVENT_SYNC
     8,  // 6 -> EVENT_ASSIGNED_SQUAWK
-    53,  // 7 -> EVENT_SQUAWK
-    45,  // 8 -> EVENT_REQUESTED_ALTITUDE
+    54,  // 7 -> EVENT_SQUAWK
+    46,  // 8 -> EVENT_REQUESTED_ALTITUDE
     21,  // 9 -> EVENT_CLEARED_ALTITUDE
     23,  // 10 -> EVENT_COMMUNICATION_TYPE
     35,  // 11 -> EVENT_GROUND_STATE
@@ -2368,19 +2402,19 @@ static const int EventType_entries_by_number[] = {
     3,  // 13 -> EVENT_AIRCRAFT_POSITION_UPDATE
     36,  // 14 -> EVENT_HEADING
     0,  // 15 -> EVENT_AIRCRAFT_DISCONNECT
-    54,  // 16 -> EVENT_STAND
-    58,  // 17 -> EVENT_TRACKING_CONTROLLER_CHANGED
-    55,  // 18 -> EVENT_STRIP_UPDATE
-    47,  // 19 -> EVENT_RUNWAY
-    51,  // 20 -> EVENT_SESSION_INFO
-    48,  // 21 -> EVENT_RUNWAY_MISMATCH_ALERT
+    55,  // 16 -> EVENT_STAND
+    59,  // 17 -> EVENT_TRACKING_CONTROLLER_CHANGED
+    56,  // 18 -> EVENT_STRIP_UPDATE
+    48,  // 19 -> EVENT_RUNWAY
+    52,  // 20 -> EVENT_SESSION_INFO
+    49,  // 21 -> EVENT_RUNWAY_MISMATCH_ALERT
     34,  // 22 -> EVENT_GENERATE_SQUAWK
     31,  // 23 -> EVENT_EOBT
-    46,  // 24 -> EVENT_ROUTE
-    44,  // 25 -> EVENT_REMARKS
+    47,  // 24 -> EVENT_ROUTE
+    45,  // 25 -> EVENT_REMARKS
     1,  // 26 -> EVENT_AIRCRAFT_INFO
     2,  // 27 -> EVENT_AIRCRAFT_INFO_REMARKS
-    52,  // 28 -> EVENT_SID
+    53,  // 28 -> EVENT_SID
     4,  // 29 -> EVENT_AIRCRAFT_RUNWAY
     27,  // 30 -> EVENT_COORDINATION_HANDOVER
     28,  // 31 -> EVENT_COORDINATION_RECEIVED
@@ -2401,30 +2435,31 @@ static const int EventType_entries_by_number[] = {
     43,  // 46 -> EVENT_PDC_STATE_CHANGE
     38,  // 47 -> EVENT_ISSUE_PDC_CLEARANCE
     42,  // 48 -> EVENT_PDC_REVERT_TO_VOICE
-    50,  // 49 -> EVENT_SEND_PRIVATE_MESSAGE
+    51,  // 49 -> EVENT_SEND_PRIVATE_MESSAGE
     37,  // 50 -> EVENT_HOLD
     6,  // 51 -> EVENT_AMAN_GAIN_LOSS
     7,  // 52 -> EVENT_AMAN_ROUTE_FACT
     33,  // 53 -> EVENT_FS_SCRATCH_PAD
-    49,  // 54 -> EVENT_SEND_FREQUENCY_MESSAGE
+    50,  // 54 -> EVENT_SEND_FREQUENCY_MESSAGE
     32,  // 55 -> EVENT_FREQUENCY_MESSAGE_RESULT
     40,  // 56 -> EVENT_MASTER_INFO
     24,  // 57 -> EVENT_CONTROL
     41,  // 58 -> EVENT_MEMBERSHIP_REMOVED
     5,  // 59 -> EVENT_AIRCRAFT_SELECTION
-    60,  // 60 -> EVENT_VACS_REQUEST
-    61,  // 61 -> EVENT_VACS_RESULT
+    61,  // 60 -> EVENT_VACS_REQUEST
+    62,  // 61 -> EVENT_VACS_RESULT
+    44,  // 62 -> EVENT_PRIVATE_MESSAGE_RESULT
 };
 
 const std::string& EventType_Name(EventType value) {
   static const bool kDummy =
       ::google::protobuf::internal::InitializeEnumStrings(
           EventType_entries, EventType_entries_by_number,
-          62, EventType_strings);
+          63, EventType_strings);
   (void)kDummy;
 
   int idx = ::google::protobuf::internal::LookUpEnumName(
-      EventType_entries, EventType_entries_by_number, 62,
+      EventType_entries, EventType_entries_by_number, 63,
       value);
   return idx == -1 ? ::google::protobuf::internal::GetEmptyString()
                    : EventType_strings[idx].get();
@@ -2433,7 +2468,7 @@ const std::string& EventType_Name(EventType value) {
 bool EventType_Parse(absl::string_view name, EventType* value) {
   int int_value;
   bool success = ::google::protobuf::internal::LookUpEnumValue(
-      EventType_entries, 62, name, &int_value);
+      EventType_entries, 63, name, &int_value);
   if (success) {
     *value = static_cast<EventType>(int_value);
   }
@@ -3293,6 +3328,19 @@ void Envelope::set_allocated_vacs_result(::flightstrips::euroscope::v1::VacsResu
   }
   // @@protoc_insertion_point(field_set_allocated:flightstrips.euroscope.v1.Envelope.vacs_result)
 }
+void Envelope::set_allocated_private_message_result(::flightstrips::euroscope::v1::PrivateMessageResultEvent* private_message_result) {
+  ::google::protobuf::Arena* message_arena = GetArena();
+  clear_event();
+  if (private_message_result) {
+    ::google::protobuf::Arena* submessage_arena = private_message_result->GetArena();
+    if (message_arena != submessage_arena) {
+      private_message_result = ::google::protobuf::internal::GetOwnedMessage(message_arena, private_message_result, submessage_arena);
+    }
+    set_has_private_message_result();
+    _impl_.event_.private_message_result_ = private_message_result;
+  }
+  // @@protoc_insertion_point(field_set_allocated:flightstrips.euroscope.v1.Envelope.private_message_result)
+}
 Envelope::Envelope(::google::protobuf::Arena* arena)
     : ::google::protobuf::MessageLite(arena) {
   SharedCtor(arena);
@@ -3506,6 +3554,9 @@ Envelope::Envelope(
         break;
       case kVacsResult:
         _impl_.event_.vacs_result_ = ::google::protobuf::MessageLite::CopyConstruct<::flightstrips::euroscope::v1::VacsResultEvent>(arena, *from._impl_.event_.vacs_result_);
+        break;
+      case kPrivateMessageResult:
+        _impl_.event_.private_message_result_ = ::google::protobuf::MessageLite::CopyConstruct<::flightstrips::euroscope::v1::PrivateMessageResultEvent>(arena, *from._impl_.event_.private_message_result_);
         break;
   }
 
@@ -3913,6 +3964,12 @@ void Envelope::clear_event() {
       }
       break;
     }
+    case kPrivateMessageResult: {
+      if (GetArena() == nullptr) {
+        delete _impl_.event_.private_message_result_;
+      }
+      break;
+    }
     case EVENT_NOT_SET: {
       break;
     }
@@ -3966,7 +4023,7 @@ const char* Envelope::_InternalParse(
 
 
 PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1
-const ::_pbi::TcParseTable<2, 64, 62, 119, 15> Envelope::_table_ = {
+const ::_pbi::TcParseTable<2, 65, 63, 119, 15> Envelope::_table_ = {
   {
     PROTOBUF_FIELD_OFFSET(Envelope, _impl_._has_bits_),
     0, // no _extensions_
@@ -3974,8 +4031,8 @@ const ::_pbi::TcParseTable<2, 64, 62, 119, 15> Envelope::_table_ = {
     offsetof(decltype(_table_), field_lookup_table),
     0,  // skipmap
     offsetof(decltype(_table_), field_entries),
-    64,  // num_field_entries
-    62,  // num_aux_entries
+    65,  // num_field_entries
+    63,  // num_aux_entries
     offsetof(decltype(_table_), aux_entries),
     &_Envelope_default_instance_._instance,
     ::_pbi::TcParser::GenericFallbackLite,  // fallback
@@ -3985,7 +4042,7 @@ const ::_pbi::TcParseTable<2, 64, 62, 119, 15> Envelope::_table_ = {
   }, {{
     // .flightstrips.euroscope.v1.MembershipContext context = 100;
     {::_pbi::TcParser::FastMtS2,
-     {1698, 0, 61, PROTOBUF_FIELD_OFFSET(Envelope, _impl_.context_)}},
+     {1698, 0, 62, PROTOBUF_FIELD_OFFSET(Envelope, _impl_.context_)}},
     // .flightstrips.euroscope.v1.CommandOrigin command_origin = 101;
     {::_pbi::TcParser::FastV32S2,
      {1704, 63, 0, PROTOBUF_FIELD_OFFSET(Envelope, _impl_.command_origin_)}},
@@ -3995,7 +4052,7 @@ const ::_pbi::TcParseTable<2, 64, 62, 119, 15> Envelope::_table_ = {
     {::_pbi::TcParser::MiniParse, {}},
   }}, {{
     33, 0, 5,
-    0, 32, 57344, 48, 65535, 61, 65535, 61, 65479, 61,
+    0, 32, 49152, 48, 65535, 62, 65535, 62, 65479, 62,
     65535, 65535
   }}, {{
     // .flightstrips.euroscope.v1.TokenEvent token = 1;
@@ -4181,8 +4238,11 @@ const ::_pbi::TcParseTable<2, 64, 62, 119, 15> Envelope::_table_ = {
     // .flightstrips.euroscope.v1.VacsResultEvent vacs_result = 61;
     {PROTOBUF_FIELD_OFFSET(Envelope, _impl_.event_.vacs_result_), _Internal::kOneofCaseOffset + 0, 60,
     (0 | ::_fl::kFcOneof | ::_fl::kMessage | ::_fl::kTvTable)},
+    // .flightstrips.euroscope.v1.PrivateMessageResultEvent private_message_result = 62;
+    {PROTOBUF_FIELD_OFFSET(Envelope, _impl_.event_.private_message_result_), _Internal::kOneofCaseOffset + 0, 61,
+    (0 | ::_fl::kFcOneof | ::_fl::kMessage | ::_fl::kTvTable)},
     // .flightstrips.euroscope.v1.MembershipContext context = 100;
-    {PROTOBUF_FIELD_OFFSET(Envelope, _impl_.context_), _Internal::kHasBitsOffset + 0, 61,
+    {PROTOBUF_FIELD_OFFSET(Envelope, _impl_.context_), _Internal::kHasBitsOffset + 0, 62,
     (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvTable)},
     // .flightstrips.euroscope.v1.CommandOrigin command_origin = 101;
     {PROTOBUF_FIELD_OFFSET(Envelope, _impl_.command_origin_), -1, 0,
@@ -4252,9 +4312,10 @@ const ::_pbi::TcParseTable<2, 64, 62, 119, 15> Envelope::_table_ = {
     {::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::AircraftSelectionEvent>()},
     {::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::VacsRequestEvent>()},
     {::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::VacsResultEvent>()},
+    {::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::PrivateMessageResultEvent>()},
     {::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::MembershipContext>()},
   }}, {{
-    "\42\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\14\0\0\0\0\0\0\0"
+    "\42\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\14\0\0\0\0\0\0"
     "flightstrips.euroscope.v1.Envelope"
     "execution_id"
   }},
@@ -4571,6 +4632,11 @@ const ::_pbi::TcParseTable<2, 64, 62, 119, 15> Envelope::_table_ = {
     case kVacsResult: {
       target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
           61, *_impl_.event_.vacs_result_, _impl_.event_.vacs_result_->GetCachedSize(), target, stream);
+      break;
+    }
+    case kPrivateMessageResult: {
+      target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+          62, *_impl_.event_.private_message_result_, _impl_.event_.private_message_result_->GetCachedSize(), target, stream);
       break;
     }
     default:
@@ -4999,6 +5065,12 @@ const ::_pbi::TcParseTable<2, 64, 62, 119, 15> Envelope::_table_ = {
     case kVacsResult: {
       total_size +=
           2 + ::google::protobuf::internal::WireFormatLite::MessageSize(*_impl_.event_.vacs_result_);
+      break;
+    }
+    // .flightstrips.euroscope.v1.PrivateMessageResultEvent private_message_result = 62;
+    case kPrivateMessageResult: {
+      total_size +=
+          2 + ::google::protobuf::internal::WireFormatLite::MessageSize(*_impl_.event_.private_message_result_);
       break;
     }
     case EVENT_NOT_SET: {
@@ -5603,6 +5675,15 @@ void Envelope::MergeFrom(const Envelope& from) {
         }
         break;
       }
+      case kPrivateMessageResult: {
+        if (oneof_needs_init) {
+          _this->_impl_.event_.private_message_result_ =
+              ::google::protobuf::MessageLite::CopyConstruct<::flightstrips::euroscope::v1::PrivateMessageResultEvent>(arena, *from._impl_.event_.private_message_result_);
+        } else {
+          _this->_impl_.event_.private_message_result_->MergeFrom(from._internal_private_message_result());
+        }
+        break;
+      }
       case EVENT_NOT_SET:
         break;
     }
@@ -5670,9 +5751,9 @@ TokenEvent::TokenEvent(
                offsetof(Impl_, frequency_messages_),
            reinterpret_cast<const char *>(&from._impl_) +
                offsetof(Impl_, frequency_messages_),
-           offsetof(Impl_, vacs_relay_) -
+           offsetof(Impl_, private_message_results_) -
                offsetof(Impl_, frequency_messages_) +
-               sizeof(Impl_::vacs_relay_));
+               sizeof(Impl_::private_message_results_));
 
   // @@protoc_insertion_point(copy_constructor:flightstrips.euroscope.v1.TokenEvent)
 }
@@ -5689,9 +5770,9 @@ inline void TokenEvent::SharedCtor(::_pb::Arena* arena) {
   ::memset(reinterpret_cast<char *>(&_impl_) +
                offsetof(Impl_, frequency_messages_),
            0,
-           offsetof(Impl_, vacs_relay_) -
+           offsetof(Impl_, private_message_results_) -
                offsetof(Impl_, frequency_messages_) +
-               sizeof(Impl_::vacs_relay_));
+               sizeof(Impl_::private_message_results_));
 }
 TokenEvent::~TokenEvent() {
   // @@protoc_insertion_point(destructor:flightstrips.euroscope.v1.TokenEvent)
@@ -5735,8 +5816,8 @@ PROTOBUF_NOINLINE void TokenEvent::Clear() {
   _impl_.version_.ClearToEmpty();
   _impl_.instance_id_.ClearToEmpty();
   ::memset(&_impl_.frequency_messages_, 0, static_cast<::size_t>(
-      reinterpret_cast<char*>(&_impl_.vacs_relay_) -
-      reinterpret_cast<char*>(&_impl_.frequency_messages_)) + sizeof(_impl_.vacs_relay_));
+      reinterpret_cast<char*>(&_impl_.private_message_results_) -
+      reinterpret_cast<char*>(&_impl_.frequency_messages_)) + sizeof(_impl_.private_message_results_));
   _internal_metadata_.Clear<std::string>();
 }
 
@@ -5748,15 +5829,15 @@ const char* TokenEvent::_InternalParse(
 
 
 PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1
-const ::_pbi::TcParseTable<3, 5, 0, 68, 2> TokenEvent::_table_ = {
+const ::_pbi::TcParseTable<3, 6, 0, 68, 2> TokenEvent::_table_ = {
   {
     0,  // no _has_bits_
     0, // no _extensions_
-    5, 56,  // max_field_number, fast_idx_mask
+    6, 56,  // max_field_number, fast_idx_mask
     offsetof(decltype(_table_), field_lookup_table),
-    4294967264,  // skipmap
+    4294967232,  // skipmap
     offsetof(decltype(_table_), field_entries),
-    5,  // num_field_entries
+    6,  // num_field_entries
     0,  // num_aux_entries
     offsetof(decltype(_table_), field_names),  // no aux_entries
     &_TokenEvent_default_instance_._instance,
@@ -5781,7 +5862,9 @@ const ::_pbi::TcParseTable<3, 5, 0, 68, 2> TokenEvent::_table_ = {
     // bool vacs_relay = 5;
     {::_pbi::TcParser::FastV8S1,
      {40, 63, 0, PROTOBUF_FIELD_OFFSET(TokenEvent, _impl_.vacs_relay_)}},
-    {::_pbi::TcParser::MiniParse, {}},
+    // bool private_message_results = 6;
+    {::_pbi::TcParser::FastV8S1,
+     {48, 63, 0, PROTOBUF_FIELD_OFFSET(TokenEvent, _impl_.private_message_results_)}},
     {::_pbi::TcParser::MiniParse, {}},
   }}, {{
     65535, 65535
@@ -5800,6 +5883,9 @@ const ::_pbi::TcParseTable<3, 5, 0, 68, 2> TokenEvent::_table_ = {
     (0 | ::_fl::kFcSingular | ::_fl::kUtf8String | ::_fl::kRepAString)},
     // bool vacs_relay = 5;
     {PROTOBUF_FIELD_OFFSET(TokenEvent, _impl_.vacs_relay_), 0, 0,
+    (0 | ::_fl::kFcSingular | ::_fl::kBool)},
+    // bool private_message_results = 6;
+    {PROTOBUF_FIELD_OFFSET(TokenEvent, _impl_.private_message_results_), 0, 0,
     (0 | ::_fl::kFcSingular | ::_fl::kBool)},
   }},
   // no aux_entries
@@ -5857,6 +5943,13 @@ const ::_pbi::TcParseTable<3, 5, 0, 68, 2> TokenEvent::_table_ = {
         5, this->_internal_vacs_relay(), target);
   }
 
+  // bool private_message_results = 6;
+  if (this->_internal_private_message_results() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(
+        6, this->_internal_private_message_results(), target);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = stream->WriteRaw(
         _internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString).data(),
@@ -5902,6 +5995,11 @@ const ::_pbi::TcParseTable<3, 5, 0, 68, 2> TokenEvent::_table_ = {
     total_size += 2;
   }
 
+  // bool private_message_results = 6;
+  if (this->_internal_private_message_results() != 0) {
+    total_size += 2;
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     total_size += _internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString).size();
   }
@@ -5937,6 +6035,9 @@ void TokenEvent::MergeFrom(const TokenEvent& from) {
   if (from._internal_vacs_relay() != 0) {
     _this->_impl_.vacs_relay_ = from._impl_.vacs_relay_;
   }
+  if (from._internal_private_message_results() != 0) {
+    _this->_impl_.private_message_results_ = from._impl_.private_message_results_;
+  }
   _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
 }
 
@@ -5960,8 +6061,8 @@ void TokenEvent::InternalSwap(TokenEvent* PROTOBUF_RESTRICT other) {
   ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.version_, &other->_impl_.version_, arena);
   ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.instance_id_, &other->_impl_.instance_id_, arena);
   ::google::protobuf::internal::memswap<
-      PROTOBUF_FIELD_OFFSET(TokenEvent, _impl_.vacs_relay_)
-      + sizeof(TokenEvent::_impl_.vacs_relay_)
+      PROTOBUF_FIELD_OFFSET(TokenEvent, _impl_.private_message_results_)
+      + sizeof(TokenEvent::_impl_.private_message_results_)
       - PROTOBUF_FIELD_OFFSET(TokenEvent, _impl_.frequency_messages_)>(
           reinterpret_cast<char*>(&_impl_.frequency_messages_),
           reinterpret_cast<char*>(&other->_impl_.frequency_messages_));
@@ -23856,6 +23957,7 @@ inline PROTOBUF_NDEBUG_INLINE SendPrivateMessageEvent::Impl_::Impl_(
     const Impl_& from)
       : callsign_(arena, from.callsign_),
         message_(arena, from.message_),
+        request_id_(arena, from.request_id_),
         _cached_size_{0} {}
 
 SendPrivateMessageEvent::SendPrivateMessageEvent(
@@ -23875,6 +23977,7 @@ inline PROTOBUF_NDEBUG_INLINE SendPrivateMessageEvent::Impl_::Impl_(
     ::google::protobuf::Arena* arena)
       : callsign_(arena),
         message_(arena),
+        request_id_(arena),
         _cached_size_{0} {}
 
 inline void SendPrivateMessageEvent::SharedCtor(::_pb::Arena* arena) {
@@ -23889,6 +23992,7 @@ inline void SendPrivateMessageEvent::SharedDtor() {
   ABSL_DCHECK(GetArena() == nullptr);
   _impl_.callsign_.Destroy();
   _impl_.message_.Destroy();
+  _impl_.request_id_.Destroy();
   _impl_.~Impl_();
 }
 
@@ -23919,6 +24023,7 @@ PROTOBUF_NOINLINE void SendPrivateMessageEvent::Clear() {
 
   _impl_.callsign_.ClearToEmpty();
   _impl_.message_.ClearToEmpty();
+  _impl_.request_id_.ClearToEmpty();
   _internal_metadata_.Clear<std::string>();
 }
 
@@ -23930,15 +24035,15 @@ const char* SendPrivateMessageEvent::_InternalParse(
 
 
 PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1
-const ::_pbi::TcParseTable<1, 2, 0, 73, 2> SendPrivateMessageEvent::_table_ = {
+const ::_pbi::TcParseTable<2, 3, 0, 83, 2> SendPrivateMessageEvent::_table_ = {
   {
     0,  // no _has_bits_
     0, // no _extensions_
-    2, 8,  // max_field_number, fast_idx_mask
+    3, 24,  // max_field_number, fast_idx_mask
     offsetof(decltype(_table_), field_lookup_table),
-    4294967292,  // skipmap
+    4294967288,  // skipmap
     offsetof(decltype(_table_), field_entries),
-    2,  // num_field_entries
+    3,  // num_field_entries
     0,  // num_aux_entries
     offsetof(decltype(_table_), field_names),  // no aux_entries
     &_SendPrivateMessageEvent_default_instance_._instance,
@@ -23947,12 +24052,16 @@ const ::_pbi::TcParseTable<1, 2, 0, 73, 2> SendPrivateMessageEvent::_table_ = {
     ::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::SendPrivateMessageEvent>(),  // to_prefetch
     #endif  // PROTOBUF_PREFETCH_PARSE_TABLE
   }, {{
-    // string message = 2;
-    {::_pbi::TcParser::FastUS1,
-     {18, 63, 0, PROTOBUF_FIELD_OFFSET(SendPrivateMessageEvent, _impl_.message_)}},
+    {::_pbi::TcParser::MiniParse, {}},
     // string callsign = 1;
     {::_pbi::TcParser::FastUS1,
      {10, 63, 0, PROTOBUF_FIELD_OFFSET(SendPrivateMessageEvent, _impl_.callsign_)}},
+    // string message = 2;
+    {::_pbi::TcParser::FastUS1,
+     {18, 63, 0, PROTOBUF_FIELD_OFFSET(SendPrivateMessageEvent, _impl_.message_)}},
+    // string request_id = 3;
+    {::_pbi::TcParser::FastUS1,
+     {26, 63, 0, PROTOBUF_FIELD_OFFSET(SendPrivateMessageEvent, _impl_.request_id_)}},
   }}, {{
     65535, 65535
   }}, {{
@@ -23962,13 +24071,17 @@ const ::_pbi::TcParseTable<1, 2, 0, 73, 2> SendPrivateMessageEvent::_table_ = {
     // string message = 2;
     {PROTOBUF_FIELD_OFFSET(SendPrivateMessageEvent, _impl_.message_), 0, 0,
     (0 | ::_fl::kFcSingular | ::_fl::kUtf8String | ::_fl::kRepAString)},
+    // string request_id = 3;
+    {PROTOBUF_FIELD_OFFSET(SendPrivateMessageEvent, _impl_.request_id_), 0, 0,
+    (0 | ::_fl::kFcSingular | ::_fl::kUtf8String | ::_fl::kRepAString)},
   }},
   // no aux_entries
   {{
-    "\61\10\7\0\0\0\0\0"
+    "\61\10\7\12\0\0\0\0"
     "flightstrips.euroscope.v1.SendPrivateMessageEvent"
     "callsign"
     "message"
+    "request_id"
   }},
 };
 
@@ -23993,6 +24106,14 @@ const ::_pbi::TcParseTable<1, 2, 0, 73, 2> SendPrivateMessageEvent::_table_ = {
     ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
         _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "flightstrips.euroscope.v1.SendPrivateMessageEvent.message");
     target = stream->WriteStringMaybeAliased(2, _s, target);
+  }
+
+  // string request_id = 3;
+  if (!this->_internal_request_id().empty()) {
+    const std::string& _s = this->_internal_request_id();
+    ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+        _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "flightstrips.euroscope.v1.SendPrivateMessageEvent.request_id");
+    target = stream->WriteStringMaybeAliased(3, _s, target);
   }
 
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
@@ -24024,6 +24145,12 @@ const ::_pbi::TcParseTable<1, 2, 0, 73, 2> SendPrivateMessageEvent::_table_ = {
                                     this->_internal_message());
   }
 
+  // string request_id = 3;
+  if (!this->_internal_request_id().empty()) {
+    total_size += 1 + ::google::protobuf::internal::WireFormatLite::StringSize(
+                                    this->_internal_request_id());
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     total_size += _internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString).size();
   }
@@ -24050,6 +24177,9 @@ void SendPrivateMessageEvent::MergeFrom(const SendPrivateMessageEvent& from) {
   if (!from._internal_message().empty()) {
     _this->_internal_set_message(from._internal_message());
   }
+  if (!from._internal_request_id().empty()) {
+    _this->_internal_set_request_id(from._internal_request_id());
+  }
   _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
 }
 
@@ -24071,6 +24201,294 @@ void SendPrivateMessageEvent::InternalSwap(SendPrivateMessageEvent* PROTOBUF_RES
   _internal_metadata_.InternalSwap(&other->_internal_metadata_);
   ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.callsign_, &other->_impl_.callsign_, arena);
   ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.message_, &other->_impl_.message_, arena);
+  ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.request_id_, &other->_impl_.request_id_, arena);
+}
+
+// ===================================================================
+
+class PrivateMessageResultEvent::_Internal {
+ public:
+};
+
+PrivateMessageResultEvent::PrivateMessageResultEvent(::google::protobuf::Arena* arena)
+    : ::google::protobuf::MessageLite(arena) {
+  SharedCtor(arena);
+  // @@protoc_insertion_point(arena_constructor:flightstrips.euroscope.v1.PrivateMessageResultEvent)
+}
+inline PROTOBUF_NDEBUG_INLINE PrivateMessageResultEvent::Impl_::Impl_(
+    ::google::protobuf::internal::InternalVisibility visibility, ::google::protobuf::Arena* arena,
+    const Impl_& from)
+      : request_id_(arena, from.request_id_),
+        callsign_(arena, from.callsign_),
+        error_(arena, from.error_),
+        _cached_size_{0} {}
+
+PrivateMessageResultEvent::PrivateMessageResultEvent(
+    ::google::protobuf::Arena* arena,
+    const PrivateMessageResultEvent& from)
+    : ::google::protobuf::MessageLite(arena) {
+  PrivateMessageResultEvent* const _this = this;
+  (void)_this;
+  _internal_metadata_.MergeFrom<std::string>(
+      from._internal_metadata_);
+  new (&_impl_) Impl_(internal_visibility(), arena, from._impl_);
+  _impl_.queued_ = from._impl_.queued_;
+
+  // @@protoc_insertion_point(copy_constructor:flightstrips.euroscope.v1.PrivateMessageResultEvent)
+}
+inline PROTOBUF_NDEBUG_INLINE PrivateMessageResultEvent::Impl_::Impl_(
+    ::google::protobuf::internal::InternalVisibility visibility,
+    ::google::protobuf::Arena* arena)
+      : request_id_(arena),
+        callsign_(arena),
+        error_(arena),
+        _cached_size_{0} {}
+
+inline void PrivateMessageResultEvent::SharedCtor(::_pb::Arena* arena) {
+  new (&_impl_) Impl_(internal_visibility(), arena);
+  _impl_.queued_ = {};
+}
+PrivateMessageResultEvent::~PrivateMessageResultEvent() {
+  // @@protoc_insertion_point(destructor:flightstrips.euroscope.v1.PrivateMessageResultEvent)
+  _internal_metadata_.Delete<std::string>();
+  SharedDtor();
+}
+inline void PrivateMessageResultEvent::SharedDtor() {
+  ABSL_DCHECK(GetArena() == nullptr);
+  _impl_.request_id_.Destroy();
+  _impl_.callsign_.Destroy();
+  _impl_.error_.Destroy();
+  _impl_.~Impl_();
+}
+
+const ::google::protobuf::MessageLite::ClassData*
+PrivateMessageResultEvent::GetClassData() const {
+  struct ClassData_ {
+    ::google::protobuf::MessageLite::ClassData header;
+    char type_name[52];
+  };
+
+  PROTOBUF_CONSTINIT static const ClassData_ _data_ = {
+      {
+          nullptr,  // OnDemandRegisterArenaDtor
+          PROTOBUF_FIELD_OFFSET(PrivateMessageResultEvent, _impl_._cached_size_),
+          true,
+      },
+      "flightstrips.euroscope.v1.PrivateMessageResultEvent",
+  };
+
+  return &_data_.header;
+}
+PROTOBUF_NOINLINE void PrivateMessageResultEvent::Clear() {
+// @@protoc_insertion_point(message_clear_start:flightstrips.euroscope.v1.PrivateMessageResultEvent)
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  ::uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  _impl_.request_id_.ClearToEmpty();
+  _impl_.callsign_.ClearToEmpty();
+  _impl_.error_.ClearToEmpty();
+  _impl_.queued_ = false;
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* PrivateMessageResultEvent::_InternalParse(
+    const char* ptr, ::_pbi::ParseContext* ctx) {
+  ptr = ::_pbi::TcParser::ParseLoop(this, ptr, ctx, &_table_.header);
+  return ptr;
+}
+
+
+PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1
+const ::_pbi::TcParseTable<2, 4, 0, 83, 2> PrivateMessageResultEvent::_table_ = {
+  {
+    0,  // no _has_bits_
+    0, // no _extensions_
+    4, 24,  // max_field_number, fast_idx_mask
+    offsetof(decltype(_table_), field_lookup_table),
+    4294967280,  // skipmap
+    offsetof(decltype(_table_), field_entries),
+    4,  // num_field_entries
+    0,  // num_aux_entries
+    offsetof(decltype(_table_), field_names),  // no aux_entries
+    &_PrivateMessageResultEvent_default_instance_._instance,
+    ::_pbi::TcParser::GenericFallbackLite,  // fallback
+    #ifdef PROTOBUF_PREFETCH_PARSE_TABLE
+    ::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::PrivateMessageResultEvent>(),  // to_prefetch
+    #endif  // PROTOBUF_PREFETCH_PARSE_TABLE
+  }, {{
+    // string error = 4;
+    {::_pbi::TcParser::FastUS1,
+     {34, 63, 0, PROTOBUF_FIELD_OFFSET(PrivateMessageResultEvent, _impl_.error_)}},
+    // string request_id = 1;
+    {::_pbi::TcParser::FastUS1,
+     {10, 63, 0, PROTOBUF_FIELD_OFFSET(PrivateMessageResultEvent, _impl_.request_id_)}},
+    // string callsign = 2;
+    {::_pbi::TcParser::FastUS1,
+     {18, 63, 0, PROTOBUF_FIELD_OFFSET(PrivateMessageResultEvent, _impl_.callsign_)}},
+    // bool queued = 3;
+    {::_pbi::TcParser::FastV8S1,
+     {24, 63, 0, PROTOBUF_FIELD_OFFSET(PrivateMessageResultEvent, _impl_.queued_)}},
+  }}, {{
+    65535, 65535
+  }}, {{
+    // string request_id = 1;
+    {PROTOBUF_FIELD_OFFSET(PrivateMessageResultEvent, _impl_.request_id_), 0, 0,
+    (0 | ::_fl::kFcSingular | ::_fl::kUtf8String | ::_fl::kRepAString)},
+    // string callsign = 2;
+    {PROTOBUF_FIELD_OFFSET(PrivateMessageResultEvent, _impl_.callsign_), 0, 0,
+    (0 | ::_fl::kFcSingular | ::_fl::kUtf8String | ::_fl::kRepAString)},
+    // bool queued = 3;
+    {PROTOBUF_FIELD_OFFSET(PrivateMessageResultEvent, _impl_.queued_), 0, 0,
+    (0 | ::_fl::kFcSingular | ::_fl::kBool)},
+    // string error = 4;
+    {PROTOBUF_FIELD_OFFSET(PrivateMessageResultEvent, _impl_.error_), 0, 0,
+    (0 | ::_fl::kFcSingular | ::_fl::kUtf8String | ::_fl::kRepAString)},
+  }},
+  // no aux_entries
+  {{
+    "\63\12\10\0\5\0\0\0"
+    "flightstrips.euroscope.v1.PrivateMessageResultEvent"
+    "request_id"
+    "callsign"
+    "error"
+  }},
+};
+
+::uint8_t* PrivateMessageResultEvent::_InternalSerialize(
+    ::uint8_t* target,
+    ::google::protobuf::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:flightstrips.euroscope.v1.PrivateMessageResultEvent)
+  ::uint32_t cached_has_bits = 0;
+  (void)cached_has_bits;
+
+  // string request_id = 1;
+  if (!this->_internal_request_id().empty()) {
+    const std::string& _s = this->_internal_request_id();
+    ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+        _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "flightstrips.euroscope.v1.PrivateMessageResultEvent.request_id");
+    target = stream->WriteStringMaybeAliased(1, _s, target);
+  }
+
+  // string callsign = 2;
+  if (!this->_internal_callsign().empty()) {
+    const std::string& _s = this->_internal_callsign();
+    ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+        _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "flightstrips.euroscope.v1.PrivateMessageResultEvent.callsign");
+    target = stream->WriteStringMaybeAliased(2, _s, target);
+  }
+
+  // bool queued = 3;
+  if (this->_internal_queued() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(
+        3, this->_internal_queued(), target);
+  }
+
+  // string error = 4;
+  if (!this->_internal_error().empty()) {
+    const std::string& _s = this->_internal_error();
+    ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+        _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "flightstrips.euroscope.v1.PrivateMessageResultEvent.error");
+    target = stream->WriteStringMaybeAliased(4, _s, target);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(
+        _internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:flightstrips.euroscope.v1.PrivateMessageResultEvent)
+  return target;
+}
+
+::size_t PrivateMessageResultEvent::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:flightstrips.euroscope.v1.PrivateMessageResultEvent)
+  ::size_t total_size = 0;
+
+  ::uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  // string request_id = 1;
+  if (!this->_internal_request_id().empty()) {
+    total_size += 1 + ::google::protobuf::internal::WireFormatLite::StringSize(
+                                    this->_internal_request_id());
+  }
+
+  // string callsign = 2;
+  if (!this->_internal_callsign().empty()) {
+    total_size += 1 + ::google::protobuf::internal::WireFormatLite::StringSize(
+                                    this->_internal_callsign());
+  }
+
+  // string error = 4;
+  if (!this->_internal_error().empty()) {
+    total_size += 1 + ::google::protobuf::internal::WireFormatLite::StringSize(
+                                    this->_internal_error());
+  }
+
+  // bool queued = 3;
+  if (this->_internal_queued() != 0) {
+    total_size += 2;
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString).size();
+  }
+  _impl_._cached_size_.Set(::_pbi::ToCachedSize(total_size));
+  return total_size;
+}
+
+void PrivateMessageResultEvent::CheckTypeAndMergeFrom(
+    const ::google::protobuf::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const PrivateMessageResultEvent*>(
+      &from));
+}
+
+void PrivateMessageResultEvent::MergeFrom(const PrivateMessageResultEvent& from) {
+  PrivateMessageResultEvent* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:flightstrips.euroscope.v1.PrivateMessageResultEvent)
+  ABSL_DCHECK_NE(&from, _this);
+  ::uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  if (!from._internal_request_id().empty()) {
+    _this->_internal_set_request_id(from._internal_request_id());
+  }
+  if (!from._internal_callsign().empty()) {
+    _this->_internal_set_callsign(from._internal_callsign());
+  }
+  if (!from._internal_error().empty()) {
+    _this->_internal_set_error(from._internal_error());
+  }
+  if (from._internal_queued() != 0) {
+    _this->_impl_.queued_ = from._impl_.queued_;
+  }
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void PrivateMessageResultEvent::CopyFrom(const PrivateMessageResultEvent& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:flightstrips.euroscope.v1.PrivateMessageResultEvent)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+PROTOBUF_NOINLINE bool PrivateMessageResultEvent::IsInitialized() const {
+  return true;
+}
+
+void PrivateMessageResultEvent::InternalSwap(PrivateMessageResultEvent* PROTOBUF_RESTRICT other) {
+  using std::swap;
+  auto* arena = GetArena();
+  ABSL_DCHECK_EQ(arena, other->GetArena());
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.request_id_, &other->_impl_.request_id_, arena);
+  ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.callsign_, &other->_impl_.callsign_, arena);
+  ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.error_, &other->_impl_.error_, arena);
+        swap(_impl_.queued_, other->_impl_.queued_);
 }
 
 // ===================================================================

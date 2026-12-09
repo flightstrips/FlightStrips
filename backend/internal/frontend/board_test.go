@@ -19,7 +19,7 @@ func TestBoardDispatchRejectsEveryMutationSurfaceBeforeBusinessHandling(t *testi
 	handlers := shared.NewMessageHandlers[fe.EventType, *Client]()
 	// These are the controller mutation families, including non-strip writes and
 	// deferred/service work. The shared transport fence also protects new actions.
-	actions := []fe.EventType{fe.StripRemove, fe.StripRestore, fe.StripCreateLocal, fe.FindConnectedFlights, fe.StripAdmitConnected, fe.StripAnnotate, fe.Move, fe.UpdateOrder, fe.UpdateStripData, fe.Marked, fe.StartReq, fe.CdmReady, fe.CdmDeicePlatformUpdate, fe.IssuePdcClearance, fe.RevertToVoice, fe.SendMessage, fe.SendPrivateMessage, fe.SendFrequencyMessage, fe.UpdateRunwayStatus, fe.GenerateSquawk, fe.CoordinationTransferRequestType, fe.CoordinationAssumeRequestType, fe.CoordinationForceAssumeRequestType, fe.AcknowledgeValidationStatus, fe.ClxOverrideValidation, fe.ClxUpdateTobt, fe.ActionStandOccupy, fe.ActionStandVacate, fe.ActionStandManualRequest, fe.ActionCreateManualFPL, fe.ActionCreateVFRFPL, fe.ActionCreateTacticalStrip, fe.ActionDeleteTacticalStrip, fe.AMANSetHoldingEATWritebackType}
+	actions := []fe.EventType{fe.StripRemove, fe.StripRestore, fe.StripCreateLocal, fe.FindConnectedFlights, fe.StripAdmitConnected, fe.StripAnnotate, fe.Move, fe.UpdateOrder, fe.UpdateStripData, fe.Marked, fe.StartReq, fe.CdmReady, fe.CdmDeicePlatformUpdate, fe.IssuePdcClearance, fe.RevertToVoice, fe.SendMessage, fe.SendPrivateMessage, fe.SubmitPrivateMessage, fe.SendFrequencyMessage, fe.UpdateRunwayStatus, fe.GenerateSquawk, fe.CoordinationTransferRequestType, fe.CoordinationAssumeRequestType, fe.CoordinationForceAssumeRequestType, fe.AcknowledgeValidationStatus, fe.ClxOverrideValidation, fe.ClxUpdateTobt, fe.ActionStandOccupy, fe.ActionStandVacate, fe.ActionStandManualRequest, fe.ActionCreateManualFPL, fe.ActionCreateVFRFPL, fe.ActionCreateTacticalStrip, fe.ActionDeleteTacticalStrip, fe.AMANSetHoldingEATWritebackType}
 	calls := 0
 	for _, action := range actions {
 		handlers.Add(action, func(context.Context, *Client, Message) error { calls++; return nil })
@@ -40,7 +40,7 @@ func TestBoardDispatchRejectsEveryMutationSurfaceBeforeBusinessHandling(t *testi
 func TestBoundEventsCarrySubscriptionIncludingSnapshotAndActionResults(t *testing.T) {
 	board := events.BoardContext{SessionID: 1, Airport: "EKCH", Environment: "LIVE", InstanceID: "own", MembershipID: "member", TransportGeneration: 1, Generation: 2, DefinitionRevision: "revision", SubscriptionID: "tab"}
 	c := startQueuedTestClient(&Client{selection: membershipSelection{board: &board}})
-	for _, event := range []events.OutgoingMessage{fe.InitialEvent{SessionID: 1}, fe.DisconnectEvent{ReadOnly: true}, fe.ActionRejectedEvent{Action: "move", Reason: "stale"}, fe.FrequencyMessageResultEvent{RequestID: "request"}} {
+	for _, event := range []events.OutgoingMessage{fe.InitialEvent{SessionID: 1}, fe.DisconnectEvent{ReadOnly: true}, fe.ActionRejectedEvent{Action: "move", Reason: "stale"}, fe.FrequencyMessageResultEvent{RequestID: "request"}, fe.PrivateMessageResultEvent{RequestID: "request"}} {
 		require.True(t, c.Enqueue(event))
 		data, err := (<-c.send).Marshal()
 		require.NoError(t, err)

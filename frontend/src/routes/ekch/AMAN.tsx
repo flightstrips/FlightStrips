@@ -10,6 +10,7 @@ import {AMANCoordinationRequestDialog} from "@/components/aman/AMANCoordinationR
 import {AMANFlightDetailDialog} from "@/components/aman/AMANFlightDetailDialog";
 import {AMANQuickGapDialog} from "@/components/aman/AMANQuickGapDialog";
 import {AMANInsertBehindDialog} from "@/components/aman/AMANInsertBehindDialog";
+import {AMANSendHoldingEATDialog} from "@/components/aman/AMANSendHoldingEATDialog";
 import {AMANUnslottedFlights} from "@/components/aman/AMANUnslottedFlights";
 import {AMANSwapDialog} from "@/components/aman/AMANSwapDialog";
 import {AMANWorkspaceShell} from "@/components/aman/AMANWorkspaceShell";
@@ -18,6 +19,7 @@ import {AMANWarningPanel} from "@/components/aman/AMANWarningPanel";
 import {TMTHoldingGraph} from "@/components/aman/TMTHoldingGraph";
 import {TMTTrafficPrediction} from "@/components/aman/TMTTrafficPrediction";
 import {canInsertAMANFlight, getAMANSwapBlockReason, getAMANMutationBlockReason, isExcludedAMANFlight, isUnslottedAMANFlight} from "@/api/aman";
+import {membershipKey} from "@/api/sessions";
 import {markAMANStateReceived, measureAMANStatePaint} from "@/lib/aman-performance";
 import {useWebSocketStore} from "@/store/store-hooks";
 import {EKCH_STAR_FAMILY_HOLDING, EKCH_TMT_HOLDING_ORDER, holdingsForFamilies} from "@/config/aman";
@@ -34,11 +36,14 @@ export default function AMAN() {
   const presentationStatus = useWebSocketStore((value) => value.amanPresentationStatus);
   const error = useWebSocketStore((value) => value.amanError);
   const connectionState = useWebSocketStore((value) => value.amanConnectionState);
+  const awaitingSnapshot = useWebSocketStore((value) => value.amanAwaitingSnapshot);
   const hasFMPAuthority = useWebSocketStore((value) => value.amanFMPAuthority);
   const controllerSequencingFamilies = useWebSocketStore((value) => value.amanForcedFMP?.controller_sequencing_families);
   const warnings = useWebSocketStore((value) => value.amanWarnings);
   const transitionAltitude = useWebSocketStore((value) => value.transitionAltitude);
   const readOnly = useWebSocketStore((value) => value.readOnly);
+  const ownPluginReady = useWebSocketStore((value) => value.ownPluginReady);
+  const reconciling = useWebSocketStore((value) => value.reconciling);
   const pendingCommands = useWebSocketStore((value) => value.amanPendingCommands);
   const commandRejections = useWebSocketStore((value) => value.amanCommandRejections);
   const sendCommand = useWebSocketStore((value) => value.sendAMANCommand);
@@ -49,6 +54,7 @@ export default function AMAN() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailAction, setDetailAction] = useState<"none" | "all" | "missed" | "remove">("none");
   const [flightActionsOpen, setFlightActionsOpen] = useState(false);
+  const [sendHoldingEATCallsign, setSendHoldingEATCallsign] = useState<string | null>(null);
   const [flightActionsSelectionGeneration, setFlightActionsSelectionGeneration] = useState(euroScopeSelectionGeneration);
   // Where the flight menu opens: over the clicked callsign, kept on screen once measured.
   const [flightActionsAnchor, setFlightActionsAnchor] = useState<{left: number; top: number} | null>(null);
@@ -111,6 +117,17 @@ export default function AMAN() {
     : null;
   const dialogFlight = state?.flights.find((flight) => flight.callsign === dialogCallsign) ?? null;
   const holdingInformation = state?.holding_information ?? [];
+  const dialogHolding = holdingInformation.find(entry => entry.callsign === (sendHoldingEATCallsign ?? dialogCallsign));
+  const holdingEAT = dialogHolding?.eat ? new Date(dialogHolding.eat) : null;
+  const holdingEATMessage = dialogHolding && holdingEAT && Number.isFinite(holdingEAT.valueOf())
+    ? `${dialogHolding.callsign} EAT ${holdingEAT.toISOString().slice(11, 16).replace(":", "")}Z AT ${dialogHolding.holding}`
+    : null;
+  const sendEATBlockReason = holdingEATMessage === null ? "No calculated holding EAT is available."
+    : connectionState !== "connected" || awaitingSnapshot || dialogHolding?.source_status !== "fresh" ? "Live holding data is unavailable."
+    : !state?.authoritative || state.effective_mode !== "authoritative" ? "The AMAN timeline is not authoritative."
+    : !state.technical_health.ready ? "The AMAN timeline is not ready."
+    : readOnly || !ownPluginReady || reconciling ? "A writable FlightStrips session with EuroScope connected is required."
+    : null;
   const tmtTabs = [
     {id: "holdings", label: "Holdings"},
     {id: "warnings", label: `Warnings (${warnings.items.length})`},
@@ -137,6 +154,7 @@ export default function AMAN() {
   };
 
   const dialogBoardIdentity = JSON.stringify(boardContext);
+  const holdingEATBoardIdentity = boardContext ? membershipKey(boardContext) : null;
   useEffect(() => {
     setDialogCallsign(null);
     setControlsOpen(false);
@@ -147,6 +165,10 @@ export default function AMAN() {
     setSwapOpen(false);
     setInsertCallsign(null);
   }, [dialogBoardIdentity, readOnly]);
+
+  useEffect(() => {
+    setSendHoldingEATCallsign(null);
+  }, [holdingEATBoardIdentity]);
 
   useLayoutEffect(() => {
     if (stateAtMount.current !== null) markAMANStateReceived(stateAtMount.current.revision);
@@ -295,6 +317,10 @@ export default function AMAN() {
                 setDetailOpen(true);
               }
             }} type="button">Information</button>
+            {dialogHolding && <button className="min-h-5 px-3 text-left hover:bg-[#6685c2] disabled:opacity-40" disabled={sendEATBlockReason !== null} onClick={() => {
+              setFlightActionsOpen(false);
+              setSendHoldingEATCallsign(dialogCallsign);
+            }} title={sendEATBlockReason ?? undefined} type="button">Send holding EAT…</button>}
             <button className="min-h-5 px-3 text-left hover:bg-[#6685c2] disabled:opacity-50" disabled={mutationBlockReason !== null || dialogFlight === null} onClick={() => {
               if (dialogCallsign !== null) {
                 sendCommand({type: "aman.recompute_flight", callsign: dialogCallsign});
@@ -371,6 +397,13 @@ export default function AMAN() {
         onClose={() => setSwapOpen(false)}
         onCommand={(intent) => setSwapCommandID(sendCommand(intent))}
         rejection={swapCommandID ? commandRejections[swapCommandID]?.message ?? null : null}
+      />}
+      {sendHoldingEATCallsign !== null && <AMANSendHoldingEATDialog
+        key={sendHoldingEATCallsign}
+        callsign={sendHoldingEATCallsign}
+        message={holdingEATMessage}
+        blockReason={sendEATBlockReason}
+        onClose={() => setSendHoldingEATCallsign(null)}
       />}
       {coordinationOpen && state !== null && dialogCallsign !== null && dialogFlight !== null && <AMANCoordinationRequestDialog
         callsign={dialogFlight.callsign}

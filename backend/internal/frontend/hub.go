@@ -209,6 +209,7 @@ func NewHub(deps HubDependencies) (*Hub, error) {
 	handlers.Add(frontend.MissedApproachRequestType, handleMissedApproach)
 	handlers.Add(frontend.ActionCreateManualFPL, handleCreateManualFPL)
 	handlers.Add(frontend.SendPrivateMessage, handleSendPrivateMessage)
+	handlers.Add(frontend.SubmitPrivateMessage, handleSubmitPrivateMessage)
 	handlers.Add(frontend.SendFrequencyMessage, handleSendFrequencyMessage)
 	handlers.Add(frontend.VacsRequest, handleVacsRequest)
 	handlers.Add(frontend.ActionCreateVFRFPL, handleCreateVFRFPL)

@@ -817,7 +817,10 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 }
 
 type coreRepositories struct {
-	strips         repository.StripRepository
+	strips interface {
+		repository.StripRepository
+		arrivalETAStripStore
+	}
 	controllers    repository.ControllerRepository
 	sessions       repository.SessionRepository
 	sectors        repository.SectorOwnerRepository

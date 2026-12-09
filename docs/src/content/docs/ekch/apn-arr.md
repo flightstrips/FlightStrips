@@ -9,6 +9,8 @@ sidebar:
 
 **Apron Arrival** is the scope used by **A_GND** when **B_GND** and/or **C_GND** is online: arrival apron is split from departure, but strip behaviour matches the combined [AA + AD](/ekch/aa-ad/) layout.
 
+Strips whose route reaches the apron (via **APRON ARR** or **APRON DEP**) keep their normal colour here: yellow for arrivals, blue for departures. Only strips that bypass the apron entirely, such as arrivals to cargo stands, are shown grey.
+
 Strips sit in **bays** that are **ACTIVE** or **LOCKED**. Traffic you do not own is handled with **REQ** where the bay allows; fully locked strip types cannot be requested.
 
 ## Bay overview

@@ -44,7 +44,7 @@ export function GroundStrip({
   const isTagRequest = !!stripTransfers[callsign]?.isTagRequest;
 
   const { isUnconcerned } = getStripOwnership(myPosition, owner, nextControllers, previousControllers);
-  const { bg, textWhite, callsignStyle } = useStripBg(runway, getStripBg(pdcStatus, arrival, bay), isTagRequest, isUnconcerned, pdcStatus, bay);
+  const { bg, textWhite, callsignStyle } = useStripBg(runway, getStripBg(pdcStatus, arrival, bay), isTagRequest, isUnconcerned, pdcStatus, bay, [owner, ...(nextControllers ?? []), ...(previousControllers ?? [])]);
 
   return (
     <div

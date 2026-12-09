@@ -443,8 +443,28 @@ export function resolveStripBg(normalBg: string, isTagRequest: boolean, isUnconc
   return normalBg;
 }
 
+const APRON_LAYOUTS = new Set(["AA", "AD"]);
+const APRON_SECTORS = new Set(["AA", "AD"]);
+
+/**
+ * True when any position on the strip's route (owner, next or previous controllers)
+ * belongs to an online controller that owns an apron sector (APRON ARR / APRON DEP).
+ */
+export function routeReachesApron(
+  routePositions: (string | undefined)[] | undefined,
+  controllers: { position: string; owned_sectors?: string[] }[],
+): boolean {
+  if (!routePositions?.length) return false;
+  const positions = new Set(routePositions.filter((p): p is string => !!p));
+  return controllers.some((c) =>
+    positions.has(c.position) && (c.owned_sectors ?? []).some((sector) => APRON_SECTORS.has(sector)));
+}
+
 /**
  * Hook that resolves strip background colour and whether text should be white.
+ * On APRON ARR and APRON DEP, strips whose route reaches the apron (via either apron
+ * position) keep their normal colour; only strips that bypass the apron entirely
+ * (cargo stands etc.) turn grey.
  * Encapsulates runway-status lookup, closed-runway check, and resolveStripBg — one call per strip.
  *
  * Priority: tag-request (pink) → closed runway (red) → unconcerned (grey) → normalBg.
@@ -455,11 +475,16 @@ export function useStripBg(
   runway: string | undefined,
   normalBg: string,
   isTagRequest: boolean,
-  isUnconcerned: boolean,
+  isUnconcernedInput: boolean,
   pdcStatus?: PdcStatus,
   bay?: Bay,
+  routePositions?: (string | undefined)[],
 ): { bg: string; textWhite: boolean; callsignStyle: CSSProperties } {
   const runwaySetup = useRunwaySetup();
+  const displayedLayout = useWebSocketStore((state) => state.displayedLayout);
+  const controllers = useControllers();
+  const isUnconcerned = isUnconcernedInput
+    && !(APRON_LAYOUTS.has(displayedLayout) && routeReachesApron(routePositions, controllers));
   const [blink, setBlink] = useState({ active: isTagRequest, highlighted: true });
   if (blink.active !== isTagRequest) {
     setBlink({ active: isTagRequest, highlighted: true });

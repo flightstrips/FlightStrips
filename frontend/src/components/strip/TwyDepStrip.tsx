@@ -99,7 +99,7 @@ export function TwyDepStrip({
   const normalBg = grayTwyDepAppearance
     ? HALF_STRIP_VARIANT_BG["APN-PUSH"]
     : getStripBg(pdcStatus, arrival, bay);
-  const { bg, textWhite, callsignStyle } = useStripBg(runway, normalBg, isTagRequest, isUnconcerned, pdcStatus, bay);
+  const { bg, textWhite, callsignStyle } = useStripBg(runway, normalBg, isTagRequest, isUnconcerned, pdcStatus, bay, [owner, ...(nextControllers ?? []), ...(previousControllers ?? [])]);
   const transitionAltitude = useTransitionAltitude();
   const [showTaxiMap, setShowTaxiMap] = useState(false);
   const [showHpMap, setShowHpMap] = useState(false);

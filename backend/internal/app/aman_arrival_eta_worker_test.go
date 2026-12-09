@@ -24,11 +24,14 @@ type stalledArrivalETAStore struct {
 	started  chan struct{}
 	release  chan struct{}
 	canceled chan struct{}
+	retrying chan struct{}
 	scans    atomic.Int32
 }
 
 func (s *stalledArrivalETAStore) List(ctx context.Context, session int32) ([]*models.Strip, error) {
-	if s.scans.Add(1) == 1 {
+	scan := s.scans.Add(1)
+	strips, err := s.arrivalETAStripStore.List(ctx, session)
+	if scan == 1 && err == nil {
 		close(s.started)
 		select {
 		case <-s.release:
@@ -39,7 +42,18 @@ func (s *stalledArrivalETAStore) List(ctx context.Context, session int32) ([]*mo
 			return nil, ctx.Err()
 		}
 	}
-	return s.arrivalETAStripStore.List(ctx, session)
+	return strips, err
+}
+
+func (s *stalledArrivalETAStore) ProjectAMANArrivalETAs(writeCtx, commitCtx context.Context, session int32, airport string, revision aman.SequenceRevision, updates map[int32]models.ArrivalETA, now func() time.Time) ([]string, bool, error) {
+	changed, retry, err := s.arrivalETAStripStore.ProjectAMANArrivalETAs(writeCtx, commitCtx, session, airport, revision, updates, now)
+	if retry && s.retrying != nil {
+		select {
+		case s.retrying <- struct{}{}:
+		default:
+		}
+	}
+	return changed, retry, err
 }
 
 type testClearanceETAPlanner struct{ now time.Time }
@@ -81,10 +95,15 @@ func TestAMANArrivalETAWorkerDoesNotBlockClearanceOrOtherCommands(t *testing.T) 
 			},
 		}},
 	}
+	lateFlight := initial.Flights[0]
+	lateFlight.Callsign = "SAS789"
+	initial.Flights = append(initial.Flights, lateFlight)
 	_, err := amanRepo.Commit(ctx, aman.StateCommit{State: initial})
 	require.NoError(t, err)
 
-	store := &stalledArrivalETAStore{arrivalETAStripStore: strips, started: make(chan struct{}), release: make(chan struct{})}
+	store := &stalledArrivalETAStore{
+		arrivalETAStripStore: strips, started: make(chan struct{}), release: make(chan struct{}), retrying: make(chan struct{}, 1),
+	}
 	type notification struct {
 		strip *models.Strip
 		err   error
@@ -128,6 +147,7 @@ func TestAMANArrivalETAWorkerDoesNotBlockClearanceOrOtherCommands(t *testing.T) 
 
 	periodic := startCommand(func() error { return transport.PublishAMANAuthority(ctx, initial) })
 	awaitETAWorker(t, store.started)
+	require.NoError(t, strips.Create(ctx, &models.Strip{Session: session, Callsign: "SAS789", Destination: "EKCH", EuroscopeSeenAt: &now}))
 	clearance := startCommand(func() error { return stripService.UpdateClearedAltitude(ctx, session, "SAS123", 7000) })
 	unrelated := startCommand(func() error { return stripService.UpdateRequestedAltitude(ctx, session, "SAS456", 26000) })
 	require.NoError(t, awaitETAWorker(t, clearance), "the clearance and its AMAN publication must finish while ETA I/O is stalled")
@@ -154,19 +174,42 @@ func TestAMANArrivalETAWorkerDoesNotBlockClearanceOrOtherCommands(t *testing.T) 
 	require.EqualValues(t, 1, store.scans.Load())
 
 	close(store.release)
-	for _, expected := range []time.Time{initial.Flights[0].Prediction.OperationalTETA, now.Add(8 * time.Minute)} {
-		update := awaitETAWorker(t, notified)
-		require.NoError(t, update.err)
-		require.Equal(t, "SAS123", update.strip.Callsign)
-		require.NotNil(t, update.strip.ArrivalETA)
-		require.Equal(t, expected, update.strip.ArrivalETA.Time)
-	}
+	update := awaitETAWorker(t, notified)
+	require.NoError(t, update.err)
+	require.Equal(t, "SAS123", update.strip.Callsign)
+	require.NotNil(t, update.strip.ArrivalETA)
+	require.Equal(t, now.Add(8*time.Minute), update.strip.ArrivalETA.Time)
+	backfill := awaitETAWorker(t, notified)
+	require.NoError(t, backfill.err)
+	require.Equal(t, "SAS789", backfill.strip.Callsign, "the newer publication still needs a fresh scan for a strip created during the first pass")
+	require.NotNil(t, backfill.strip.ArrivalETA)
+	require.Equal(t, lateFlight.Prediction.OperationalTETA, backfill.strip.ArrivalETA.Time)
 	strip, err = strips.GetByCallsign(ctx, session, "SAS123")
 	require.NoError(t, err)
 	require.NotNil(t, strip.ArrivalETA)
 	require.Equal(t, now.Add(8*time.Minute), strip.ArrivalETA.Time)
 	require.Equal(t, now, strip.ArrivalETA.CalculatedAt)
-	require.EqualValues(t, 2, store.scans.Load(), "only the newest pending revision should be scanned")
+	require.EqualValues(t, 2, store.scans.Load(), "the latest pending revision gets its own backfill pass")
+	require.Empty(t, notified)
+
+	// A stand transaction can own the timing revision while the next ETA
+	// batch arrives. The worker must retry once it is released, even when
+	// the command was the last publisher.
+	standTx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer standTx.Rollback(context.Background())
+	_, err = standTx.Exec(ctx, "SELECT revision FROM arrival_eta_revisions WHERE session_id=$1 FOR SHARE", session)
+	require.NoError(t, err)
+	require.NoError(t, awaitETAWorker(t, startCommand(func() error {
+		return stripService.UpdateClearedAltitude(ctx, session, "SAS123", 9000)
+	})))
+	awaitETAWorker(t, store.retrying)
+	require.Empty(t, notified)
+	require.NoError(t, standTx.Commit(ctx))
+	retried := awaitETAWorker(t, notified)
+	require.NoError(t, retried.err)
+	require.Equal(t, "SAS123", retried.strip.Callsign)
+	require.Equal(t, now.Add(9*time.Minute), retried.strip.ArrivalETA.Time)
 }
 
 func awaitETAWorker[T any](t *testing.T, ch <-chan T) T {
@@ -280,4 +323,40 @@ func TestAMANArrivalETAWorkerCloseCancelsAndJoinsNotification(t *testing.T) {
 	default:
 		t.Fatal("notification still running after application close")
 	}
+}
+
+func TestAMANArrivalETAWorkerNotifiesCommittedBatchAfterAuthorityCloses(t *testing.T) {
+	now := time.Now().UTC()
+	store := &fakeArrivalETAStore{strips: []*models.Strip{
+		{Callsign: "SAS1", EuroscopeSeenAt: &now}, {Callsign: "SAS2", EuroscopeSeenAt: &now},
+	}}
+	notifying, release := make(chan struct{}), make(chan struct{})
+	notified := make(chan string, 2)
+	projection := newAMANArrivalETAProjection(aman.ModeAuthoritative, store, func() time.Time { return now },
+		func(ctx context.Context, _ int32, callsign string) {
+			if callsign == "SAS1" {
+				close(notifying)
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return
+				}
+			}
+			notified <- callsign
+		})
+	state := aman.AirportState{
+		SessionID: 7, Revision: 1,
+		Flights: []aman.AMANFlight{
+			{Callsign: "SAS1", Prediction: amanETAPrediction(now.Add(time.Hour), now)},
+			{Callsign: "SAS2", Prediction: amanETAPrediction(now.Add(time.Hour), now)},
+		},
+	}
+	projection.start(t.Context())
+	t.Cleanup(projection.stop)
+	projection.enqueue(state, aman.TechnicalHealth{AuthorityAllowed: true})
+	awaitETAWorker(t, notifying)
+	projection.enqueue(state, aman.TechnicalHealth{AuthorityAllowed: false})
+	close(release)
+	require.Equal(t, "SAS1", awaitETAWorker(t, notified))
+	require.Equal(t, "SAS2", awaitETAWorker(t, notified))
 }

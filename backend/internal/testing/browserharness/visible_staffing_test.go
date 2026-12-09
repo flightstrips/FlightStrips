@@ -59,7 +59,7 @@ func TestVisibleControllersBootstrapMultiAirportAndRejoinWithoutDatafeed(t *test
 			type peer struct {
 				close  func()
 				member func(string) *es.MembershipContext
-				report func(int64, ...*es.VisibleController) error
+				report func(*es.VisibleStaffing) error
 			}
 			connect := func(env, instance string) peer {
 				t.Helper()
@@ -94,8 +94,8 @@ func TestVisibleControllersBootstrapMultiAirportAndRejoinWithoutDatafeed(t *test
 						return nil
 					}
 					return proto.Clone(members[airport]).(*es.MembershipContext)
-				}, report: func(observed int64, controllers ...*es.VisibleController) error {
-					return send(&es.ControlEvent{Environment: env, Callsign: "EKDK_CTR", PrimaryFrequency: "136.555", RelevantAirport: "EKCH", EligibleAirports: []string{"EKCH", "EKBI"}, VisibleStaffing: &es.VisibleStaffing{Complete: true, Revision: uint64(observed), ObservationAgeMs: time.Now().UnixMilli() - observed, Controllers: controllers}}, es.Control)
+				}, report: func(roster *es.VisibleStaffing) error {
+					return send(&es.ControlEvent{Environment: env, Callsign: "EKDK_CTR", PrimaryFrequency: "136.555", RelevantAirport: "EKCH", EligibleAirports: []string{"EKCH", "EKBI"}, VisibleStaffing: roster}, es.Control)
 				}}
 			}
 			instance := uuid.NewString()
@@ -114,12 +114,12 @@ func TestVisibleControllersBootstrapMultiAirportAndRejoinWithoutDatafeed(t *test
 			}, 5*time.Second, 10*time.Millisecond)
 
 			// A real SDK-visible controller without FlightStrips takes over EKBI.
-			require.NoError(t, own.report(time.Now().UnixMilli(), self, appPeer))
+			require.NoError(t, own.report(&es.VisibleStaffing{Complete: true, Controllers: []*es.VisibleController{self, appPeer}}))
 			require.Eventually(t, func() bool { return own.member("EKBI") == nil }, 5*time.Second, 10*time.Millisecond)
 			require.NotNil(t, own.member("EKCH"))
-			require.NoError(t, own.report(time.Now().Add(-time.Minute).UnixMilli(), self))
+			require.NoError(t, own.report(&es.VisibleStaffing{Complete: true, Revision: 1, ObservationAgeMs: time.Minute.Milliseconds(), Controllers: []*es.VisibleController{self}}))
 			require.Never(t, func() bool { return own.member("EKBI") != nil }, 1100*time.Millisecond, 10*time.Millisecond)
-			require.NoError(t, own.report(time.Now().UnixMilli(), self))
+			require.NoError(t, own.report(&es.VisibleStaffing{Complete: true, Controllers: []*es.VisibleController{self}}))
 			require.Eventually(t, func() bool { return own.member("EKBI") != nil }, 10*time.Second, 10*time.Millisecond)
 			require.NotEqual(t, original.MembershipId, own.member("EKBI").MembershipId)
 
@@ -131,7 +131,7 @@ func TestVisibleControllersBootstrapMultiAirportAndRejoinWithoutDatafeed(t *test
 			other := connect(otherEnvironment, uuid.NewString())
 			defer other.close()
 			require.NotEqual(t, own.member("EKBI").SessionId, other.member("EKBI").SessionId)
-			require.NoError(t, other.report(time.Now().UnixMilli(), self, appPeer))
+			require.NoError(t, other.report(&es.VisibleStaffing{Complete: true, Controllers: []*es.VisibleController{self, appPeer}}))
 			require.Eventually(t, func() bool { return other.member("EKBI") == nil }, 5*time.Second, 10*time.Millisecond)
 			require.NotNil(t, own.member("EKBI"))
 			beforeReconnect := own.member("EKBI")

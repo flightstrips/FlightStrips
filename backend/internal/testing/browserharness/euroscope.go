@@ -38,24 +38,12 @@ func connectFixtureControllerProtocol(ctx context.Context, endpoint, token strin
 	var scope *es.MembershipContext
 	var transportScope *es.MembershipContext
 	var scopeMu sync.RWMutex
-	send := func(message proto.Message, kind es.EventType) error {
+	writeEnvelope := func(message proto.Message, kind es.EventType) error {
 		data, err := es.MarshalEnvelope(message, kind)
 		if err != nil {
 			return err
 		}
 		if kind != es.Authentication {
-			// Mirror the native SDK observation on every exercise control report.
-			// This controlled fixture exercise contains exactly the login peer.
-			if control, ok := message.(*es.ControlEvent); ok {
-				control = proto.Clone(control).(*es.ControlEvent)
-				if control.VisibleStaffing == nil {
-					control.VisibleStaffing = &es.VisibleStaffing{Complete: true, Revision: uint64(time.Now().UnixMilli()), Controllers: []*es.VisibleController{{Callsign: control.Callsign, PrimaryFrequency: control.PrimaryFrequency, Observer: control.Observer}}}
-				}
-				data, err = es.MarshalEnvelope(control, kind)
-				if err != nil {
-					return err
-				}
-			}
 			var envelope es.Envelope
 			if err := proto.Unmarshal(data, &envelope); err != nil {
 				return err
@@ -76,9 +64,41 @@ func connectFixtureControllerProtocol(ctx context.Context, endpoint, token strin
 				return err
 			}
 		}
+		return conn.WriteMessage(websocket.BinaryMessage, data)
+	}
+
+	// Serialize roster changes, revision allocation, and socket writes.
+	var currentControl *es.ControlEvent
+	var revision uint64
+	writeCurrentControl := func() error {
+		report := proto.Clone(currentControl).(*es.ControlEvent)
+		if report.VisibleStaffing == nil {
+			report.VisibleStaffing = &es.VisibleStaffing{
+				Complete: true,
+				Controllers: []*es.VisibleController{{
+					Callsign: report.Callsign, PrimaryFrequency: report.PrimaryFrequency, Observer: report.Observer,
+				}},
+			}
+		}
+		revision++
+		report.VisibleStaffing.Revision = revision
+		report.VisibleStaffing.ObservationAgeMs = 0
+		return writeEnvelope(report, es.Control)
+	}
+	refreshControl := func() error {
 		writes.Lock()
 		defer writes.Unlock()
-		return conn.WriteMessage(websocket.BinaryMessage, data)
+		return writeCurrentControl()
+	}
+	send := func(message proto.Message, kind es.EventType) error {
+		writes.Lock()
+		defer writes.Unlock()
+		if report, ok := message.(*es.ControlEvent); ok && kind == es.Control && report.GetVisibleStaffing().GetRevision() == 0 {
+			currentControl = proto.Clone(report).(*es.ControlEvent)
+			return writeCurrentControl()
+		}
+		// Explicit revisions replay an observation without changing the current roster.
+		return writeEnvelope(message, kind)
 	}
 	if err := send(&es.TokenEvent{Token: token, InstanceId: instance, FrequencyMessages: execute != nil}, es.Authentication); err != nil {
 		conn.Close()
@@ -95,6 +115,7 @@ func connectFixtureControllerProtocol(ctx context.Context, endpoint, token strin
 	for _, apply := range configure {
 		apply(control)
 	}
+	currentControl = control
 	readDone := make(chan struct{})
 	ready := make(chan error, 1)
 	go func() {
@@ -121,7 +142,7 @@ func connectFixtureControllerProtocol(ctx context.Context, endpoint, token strin
 				}
 				scopeMu.Unlock()
 				if kind == es.Control && scope.MembershipId == "" {
-					if err := send(control, es.Control); err != nil {
+					if err := refreshControl(); err != nil {
 						ready <- err
 						return
 					}
@@ -185,7 +206,7 @@ func connectFixtureControllerProtocol(ctx context.Context, endpoint, token strin
 				case <-readDone:
 					return
 				case <-ticker.C:
-					if err := send(control, es.Control); err != nil {
+					if err := refreshControl(); err != nil {
 						conn.Close()
 						return
 					}

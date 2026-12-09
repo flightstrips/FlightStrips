@@ -258,7 +258,9 @@ func actionRejectedEvent(action string, payload []byte, err error) frontend.Acti
 		Action: action,
 		Reason: err.Error(),
 	}
-	if action != string(frontend.CoordinationForceAssumeRequestType) && action != string(frontend.ActionReconciliation) {
+	switch frontend.EventType(action) {
+	case frontend.CoordinationForceAssumeRequestType, frontend.ActionReconciliation, frontend.SubmitPrivateMessage:
+	default:
 		return rejection
 	}
 

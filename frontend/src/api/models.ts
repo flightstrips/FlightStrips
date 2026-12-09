@@ -10,6 +10,7 @@ export enum EventType {
   FrontendMasterInfo = "master_info",
   FrontendInitial = "initial",
   FrontendFrequencyMessageResult = "frequency_message_result",
+  FrontendPrivateMessageResult = "private_message_result",
   FrontendGoAround = "go_around",
   FrontendStripUpdate = "strip_update",
   FrontendControllerOnline = "controller_online",
@@ -76,6 +77,7 @@ export enum ActionType {
   FrontendSendMessage = "send_message",
   FrontendAcknowledgeMessage = "acknowledge_message",
   FrontendSendPrivateMessage = "send_private_message",
+  FrontendSubmitPrivateMessage = "submit_private_message",
   FrontendCdmReady = "cdm_ready",
   FrontendReleasePoint = "release_point",
   FrontendStartReq = "start_req",
@@ -974,10 +976,20 @@ export interface FrontendAcknowledgeMessageEvent {
   id: number;
 }
 
-export interface FrontendSendPrivateMessageEvent {
-  type: ActionType.FrontendSendPrivateMessage;
+export type FrontendSendPrivateMessageEvent = {
   callsign: string;
   message: string;
+} & ({type: ActionType.FrontendSendPrivateMessage} | {type: ActionType.FrontendSubmitPrivateMessage; request_id: string});
+
+export interface PrivateMessageSubmissionResult {
+  queued: boolean;
+  error?: string;
+}
+
+export interface FrontendPrivateMessageResultEvent extends PrivateMessageSubmissionResult {
+  type: EventType.FrontendPrivateMessageResult;
+  request_id: string;
+  callsign: string;
 }
 
 export interface FrontendCdmReadyEvent {

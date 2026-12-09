@@ -4,6 +4,8 @@ import {beforeEach, describe, expect, it, vi} from "vitest";
 
 import type {WebSocketState} from "@/store/store";
 import type {AMANFlight, AMANHoldingEntry, AMANState} from "@/api/aman";
+import type {PrivateMessageSubmissionResult} from "@/api/models";
+import type {BoardContext} from "@/api/sessions";
 import AMAN from "./AMAN";
 
 const {boardSpy, controlsSpy, detailSpy, holdingSpy, tmtSpy, storeListeners, storeState} = vi.hoisted(() => ({
@@ -21,12 +23,18 @@ const {boardSpy, controlsSpy, detailSpy, holdingSpy, tmtSpy, storeListeners, sto
     amanPresentationStatus: "empty",
     amanError: null,
     amanConnectionState: "connected",
+    amanAwaitingSnapshot: false,
     amanFMPAuthority: false,
     amanWarnings: {items: [], snapshot: "available"},
+    controllers: [{callsign: "EKCH_APP"}, {callsign: "EKCH_A__TWR"}],
+    boardContext: null as BoardContext | null,
+    ownPluginReady: true,
     readOnly: false,
+    reconciling: false,
     amanPendingCommands: {},
     amanCommandRejections: {},
     sendAMANCommand: vi.fn(() => "command-1"),
+    submitPrivateMessage: vi.fn<WebSocketState["submitPrivateMessage"]>(),
   },
 }));
 
@@ -86,6 +94,10 @@ describe("AMAN route authorization", () => {
     airport: "EKCH", revision: 1, generated_at: "2026-07-22T20:44:00.000Z", flights,
     authoritative: true, effective_mode: "authoritative", technical_health: {ready: true},
   } as unknown as AMANState);
+  const holdingEntry: AMANHoldingEntry = {
+    callsign: "SAS456", holding: "OLPIB", eat: "2026-07-22T23:59:30Z",
+    cleared_altitude: null, source_status: "fresh", observed_at: "2026-07-22T23:55:00Z",
+  };
 
   beforeEach(() => {
     storeState.amanSelectedCallsign = null;
@@ -100,9 +112,13 @@ describe("AMAN route authorization", () => {
     tmtSpy.mockClear();
     detailSpy.mockClear();
     storeState.sendAMANCommand.mockClear();
+    storeState.submitPrivateMessage.mockReset().mockResolvedValue({queued: true});
+    storeState.boardContext = null;
     storeState.amanState = null;
     storeState.amanFMPAuthority = false;
     storeState.amanConnectionState = "connected";
+    storeState.amanAwaitingSnapshot = false;
+    storeState.ownPluginReady = true;
     storeState.readOnly = false;
   });
 
@@ -252,6 +268,127 @@ describe("AMAN route authorization", () => {
     expect(storeState.sendAMANCommand).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", {name: "Close mocked detail"}));
     expect(screen.queryByRole("button", {name: "Close mocked detail"})).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {callsign: "EKDK_CTR", suggested: false},
+    {callsign: "EKCH_A__TWR", suggested: true},
+  ])("queues the latest holding EAT in UTC for $callsign and keeps delivery unconfirmed", async ({callsign, suggested}) => {
+    let reportQueueResult!: (result: PrivateMessageSubmissionResult) => void;
+    storeState.submitPrivateMessage.mockReturnValueOnce(new Promise(resolve => { reportQueueResult = resolve; }));
+    storeState.amanState = {...authoritativeState([]), holding_information: [holdingEntry]};
+    render(<AMAN />);
+
+    fireEvent.click(screen.getByRole("button", {name: "Holding SAS456"}));
+    fireEvent.click(screen.getByRole("button", {name: "Send holding EAT…"}));
+    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 2359Z AT OLPIB");
+    const recipient = screen.getByLabelText<HTMLInputElement>("Controller callsign");
+    const suggestions = Array.from(recipient.list?.options ?? [], option => option.value);
+    expect(suggestions.includes(callsign)).toBe(suggested);
+    const send = screen.getByRole("button", {name: "Send message"});
+    fireEvent.change(recipient, {target: {value: "EKCH_APP EKDK_CTR"}});
+    expect(send).toBeDisabled();
+
+    act(() => {
+      storeState.amanState = {...storeState.amanState!, holding_information: [{...holdingEntry, eat: "2026-07-23T00:04:30Z"}]};
+      storeListeners.forEach(listener => listener());
+    });
+    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 0004Z AT OLPIB");
+    fireEvent.change(recipient, {target: {value: ` ${callsign.toLowerCase()} `}});
+    expect(storeState.submitPrivateMessage).not.toHaveBeenCalled();
+    fireEvent.click(send);
+    expect(storeState.submitPrivateMessage).toHaveBeenCalledExactlyOnceWith(callsign, "SAS456 EAT 0004Z AT OLPIB");
+    expect(screen.getByRole("button", {name: "Waiting for EuroScope…"})).toBeDisabled();
+    expect(screen.getByRole("dialog", {name: "Send holding EAT · SAS456"})).toBeVisible();
+    reportQueueResult({queued: true});
+    expect(await screen.findByText("Queued for EuroScope. Delivery is unconfirmed.")).toBeVisible();
+    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 0004Z AT OLPIB");
+    expect(screen.queryByRole("button", {name: "Send message"})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: "Done"}));
+    expect(screen.queryByRole("dialog", {name: "Send holding EAT · SAS456"})).not.toBeInTheDocument();
+  });
+
+  it.each([{eat: null}, {source_status: "stale" as const}])("disables sending when the holding EAT is unavailable (%o)", overrides => {
+    storeState.amanState = {...authoritativeState([]), holding_information: [{...holdingEntry, ...overrides}]};
+    render(<AMAN />);
+    fireEvent.click(screen.getByRole("button", {name: "Holding SAS456"}));
+    expect(screen.getByRole("button", {name: "Send holding EAT…"})).toBeDisabled();
+  });
+
+  it("blocks a fresh EAT when AMAN reports degraded technical health", () => {
+    const state = authoritativeState([]);
+    storeState.amanState = {...state, technical_health: {...state.technical_health, ready: false}, holding_information: [holdingEntry]};
+    render(<AMAN />);
+    fireEvent.click(screen.getByRole("button", {name: "Holding SAS456"}));
+    expect(screen.getByRole("button", {name: "Send holding EAT…"})).toBeDisabled();
+  });
+
+  it("keeps the draft after a failed EuroScope submission", async () => {
+    storeState.amanState = {...authoritativeState([]), holding_information: [holdingEntry]};
+    storeState.submitPrivateMessage.mockResolvedValueOnce({queued: false, error: "EuroScope command input is busy"});
+    render(<AMAN />);
+    fireEvent.click(screen.getByRole("button", {name: "Holding SAS456"}));
+    fireEvent.click(screen.getByRole("button", {name: "Send holding EAT…"}));
+    const recipient = screen.getByLabelText("Controller callsign");
+    fireEvent.change(recipient, {target: {value: "EKCH_APP"}});
+    const send = screen.getByRole("button", {name: "Send message"});
+    fireEvent.click(send);
+    expect(await screen.findByRole("alert")).toHaveTextContent("EuroScope command input is busy");
+    expect(recipient).toHaveValue("EKCH_APP");
+    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 2359Z AT OLPIB");
+    expect(storeState.submitPrivateMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the draft and unknown delivery warning when the same board resubscribes", async () => {
+    const board: BoardContext = {
+      session_id: 1, airport: "EKCH", environment: "LIVE", instance_id: "own", membership_id: "member",
+      transport_generation: "1", generation: "2", definition_revision: "revision", subscription_id: "original",
+    };
+    storeState.boardContext = board;
+    storeState.amanState = {...authoritativeState([]), holding_information: [holdingEntry]};
+    let reportQueueResult!: (result: PrivateMessageSubmissionResult) => void;
+    storeState.submitPrivateMessage.mockReturnValueOnce(new Promise(resolve => { reportQueueResult = resolve; }));
+    render(<AMAN />);
+
+    fireEvent.click(screen.getByRole("button", {name: "Holding SAS456"}));
+    fireEvent.click(screen.getByRole("button", {name: "Send holding EAT…"}));
+    fireEvent.change(screen.getByLabelText("Controller callsign"), {target: {value: "EKCH_APP"}});
+    fireEvent.click(screen.getByRole("button", {name: "Send message"}));
+
+    await act(async () => {
+      storeState.amanConnectionState = "disconnected";
+      storeState.ownPluginReady = false;
+      storeState.readOnly = true;
+      storeState.amanAwaitingSnapshot = true;
+      reportQueueResult({queued: false, error: "Connection changed. Check EuroScope before sending again."});
+      storeListeners.forEach(listener => listener());
+    });
+    expect(screen.getByRole("button", {name: "Send message"})).toBeDisabled();
+
+    act(() => {
+      storeState.boardContext = {...board, subscription_id: "replacement"};
+      storeState.amanConnectionState = "connected";
+      storeState.ownPluginReady = true;
+      storeState.readOnly = false;
+      storeListeners.forEach(listener => listener());
+    });
+    expect(screen.getByRole("button", {name: "Send message"})).toBeDisabled();
+    expect(screen.getByLabelText("Controller callsign")).toHaveValue("EKCH_APP");
+    expect(screen.getByRole("alert")).toHaveTextContent("Check EuroScope before sending again");
+
+    act(() => {
+      storeState.amanAwaitingSnapshot = false;
+      storeListeners.forEach(listener => listener());
+    });
+    expect(screen.getByRole("button", {name: "Send message"})).toBeEnabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Check EuroScope before sending again");
+    expect(storeState.submitPrivateMessage).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      storeState.boardContext = {...board, membership_id: "different-member", subscription_id: "new-board"};
+      storeListeners.forEach(listener => listener());
+    });
+    expect(screen.queryByRole("dialog", {name: "Send holding EAT · SAS456"})).not.toBeInTheDocument();
   });
 
   it("opens and closes the existing detail view for the activated target", () => {

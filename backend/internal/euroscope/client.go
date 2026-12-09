@@ -27,6 +27,8 @@ type Client struct {
 	aircraftSelectionMu sync.Mutex
 	aircraftSelection   *aircraftSelectionState
 
+	privateMessageResults atomic.Bool
+
 	announced         atomic.Bool
 	roleEligible      atomic.Bool
 	executionMu       sync.Mutex

@@ -1,7 +1,5 @@
 #include "PrivateMessageSender.h"
 
-#include "Logger.hpp"
-
 #include <Windows.h>
 #include <cmath>
 #include <cstdlib>
@@ -67,14 +65,15 @@ namespace FlightStrips::messages {
             return context.mainWindow;
         }
 
-        void PostReturnKey(HWND hwnd) {
+        bool PostReturnKey(HWND hwnd) {
             const UINT scanCode = MapVirtualKeyA(VK_RETURN, MAPVK_VK_TO_VSC);
             const LPARAM keyDown = 1 | (static_cast<LPARAM>(scanCode) << 16);
             const LPARAM keyUp = keyDown | (1L << 30) | (1L << 31);
 
-            PostMessageA(hwnd, WM_KEYDOWN, VK_RETURN, keyDown);
-            PostMessageA(hwnd, WM_CHAR, '\r', keyDown);
+            const bool keyQueued = PostMessageA(hwnd, WM_KEYDOWN, VK_RETURN, keyDown) != FALSE;
+            const bool charQueued = PostMessageA(hwnd, WM_CHAR, '\r', keyDown) != FALSE;
             PostMessageA(hwnd, WM_KEYUP, VK_RETURN, keyUp);
+            return keyQueued || charQueued;
         }
     }
 
@@ -94,15 +93,6 @@ namespace FlightStrips::messages {
         if (ReadWindowText(submission.input).empty()) return std::string{};
         if (now - submission.queuedAt >= 2000) return "Numpad Multiply did not consume the command input; check EuroScope before retrying";
         return std::nullopt;
-    }
-
-    void PrivateMessageSender::SendPrivateMessage(const std::string& callsign, const std::string& message) {
-        const std::string command = ".msg " + callsign + " " + message;
-        if (SendCommandViaMessageInput(command)) {
-            return;
-        }
-
-        Logger::Warning("PrivateMessageSender: failed to send PM via EuroScope message input");
     }
 
     std::string PrivateMessageSender::SendFrequencyMessage(EuroScopePlugIn::CPlugIn& plugin,
@@ -158,48 +148,25 @@ namespace FlightStrips::messages {
         return ""; // Queued only: check consumption after the UI loop runs.
     }
 
-    bool PrivateMessageSender::SendCommandViaMessageInput(const std::string& command) {
-        if (command.empty()) {
-            return false;
-        }
-
+    std::string PrivateMessageSender::QueuePrivateMessage(const std::string& callsign, const std::string& message) {
+        const std::string command = ".msg " + callsign + " " + message;
         const HWND mainWindow = FindEuroScopeMainWindow();
-        if (mainWindow == nullptr) {
-            Logger::Warning("PrivateMessageSender: EuroScope main window not found");
-            return false;
-        }
-
-        const HWND input = GetDlgItem(mainWindow, kMessageInputControlId);
-        if (input == nullptr) {
-            Logger::Warning("PrivateMessageSender: message input control {} not found", kMessageInputControlId);
-            return false;
-        }
-
-        const auto inputClass = ReadWindowClass(input);
-        if (inputClass != "Edit") {
-            Logger::Warning("PrivateMessageSender: control {} has unexpected class '{}'", kMessageInputControlId, inputClass);
-            return false;
-        }
-
-        const auto existingText = ReadWindowText(input);
-        if (!existingText.empty()) {
-            Logger::Warning("PrivateMessageSender: message input is busy, refusing to overwrite '{}'", existingText);
-            return false;
-        }
-
-        SetLastError(0);
-        if (SendMessageA(input, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(command.c_str())) == 0 && GetLastError() != 0) {
-            Logger::Warning("PrivateMessageSender: failed to set message input text");
-            return false;
-        }
+        const HWND input = mainWindow ? GetDlgItem(mainWindow, kMessageInputControlId) : nullptr;
+        if (!input || ReadWindowClass(input) != "Edit") return "EuroScope command input is unavailable";
+        if (!ReadWindowText(input).empty()) return "EuroScope command input is busy; finish or clear it first";
+        SendMessageA(input, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(command.c_str()));
+        if (ReadWindowText(input) != command) return "Could not populate the EuroScope command input";
 
         SendMessageA(input, EM_SETSEL, static_cast<WPARAM>(command.size()), static_cast<LPARAM>(command.size()));
 
-        PostReturnKey(input);
-        PostReturnKey(mainWindow);
-
-        Logger::Info("PrivateMessageSender: sent command via control {} on hwnd 0x{:08X}", kMessageInputControlId,
-            static_cast<unsigned int>(reinterpret_cast<uintptr_t>(mainWindow)));
-        return true;
+        const bool queuedForInput = PostReturnKey(input);
+        const bool queuedForWindow = PostReturnKey(mainWindow);
+        if (!queuedForInput && !queuedForWindow) {
+            if (ReadWindowText(input) == command) {
+                SendMessageA(input, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(""));
+            }
+            return "Windows could not queue the EuroScope command";
+        }
+        return "";
     }
 }

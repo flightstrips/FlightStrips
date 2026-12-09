@@ -88,7 +88,7 @@ export function authorizedSessions(discovery: SessionDiscovery): AuthorizedSessi
   return [...sessions.values()].sort((a, b) => a.airport.localeCompare(b.airport) || a.environment.localeCompare(b.environment) || a.session_id - b.session_id);
 }
 
-export function membershipKey(member: OwnMembership): string {
+export function membershipKey(member: Pick<BoardContext, "session_id" | "instance_id" | "transport_generation" | "membership_id" | "generation">): string {
   return JSON.stringify([member.session_id, member.instance_id, member.transport_generation, member.membership_id, member.generation]);
 }
 

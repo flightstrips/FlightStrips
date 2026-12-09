@@ -15,4 +15,6 @@ type AuthenticationEvent struct {
 	PluginInstanceID  string        `json:"plugin_instance_id,omitempty"`
 	MembershipID      string        `json:"membership_id,omitempty"`
 	SessionID         int32         `json:"session_id,omitempty"`
+
+	PrivateMessageResults bool `json:"-"`
 }

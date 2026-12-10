@@ -7,7 +7,12 @@
 .radis-board { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .97vw; padding: 0 .48vw; }
 .radis-left, .radis-right { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .radis-board h1, .radis-board h2 { margin: 0; flex: none; height: 3.9dvh; min-height: 28px; display: grid; place-items: center; color: white; font: 700 clamp(16px, 1.66vw, 32px)/1 RadisRubik, sans-serif; background: var(--color-bay-header); border: 1px solid #151515; text-shadow: -1px -1px #000, 1px 1px #000, -1px 1px #000, 1px -1px #000; }
-.radis-bay { container-type: inline-size; min-height: 0; overflow-y: auto; padding: .3vw; background: var(--color-bay-panel); flex: 1; scrollbar-width: thin; scrollbar-color: var(--color-bay-page) var(--color-bay-panel); }
+.radis-bay-title { position: relative; container-type: size; }
+/* Square markers inside the heading: 10% of the heading height above and below, and the same gap on the right and between them. */
+.radis-heading-icons { position: absolute; top: 10cqh; right: 10cqh; height: 80cqh; display: flex; gap: 10cqh; }
+.radis-heading-icon { height: 100%; aspect-ratio: 1 / 1; display: block; background: #868484; border: 2px solid black; }
+.radis-heading-icon img { display: block; width: 100%; height: 100%; padding: 10%; object-fit: contain; }
+.radis-bay { container-type: inline-size; min-height: 0; overflow-y: auto; padding: .3vw .3vw .3vw 0; background: var(--color-bay-panel); flex: 1; scrollbar-width: thin; scrollbar-color: var(--color-bay-page) var(--color-bay-panel); }
 .radis-runway { flex: none; height: var(--radis-runway-height); background: var(--color-bay-dark); }
 .radis-passive_bottom { border-top: 0; display: flex; flex-direction: column; }
 .radis-passive_bottom > .radis-strip { flex-shrink: 0; }
@@ -15,14 +20,19 @@
 .radis-bay.is-over { outline: 2px solid var(--color-drop-valid); outline-offset: -2px; }
 .radis-runway-title [role=separator] { display: grid; place-items: center; width: 100%; height: 100%; cursor: ns-resize; touch-action: none; user-select: none; }
 .radis-runway-title [role=separator]:focus-visible { outline: 2px solid var(--color-strip-selection); outline-offset: -2px; }
-/* Figma column measurements, scaled together with the 1368×152 paper strip. */
-.radis-strip { --radis-line: clamp(1px, .1462cqw, 2px); display: grid; grid-template-columns: 368.6fr 84.55fr 169.1fr 169.1fr 282.15fr 236.55fr 54.15fr; background: white; width: 100%; height: auto; aspect-ratio: 9 / 1; min-height: 0; border: var(--radis-line) solid #404040; margin-bottom: .22cqw; position: relative; font-size: 2.0468cqw; color: #2f2f2f; }
-.radis-strip > * { min-width: 0; }
+/* Figma column measurements, scaled together with the 1368×152 paper strip.
+   A strip is 7.9% of the viewport height at a fixed 1:9 ratio, shrinking to fit a narrower bay.
+   The strip is its own size container, so the cqw units inside it scale with the strip itself;
+   the base font size sits on its children because a container cannot size itself from its own width.
+   Its white paper edge extends 4px beyond the black stroke on the right and 2px on the other sides; the margins leave 2px of bay between neighbouring edges and to the bay's left side. */
+.radis-strip { --radis-strip-width: min(100cqw, 7.9svh * 9); --radis-line: clamp(1px, calc(var(--radis-strip-width) * .001462), 2px); container-type: inline-size; display: grid; grid-template-columns: 54.15fr 368.6fr 84.55fr 169.1fr 169.1fr 282.15fr 236.55fr 54.15fr; background: white; width: min(100% - 8px, 7.9svh * 9); height: auto; aspect-ratio: 9 / 1; min-height: 0; border: var(--radis-line) solid #404040; --radis-strip-edge: white; box-shadow: 0 0 0 2px var(--radis-strip-edge), 2px 0 0 2px var(--radis-strip-edge); margin: 0 4px 6px 4px; position: relative; color: #2f2f2f; }
+.radis-strip > * { min-width: 0; font-size: 2.0468cqw; }
 .radis-strip > .border-r-2, .radis-times > .border-r-2 { height: auto; border-right-width: var(--radis-line); }
 .radis-strip .border-b-2 { border-bottom-width: var(--radis-line); }
 .radis-strip.is-selected { outline: 2px solid var(--color-strip-selection); outline-offset: -2px; }
 .radis-strip.is-dragging { opacity: .35; }
 .radis-drag-preview { container-type: inline-size; }
+.radis-drag-preview .radis-strip { width: 100%; margin: 0; }
 .radis-strip button { cursor: pointer; }
 .radis-strip button:disabled { cursor: default; }
 .radis-strip button:focus-visible { outline: 2px solid var(--color-strip-selection); outline-offset: -2px; }
@@ -60,8 +70,11 @@
 .radis-circuit .radis-arrival-icon img { top: 1.57cqw; }
 .radis-notes { position: absolute; z-index: 1; inset: 0 40% 35% 0; font-size: .643em; overflow: hidden; padding: .3cqw; text-align: left; }
 .radis-stand { position: absolute; bottom: .3cqw; left: .4cqw; font-size: .643em; line-height: 1.25; }
-.radis-strip-date { flex: 1; min-width: 0; writing-mode: vertical-rl; transform: rotate(180deg); font-size: 1.17cqw; font-weight: 700; text-align: center; }
-.radis-drag-handle { height: 100%; width: 100%; touch-action: none; white-space: nowrap; }
+.radis-strip-date { flex: 1; min-width: 0; background: #868484; }
+.radis-strip-view { display: flex; flex-direction: column; justify-content: center; min-width: 0; background: #868484; }
+.radis-strip-view img { display: block; align-self: center; width: 90%; height: auto; }
+.radis-drag-handle { display: flex; flex-direction: column; justify-content: flex-start; height: 100%; width: 100%; padding: 0; touch-action: none; }
+.radis-drag-handle img { display: block; align-self: center; width: 90%; height: auto; pointer-events: none; }
 .radis-commandbar { flex: none; height: var(--command-bar-height); border-top: 2px solid var(--color-bay-border); background: var(--color-bay-commandbar); display: flex; align-items: center; gap: .48vw; padding: 0 8px; color: white; font-size: 1.0575vw; font-weight: 700; }
 .radis-commandbar button { flex: none; border-radius: 0; height: var(--command-bar-button-height); padding: 0 .5vw; min-width: 3.52vw; background: var(--color-bay-btn); color: white; font: inherit; border: 1px solid; border-color: var(--color-bay-border) #393939 #393939 var(--color-bay-border); box-shadow: 1px 1px 1px #212121; }
 .radis-commandbar > button[aria-label="Switch airport session"] { display: flex; align-items: center; justify-content: center; height: var(--command-bar-field-height); line-height: 1; width: 9.73vw; margin-right: .8vw; border: 0; background: #1bff16; color: #202020; }

@@ -17,6 +17,12 @@ import {RADISCreationDialogs} from "./RADISCreationDialogs";
 import {RADIS_DELETE,RADISDeleteTarget,RADISRecovery} from "./RADISRecovery";
 import {RADISStandDialog} from "./RADISServices";
 import "./radis.css";
+import aircraftIcon from "./assets/aircraft.svg";
+import trayIcon from "./assets/tray.svg";
+
+function RADISHeadingIcons() {
+  return <span className="radis-heading-icons" aria-hidden="true"><span className="radis-heading-icon"><img src={trayIcon} alt=""/></span><span className="radis-heading-icon"><img src={aircraftIcon} alt=""/></span></span>;
+}
 
 function RADISBayPanel({bay, strips, children}: {bay: RADISBay; strips: FrontendStrip[]; children: ReactNode}) {
   const {setNodeRef, isOver} = useDroppable({id: bay});
@@ -90,8 +96,8 @@ export default function RADISBoard() {
       onDragEnd={dragEnd}
     >
       <main className="radis-board" aria-label="RADIS board">
-        <div className="radis-left"><h1>ACTIVE</h1>{renderBay("ACTIVE")}<h2 className="radis-runway-title"><span role="separator" tabIndex={0} aria-label="Runway area height" aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={60} aria-valuenow={Math.round(runwayHeight)} onKeyDown={e => {if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {e.preventDefault(); setRunwayHeight(h => e.key === "Home" ? 15 : e.key === "End" ? 60 : Math.max(15, Math.min(60, h + (e.key === "ArrowUp" ? 1 : -1))));}}} onPointerDown={e => {runwayDrag.current = {y: e.clientY, height: runwayHeight}; e.currentTarget.setPointerCapture(e.pointerId);}} onPointerMove={e => {if (e.currentTarget.hasPointerCapture(e.pointerId)) setRunwayHeight(Math.max(15, Math.min(60, runwayDrag.current.height + (runwayDrag.current.y - e.clientY) / window.innerHeight * 100)));}}>RUNWAY</span></h2>{renderBay("RUNWAY")}</div>
-        <div className="radis-right"><h2>PASSIVE</h2>{renderBay("PASSIVE_TOP")}{renderBay("PASSIVE_BOTTOM")}</div>
+        <div className="radis-left"><h1 className="radis-bay-title">ACTIVE<RADISHeadingIcons/></h1>{renderBay("ACTIVE")}<h2 className="radis-runway-title"><span role="separator" tabIndex={0} aria-label="Runway area height" aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={60} aria-valuenow={Math.round(runwayHeight)} onKeyDown={e => {if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {e.preventDefault(); setRunwayHeight(h => e.key === "Home" ? 15 : e.key === "End" ? 60 : Math.max(15, Math.min(60, h + (e.key === "ArrowUp" ? 1 : -1))));}}} onPointerDown={e => {runwayDrag.current = {y: e.clientY, height: runwayHeight}; e.currentTarget.setPointerCapture(e.pointerId);}} onPointerMove={e => {if (e.currentTarget.hasPointerCapture(e.pointerId)) setRunwayHeight(Math.max(15, Math.min(60, runwayDrag.current.height + (runwayDrag.current.y - e.clientY) / window.innerHeight * 100)));}}>RUNWAY</span></h2>{renderBay("RUNWAY")}</div>
+        <div className="radis-right"><h2 className="radis-bay-title">PASSIVE<RADISHeadingIcons/></h2>{renderBay("PASSIVE_TOP")}{renderBay("PASSIVE_BOTTOM")}</div>
       </main>
     <footer className="radis-commandbar" aria-label="RADIS command bar">
       <AirportSwitcher compact/>

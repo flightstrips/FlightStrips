@@ -14,7 +14,10 @@ type StripAnnotations struct {
 	EndurancePOB   string  `json:"endurance_pob"`
 	QNH            string  `json:"qnh"`
 	RNAV           string  `json:"rnav"`
+	Taxi           string  `json:"taxi"`
 	VFR            bool    `json:"vfr"`
+	// HeadingMark is VA or CA written in the HDG box in place of a heading.
+	HeadingMark string `json:"heading_mark"`
 }
 
 // StripRevision fences reused callsigns and concurrent edits as well as changes

@@ -15,7 +15,7 @@ import (
 
 func TestStripFieldEditUseOwnPluginAndRejectMissingFlightStaleOrDisconnectedBinding(t *testing.T) {
 	seen := time.Now()
-	strip := &models.Strip{ID: 12, Session: 7, Version: 3, Callsign: "RAD123", HasFP: true, EuroscopeSeenAt: &seen, BoardState: &models.StripBoardState{}}
+	strip := &models.Strip{ID: 12, Session: 7, Version: 3, Callsign: "RAD123", HasFP: true, EuroscopeSeenAt: &seen, BoardState: &models.StripBoardState{Annotations: pkg.StripAnnotations{HeadingMark: "VA"}}}
 	repo := &radisFieldStore{stripUpdateStoreFake: &stripUpdateStoreFake{getByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) { return strip, nil }, appendControllerModifiedFieldFn: func(context.Context, int32, string, string) error { return nil }}, reserve: func(_ context.Context, _ int32, id, version int32, _ *models.StripBoardState) (bool, error) {
 		if id != strip.ID || version != strip.Version {
 			return false, nil
@@ -34,6 +34,7 @@ func TestStripFieldEditUseOwnPluginAndRejectMissingFlightStaleOrDisconnectedBind
 	require.NoError(t, s.UpdateStrip(ctx, req))
 	require.Equal(t, []es.OutgoingMessage{es.AssignedSquawkEvent{Callsign: "RAD123", Squawk: "2401"}, es.ClearedAltitudeEvent{Callsign: "RAD123", Altitude: 2300}, es.HeadingEvent{Callsign: "RAD123", Heading: 123}}, b.Sent())
 	require.Empty(t, sender.clearedAltitudes, "legacy/master send never executes")
+	require.Empty(t, strip.BoardState.Annotations.HeadingMark, "a heading replaces the VA or CA mark")
 	r.Version = 2
 	require.Error(t, s.UpdateStrip(ctx, req))
 	r.Version = strip.Version

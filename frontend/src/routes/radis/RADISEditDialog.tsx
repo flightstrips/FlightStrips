@@ -9,7 +9,7 @@ import "./radis-heading-menu.css";
 
 const ALTITUDES = [1500, 2500, 3000, 4000, 5000, 7000];
 const HEADINGS = [360, 90, 120, 300, 40, 220];
-// The heading menu's keypad, row by row: null leaves a gap. VA and CA are not stored yet.
+// The heading menu's keypad, row by row: null leaves a gap. VA and CA replace the heading.
 const HEADING_KEYS = [["VA", null, "CA"], ["7", "8", "9"], ["4", "5", "6"], ["1", "2", "3"], ["0", "00"]];
 const HEADING_PRESETS: (string | null)[] = ["170", "350", null, "080", "250"];
 
@@ -61,7 +61,7 @@ export function RADISEditDialog({menu, setMenu, submit}: {
             {HEADING_KEYS.flatMap((row, r) => row.map((key, c) => key === null
               ? null
               : <Button key={key} variant="trf" type="button" style={{gridRow: r + 1, gridColumn: key === "00" ? "2 / span 2" : c + 1}}
-                disabled={readOnly || key === "VA" || key === "CA"} onClick={() => type(key)}>{key}</Button>))}
+                disabled={readOnly} onClick={() => key === "VA" || key === "CA" ? choose(key) : type(key)}>{key}</Button>))}
             {HEADING_PRESETS.map((value, row) => value && <Button key={value} variant="trf" type="button" className="radis-heading-preset"
               style={{gridRow: row + 1}} aria-pressed={menu?.value === String(Number(value))} disabled={readOnly}
               onClick={() => choose(String(Number(value)))}>{value}</Button>)}

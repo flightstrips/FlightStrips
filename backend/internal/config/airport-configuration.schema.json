@@ -1961,6 +1961,26 @@
                   ],
                   "additionalProperties": false
                 },
+                "heading_mark": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
                 "vfr": {
                   "type": "object",
                   "properties": {
@@ -1992,6 +2012,7 @@
                 "qnh",
                 "rnav",
                 "taxi",
+                "heading_mark",
                 "vfr"
               ],
               "additionalProperties": false

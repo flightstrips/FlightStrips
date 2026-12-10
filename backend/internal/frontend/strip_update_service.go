@@ -121,6 +121,10 @@ func (s *FrontendStripUpdateService) UpdateStrip(ctx context.Context, req Fronte
 		if !ok {
 			return shared.RejectAction("revisioned strip persistence unavailable")
 		}
+		if req.Event.Heading != nil {
+			// A heading replaces a VA or CA mark in the HDG box.
+			strip.BoardState.Annotations.HeadingMark = ""
+		}
 		accepted, err := store.UpdateStripBoardState(ctx, req.Session, strip.ID, req.Event.Revision.Version, strip.BoardState)
 		if err != nil {
 			return err

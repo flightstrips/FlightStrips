@@ -39,7 +39,7 @@ export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: F
         <div className="radis-fpl-remarks">{field("EXTERNAL REMARKS", strip.remarks, "remarks")}</div>
         <div className="radis-fpl-notes">{field("INTERNAL REMARKS", strip.board_state?.annotations.notes, "notes")}{field("IATA TYPE", undefined)}</div>
         <div className="radis-fpl-grid radis-fpl-clearance">
-          {field("CLIMB GR.", undefined)}{field("HDG", strip.heading, "heading")}{field("ALT", strip.cleared_altitude, "altitude", clearedAltitudeDisplay)}
+          {field("CLIMB GR.", undefined)}{field("HDG", strip.heading, "heading", strip.board_state?.annotations.heading_mark || strip.heading)}{field("ALT", strip.cleared_altitude, "altitude", clearedAltitudeDisplay)}
           <label className="radis-fpl-field"><span>DE-ICE</span><input type="checkbox" checked={strip.board_state?.annotations.deicing ?? false} disabled={readOnly} onChange={e => annotate(strip.callsign, "deicing", "", e.target.checked)}/></label>
           {field("REG", strip.registration)}{field("STAND", strip.stand, "stand")}
         </div>

@@ -173,6 +173,12 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 			return Decision{}, fmt.Errorf("invalid taxi point")
 		}
 		v.Taxi = a.Value
+	case "heading_mark":
+		// VA or CA in the HDG box instead of a heading; a new heading clears it.
+		if a.Value != "" && a.Value != "VA" && a.Value != "CA" {
+			return Decision{}, fmt.Errorf("invalid heading mark")
+		}
+		v.HeadingMark = a.Value
 	case "vfr":
 		v.VFR = a.Enabled
 	default:

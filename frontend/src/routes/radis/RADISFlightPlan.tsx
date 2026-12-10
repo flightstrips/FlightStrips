@@ -4,6 +4,7 @@ import {useWebSocketStore} from "@/store/store-hooks";
 import {Dialog, DialogContent, DialogTitle} from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
 import {RADISServices} from "./RADISServices";
+import {effectiveRnavCapability} from "@/lib/rnav";
 import type {RADISEdit} from "./RADISStrip";
 import {formatAltitude} from "@/lib/utils";
 
@@ -28,7 +29,7 @@ export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: F
       <fieldset className="radis-fpl-departure"><legend>{clearance ? "FLIGHT PLAN" : "DEPARTURE"}</legend>
         <div className="radis-fpl-grid radis-fpl-identity">
           {field("C/S", strip.callsign)}{field("ADES", strip.destination)}
-          <label className="radis-fpl-field"><span>RNAV</span><select value={strip.board_state?.annotations.rnav ?? ""} disabled={readOnly} onChange={e => annotate(strip.callsign, "rnav", e.target.value)}><option value=""></option><option value="NON">NON</option><option value="1">1</option></select></label>
+          {field("RNAV", strip.sid, "sid", effectiveRnavCapability(strip.aircraft_type ?? "", strip.remarks ?? "") === "1" ? "" : "NON")}
           {field("SID", strip.sid, "sid")}{field("SSR", strip.assigned_squawk, "assigned_squawk")}
           <div className="radis-fpl-field"><span>CTOT</span><div className="radis-fpl-slot"><button type="button" aria-label="CTOT source" disabled>{strip.ctot_source || ""}</button><button type="button" aria-label="CTOT UTC" disabled>{strip.ctot}</button></div></div>
         </div>

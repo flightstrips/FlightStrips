@@ -168,13 +168,17 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
 
   // Same RWY cell colours as TwyDepStrip in the DEPART bay: awaiting clearance, cleared (unconfirmed), confirmed.
   let twyDepRunwayColor: string | undefined;
+  let twyDepRunwayTextColor: string | undefined;
   if (bay === Bay.Depart) {
     if (!runwayCleared) {
       twyDepRunwayColor = arrival ? undefined : "var(--color-strip-dep-bg)";
+      twyDepRunwayTextColor = arrival ? undefined : "black";
     } else if (runwayConfirmed) {
       twyDepRunwayColor = "var(--color-runway-confirmed)";
+      twyDepRunwayTextColor = "black";
     } else {
       twyDepRunwayColor = "var(--color-runway-closed)";
+      twyDepRunwayTextColor = "white";
     }
   }
 
@@ -234,7 +238,7 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
             { key: "type", flex: 60, content: typeContent },
             { ...standCell, flex: 60 },
             { key: "twy", flex: 53, content: isHp ? "" : holdingPoint },
-            { key: "rwy", flex: 53, content: isHp ? `${runway ?? ""} ${holdingPoint}`.trim() : runway, bg: twyDepRunwayColor },
+            { key: "rwy", flex: 53, content: isHp ? `${runway ?? ""} ${holdingPoint}`.trim() : runway, bg: twyDepRunwayColor, color: twyDepRunwayTextColor },
             { key: "fl", flex: 53, content: clearedAltitude ? formatAltitude(clearedAltitude, transitionAltitude) : "" },
             { key: "sid", flex: 80, content: sid || destination },
           ],

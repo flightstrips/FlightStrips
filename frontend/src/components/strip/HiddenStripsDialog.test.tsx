@@ -65,6 +65,14 @@ describe("HiddenStripsDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("marks a restored arrival as shown so default planned-view hiding cannot keep it hidden", () => {
+    render(<HiddenStripsDialog open onOpenChange={vi.fn()} />);
+
+    fireEvent.click(screen.getByText("SAS2"));
+
+    expect(useLocalHiddenStrips.getState().shown).toContain("SAS2");
+  });
+
   it("keeps the controller's current selection when restoring", () => {
     state.selectStrip.mockClear();
     render(<HiddenStripsDialog open onOpenChange={vi.fn()} />);

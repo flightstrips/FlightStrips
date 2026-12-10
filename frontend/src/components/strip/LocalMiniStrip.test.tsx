@@ -132,13 +132,15 @@ describe("LocalMiniStrip", () => {
   });
 
   it.each([
-    [false, false, "var(--color-strip-dep-bg)"],
-    [true, false, "var(--color-runway-closed)"],
-    [true, true, "var(--color-runway-confirmed)"],
-  ] as const)("colours the TWY-DEP runway cell in DEPART (cleared %s, confirmed %s)", (runwayCleared, runwayConfirmed, colour) => {
+    [false, false, "var(--color-strip-dep-bg)", "black"],
+    [true, false, "var(--color-runway-closed)", "white"],
+    [true, true, "var(--color-runway-confirmed)", "black"],
+  ] as const)("colours the TWY-DEP runway cell in DEPART (cleared %s, confirmed %s)", (runwayCleared, runwayConfirmed, colour, text) => {
     renderMini("TWY-DEP", { bay: Bay.Depart, runwayCleared, runwayConfirmed });
 
-    expect(screen.getByText("22R").parentElement!.style.backgroundColor).toBe(colour);
+    const cell = screen.getByText("22R").parentElement!;
+    expect(cell.style.backgroundColor).toBe(colour);
+    expect(cell.style.color).toBe(text);
   });
 
   it("opens the context menu from the callsign so it can be unminimised", () => {

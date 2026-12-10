@@ -234,7 +234,8 @@ test("SID and RNAV use the EKCH picker with the runway's SIDs only", async ({con
   await expect(picker.getByRole("button", {name: "BILAN1B", exact: true})).toHaveCount(0);
   await picker.getByRole("button", {name: "VEDAR1A", exact: true}).click();
   await picker.screenshot({path: test.info().outputPath("radis-sid-picker.png")});
-  await picker.getByRole("button", {name: "ESC", exact: true}).click();
+  await expect(picker.getByRole("button", {name: "ESC", exact: true})).toHaveCount(0);
+  await picker.getByRole("button", {name: "OK", exact: true}).click();
   await expect.poll(() => server.actions.length).toBe(1);
   expect(server.actions[0]).toMatchObject({type: "update_strip_data", sid: "VEDAR1A", heading: 0});
 });

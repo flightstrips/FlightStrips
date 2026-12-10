@@ -21,13 +21,13 @@ it("lists only the SIDs for the strip's runway", () => {
   expect(screen.queryByRole("button", {name: "BILAN1B"})).toBeNull();
 });
 
-it("sends the SID and NON RNAV as one revisioned edit on ESC", () => {
+it("sends the SID and NON RNAV as one revisioned edit on OK", () => {
   const close = vi.fn();
   const revision = {strip_id: 1, version: 3, definition_revision: "r"};
   render(<RADISSidRnavDialog strip={strip} revision={revision} close={close}/>);
   fireEvent.click(screen.getByRole("button", {name: "VEDAR1A"}));
   fireEvent.click(screen.getByRole("button", {name: "NON RNAV"}));
-  fireEvent.click(screen.getByRole("button", {name: "ESC"}));
+  fireEvent.click(screen.getByRole("button", {name: "OK"}));
   expect(state.updateBoardStrip).toHaveBeenCalledOnce();
   const [callsign, fields, sent] = state.updateBoardStrip.mock.calls[0];
   expect(callsign).toBe("TEST1");

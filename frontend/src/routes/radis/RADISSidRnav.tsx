@@ -33,5 +33,6 @@ export function RADISSidRnavDialog({strip, revision, close}: {strip: FrontendStr
       Object.assign(pending.current, {aircraft_type, remarks});
     }}
     onErase={() => Object.assign(pending.current, {sid: ""})}
+    closeLabel="OK"
   />;
 }

@@ -96,7 +96,11 @@ test("RADIS production sessions converge through database, own-plugin commands a
     await b.getByRole("button", {name: "Flight list", exact: true}).first().click();
     await b.getByRole("button", {name: "Add FIND23", exact: true}).click();
     await expect(strip(a,"FIND23")).toBeVisible();
-    await expect(a.getByRole("button", {name:"ALT FT FIND23",exact:true})).toBeDisabled();
+    // Without an associated EuroScope flight the cleared altitude cannot be edited.
+    await a.getByRole("button", {name: "ATC clearance FIND23", exact: true}).click();
+    const findClearance = a.getByRole("dialog", {name: /ATC clearance/});
+    await expect(findClearance.locator(".radis-fpl-field", {has: a.getByText("ALT", {exact: true})}).getByRole("button")).toBeDisabled();
+    await findClearance.getByRole("button", {name: "ESC", exact: true}).click();
     expect((await rows(request)).find(s => s.Callsign === "FIND23")?.FlightPlanEET).toBe("0130");
   });
   await test.step("pointer moves and reordering persist without ownership", async () => {

@@ -140,3 +140,31 @@
   padding: 0 20px;
   font-size: 18px;
 }
+
+.stand-assignment-frame-ekbi {
+  width: min(1000px, calc(100vw - 32px), calc((100dvh - 32px) * 1505 / 1110));
+  aspect-ratio: 1505 / 1110;
+}
+
+.stand-assignment-frame-ekbi .stand-assignment-title {
+  font-size: 1.45cqw;
+  text-align: center;
+}
+
+.stand-assignment-frame-ekbi .stand-assignment-button,
+.stand-assignment-frame-ekbi .stand-assignment-input {
+  font-size: 1.85cqw;
+}
+
+.stand-assignment-frame-ekbi .stand-assignment-button {
+  white-space: pre-line;
+  text-align: center;
+}
+
+.stand-assignment-frame-ekbi .stand-assignment-badges {
+  top: calc(50% + 1.2cqw);
+}
+
+.stand-assignment-frame-ekbi .stand-assignment-badge {
+  font-size: 0.9cqw;
+}

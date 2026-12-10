@@ -16,6 +16,8 @@ import {RADISFlightPlan} from "./RADISFlightPlan";
 import {RADISCreationDialogs} from "./RADISCreationDialogs";
 import {RADIS_DELETE,RADISDeleteTarget,RADISRecovery} from "./RADISRecovery";
 import {RADISStandDialog} from "./RADISServices";
+import {ArrStandDialog} from "@/components/strip/ArrStandDialog";
+import {RADIS_DRAWN_STAND_AIRPORTS} from "@/components/strip/standAssignmentLayouts";
 import "./radis.css";
 
 function RADISBayPanel({bay, strips, children}: {bay: RADISBay; strips: FrontendStrip[]; children: ReactNode}) {
@@ -29,6 +31,7 @@ export default function RADISBoard() {
   const strips = useWebSocketStore(s => s.strips);
   const readOnly = useWebSocketStore(s => s.readOnly);
   const definition = useWebSocketStore(s => s.boardDefinition);
+  const airport = useWebSocketStore(s => s.airport);
   const remove=useWebSocketStore(s=>s.removeStripBoardEntry);
   const [recovery,setRecovery]=useState(false);
   const [drag, setDrag] = useState<{callsign: string; revision: StripRevision | null} | null>(null);
@@ -41,6 +44,7 @@ export default function RADISBoard() {
   const find = useWebSocketStore(s=>s.findConnectedFlights);
   const [creation,setCreation] = useState<"new"|"find"|null>(null);
   const [standCallsign, setStandCallsign] = useState<string | null>(null);
+  const [drawnStand, setDrawnStand] = useState<{callsign: string; revision?: StripRevision} | null>(null);
   const [menu, setMenu] = useState<RADISEdit | null>(null);
   const [fpl, setFpl] = useState<string | null>(null);
   const [runwayHeight, setRunwayHeight] = useState(26);
@@ -49,7 +53,7 @@ export default function RADISBoard() {
   const windLabel = wind ? `${wind[1]} / ${wind[2]}${wind[3] ? ` G${wind[3]}` : ""}` : "—";
   const sensors = useSensors(useSensor(PointerSensor, {activationConstraint: {distance: 6}}), useSensor(KeyboardSensor, {coordinateGetter: sortableKeyboardCoordinates}));
   const byBay = (bay: string) => strips.filter(s => s.bay === bay && !s.board_state?.removed_at).sort((a, b) => a.sequence - b.sequence || (a.id ?? 0) - (b.id ?? 0));
-  const edit = (strip: FrontendStrip, field: RADISEdit["field"], title: string, value: string) => {if (field === "stand" && definition?.capabilities.stands) {setFpl(null); setStandCallsign(strip.callsign);} else setMenu({callsign: strip.callsign, field, title, value,revision:stripRevision(strip,definition)??undefined});};
+  const edit = (strip: FrontendStrip, field: RADISEdit["field"], title: string, value: string) => {if (field === "stand" && RADIS_DRAWN_STAND_AIRPORTS.has(airport)) {setFpl(null); setDrawnStand({callsign: strip.callsign, revision: stripRevision(strip, definition) ?? undefined});} else if (field === "stand" && definition?.capabilities.stands) {setFpl(null); setStandCallsign(strip.callsign);} else setMenu({callsign: strip.callsign, field, title, value,revision:stripRevision(strip,definition)??undefined});};
   const selected = strips.find(s => s.callsign === fpl && !s.board_state?.removed_at);
   const draggedStrip = drag && strips.find(s => s.callsign === drag.callsign && !s.board_state?.removed_at);
   const dragEnd = ({active, over}: DragEndEvent) => {
@@ -90,7 +94,7 @@ export default function RADISBoard() {
       onDragEnd={dragEnd}
     >
       <main className="radis-board" aria-label="RADIS board">
-        <div className="radis-left"><h1>ACTIVE</h1>{renderBay("ACTIVE")}<h2 className="radis-runway-title"><span role="separator" tabIndex={0} aria-label="Runway area height" aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={60} aria-valuenow={Math.round(runwayHeight)} onKeyDown={e => {if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {e.preventDefault(); setRunwayHeight(h => e.key === "Home" ? 15 : e.key === "End" ? 60 : Math.max(15, Math.min(60, h + (e.key === "ArrowUp" ? 1 : -1))));}}} onPointerDown={e => {runwayDrag.current = {y: e.clientY, height: runwayHeight}; e.currentTarget.setPointerCapture(e.pointerId);}} onPointerMove={e => {if (e.currentTarget.hasPointerCapture(e.pointerId)) setRunwayHeight(Math.max(15, Math.min(60, runwayDrag.current.height + (runwayDrag.current.y - e.clientY) / window.innerHeight * 100)));}}>RUNWAY</span></h2>{renderBay("RUNWAY")}</div>
+        <div className="radis-left"><h1>ACTIVE</h1>{renderBay("ACTIVE")}{renderBay("ACTIVE_BOTTOM")}<h2 className="radis-runway-title"><span role="separator" tabIndex={0} aria-label="Runway area height" aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={60} aria-valuenow={Math.round(runwayHeight)} onKeyDown={e => {if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {e.preventDefault(); setRunwayHeight(h => e.key === "Home" ? 15 : e.key === "End" ? 60 : Math.max(15, Math.min(60, h + (e.key === "ArrowUp" ? 1 : -1))));}}} onPointerDown={e => {runwayDrag.current = {y: e.clientY, height: runwayHeight}; e.currentTarget.setPointerCapture(e.pointerId);}} onPointerMove={e => {if (e.currentTarget.hasPointerCapture(e.pointerId)) setRunwayHeight(Math.max(15, Math.min(60, runwayDrag.current.height + (runwayDrag.current.y - e.clientY) / window.innerHeight * 100)));}}>RUNWAY</span></h2>{renderBay("RUNWAY")}</div>
         <div className="radis-right"><h2>PASSIVE</h2>{renderBay("PASSIVE_TOP")}{renderBay("PASSIVE_BOTTOM")}</div>
       </main>
     <footer className="radis-commandbar" aria-label="RADIS command bar">
@@ -119,6 +123,17 @@ export default function RADISBoard() {
     </DndContext>
     <RADISEditDialog key={menu ? `${menu.callsign}:${menu.field}` : "closed"} menu={menu} setMenu={setMenu} submit={submit}/>
     {standCallsign && strips.find(s => s.callsign === standCallsign && !s.board_state?.removed_at) && <RADISStandDialog strip={strips.find(s => s.callsign === standCallsign)!} close={() => setStandCallsign(null)}/>}
+    {drawnStand && (() => {
+      const strip = strips.find(s => s.callsign === drawnStand.callsign && !s.board_state?.removed_at);
+      return strip && <ArrStandDialog
+        open
+        callsign={strip.callsign}
+        currentStand={strip.stand}
+        satAllowed={!!definition?.capabilities.stands && !!strip.has_fp}
+        onLegacyAssign={stand => { if (!readOnly) update(strip.callsign, {stand}, drawnStand.revision); }}
+        onOpenChange={open => { if (!open) setDrawnStand(null); }}
+      />;
+    })()}
     {recovery && <RADISRecovery close={()=>setRecovery(false)}/>}
     {creation && <RADISCreationDialogs mode={creation} close={()=>setCreation(null)}/>}
     <RADISFlightPlan strip={selected} onClose={() => setFpl(null)} edit={edit}/>

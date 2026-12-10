@@ -35,6 +35,8 @@ function ekbiPosition(left: number, top: number, width: number, height: number):
   return position(left, top, width, height, 1505, 1110);
 }
 
+const STALE_MESSAGE = "STAND ASSIGNMENT CHANGED · CLOSE AND REOPEN";
+
 type StandGroup = (typeof LETTERS)[number];
 
 function defaultGroup(stand: string): StandGroup | null {
@@ -151,10 +153,14 @@ function StandAssignmentMenu({ onOpenChange, callsign, currentStand, satAllowed 
   const payload = action?.action_kind === "assign_stand" ? action.payload : undefined;
   const warningVersion = payload && typeof payload === "object" && "assignment_version" in payload
     && typeof payload.assignment_version === "number" ? payload.assignment_version : undefined;
-  const version = assignment?.version ?? warningVersion ?? 0;
+  const liveVersion = assignment?.version ?? warningVersion ?? 0;
+  // Requests stay bound to the assignment the controller saw when opening, so a newer
+  // assignment from someone else is never overwritten by a draft made against the old one.
+  const [version] = useState(liveVersion);
   const warningID = payload && typeof payload === "object" && "assignment_id" in payload
     && typeof payload.assignment_id === "number" ? payload.assignment_id : undefined;
-  const assignmentID = assignment?.id ?? warningID;
+  const [assignmentID] = useState(assignment?.id ?? warningID);
+  const stale = satEnabled && liveVersion !== version;
   const relevantRejection = satEnabled && rejection?.callsign === callsign ? rejection : null;
   const unsafeManual = relevantRejection?.action === ActionType.FrontendStandAssignmentManualRequest
     && relevantRejection.code === "incompatible_or_occupied";
@@ -180,6 +186,7 @@ function StandAssignmentMenu({ onOpenChange, callsign, currentStand, satAllowed 
     onOpenChange(false);
   };
   const automatic = () => {
+    if (stale) return;
     submittedStand.current = true;
     setAutomaticSelected(true);
     submittedVersion.current = version;
@@ -209,7 +216,7 @@ function StandAssignmentMenu({ onOpenChange, callsign, currentStand, satAllowed 
     setAutomaticSelected(satEnabled);
   };
   const send = () => {
-    if (legacyPending) return;
+    if (legacyPending || stale) return;
     const stand = manualStand.trim().toUpperCase();
     const restrictionReason = arrivalRestrictionReasons.get(stand);
     if (!automaticSelected && restrictionReason) {
@@ -220,7 +227,11 @@ function StandAssignmentMenu({ onOpenChange, callsign, currentStand, satAllowed 
     if (satEnabled && automaticSelected) {
       automatic();
     } else if (!satEnabled) {
-      if (isTextPilot(strip)) {
+      if (onLegacyAssign) {
+        // The caller owns direct updates (RADIS binds them to the strip revision).
+        onLegacyAssign(stand);
+        close();
+      } else if (isTextPilot(strip)) {
         setLegacyPending(true);
         void sendFrequencyMessage(callsign, "", [{ type: ActionType.FrontendUpdateStripData, callsign, stand }], false, true).then(result => {
           if (result.cancelled) return;
@@ -230,8 +241,7 @@ function StandAssignmentMenu({ onOpenChange, callsign, currentStand, satAllowed 
           if (result.stand) openTextPilotMenu({ callsign, variant: isTower ? "tower-in" : "apron-in", stand: result.stand });
         });
       } else {
-        if (onLegacyAssign) onLegacyAssign(stand);
-        else updateStrip(callsign, { stand });
+        updateStrip(callsign, { stand });
         close();
       }
     } else if (stand) {
@@ -268,7 +278,7 @@ function StandAssignmentMenu({ onOpenChange, callsign, currentStand, satAllowed 
           <div className="flex justify-center gap-4">
             <MenuButton tone="dark" onClick={close}>ESC</MenuButton>
             {unsafeManual && <MenuButton tone="auto" onClick={automatic}>AUTO ASSIGN</MenuButton>}
-            {unsafeManual && <MenuButton tone="dark" onClick={() => {
+            {unsafeManual && <MenuButton tone="dark" disabled={stale} onClick={() => {
               const stand = manualStand.trim().toUpperCase();
               const restrictionReason = arrivalRestrictionReasons.get(stand);
               if (restrictionReason) {
@@ -321,9 +331,10 @@ function StandAssignmentMenu({ onOpenChange, callsign, currentStand, satAllowed 
                   </MenuButton>
                 ))}
               </div>
+              {stale && <p role="status" className="stand-assignment-stale" style={ekbiPosition(22, 1056, 1422, 24)}>{STALE_MESSAGE}</p>}
               <MenuButton tone="dark" style={ekbiPosition(180, 984, 243, 70)} onClick={close}>ESC</MenuButton>
-              <MenuButton tone="auto" selected={automaticSelected} style={ekbiPosition(446, 984, 243, 70)} onClick={selectAutomatic} disabled={!satEnabled} title={!satEnabled ? "Automatic stand assignment is not enabled for this session" : undefined}>AUTO ASSIGN</MenuButton>
-              <MenuButton tone="dark" style={ekbiPosition(714, 984, 249, 70)} onClick={send} disabled={legacyPending || (satEnabled && !automaticSelected && !manualStand.trim())}>
+              <MenuButton tone="auto" selected={automaticSelected} style={ekbiPosition(446, 984, 243, 70)} onClick={selectAutomatic} disabled={!satEnabled || stale} title={!satEnabled ? "Automatic stand assignment is not enabled for this session" : undefined}>AUTO ASSIGN</MenuButton>
+              <MenuButton tone="dark" style={ekbiPosition(714, 984, 249, 70)} onClick={send} disabled={legacyPending || stale || (satEnabled && !automaticSelected && !manualStand.trim())}>
                 {isTextPilot(strip) ? "SEND REQ" : "OK"}
               </MenuButton>
               {satEnabled && assignment?.pending_acknowledgement && assignment.version !== undefined && (
@@ -367,10 +378,11 @@ function StandAssignmentMenu({ onOpenChange, callsign, currentStand, satAllowed 
                 <MenuButton key={stand.label} label={stand.label} badges={standAvailability[stand.label]} selected={!automaticSelected && manualStand === stand.label} style={stand.style} onClick={() => selectManualStand(stand.label)}>{stand.displayLabel}</MenuButton>
               ))}
             </div>
+            {stale && <p role="status" className="stand-assignment-stale" style={position(14, 731, 815, 18)}>{STALE_MESSAGE}</p>}
             <MenuButton tone="dark" style={position(272, 683, 162, 47)} onClick={close}>ESC</MenuButton>
             <MenuButton tone="dark" style={position(38, 683, 177, 47)} onClick={() => setGraphicOpen(true)}>GRAPHIC</MenuButton>
-            <MenuButton tone="auto" selected={automaticSelected} style={position(448, 683, 162, 47)} onClick={selectAutomatic} disabled={!satEnabled} title={!satEnabled ? "Automatic stand assignment is not enabled for this session" : undefined}>AUTO ASSIGN</MenuButton>
-            <MenuButton tone="dark" style={position(627, 683, 166, 47)} onClick={send} disabled={legacyPending || (satEnabled && !automaticSelected && !manualStand.trim())}>
+            <MenuButton tone="auto" selected={automaticSelected} style={position(448, 683, 162, 47)} onClick={selectAutomatic} disabled={!satEnabled || stale} title={!satEnabled ? "Automatic stand assignment is not enabled for this session" : undefined}>AUTO ASSIGN</MenuButton>
+            <MenuButton tone="dark" style={position(627, 683, 166, 47)} onClick={send} disabled={legacyPending || stale || (satEnabled && !automaticSelected && !manualStand.trim())}>
               {isTextPilot(strip) ? "SEND REQ" : "ASSIGN"}
               {" "}
               {(automaticSelected || manualStand.trim()) && (

@@ -168,3 +168,11 @@
 .stand-assignment-frame-ekbi .stand-assignment-badge {
   font-size: 0.9cqw;
 }
+
+.stand-assignment-stale {
+  margin: 0;
+  color: #dc2626;
+  font-size: 1.3cqw;
+  font-weight: 700;
+  text-align: center;
+}

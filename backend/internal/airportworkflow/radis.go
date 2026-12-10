@@ -147,6 +147,10 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 			return Decision{}, fmt.Errorf("ATD must be HHMM UTC")
 		}
 		v.ATD = a.Value
+		if a.Value != "" {
+			// Airborne: the taxi routing no longer applies.
+			v.Taxi = ""
+		}
 		return Decision{Annotations: &v, ATDManual: true}, nil
 	case "endurance_pob":
 		if len(a.Value) > 16 || !regexp.MustCompile(`^[0-9./]*$`).MatchString(a.Value) {
@@ -163,6 +167,12 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 			return Decision{}, fmt.Errorf("invalid RNAV mark")
 		}
 		v.RNAV = a.Value
+	case "taxi":
+		// A point picked on the RADIS taxi map, such as "K/N".
+		if len(a.Value) > 8 || !regexp.MustCompile(`^[A-Z0-9/]*$`).MatchString(a.Value) {
+			return Decision{}, fmt.Errorf("invalid taxi point")
+		}
+		v.Taxi = a.Value
 	case "vfr":
 		v.VFR = a.Enabled
 	default:

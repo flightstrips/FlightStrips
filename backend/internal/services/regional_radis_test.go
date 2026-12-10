@@ -103,7 +103,14 @@ func TestRegionalRADISPersistsATDAndManualAdmissionWithRealDefinitions(t *testin
 					require.Equal(t, int32(geo.InitialCFLFT[event.Runway]), commander.ClearedAltitudes[len(commander.ClearedAltitudes)-1].Altitude)
 				}
 				require.Empty(t, read().BoardState.Annotations.ATD)
+				if departure {
+					taxiing := read()
+					taxiRevision := pkg.StripRevision{StripID: taxiing.ID, Version: taxiing.Version, Definition: definition.Revision()}
+					require.NoError(t, s.AnnotateStrip(own, session, callsign, "OWN", airport, "", taxiRevision, airportworkflow.StripAnnotation{Field: "taxi", Value: "K/N"}))
+					require.Equal(t, "K/N", read().BoardState.Annotations.Taxi)
+				}
 				require.NoError(t, s.UpdateAircraftPosition(ctx, session, callsign, geo.Latitude, geo.Longitude, int32(geo.ElevationFT)+500, airport))
+				require.Empty(t, read().BoardState.Annotations.Taxi, "the taxi routing clears once airborne")
 				// Only the departure is stamped: the arrival is airborne before it reaches the board.
 				stamp := ""
 				if departure {

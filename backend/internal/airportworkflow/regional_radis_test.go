@@ -147,6 +147,18 @@ func TestRegionalRADISATDUsesAGLAndRetainsManualOverrides(t *testing.T) {
 	require.Error(t, b.Validate(c, Decision{ReconciledATD: &stamp}), "controller actions cannot spoof observations")
 }
 
+func TestRegionalRADISManualATDClearsTaxiRouting(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	c := Context{Session: 1, Source: HumanSource, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL", Bay: "ACTIVE"}}
+	c.Strip.Annotations.Taxi = "K/N"
+	d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "atd", Value: "1234"})
+	require.NoError(t, err)
+	require.Empty(t, d.Annotations.Taxi, "an airborne aircraft has no taxi routing")
+	d, err = b.Action(c, "strip.annotate", StripAnnotation{Field: "atd", Value: ""})
+	require.NoError(t, err)
+	require.Equal(t, "K/N", d.Annotations.Taxi, "clearing the ATD keeps the routing")
+}
+
 func TestRegionalRADISATDOnlyStampsDepartures(t *testing.T) {
 	b := regionalWorkflow(t, "EKBI")
 	for _, route := range [][2]string{{"EGLL", "EKBI"}, {"EGLL", "ESSA"}} {

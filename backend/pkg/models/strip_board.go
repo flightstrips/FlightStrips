@@ -14,6 +14,7 @@ type StripAnnotations struct {
 	EndurancePOB   string  `json:"endurance_pob"`
 	QNH            string  `json:"qnh"`
 	RNAV           string  `json:"rnav"`
+	Taxi           string  `json:"taxi"`
 	VFR            bool    `json:"vfr"`
 }
 

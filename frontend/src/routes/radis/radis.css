@@ -184,12 +184,23 @@
 .radis-edit-eobt .radis-edit-value { margin-top: 7.3333cqw; }
 .radis-edit-eobt .radis-edit-panel input { height: 18cqw; box-shadow: 0 1.3333cqw 1.3333cqw #0004; }
 .radis-edit-eobt .radis-eobt-submit { display: flex; margin: 7.6667cqw auto 0; width: 33cqw; height: 18.3333cqw; padding: 0; font: 600 9.3333cqw RadisRubik, sans-serif; }
-.radis-dialog.radis-edit-runway { width: min(167px, 95vw); padding: 8px; background: white; }
-.radis-edit-runway .radis-edit-panel { padding: 12px; background: #d4d4d4; }
-.radis-edit-runway .radis-menu-presets { grid-template-columns: 1fr; gap: 8px; }
-.radis-edit-runway .radis-menu-presets button { height: 75px; font-size: 28px; }
-.radis-edit-runway .radis-dialog-actions { margin-top: 12px; }
-.radis-edit-runway .radis-dialog-actions button { width: 100%; height: 70px; font-size: 28px; }
+.radis-dialog.radis-edit-runway { width: min(590px, 95vw, calc(90svh * 590 / 533)); aspect-ratio: 590 / 533; }
+.radis-edit-runway .radis-edit-panel { margin: 1.5254cqw; height: calc(100% - 3.0508cqw); }
+.radis-runway-map { position: relative; width: 100%; height: 100%; }
+.radis-runway-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.radis-runway-map line { stroke: black; stroke-width: 12; }
+.radis-edit-runway .radis-edit-panel .radis-runway-map-end { position: absolute; width: 11.8644cqw; height: 7.4576cqw; transform: translate(-50%, -50%); background: #d6d6d6; color: black; font-size: 4.2373cqw; }
+.radis-edit-runway .radis-edit-panel .radis-runway-map-end[aria-pressed=true] { background: #1bff16; }
+.radis-dialog.radis-taxi-dialog { width: min(590px, 95vw, calc(90svh * 590 / 533)); aspect-ratio: 590 / 533; }
+.radis-taxi-dialog .radis-edit-panel { margin: 1.5254cqw; height: calc(100% - 3.0508cqw); }
+.radis-taxi-dialog svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.radis-taxi-dialog polyline { fill: none; stroke: #777; stroke-width: 2.5; }
+.radis-taxi-dialog .radis-taxi-runway { stroke: black; stroke-width: 12; }
+.radis-taxi-dialog .radis-edit-panel .radis-taxi-point { position: absolute; width: 11.8644cqw; height: 7.4576cqw; transform: translate(-50%, -50%); background: #d6d6d6; color: black; font-size: 4.2373cqw; }
+.radis-taxi-dialog .radis-edit-panel .radis-taxi-runway-end { position: absolute; width: 6.7797cqw; height: 4.0678cqw; transform: translate(-50%, -50%); background: #d6d6d6; color: black; font-size: 2.3729cqw; }
+.radis-taxi-dialog .radis-edit-panel button[aria-pressed=true] { background: #1bff16; }
+.radis-taxi-dialog .radis-edit-panel .radis-taxi-esc { position: absolute; right: 3.2203cqw; bottom: 3.2203cqw; width: 20.1695cqw; height: 8.1356cqw; background: #3f3f3f; color: white; font-size: 3.0508cqw; }
+.radis-edit-runway .radis-edit-panel .radis-runway-map-esc { position: absolute; right: 3.2203cqw; bottom: 3.2203cqw; width: 20.1695cqw; height: 8.1356cqw; background: #3f3f3f; color: white; font-size: 3.0508cqw; }
 .radis-dialog.radis-edit-text { width: min(460px, 95vw); padding: 8px; }
 .radis-edit-text .radis-edit-panel { padding: 10px; }
 .radis-edit-text .radis-edit-panel input { height: 46px; font-size: 22px; }

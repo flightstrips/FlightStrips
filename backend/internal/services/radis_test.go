@@ -74,13 +74,14 @@ func TestRADISProductionSharedStateOwnAuthorityAndIsolation(t *testing.T) {
 	current := read()
 	require.Equal(t, "shared paper note", current.BoardState.Annotations.Notes)
 	require.Error(t, s.AnnotateStrip(twoCtx, live, "SAME123", "TWO", "EKBI", "", revision(original), airportworkflow.StripAnnotation{Field: "notes", Value: "stale overwrite"}))
-	for _, edit := range []airportworkflow.StripAnnotation{{Field: "deicing", Enabled: true}, {Field: "rea", Enabled: true}, {Field: "ata", Enabled: true}, {Field: "rnav", Value: "NON"}, {Field: "vfr", Enabled: true}, {Field: "atd", Value: "1234"}, {Field: "endurance_pob", Value: "3.5/4"}, {Field: "qnh", Value: "Q0999"}} {
+	for _, edit := range []airportworkflow.StripAnnotation{{Field: "deicing", Enabled: true}, {Field: "rea", Enabled: true}, {Field: "ata", Enabled: true}, {Field: "rnav", Value: "NON"}, {Field: "vfr", Enabled: true}, {Field: "atd", Value: "1234"}, {Field: "endurance_pob", Value: "3.5/4"}, {Field: "qnh", Value: "Q0999"}, {Field: "taxi", Value: "K/N"}} {
 		require.NoError(t, s.AnnotateStrip(twoCtx, live, "SAME123", "TWO", "EKBI", "", revision(read()), edit))
 	}
 	current = read()
 	require.True(t, current.BoardState.Annotations.Deicing)
 	require.NotNil(t, current.BoardState.Annotations.REA)
 	require.NotNil(t, current.BoardState.Annotations.ATA)
+	require.Equal(t, "K/N", current.BoardState.Annotations.Taxi)
 	// A second service instance reads identical durable state (process restart).
 	otherRepo := postgres.NewStripRepository(pool)
 	afterRestart, err := otherRepo.GetByCallsign(ctx, live, "SAME123")

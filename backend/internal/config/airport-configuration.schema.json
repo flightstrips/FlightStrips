@@ -1941,6 +1941,26 @@
                   ],
                   "additionalProperties": false
                 },
+                "taxi": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
                 "vfr": {
                   "type": "object",
                   "properties": {
@@ -1971,6 +1991,7 @@
                 "endurance_pob",
                 "qnh",
                 "rnav",
+                "taxi",
                 "vfr"
               ],
               "additionalProperties": false

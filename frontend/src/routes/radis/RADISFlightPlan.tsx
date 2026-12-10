@@ -24,7 +24,7 @@ export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: F
   const clearedAltitude = strip?.cleared_altitude;
   const clearedAltitudeDisplay = !clearedAltitude ? "" : clearedAltitude % 100 ? String(clearedAltitude) : formatAltitude(clearedAltitude, transitionAltitude).replace(/^FL(\d+)$/, (_, level: string) => `FL${level.padStart(3, "0")}`);
   const field = (label: string, content: string | number | undefined, action?: RADISEdit["field"], display = content) => <label className="radis-fpl-field"><span>{label}</span><button type="button" disabled={!action || readOnly || (action !== "notes" && !strip?.has_fp)} onClick={() => strip && action && edit(strip, action, label, String(content ?? ""))}>{display || ""}</button></label>;
-  return <Dialog open={!!strip} onOpenChange={open => !open && onClose()}><DialogContent className="radis-dialog radis-fpl"><DialogTitle className="sr-only">{clearance ? "ATC clearance" : "Flight plan"} · {strip?.callsign}</DialogTitle>{strip && <>
+  return <Dialog open={!!strip} onOpenChange={open => !open && onClose()}><DialogContent className={`radis-dialog radis-fpl ${clearance ? "radis-fpl-clearance-window" : ""}`}><DialogTitle className="sr-only">{clearance ? "ATC clearance" : "Flight plan"} · {strip?.callsign}</DialogTitle>{strip && <>
     <div className="radis-fpl-sheet">
       <fieldset className="radis-fpl-departure"><legend>{clearance ? "FLIGHT PLAN" : "DEPARTURE"}</legend>
         <div className="radis-fpl-grid radis-fpl-identity">
@@ -36,8 +36,8 @@ export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: F
         <div className="radis-fpl-timing">{field("EOBT", strip.eobt, "eobt")}{clearance && capabilities?.cdm && <>{field("TOBT", strip.tobt)}{field("TSAT", strip.tsat)}{field("TTOT", strip.ttot)}</>}{field("RWY", strip.runway, "runway")}<label className="radis-fpl-field"><span>REA</span><button disabled={readOnly} onClick={() => annotate(strip.callsign, "rea", "", !strip.board_state?.annotations.rea)}>{paperClock(strip.board_state?.annotations.rea)}</button></label></div>
         <div className="radis-fpl-performance">{field("TYPE", strip.aircraft_type, "aircraft_type")}{field(showRequestedFlightLevel ? "FL" : "ALT", strip.requested_altitude ? showRequestedFlightLevel ? strip.requested_altitude / 100 : strip.requested_altitude : "")}{field("SPEED", undefined)}{field("STS", strip.status)}</div>
         <div className="radis-fpl-route">{field("ROUTE", strip.route, "route")}</div>
-        <div className="radis-fpl-remarks">{field("COOPANS REMARKS", strip.remarks, "remarks")}</div>
-        <div className="radis-fpl-notes">{field("NITOS REMARKS", strip.board_state?.annotations.notes, "notes")}{field("IATA TYPE", undefined)}</div>
+        <div className="radis-fpl-remarks">{field("EXTERNAL REMARKS", strip.remarks, "remarks")}</div>
+        <div className="radis-fpl-notes">{field("INTERNAL REMARKS", strip.board_state?.annotations.notes, "notes")}{field("IATA TYPE", undefined)}</div>
         <div className="radis-fpl-grid radis-fpl-clearance">
           {field("CLIMB GR.", undefined)}{field("HDG", strip.heading, "heading")}{field("ALT", strip.cleared_altitude, "altitude", clearedAltitudeDisplay)}
           <label className="radis-fpl-field"><span>DE-ICE</span><input type="checkbox" checked={strip.board_state?.annotations.deicing ?? false} disabled={readOnly} onChange={e => annotate(strip.callsign, "deicing", "", e.target.checked)}/></label>

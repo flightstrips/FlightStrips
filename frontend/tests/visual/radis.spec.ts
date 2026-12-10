@@ -204,6 +204,7 @@ test("a strip picked up by its paper opens a landing gap in another bay", async 
 test("the document icon opens the ATC clearance window", async ({context}) => {
   await setup(context);
   const page = await context.newPage();
+  await page.setViewportSize({width: 1920, height: 1080});
   await page.goto("/visual-tests/airport-session-preview.html");
   await page.getByRole("button", {name: "EKBI", exact: true}).click();
   await page.getByRole("button", {name: "ATC clearance SAME123", exact: true}).click();
@@ -211,6 +212,9 @@ test("the document icon opens the ATC clearance window", async ({context}) => {
   await expect(dialog.getByText("FLIGHT PLAN", {exact: true})).toBeVisible();
   await expect(dialog.getByText("ARRIVAL", {exact: true})).toHaveCount(0);
   await expect(dialog.getByRole("button", {name: "ESC", exact: true})).toBeVisible();
+  // EKCH clearance dialogue size: 1000px wide at 1920x1080.
+  expect((await dialog.boundingBox())!.width).toBeCloseTo(1000, -1);
+  for (const label of ["EXTERNAL REMARKS", "INTERNAL REMARKS"]) await expect(dialog.getByText(label, {exact: true})).toBeVisible();
   await dialog.screenshot({path: test.info().outputPath("radis-clearance.png")});
   await dialog.getByRole("button", {name: "CLD", exact: true}).click();
   await expect(dialog).toHaveCount(0);

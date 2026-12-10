@@ -199,6 +199,8 @@
 .radis-edit-text .radis-dialog-actions button { height: 44px; font-size: 20px; flex: 1; }
 
 .radis-dialog.radis-fpl { width: min(829px, 95vw, calc(90svh * 829 / 918)); padding: 0; background: #d4d4d4; display: block; container-type: inline-size; }
+/* The ATC clearance window takes the EKCH clearance dialogue's size: 1000px wide on a 1920x1080 screen, scaled with the viewport. */
+.radis-dialog.radis-fpl.radis-fpl-clearance-window { width: min(52.0833vw, 92.5926dvh); }
 .radis-fpl-sheet { padding: 1.6888% 3.0157% 3.3776%; }
 .radis-fpl fieldset { min-width: 0; padding: 0; border: 1px solid #555; }
 .radis-fpl .radis-fpl-services { margin: 0 3% 3%; padding: 2%; }
@@ -219,9 +221,9 @@
 .radis-fpl-performance { display: grid; grid-template-columns: 164fr 82fr 82fr 329.64fr; gap: 1.088cqw; margin-top: 3.0157cqw; }
 .radis-fpl-performance .radis-fpl-field:first-child { text-align: left; }
 .radis-fpl-performance .radis-fpl-field:first-child button { background: #9f9c9f; text-align: left; padding-left: 2.65cqw; }
-.radis-fpl-route { margin-top: 5.1508cqw; }
+.radis-fpl-route { margin-top: 3.7032cqw; }
 .radis-fpl-route .radis-fpl-field, .radis-fpl-remarks .radis-fpl-field, .radis-fpl-notes .radis-fpl-field { text-align: left; }
-.radis-fpl-route .radis-fpl-field > span, .radis-fpl-remarks .radis-fpl-field > span, .radis-fpl-notes .radis-fpl-field > span { height: 1.93cqw; }
+.radis-fpl-route .radis-fpl-field > span, .radis-fpl-remarks .radis-fpl-field > span, .radis-fpl-notes .radis-fpl-field > span { height: 2.4125cqw; }
 .radis-fpl .radis-fpl-route button { height: 7.7672cqw; padding: .3cqw; display: flex; align-items: flex-start; justify-content: center; white-space: normal; overflow-wrap: anywhere; font-size: 1.6888cqw; font-weight: 400; text-align: center; }
 .radis-fpl-remarks { margin-top: 1.9662cqw; }
 .radis-fpl-notes { display: grid; grid-template-columns: 572.36fr 102.5fr; gap: 1.187cqw; margin-top: 2.1713cqw; }

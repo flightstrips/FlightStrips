@@ -29,7 +29,6 @@
 .radis-strip > * { min-width: 0; font-size: 2.0468cqw; }
 .radis-strip > .border-r-2, .radis-times > .border-r-2 { height: auto; border-right-width: var(--radis-line); }
 .radis-strip .border-b-2 { border-bottom-width: var(--radis-line); }
-.radis-strip.is-selected { outline: 2px solid var(--color-strip-selection); outline-offset: -2px; }
 /* As on the EKCH board, the picked-up strip leaves an empty slot while its preview follows the pointer. */
 .radis-strip.is-dragging { opacity: 0; }
 .radis-drop-gap { flex-shrink: 0; height: var(--radis-drop-gap); margin-bottom: 6px; animation: radis-drop-gap-open 150ms ease; }

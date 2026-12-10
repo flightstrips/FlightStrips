@@ -1,4 +1,4 @@
-import {useContext, type CSSProperties, type KeyboardEventHandler} from "react";
+import {useContext, useRef, type CSSProperties, type KeyboardEventHandler} from "react";
 import {useDndContext} from "@dnd-kit/core";
 import {useSortable} from "@dnd-kit/sortable";
 import {CSS} from "@dnd-kit/utilities";
@@ -87,8 +87,9 @@ function RADISStripPaper({strip, open, edit, taxi, sortable}: {
   const readOnly = useWebSocketStore(s => s.readOnly);
   const airport = useWebSocketStore(s => s.airport);
   const annotate = useWebSocketStore(s => s.annotateStrip);
-  const selected = useWebSocketStore(s => s.selectedCallsign === strip.callsign);
-  const select = useWebSocketStore(s => s.selectStrip);
+  const remove = useWebSocketStore(s => s.removeStripBoardEntry);
+  // A click on the bin removes the strip, like X did; a drag that starts and ends on it does not.
+  const binPress = useRef<{x: number; y: number} | null>(null);
   const metar = useWebSocketStore(s => s.metar);
   const runwaySetup = useWebSocketStore(s => s.runwaySetup);
   const transitionAltitude = useWebSocketStore(s => s.transitionAltitude);
@@ -112,7 +113,7 @@ function RADISStripPaper({strip, open, edit, taxi, sortable}: {
   const taxiLabel = radisOnGround(strip, airport) ? radisTaxiLabel(a?.taxi ?? "", activeRunway) : "";
   const instruct = (editClearance: () => void) => instruction === "taxi" ? () => taxi?.() : instruction === "flight-plan" ? () => open?.() : editClearance;
   const stampQNH = () => {const qnh = metar?.match(/\bQ\d{4}\b/)?.[0]; if (qnh) annotate(strip.callsign, "qnh", qnh);};
-  return <article ref={setNodeRef} className={`radis-strip ${circuit ? "radis-circuit-strip" : ""} ${selected ? "is-selected" : ""} ${isDragging ? "is-dragging" : ""}`} style={{transform: CSS.Transform.toString(transform ?? null), transition}} {...pointerListeners} data-testid={sortable ? `radis-strip-${strip.callsign}` : undefined} data-strip-version={strip.version} onClick={sortable ? () => select(strip.callsign) : undefined}>
+  return <article ref={setNodeRef} className={`radis-strip ${circuit ? "radis-circuit-strip" : ""} ${isDragging ? "is-dragging" : ""}`} style={{transform: CSS.Transform.toString(transform ?? null), transition}} {...pointerListeners} data-testid={sortable ? `radis-strip-${strip.callsign}` : undefined} data-strip-version={strip.version}>
     <div className="radis-strip-view"><button type="button" onClick={() => open?.("clearance")} disabled={!open} aria-label={`ATC clearance ${strip.callsign}`} className="radis-clearance-button"><img src={viewIcon} alt=""/></button></div>
     <StripCell borderColor={border} className="radis-callsign">
       <button type="button" onClick={() => open?.()} className="radis-callsign-title" aria-label={`Flight plan ${strip.callsign}`}>{strip.callsign}</button>
@@ -140,6 +141,6 @@ function RADISStripPaper({strip, open, edit, taxi, sortable}: {
         {directions.map(direction => <span className={`radis-flight-direction radis-${direction}-icon`} key={direction}><img src={direction === "departure" ? departureIcon : arrivalIcon} alt=""/><strong>{airport.slice(-2)}</strong></span>)}
       </button>
     </StripCell>
-    <div className="radis-strip-date"><button type="button" ref={setActivatorNodeRef} {...attributes} onKeyDown={handleKeyDown as KeyboardEventHandler<HTMLButtonElement> | undefined} aria-label={`Move ${strip.callsign}`} className="radis-drag-handle"><img src={binIcon} alt=""/></button></div>
+    <div className="radis-strip-date"><button type="button" ref={setActivatorNodeRef} {...attributes} onKeyDown={handleKeyDown as KeyboardEventHandler<HTMLButtonElement> | undefined} onPointerDown={e => {binPress.current = {x: e.clientX, y: e.clientY};}} onClick={e => {const press = binPress.current; binPress.current = null; if (sortable && !readOnly && e.detail > 0 && press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) {e.stopPropagation(); remove(strip.callsign);}}} aria-label={`Remove ${strip.callsign}`} className="radis-drag-handle"><img src={binIcon} alt=""/></button></div>
   </article>;
 }

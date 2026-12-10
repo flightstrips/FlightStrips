@@ -200,3 +200,18 @@ test("a strip picked up by its paper opens a landing gap in another bay", async 
     }
   }
 });
+
+test("the document icon opens the ATC clearance window", async ({context}) => {
+  await setup(context);
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  await page.getByRole("button", {name: "ATC clearance SAME123", exact: true}).click();
+  const dialog = page.getByRole("dialog", {name: /ATC clearance/});
+  await expect(dialog.getByText("FLIGHT PLAN", {exact: true})).toBeVisible();
+  await expect(dialog.getByText("ARRIVAL", {exact: true})).toHaveCount(0);
+  await expect(dialog.getByRole("button", {name: "ESC", exact: true})).toBeVisible();
+  await dialog.screenshot({path: test.info().outputPath("radis-clearance.png")});
+  await dialog.getByRole("button", {name: "CLD", exact: true}).click();
+  await expect(dialog).toHaveCount(0);
+});

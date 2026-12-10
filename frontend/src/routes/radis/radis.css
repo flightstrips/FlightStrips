@@ -76,6 +76,7 @@
 .radis-strip-date { flex: 1; min-width: 0; background: #868484; }
 .radis-strip-view { display: flex; flex-direction: column; justify-content: center; min-width: 0; background: #868484; }
 .radis-strip-view img { display: block; align-self: center; width: 90%; height: auto; }
+.radis-clearance-button { display: flex; flex-direction: column; justify-content: center; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
 .radis-drag-handle { display: flex; flex-direction: column; justify-content: flex-start; height: 100%; width: 100%; padding: 0; touch-action: none; }
 .radis-drag-handle img { display: block; align-self: center; width: 90%; height: auto; pointer-events: none; }
 .radis-commandbar { flex: none; height: var(--command-bar-height); border-top: 2px solid var(--color-bay-border); background: var(--color-bay-commandbar); display: flex; align-items: center; gap: .48vw; padding: 0 8px; color: white; font-size: 1.0575vw; font-weight: 700; }
@@ -204,7 +205,7 @@
 .radis-fpl-slot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4946cqw; }
 .radis-fpl-timing { display: flex; justify-content: space-between; margin-top: 3.0157cqw; }
 .radis-fpl-timing .radis-fpl-field { width: 9.8914cqw; }
-.radis-fpl-timing .radis-fpl-field:nth-child(2) { width: 14.8372cqw; transform: translateX(1.6888cqw); }
+.radis-fpl-timing .radis-fpl-field:nth-last-child(2) { width: 14.8372cqw; transform: translateX(1.6888cqw); }
 .radis-fpl-performance { display: grid; grid-template-columns: 164fr 82fr 82fr 329.64fr; gap: 1.088cqw; margin-top: 3.0157cqw; }
 .radis-fpl-performance .radis-fpl-field:first-child { text-align: left; }
 .radis-fpl-performance .radis-fpl-field:first-child button { background: #9f9c9f; text-align: left; padding-left: 2.65cqw; }
@@ -222,3 +223,6 @@
 .radis-fpl .radis-fpl-arrival { height: 18.8179cqw; margin-top: .7238cqw; padding: 3.4982cqw 5.6164cqw 0; }
 .radis-fpl-arrival .radis-fpl-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5.15cqw; }
 .radis-fpl .radis-fpl-dismiss { display: flex; margin: 1.5682cqw auto 0; width: 12.485cqw; height: 6.9964cqw; padding: 0; font-size: 3.8601cqw; font-weight: 600; box-shadow: -2px -2px #eee, 2px 2px 3px #999; }
+/* ATC clearance window: ESC left and CLD right, sized like the OK button, as on EKCH. */
+.radis-fpl-actions { display: flex; justify-content: space-between; margin-top: 1.5682cqw; }
+.radis-fpl .radis-fpl-actions button { width: 12.485cqw; height: 6.9964cqw; padding: 0; font-size: 3.8601cqw; font-weight: 600; box-shadow: -2px -2px #eee, 2px 2px 3px #999; }

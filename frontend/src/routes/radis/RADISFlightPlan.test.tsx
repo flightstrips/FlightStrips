@@ -32,3 +32,14 @@ it.each([
   fireEvent.click(altitude);
   expect(edit).toHaveBeenCalledWith(strip, "altitude", "ALT", String(feet));
 });
+
+it("opens as the ATC clearance window with ESC and CLD", () => {
+  const strip = {id: 1, callsign: "TEST1", origin: "EKBI", destination: "EHAM", cleared_altitude: 0, requested_altitude: 0, has_fp: true} as FrontendStrip;
+  const close = vi.fn();
+  render(<RADISFlightPlan strip={strip} mode="clearance" onClose={close} edit={vi.fn()}/>);
+  expect(screen.getByText("FLIGHT PLAN")).toBeInTheDocument();
+  expect(screen.queryByText("ARRIVAL")).toBeNull();
+  expect(screen.queryByRole("button", {name: "OK"})).toBeNull();
+  fireEvent.click(screen.getByRole("button", {name: "CLD"}));
+  expect(close).toHaveBeenCalledOnce();
+});

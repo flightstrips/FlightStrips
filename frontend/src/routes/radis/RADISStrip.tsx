@@ -1,3 +1,5 @@
+import {useContext, type CSSProperties, type KeyboardEventHandler} from "react";
+import {useDndContext} from "@dnd-kit/core";
 import {useSortable} from "@dnd-kit/sortable";
 import {CSS} from "@dnd-kit/utilities";
 import type {FrontendStrip} from "@/api/models";
@@ -5,6 +7,7 @@ import type {StripFieldEdit, StripRevision} from "@/api/strip-board";
 import {paperClock} from "@/api/strip-board";
 import {useWebSocketStore} from "@/store/store-hooks";
 import {StripCell, SplitStripCell} from "@/components/strip/StripCell";
+import {RADISDropSideContext} from "./collision";
 import arrivalIcon from "./assets/arrival.png";
 import departureIcon from "./assets/departure.png";
 import binIcon from "./assets/bin.svg";
@@ -33,8 +36,36 @@ export function RADISStrip(props: RADISStripProps) {
     id: props.strip.callsign,
     disabled: readOnly,
     data: {radisBay: props.strip.bay},
+    transition: {duration: 150, easing: "ease"},
   });
-  return <RADISStripPaper {...props} sortable={sortable}/>;
+  const gap = useIncomingDropGap(sortable, props.strip.bay);
+  const paper = <RADISStripPaper {...props} sortable={sortable}/>;
+  if (gap === "before") return <><DropGap/>{paper}</>;
+  if (gap === "after") return <>{paper}<DropGap/></>;
+  return paper;
+}
+
+// As on the EKCH board, a strip dragged in from another bay opens a strip-sized
+// gap where it will land: above or below the strip under it, by which half of
+// that strip the pointer is over. Same-bay drags already slide
+// their neighbours aside through the sortable strategy.
+function useIncomingDropGap({index, items}: ReturnType<typeof useSortable>, bay: string): "before" | "after" | null {
+  const {active, over} = useDndContext();
+  const side = useContext(RADISDropSideContext);
+  // No gap until the side is measured for this strip: a gap drawn from the last
+  // strip's side would move this one before it is measured.
+  if (!active || items.includes(active.id) || !over || over.data.current?.radisBay !== bay || side?.over !== over.id) return null;
+  const overIndex = items.indexOf(over.id);
+  if (overIndex === -1) return null;
+  const insertIndex = overIndex + (side.below ? 1 : 0);
+  if (index === insertIndex) return "before";
+  return insertIndex >= items.length && index === items.length - 1 ? "after" : null;
+}
+
+function DropGap() {
+  const {active} = useDndContext();
+  const height = active?.rect.current.initial?.height ?? 0;
+  return <div className="radis-drop-gap" style={{"--radis-drop-gap": `${height}px`} as CSSProperties} aria-hidden="true"/>;
 }
 
 export function RADISStripPreview({strip}: {strip: FrontendStrip}) {
@@ -56,7 +87,10 @@ function RADISStripPaper({strip, open, edit, sortable}: {
   const select = useWebSocketStore(s => s.selectStrip);
   const metar = useWebSocketStore(s => s.metar);
   const transitionAltitude = useWebSocketStore(s => s.transitionAltitude);
-  const {attributes, listeners, setNodeRef, transform, transition, isDragging} = sortable ?? {};
+  const {attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging} = sortable ?? {};
+  // The whole paper picks up with a pointer, as on the EKCH board; the keyboard
+  // drag stays on the handle so Enter on a field still opens that field.
+  const {onKeyDown: handleKeyDown, ...pointerListeners} = listeners ?? {};
   const a = strip.board_state?.annotations;
   const dep = strip.origin === airport;
   const circuit = dep && strip.destination === airport;
@@ -65,7 +99,7 @@ function RADISStripPaper({strip, open, edit, sortable}: {
   const routePoints = (strip.sid || strip.star || strip.route).split(/\s+/).filter(Boolean).slice(0, 2);
   const value = (label: string, content: string | number, onClick?: () => void, es = false, showLabel = false) => <button type="button" aria-label={`${label} ${strip.callsign}`} disabled={!onClick || readOnly || (es && !strip.has_fp)} onClick={onClick} className={`radis-cell-button ${showLabel ? "radis-labelled-cell" : ""}`}><small className={showLabel ? undefined : "sr-only"}>{label}</small><strong>{content || ""}</strong></button>;
   const stampQNH = () => {const qnh = metar?.match(/\bQ\d{4}\b/)?.[0]; if (qnh) annotate(strip.callsign, "qnh", qnh);};
-  return <article ref={setNodeRef} className={`radis-strip ${circuit ? "radis-circuit-strip" : ""} ${selected ? "is-selected" : ""} ${isDragging ? "is-dragging" : ""}`} style={{transform: CSS.Transform.toString(transform ?? null), transition}} data-testid={sortable ? `radis-strip-${strip.callsign}` : undefined} data-strip-version={strip.version} onClick={sortable ? () => select(strip.callsign) : undefined}>
+  return <article ref={setNodeRef} className={`radis-strip ${circuit ? "radis-circuit-strip" : ""} ${selected ? "is-selected" : ""} ${isDragging ? "is-dragging" : ""}`} style={{transform: CSS.Transform.toString(transform ?? null), transition}} {...pointerListeners} data-testid={sortable ? `radis-strip-${strip.callsign}` : undefined} data-strip-version={strip.version} onClick={sortable ? () => select(strip.callsign) : undefined}>
     <div className="radis-strip-view" aria-hidden="true"><img src={viewIcon} alt=""/></div>
     <StripCell borderColor={border} className="radis-callsign">
       <button type="button" onClick={open} className="radis-callsign-title" aria-label={`Flight plan ${strip.callsign}`}>{strip.callsign}</button>
@@ -93,6 +127,6 @@ function RADISStripPaper({strip, open, edit, sortable}: {
         {directions.map(direction => <span className={`radis-flight-direction radis-${direction}-icon`} key={direction}><img src={direction === "departure" ? departureIcon : arrivalIcon} alt=""/><strong>{airport.slice(-2)}</strong></span>)}
       </button>
     </StripCell>
-    <div className="radis-strip-date"><button type="button" {...attributes} {...listeners} aria-label={`Move ${strip.callsign}`} className="radis-drag-handle"><img src={binIcon} alt=""/></button></div>
+    <div className="radis-strip-date"><button type="button" ref={setActivatorNodeRef} {...attributes} onKeyDown={handleKeyDown as KeyboardEventHandler<HTMLButtonElement> | undefined} aria-label={`Move ${strip.callsign}`} className="radis-drag-handle"><img src={binIcon} alt=""/></button></div>
   </article>;
 }

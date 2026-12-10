@@ -15,8 +15,8 @@
 .radis-bay { container-type: inline-size; min-height: 0; overflow-y: auto; padding: .3vw .3vw .3vw 0; background: var(--color-bay-panel); flex: 1; scrollbar-width: thin; scrollbar-color: var(--color-bay-page) var(--color-bay-panel); }
 .radis-runway { flex: none; height: var(--radis-runway-height); background: var(--color-bay-dark); }
 .radis-passive_bottom { border-top: 0; display: flex; flex-direction: column; }
-.radis-passive_bottom > .radis-strip { flex-shrink: 0; }
-.radis-passive_bottom > .radis-strip:first-child { margin-top: auto; }
+.radis-passive_bottom > .radis-strip, .radis-passive_bottom > .radis-drop-gap { flex-shrink: 0; }
+.radis-passive_bottom > :first-child { margin-top: auto; }
 .radis-bay.is-over { outline: 2px solid var(--color-drop-valid); outline-offset: -2px; }
 .radis-runway-title [role=separator] { display: grid; place-items: center; width: 100%; height: 100%; cursor: ns-resize; touch-action: none; user-select: none; }
 .radis-runway-title [role=separator]:focus-visible { outline: 2px solid var(--color-strip-selection); outline-offset: -2px; }
@@ -30,7 +30,10 @@
 .radis-strip > .border-r-2, .radis-times > .border-r-2 { height: auto; border-right-width: var(--radis-line); }
 .radis-strip .border-b-2 { border-bottom-width: var(--radis-line); }
 .radis-strip.is-selected { outline: 2px solid var(--color-strip-selection); outline-offset: -2px; }
-.radis-strip.is-dragging { opacity: .35; }
+/* As on the EKCH board, the picked-up strip leaves an empty slot while its preview follows the pointer. */
+.radis-strip.is-dragging { opacity: 0; }
+.radis-drop-gap { flex-shrink: 0; height: var(--radis-drop-gap); margin-bottom: 6px; animation: radis-drop-gap-open 150ms ease; }
+@keyframes radis-drop-gap-open { from { height: 0; margin-bottom: 0; } }
 .radis-drag-preview { container-type: inline-size; }
 .radis-drag-preview .radis-strip { width: 100%; margin: 0; }
 .radis-strip button { cursor: pointer; }

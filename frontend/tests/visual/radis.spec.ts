@@ -160,3 +160,43 @@ test("dragged paper remains visible between Passive and Active", async ({context
   }
   expect(server.actions.map(action => action.bay)).toEqual(["ACTIVE", "PASSIVE_TOP"]);
 });
+
+test("a strip picked up by its paper opens a landing gap in another bay", async ({context}) => {
+  const server = await setup(context);
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  const other = {...strip("EKBI"), id: 12, callsign: "ACTV123", bay: "ACTIVE", sequence: 1000};
+  for (const socket of server.sockets) if (socket.board.session_id === 1) socket.ws.send(JSON.stringify({type: "strip_update", ...other, board: socket.board}));
+  const active = page.getByRole("region", {name: "ACTIVE", exact: true});
+  const target = active.getByTestId("radis-strip-ACTV123");
+  await expect(target).toBeVisible();
+  const source = page.getByTestId("radis-strip-SAME123");
+  const order = () => active.locator(":scope > *").evaluateAll(nodes => nodes.map(n => n.classList.contains("radis-drop-gap") ? "GAP" : n.getAttribute("data-testid")));
+
+  for (const [fraction, expected, insertAfter] of [[0.2, ["GAP", "radis-strip-ACTV123"], null], [0.8, ["radis-strip-ACTV123", "GAP"], {kind: "flight", callsign: "ACTV123"}]] as const) {
+    // Grab the strip by its paper, not the bin handle.
+    const [from, to] = await Promise.all([source.locator(".radis-strip-view").boundingBox(), target.boundingBox()]);
+    if (!from || !to) throw new Error("missing drag geometry");
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2, {steps: 3});
+    // Enter the strip from the side being tested, as a controller would.
+    const approach = fraction < 0.5 ? to.y - to.height / 4 : to.y + to.height * 1.5;
+    await page.mouse.move(from.x + from.width / 2 + 10, approach, {steps: 8});
+    await page.mouse.move(to.x + from.width / 2, approach, {steps: 15});
+    await page.mouse.move(to.x + from.width / 2, to.y + to.height * fraction, {steps: 5});
+    await expect(source).toHaveCSS("opacity", "0");
+    await expect.poll(order).toEqual(expected);
+    await expect(active).toHaveClass(/is-over/);
+    await page.mouse.up();
+    await expect.poll(() => server.actions.length).toBeGreaterThan(0);
+    expect(server.actions.at(-1)).toMatchObject({type: "move", callsign: "SAME123", bay: "ACTIVE", insert_after: insertAfter});
+    await expect(page.locator(".radis-drop-gap")).toHaveCount(0);
+    // Return the strip to Passive for the next pass.
+    if (fraction === 0.2) {
+      server.boards.get(1)!.bay = "PASSIVE_TOP"; server.boards.get(1)!.version++; server.emit(1);
+      await expect(page.getByRole("region", {name: "PASSIVE TOP", exact: true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+    }
+  }
+});

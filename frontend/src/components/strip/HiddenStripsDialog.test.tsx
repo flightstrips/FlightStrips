@@ -65,6 +65,25 @@ describe("HiddenStripsDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("keeps the controller's current selection when restoring", () => {
+    state.selectStrip.mockClear();
+    render(<HiddenStripsDialog open onOpenChange={vi.fn()} />);
+
+    fireEvent.click(screen.getByText("SAS2"));
+
+    expect(state.selectStrip).not.toHaveBeenCalled();
+  });
+
+  it.each(["Enter", " "])("restores an arrival from the keyboard (%j)", (key) => {
+    render(<HiddenStripsDialog open onOpenChange={vi.fn()} />);
+
+    const row = screen.getByRole("button", { name: "SAS2" });
+    expect(row).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(row, { key });
+
+    expect(useLocalHiddenStrips.getState().hidden).toEqual(["KLM1", "DEP1"]);
+  });
+
   it("brings back an arrival even while a validation is active", () => {
     state.strips = state.strips.map((strip) =>
       strip.callsign === "SAS2"

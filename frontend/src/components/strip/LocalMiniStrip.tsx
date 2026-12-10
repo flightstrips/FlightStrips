@@ -1,5 +1,6 @@
 import { useMemo, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { TextPilotIndicator } from "./TextPilotIndicator";
+import { ValidationStatusDialog } from "./ValidationStatusDialog";
 import { getStripBg } from "./types";
 import type { StripProps, StripStatus } from "./types";
 import {
@@ -102,6 +103,8 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
     runway,
     clearedAltitude,
     sid,
+    runwayCleared = false,
+    runwayConfirmed = false,
     owner,
     nextControllers,
     previousControllers,
@@ -119,7 +122,7 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
     assignedSquawk,
   } = props;
 
-  const { isSelected, handleClick, validationStatus } = useStripCallsignInteraction({ callsign, selectable, bay, owner, myPosition });
+  const { isSelected, handleClick, validationStatus, validationDialogOpen, setValidationDialogOpen } = useStripCallsignInteraction({ callsign, selectable, bay, owner, myPosition });
   const openStripContextMenu = useWebSocketStore((s) => s.openStripContextMenu);
   const acknowledgeUnexpectedChange = useWebSocketStore((s) => s.acknowledgeUnexpectedChange);
   const markArmed = useMarkArmed();
@@ -162,6 +165,18 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
     color: getCellTextColor("stand", controllerModifiedFields),
   };
   const typeContent = <AircraftTypeLabel aircraftType={aircraftType} aircraftCategory={aircraftCategory} />;
+
+  // Same RWY cell colours as TwyDepStrip in the DEPART bay: awaiting clearance, cleared (unconfirmed), confirmed.
+  let twyDepRunwayColor: string | undefined;
+  if (bay === Bay.Depart) {
+    if (!runwayCleared) {
+      twyDepRunwayColor = arrival ? undefined : "var(--color-strip-dep-bg)";
+    } else if (runwayConfirmed) {
+      twyDepRunwayColor = "var(--color-runway-confirmed)";
+    } else {
+      twyDepRunwayColor = "var(--color-runway-closed)";
+    }
+  }
 
   const layout = getLayout();
 
@@ -219,7 +234,7 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
             { key: "type", flex: 60, content: typeContent },
             { ...standCell, flex: 60 },
             { key: "twy", flex: 53, content: isHp ? "" : holdingPoint },
-            { key: "rwy", flex: 53, content: isHp ? `${runway ?? ""} ${holdingPoint}`.trim() : runway },
+            { key: "rwy", flex: 53, content: isHp ? `${runway ?? ""} ${holdingPoint}`.trim() : runway, bg: twyDepRunwayColor },
             { key: "fl", flex: 53, content: clearedAltitude ? formatAltitude(clearedAltitude, transitionAltitude) : "" },
             { key: "sid", flex: 80, content: sid || destination },
           ],
@@ -276,7 +291,14 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
   };
 
   return (
-    <div className="select-none" data-testid="local-mini-strip" style={outerStyle}>
+    <>
+    <div
+      className={`select-none${selectable ? " cursor-pointer" : ""}`}
+      data-testid="local-mini-strip"
+      style={outerStyle}
+      // The strip body selects like a full strip; the callsign keeps opening the context menu for UNMINI.
+      onClick={handleClick}
+    >
       <div
         className={`flex ${isControlzone ? "text-black" : textWhite ? "text-white" : "text-black"}`}
         style={{ height: "100%", overflow: "hidden", backgroundColor: bg, fontFamily: FONT }}
@@ -335,5 +357,9 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
         })}
       </div>
     </div>
+    {validationStatus && (
+      <ValidationStatusDialog callsign={callsign} status={validationStatus} open={validationDialogOpen} onOpenChange={setValidationDialogOpen} />
+    )}
+    </>
   );
 }

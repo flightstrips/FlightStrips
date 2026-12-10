@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   strips: [] as { callsign: string }[],
   localMarked: {} as Record<string, boolean>,
   openStripContextMenu: vi.fn(),
+  selectStrip: vi.fn(),
   acknowledgeUnexpectedChange: vi.fn(),
   transitionAltitude: 5000,
 }));
@@ -18,7 +19,7 @@ vi.mock("@/hooks/useCDMColors", () => ({ useCDMColors: () => cdm }));
 vi.mock("@/store/store-hooks", () => ({
   useControllers: () => [{ callsign: "EKCH_A_GND", position: "121.730", identifier: "AD" }],
   useSelectedCallsign: () => null,
-  useSelectStrip: () => vi.fn(),
+  useSelectStrip: () => state.selectStrip,
   useTagRequestArmed: () => false,
   useMarkArmed: () => false,
   useStripTransfers: () => ({}),
@@ -117,6 +118,27 @@ describe("LocalMiniStrip", () => {
 
     expect(screen.getByText("1013")).toBeInTheDocument();
     expect(screen.getByText("AIRBORNE")).toBeInTheDocument();
+  });
+
+  it("selects the departure from the strip body", () => {
+    state.selectStrip.mockClear();
+    state.openStripContextMenu.mockClear();
+    renderMini("PUSH", { owner: "121.730", myPosition: "121.730", selectable: true });
+
+    fireEvent.click(screen.getByText("22R"));
+
+    expect(state.selectStrip).toHaveBeenCalledWith("SAS123");
+    expect(state.openStripContextMenu).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [false, false, "var(--color-strip-dep-bg)"],
+    [true, false, "var(--color-runway-closed)"],
+    [true, true, "var(--color-runway-confirmed)"],
+  ] as const)("colours the TWY-DEP runway cell in DEPART (cleared %s, confirmed %s)", (runwayCleared, runwayConfirmed, colour) => {
+    renderMini("TWY-DEP", { bay: Bay.Depart, runwayCleared, runwayConfirmed });
+
+    expect(screen.getByText("22R").parentElement!.style.backgroundColor).toBe(colour);
   });
 
   it("opens the context menu from the callsign so it can be unminimised", () => {

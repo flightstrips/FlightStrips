@@ -4,7 +4,9 @@ import type {BoardDefinition} from "./sessions";
 export interface StripAnnotations {
   review_required?: boolean;
   notes: string; deicing: boolean; rea: string | null; ata: string | null;
-  atd: string; endurance_pob: string; qnh: string; rnav: string; vfr: boolean;
+  atd: string; endurance_pob: string; qnh: string; rnav: string; taxi: string; vfr: boolean;
+  /** VA or CA in the HDG box in place of a heading. */
+  heading_mark?: string;
 }
 export interface StripBoardState {
  created_at?:string;

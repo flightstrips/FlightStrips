@@ -1,0 +1,15 @@
+/* Heading menu, drawn after the EKCH heading keypad on a 606x631 sheet (1cqw = 6.06px). */
+.radis-dialog.radis-edit-dialog.radis-heading-menu { width: min(606px, 95vw, calc(90svh * 606 / 631)); aspect-ratio: 606 / 631; max-height: none; overflow: hidden; }
+.radis-heading-menu .radis-heading-panel { position: absolute; inset: 2.3cqw; height: auto; border: 1px solid #393939; }
+.radis-heading-menu .radis-heading-panel button { padding: 0; border-radius: 0; font: 600 4.2cqw/1 RadisRubik, sans-serif; box-shadow: 0 .66cqw .66cqw #0004; }
+.radis-heading-menu .radis-heading-top { position: absolute; top: 2.3cqw; left: 3.15cqw; height: 10.9cqw; display: grid; grid-template-columns: 20.46cqw 40.92cqw 19.47cqw; column-gap: 1.65cqw; }
+.radis-heading-menu .radis-heading-top button { height: 100%; background: #3f3f3f; color: white; }
+.radis-heading-menu .radis-heading-top button:last-child { transform: translateX(4.8cqw); }
+.radis-heading-menu .radis-heading-top input { height: 100%; min-width: 0; padding: 0; border: 0; border-radius: 0; background: white; text-align: center; font: 600 5.6cqw/1 RadisRubik, sans-serif; }
+.radis-heading-menu .radis-heading-keys { position: absolute; top: 19.3cqw; left: 3.97cqw; display: grid; grid-template-columns: repeat(4, 19.47cqw); grid-template-rows: repeat(5, 10.73cqw); column-gap: 1.82cqw; row-gap: 1.65cqw; }
+.radis-heading-menu .radis-heading-keys button { height: 100%; background: #d6d6d6; color: black; }
+.radis-heading-menu .radis-heading-keys button:disabled { opacity: 1; color: #0008; }
+.radis-heading-menu .radis-heading-keys .radis-heading-preset { grid-column: 4; transform: translateX(4.8cqw); }
+.radis-heading-menu .radis-heading-keys .radis-heading-preset[aria-pressed=true] { background: #1bff16; }
+.radis-heading-menu .radis-heading-footer { position: absolute; top: 85.8cqw; left: 3.15cqw; display: flex; gap: 23.6cqw; }
+.radis-heading-menu .radis-heading-footer button { width: 19.47cqw; height: 10.56cqw; background: #3f3f3f; color: white; }

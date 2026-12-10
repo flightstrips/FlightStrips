@@ -119,7 +119,7 @@ func TestRADISRecoveryWaitsUntilConfiguredRemovalBoundsClear(t *testing.T) {
 
 func TestRegionalRADISATDUsesAGLAndRetainsManualOverrides(t *testing.T) {
 	b := regionalWorkflow(t, "EKBI")
-	c := Context{Session: 1, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EGLL", Destination: "EKBI", Bay: "ACTIVE"}}
+	c := Context{Session: 1, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL", Bay: "ACTIVE"}}
 	for _, altitude := range []int32{746, 747} {
 		d, err := b.Observe(c, Observation{Kind: Position, Altitude: altitude})
 		require.NoError(t, err)
@@ -145,4 +145,42 @@ func TestRegionalRADISATDUsesAGLAndRetainsManualOverrides(t *testing.T) {
 	c.Source = HumanSource
 	stamp := "1234"
 	require.Error(t, b.Validate(c, Decision{ReconciledATD: &stamp}), "controller actions cannot spoof observations")
+}
+
+func TestRegionalRADISManualATDClearsTaxiRouting(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	c := Context{Session: 1, Source: HumanSource, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL", Bay: "ACTIVE"}}
+	c.Strip.Annotations.Taxi = "K/N"
+	d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "atd", Value: "1234"})
+	require.NoError(t, err)
+	require.Empty(t, d.Annotations.Taxi, "an airborne aircraft has no taxi routing")
+	d, err = b.Action(c, "strip.annotate", StripAnnotation{Field: "atd", Value: ""})
+	require.NoError(t, err)
+	require.Equal(t, "K/N", d.Annotations.Taxi, "clearing the ATD keeps the routing")
+}
+
+func TestRegionalRADISATDOnlyStampsDepartures(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	for _, route := range [][2]string{{"EGLL", "EKBI"}, {"EGLL", "ESSA"}} {
+		c := Context{Session: 1, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: route[0], Destination: route[1], Bay: "ACTIVE"}}
+		d, err := b.Observe(c, Observation{Kind: Position, Altitude: 3000})
+		require.NoError(t, err)
+		require.Nil(t, d.ReconciledATD, "%s-%s is already airborne when it reaches the board", route[0], route[1])
+	}
+	c := Context{Session: 1, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EKBI", Bay: "ACTIVE"}}
+	d, err := b.Observe(c, Observation{Kind: Position, Altitude: 3000})
+	require.NoError(t, err)
+	require.Equal(t, "1234", *d.ReconciledATD, "a circuit departs this airport")
+}
+
+func TestRegionalRADISHeadingMarkAcceptsOnlyVAOrCA(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	c := Context{Session: 1, Source: HumanSource, Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL", Bay: "ACTIVE"}}
+	for _, mark := range []string{"VA", "CA", ""} {
+		d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "heading_mark", Value: mark})
+		require.NoError(t, err)
+		require.Equal(t, mark, d.Annotations.HeadingMark)
+	}
+	_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "heading_mark", Value: "XX"})
+	require.Error(t, err)
 }

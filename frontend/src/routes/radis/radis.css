@@ -144,7 +144,8 @@
 
 /* Dialog measurements follow the 300px Figma editing frames. */
 .radis-dialog.radis-edit-dialog { width: min(300px, 95vw); padding: 0; display: block; container-type: inline-size; background: #b3b3b3; }
-.radis-edit-dialog form { height: 100%; }
+/* flow-root keeps the panel's top margin inside the full-height form, so the menu does not overflow and scroll. */
+.radis-edit-dialog form { height: 100%; display: flow-root; }
 .radis-edit-dialog .radis-edit-panel { position: relative; border: 1px solid #393939; }
 .radis-edit-dialog .radis-edit-panel button { padding: 0; height: auto; font-weight: 600; font-size: 9.3333cqw; box-shadow: 0 1.3333cqw 1.3333cqw #0004; }
 .radis-edit-dialog .radis-edit-panel input { min-width: 0; width: 100%; padding: 0; border: 0; border-radius: 0; text-align: center; font-size: 9.3333cqw; font-weight: 600; }
@@ -241,8 +242,7 @@
 .radis-fpl .radis-fpl-remarks button, .radis-fpl .radis-fpl-notes button { background: #9f9c9f; text-align: left; padding: .3cqw; font-size: 1.6888cqw; font-weight: 400; }
 .radis-fpl-clearance { gap: 1.6815cqw; margin-top: 3.0253cqw; }
 .radis-fpl-clearance input[type=checkbox] { width: 100%; height: 4.9457cqw; margin: 0; appearance: none; border: 1px solid #555; background: #ededed; cursor: pointer; }
-.radis-fpl-clearance input[type=checkbox]:checked { background: #1bff16; }
-.radis-fpl-clearance input[type=checkbox]:checked::after { content: "✓"; display: block; text-align: center; color: black; font-size: 2.4608cqw; }
+.radis-fpl-clearance input[type=checkbox]:checked { background: #131376; }
 .radis-fpl .radis-fpl-arrival { height: 18.8179cqw; margin-top: .7238cqw; padding: 3.4982cqw 5.6164cqw 0; }
 .radis-fpl-arrival .radis-fpl-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5.15cqw; }
 .radis-fpl .radis-fpl-dismiss { display: flex; margin: 1.5682cqw auto 0; width: 12.485cqw; height: 6.9964cqw; padding: 0; font-size: 3.8601cqw; font-weight: 600; box-shadow: -2px -2px #eee, 2px 2px 3px #999; }

@@ -184,3 +184,17 @@ func TestRegionalRADISHeadingMarkAcceptsOnlyVAOrCA(t *testing.T) {
 	_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "heading_mark", Value: "XX"})
 	require.Error(t, err)
 }
+
+func TestRegionalRADISPointAcceptsWaypointNames(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	c := Context{Session: 1, Source: HumanSource, Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL", Bay: "ACTIVE"}}
+	for _, point := range []string{"GELBA", "LOKSA", ""} {
+		d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "point", Value: point})
+		require.NoError(t, err)
+		require.Equal(t, point, d.Annotations.Point)
+	}
+	for _, point := range []string{"gelba", "TOOLONGPOINT", "GEL BA"} {
+		_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "point", Value: point})
+		require.Error(t, err, point)
+	}
+}

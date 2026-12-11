@@ -1981,6 +1981,26 @@
                   ],
                   "additionalProperties": false
                 },
+                "point": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
                 "vfr": {
                   "type": "object",
                   "properties": {
@@ -2013,6 +2033,7 @@
                 "rnav",
                 "taxi",
                 "heading_mark",
+                "point",
                 "vfr"
               ],
               "additionalProperties": false

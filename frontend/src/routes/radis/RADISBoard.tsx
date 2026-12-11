@@ -11,6 +11,7 @@ import {AirportSwitcher} from "@/components/AirportSwitcher";
 import ATIS from "@/components/commandbar/ATIS";
 import Time from "@/components/Time";
 import {RADISEditDialog} from "./RADISEditDialog";
+import {RADIS_POINTS} from "./radisPoints";
 import {RADISStrip, RADISStripPreview, type RADISEdit} from "./RADISStrip";
 import {RADISFlightPlan, type RADISFlightPlanMode} from "./RADISFlightPlan";
 import {RADISSidRnavDialog} from "./RADISSidRnav";
@@ -133,6 +134,11 @@ export default function RADISBoard() {
     else update(callsign, {[field]: ["altitude", "heading"].includes(field) ? Number(value) : value},menu.revision);
     setMenu(null);
   };
+  const submitPoint = (point: string) => {
+    if (!menu || readOnly) return;
+    annotate(menu.callsign, "point", point, false, menu.revision);
+    setMenu(null);
+  };
   const renderBay = (bay: RADISBay) => {const list = byBay(bay); return <RADISBayPanel bay={bay} strips={list}>{list.map(strip => <RADISStrip key={strip.id ?? strip.callsign} strip={strip} open={(mode = "view") => setFpl({callsign: strip.callsign, mode})} edit={(field, title, value) => edit(strip, field, title, value)} taxi={() => setTaxiCallsign(strip.callsign)}/>)}</RADISBayPanel>;};
   return <div className="radis-view" style={{"--radis-runway-height": `${runwayHeight}dvh`} as CSSProperties}>
     <DndContext
@@ -173,7 +179,7 @@ export default function RADISBoard() {
         {draggedStrip && <RADISStripPreview strip={draggedStrip}/>}
       </DragOverlay>
     </DndContext>
-    <RADISEditDialog key={menu ? `${menu.callsign}:${menu.field}` : "closed"} menu={menu} setMenu={setMenu} submit={submit}/>
+    <RADISEditDialog key={menu ? `${menu.callsign}:${menu.field}` : "closed"} menu={menu} setMenu={setMenu} submit={submit} point={submitPoint} points={RADIS_POINTS[airport?.toUpperCase() ?? ""]}/>
     {standCallsign && strips.find(s => s.callsign === standCallsign && !s.board_state?.removed_at) && <RADISStandDialog strip={strips.find(s => s.callsign === standCallsign)!} close={() => setStandCallsign(null)}/>}
     {taxiStrip && <RADISTaxiMap key={taxiStrip.callsign} airport={airport} callsign={taxiStrip.callsign} value={taxiStrip.board_state?.annotations.taxi ?? ""} disabled={readOnly} choose={point => {annotate(taxiStrip.callsign, "taxi", point, false, stripRevision(taxiStrip, definition) ?? undefined); setTaxiCallsign(null);}} close={() => setTaxiCallsign(null)}/>}
     {flightList && <RADISFlightList close={() => setFlightList(false)} toPassive={toPassive}/>}

@@ -69,17 +69,22 @@ test("RADIS production sessions converge through database, own-plugin commands a
     await expect(b.getByRole("button", {name: "TEXT PILOT", exact: true})).toBeHidden();
     await b.getByRole("button", {name: "OK", exact: true}).click();
     await strip(b).getByRole("button", {name: /Stand/}).click();
-    await expect(b.getByRole("dialog", {name: "Stand \u00b7 RADIS1"})).toBeVisible();
-    await expect(b.getByRole("button", {name: "AUTO", exact: true})).toBeEnabled();
-    await b.getByRole("textbox", {name: "Airport stand"}).fill("35");
-    await b.getByRole("button", {name: "ASSIGN STAND"}).click();
+    // EKBI opens the drawn stand assignment dialog; it closes itself once the assignment lands.
+    const standDialog = b.getByRole("dialog", {name: "STAND ASSIGNMENT"});
+    await expect(standDialog).toBeVisible();
+    await expect(standDialog.getByRole("button", {name: "AUTO ASSIGN", exact: true})).toBeEnabled();
+    await standDialog.getByRole("button", {name: "35", exact: true}).click();
+    await standDialog.getByRole("button", {name: "OK", exact: true}).click();
     await expect(strip(a).locator(".radis-stand")).toContainText("35");
-    await b.getByRole("button", {name: "DISMISS", exact: true}).click();
+    await expect(standDialog).toBeHidden();
     await expect(strip(other).locator(".radis-stand")).not.toContainText("35");
     await strip(other).getByRole("button", {name: /Stand/}).click();
-    await other.getByRole("button", {name: "AUTO", exact: true}).click();
+    // EKYT opens its own drawn dialog too. With automatic assignment enabled AUTO
+    // ASSIGN starts selected, so one press sends it and the dialog closes itself.
+    const otherStandDialog = other.getByRole("dialog", {name: "STAND ASSIGNMENT"});
+    await otherStandDialog.getByRole("button", {name: "AUTO ASSIGN", exact: true}).click();
     await expect(strip(other).locator(".radis-stand strong")).toHaveText(/^[4-8]$/);
-    await other.getByRole("button", {name: "DISMISS", exact: true}).click();
+    await expect(otherStandDialog).toBeHidden();
   });
   await test.step("NEW and shared FIND use production persistence and the shared connected source", async () => {
     await b.getByRole("button", {name: "NEW", exact: true, includeHidden:true}).click();

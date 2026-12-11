@@ -53,6 +53,7 @@ type Client struct {
 	send              chan events.OutgoingMessage
 	closeOnce         sync.Once
 	closed            chan struct{}
+	peerClosing       atomic.Bool
 	hub               *Hub
 	userMu            sync.RWMutex
 	user              shared.AuthenticatedUser
@@ -127,7 +128,16 @@ func (c *Client) GetSendChannel() chan events.OutgoingMessage {
 	return c.send
 }
 
+// StopSending stops outbound messages after a peer close while accepted
+// inbound commands still have authority to finish.
+func (c *Client) StopSending() {
+	c.peerClosing.Store(true)
+}
+
 func (c *Client) Enqueue(message events.OutgoingMessage) bool {
+	if c.peerClosing.Load() {
+		return false
+	}
 	if _, ok := message.(eventseuroscope.SessionInfoEvent); ok {
 		c.announced.Store(true)
 	}
@@ -147,7 +157,9 @@ func (c *Client) Enqueue(message events.OutgoingMessage) bool {
 	case c.send <- message:
 		return true
 	default:
-		c.disconnectSlowConsumer()
+		if !c.peerClosing.Load() {
+			c.disconnectSlowConsumer()
+		}
 		return false
 	}
 }
@@ -272,20 +284,34 @@ func (c *Client) CanHandleMessage(messageType string) error {
 }
 
 // HandlePong handles pong messages from the client
-func (c *Client) HandlePong() error {
+func (c *Client) HandlePong(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if c.transport != nil && !c.IsAuthenticated() {
 		return errors.New("physical transport authentication expired")
 	}
 	if c.transport != nil && c.membership == nil {
-		for _, member := range c.transport.snapshot() {
-			if err := member.HandlePong(); err != nil {
-				return err
+		// Use registered members so an admission holding the transport lock
+		// cannot block refreshes for existing memberships.
+		clients := c.hub.clientsSnapshot()
+		var refreshes sync.WaitGroup
+		errs := make([]error, len(clients))
+		for i, member := range clients {
+			if member.transport == c.transport && member.membership != nil {
+				refreshes.Go(func() { errs[i] = member.HandlePong(ctx) })
 			}
 		}
-		return nil
+		refreshes.Wait()
+		return errors.Join(errs...)
 	}
-	c.applyMu.RLock()
+	if err := waitForPresenceLock(ctx, c.applyMu.TryRLock); err != nil {
+		return err
+	}
 	defer c.applyMu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if c.isClosed() {
 		return nil
 	}
@@ -300,8 +326,13 @@ func (c *Client) HandlePong() error {
 	if c.membership != nil {
 		if writer, ok := controllerRepo.(membershipControllerWriter); ok {
 			rowLock := c.hub.controllerRowLock(c.airport, c.sessionName, c.GetCallsign())
-			rowLock.Lock()
+			if err := waitForPresenceLock(ctx, rowLock.TryLock); err != nil {
+				return err
+			}
 			defer rowLock.Unlock()
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if !c.IsAuthenticated() {
 				return errors.New("physical transport authentication expired")
 			}
@@ -309,7 +340,7 @@ func (c *Client) HandlePong() error {
 			if !exists {
 				return nil
 			}
-			return writer.UpsertMembershipController(context.Background(), presenceRow(c.session, c.GetCallsign(), projection), true)
+			return writer.UpsertMembershipController(ctx, presenceRow(c.session, c.GetCallsign(), projection), true)
 		}
 	}
 	now := time.Now().UTC()
@@ -318,15 +349,18 @@ func (c *Client) HandlePong() error {
 	if repo, ok := controllerRepo.(interface {
 		SetEuroscopeMembershipSeen(context.Context, string, int32, string, *time.Time) (int64, error)
 	}); ok {
-		count, err = repo.SetEuroscopeMembershipSeen(context.Background(), c.GetCid(), c.session, c.GetCallsign(), &now)
+		count, err = repo.SetEuroscopeMembershipSeen(ctx, c.GetCid(), c.session, c.GetCallsign(), &now)
 	} else {
-		count, err = controllerRepo.SetEuroscopeSeen(context.Background(), c.GetCid(), c.session, &now)
+		count, err = controllerRepo.SetEuroscopeSeen(ctx, c.GetCid(), c.session, &now)
 	}
 
+	if err != nil {
+		return err
+	}
 	if count != 1 {
 		return errors.New("failed to update last seen timestamp")
 	}
-	return err
+	return nil
 }
 
 // RecordMessage records an incoming message if recording is enabled

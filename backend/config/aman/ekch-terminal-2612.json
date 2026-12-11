@@ -291,7 +291,7 @@
   "starFamilyPolicies": [
     {
       "starFamily": "ERNOV",
-      "holdingSequencePolicy": "disabled",
+      "holdingSequencePolicy": "lowest_altitude_first",
       "sameStarSpacing": {
         "enabled": true,
         "activationRatePerHour": 20,
@@ -300,7 +300,7 @@
     },
     {
       "starFamily": "MONAK",
-      "holdingSequencePolicy": "disabled",
+      "holdingSequencePolicy": "lowest_altitude_first",
       "sameStarSpacing": {
         "enabled": true,
         "activationRatePerHour": 20,
@@ -309,7 +309,7 @@
     },
     {
       "starFamily": "TESPI",
-      "holdingSequencePolicy": "disabled",
+      "holdingSequencePolicy": "lowest_altitude_first",
       "sameStarSpacing": {
         "enabled": true,
         "activationRatePerHour": 20,
@@ -318,7 +318,7 @@
     },
     {
       "starFamily": "TIDVU",
-      "holdingSequencePolicy": "disabled",
+      "holdingSequencePolicy": "lowest_altitude_first",
       "sameStarSpacing": {
         "enabled": true,
         "activationRatePerHour": 20,
@@ -327,7 +327,7 @@
     },
     {
       "starFamily": "TUDLO",
-      "holdingSequencePolicy": "disabled",
+      "holdingSequencePolicy": "lowest_altitude_first",
       "sameStarSpacing": {
         "enabled": true,
         "activationRatePerHour": 20,

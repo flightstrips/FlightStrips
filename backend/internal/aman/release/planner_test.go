@@ -23,6 +23,47 @@ func fixture(n int) Input {
 	return in
 }
 
+func TestRankedStackReleaseOrderWithInterleavedUnrankedTraffic(t *testing.T) {
+	for _, middleHold := range []string{"TIDVU", "OTHER-HOLD"} {
+		t.Run(middleHold, func(t *testing.T) {
+			in := fixture(3)
+			in.Policy.LookaheadSeconds = 300
+			for i := range in.Traffic {
+				f := &in.Traffic[i]
+				f.HoldingID, f.STARFamily, f.FeederFix = "TIDVU", "TIDVU", "ESJAH"
+				f.EntryAt = in.At.Add(time.Duration(i-3) * time.Minute)
+				f.BaselineReleaseAt = in.At.Add(time.Duration(9-i) * time.Minute)
+				f.SlotAt = f.BaselineReleaseAt.Add(f.Transit)
+			}
+			upper, middle, lower := &in.Traffic[0], &in.Traffic[1], &in.Traffic[2]
+			upper.HoldingStackRank, lower.HoldingStackRank = 2, 1
+			middle.HoldingID, middle.Eligible = middleHold, false
+
+			out := Plan(in)
+			require.Equal(t, 1, out.Buffer.Reserved)
+			require.NotNil(t, out.Decisions[2].Reservation)
+			require.Equal(t, lower.EntryAt, out.Decisions[2].Reservation.HoldingEntryAt)
+			require.Nil(t, out.Decisions[0].Reservation, "the unready aircraft keeps its queue position")
+			require.Nil(t, out.Decisions[1].Reservation)
+			plans := GuidancePlans(in)
+			require.Len(t, plans, 1)
+			require.Contains(t, plans, lower.Callsign)
+
+			middle.Eligible = true
+			out = Plan(in)
+			require.Equal(t, 3, out.Buffer.Reserved)
+			last := time.Time{}
+			for _, i := range []int{2, 1, 0} {
+				reservation := out.Decisions[i].Reservation
+				require.True(t, reservation.ReleaseAt.After(last))
+				last = reservation.ReleaseAt
+			}
+			slices.Reverse(in.Traffic)
+			require.Equal(t, out, Plan(in))
+		})
+	}
+}
+
 func TestGuidancePreviewBeforeAdmissionWindowPreservesActualCapacityAndStreamOrder(t *testing.T) {
 	in := fixture(2)
 	for i := range in.Traffic {

@@ -73,7 +73,7 @@ func TestGoldenEKCHConfigurationValidatesAndBuildsCandidate(t *testing.T) {
 	require.Equal(t, []navdata.STARFamilyID{"ERNOV", "MONAK", "TESPI", "TIDVU", "TUDLO"}, starFamilyPolicyIDs(fragment.STARFamilyPolicies))
 	for _, policy := range fragment.STARFamilyPolicies {
 		require.Equal(t, navdata.SameSTARSpacingPolicy{Enabled: true, ActivationRatePerHour: 20, MinimumEmptySlots: 1}, policy.SameSTARSpacing, policy.STARFamily)
-		require.Equal(t, navdata.HoldingSequenceDisabled, policy.HoldingSequencePolicy, policy.STARFamily)
+		require.Equal(t, navdata.HoldingSequenceLowestAltitudeFirst, policy.HoldingSequencePolicy, policy.STARFamily)
 	}
 	require.Len(t, fragment.Paths, len(config.Feeders)*len(config.RunwayGroups))
 	require.Len(t, fragment.Holdings, len(config.OverlayHoldings))
@@ -182,7 +182,7 @@ func TestGoldenEKCHConfigurationMatchesIndependentOfficialContent(t *testing.T) 
 	require.Equal(t, []navdata.STARFamilyID{"ERNOV", "MONAK", "TESPI", "TIDVU", "TUDLO"}, configuredSTARFamilyPolicyIDs(config.STARFamilyPolicies))
 	for _, policy := range config.STARFamilyPolicies {
 		require.Equal(t, SameSTARSpacing{Enabled: true, ActivationRatePerHour: 20, MinimumEmptySlots: 1}, policy.SameSTARSpacing, policy.STARFamily)
-		require.Equal(t, navdata.HoldingSequenceDisabled, policy.HoldingSequencePolicy, policy.STARFamily)
+		require.Equal(t, navdata.HoldingSequenceLowestAltitudeFirst, policy.HoldingSequencePolicy, policy.STARFamily)
 	}
 
 	wantFinals := map[navdata.RunwayID]struct{ latitude, longitude, course float64 }{
@@ -439,11 +439,11 @@ func TestSTARFamilyPolicyValidationAndDeterministicDigest(t *testing.T) {
 	require.Equal(t, baseline.Digest, reordered.Digest)
 	require.Equal(t, baseline.STARFamilyPolicies, reordered.STARFamilyPolicies)
 
-	config.STARFamilyPolicies[0].HoldingSequencePolicy = navdata.HoldingSequenceLowestAltitudeFirst
-	enabled, err := config.Candidate(refs, time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
+	config.STARFamilyPolicies[0].HoldingSequencePolicy = navdata.HoldingSequenceDisabled
+	disabled, err := config.Candidate(refs, time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
-	require.NotEqual(t, baseline.Digest, enabled.Digest)
-	require.Equal(t, navdata.HoldingSequenceLowestAltitudeFirst, enabled.STARFamilyPolicies[4].HoldingSequencePolicy)
+	require.NotEqual(t, baseline.Digest, disabled.Digest)
+	require.Equal(t, navdata.HoldingSequenceDisabled, disabled.STARFamilyPolicies[4].HoldingSequencePolicy)
 
 	config.STARFamilyPolicies[0].SameSTARSpacing = SameSTARSpacing{Enabled: true}
 	err = config.Validate(refs)

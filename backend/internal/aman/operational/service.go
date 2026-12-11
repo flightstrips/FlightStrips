@@ -746,6 +746,7 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 	next.Authoritative = s.deps.Mode == aman.ModeAuthoritative
 	next.PolicyVersion = policyVersion
 	next.Flights = slices.Clone(current.Flights)
+	s.captureLegacyApproachReleases(&next, now)
 	if !s.deps.DisablePredictionFiltering {
 		for i := range next.Flights {
 			next.Flights[i] = prediction.ExpireFilter(next.Flights[i], now)
@@ -886,7 +887,7 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 	}
 	repairIneligibleSequencingState(&next)
 
-	promotions := s.resequence(&next, now)
+	promotions := s.resequenceWithAcceptedReleases(&next, now, "")
 	previousInput, currentInput := s.sequenceInput(current), s.sequenceInput(next)
 	previousSpacing := sequence.SpacingDiagnostics(previousInput)
 	currentSpacing := sequence.SpacingDiagnostics(currentInput)
@@ -923,7 +924,8 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 		}
 		capturePendingTMAFreeze(&next.Flights[i], now)
 	}
-	s.refreshHoldingPlans(&next)
+	s.refreshHoldingPlanTimings(&next)
+	s.refreshHoldingAdmissions(&next, now)
 	queueInput := s.sequenceInput(next)
 	next, err = sequence.ProjectQueueOffers(next, queueInput, sequence.QueueOfferConfig{Validity: queueOfferValidity}, now)
 	if err != nil {
@@ -2045,13 +2047,25 @@ type sequenceChanges struct {
 }
 
 func (s *Service) resequence(state *aman.AirportState, now time.Time) sequenceChanges {
-	changes, _ := s.resequenceCurrent(state, now, nil, "")
-	s.applySettledHoldingStackOrders(state, now, &changes)
-	return changes
+	s.captureLegacyApproachReleases(state, now)
+	return s.resequenceWithAcceptedReleases(state, now, "")
 }
 
 func (s *Service) resequencePreservingTMA(state *aman.AirportState, now time.Time, group aman.RunwayGroupID) sequenceChanges {
+	s.captureLegacyApproachReleases(state, now)
+	return s.resequenceWithAcceptedReleases(state, now, group)
+}
+
+// The caller captures published releases before refreshing predictions or slot timings.
+func (s *Service) resequenceWithAcceptedReleases(state *aman.AirportState, now time.Time, group aman.RunwayGroupID) sequenceChanges {
 	changes, _ := s.resequenceCurrent(state, now, nil, group)
+	s.applySettledHoldingStackOrders(state, now, group, &changes)
+	// Only the accepted slot and stack order can create new reservations.
+	s.refreshHoldingAdmissions(state, now)
+	s.refreshGroundArrivalPlans(state, now)
+	for i := range state.Flights {
+		aman.CaptureInitialTiming(&state.Flights[i])
+	}
 	return changes
 }
 
@@ -2062,13 +2076,7 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 			discardAutomaticPreliminarySlot(&state.Flights[i])
 		}
 	}
-	defer func() {
-		for index := range state.Flights {
-			aman.CaptureInitialTiming(&state.Flights[index])
-		}
-	}()
-	defer s.refreshGroundArrivalPlans(state, now)
-	defer s.refreshHoldingPlans(state)
+	defer s.refreshHoldingPlanTimings(state)
 	input := s.sequenceInput(*state)
 	sequence.PreserveTMASlots(&input, "")
 	if runwayGroup != "" {
@@ -2304,9 +2312,8 @@ func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state am
 func candidateHoldingRelease(flight sequence.Flight, slot sequence.CandidateEntry, source aman.AMANFlight) time.Time {
 	// The approach buffer may already have accepted a release independently of
 	// the landing slot. Order checks must use that EAT while the slot is fixed.
-	if source.ApproachRelease != nil && source.Slot != nil && source.Slot.Time.Equal(slot.Time) &&
-		source.Prediction != nil && source.Prediction.HoldingPlan != nil {
-		return source.Prediction.HoldingPlan.ApproachReleaseTime
+	if source.ApproachRelease != nil && source.Slot != nil && source.Slot.RunwayGroupID == slot.RunwayGroupID && source.Slot.Time.Equal(slot.Time) {
+		return source.ApproachRelease.ReleaseAt
 	}
 	return slot.Time.Add(-flight.HoldingTransit)
 }
@@ -2376,18 +2383,24 @@ func vacancyPromotionAuditEntries(promotions sequenceChanges) []sequence.AuditEn
 	return entries
 }
 
-// refreshHoldingPlans follows genuine slot changes. Confirmed holds retain
-// their fix-to-landing transit; approaching traffic uses its live route forecast.
 func (s *Service) refreshHoldingPlans(state *aman.AirportState) {
-	at := state.GeneratedAt
+	at := s.holdingPlanTime(*state)
+	s.captureLegacyApproachReleases(state, at)
+	s.refreshHoldingPlanTimings(state)
+	s.refreshHoldingAdmissions(state, at)
+}
+
+func (s *Service) holdingPlanTime(state aman.AirportState) time.Time {
 	if s.deps.Now != nil {
-		at = s.deps.Now().UTC()
+		return s.deps.Now().UTC()
 	}
+	return state.GeneratedAt
+}
+
+// Recalculate slot-derived holding timings without reserving approach capacity.
+func (s *Service) refreshHoldingPlanTimings(state *aman.AirportState) {
 	for index := range state.Flights {
 		flight := &state.Flights[index]
-		if !at.IsZero() {
-			*flight = s.captureLegacyApproachRelease(*flight, at)
-		}
 		if activeHoldingReleaseBasis(*flight) == nil {
 			flight.HoldingReleaseBasis = nil
 		}
@@ -2413,6 +2426,9 @@ func (s *Service) refreshHoldingPlans(state *aman.AirportState) {
 		flight.Prediction = &prediction
 	}
 	s.checkHoldingPlanOrder(state, false)
+}
+
+func (s *Service) refreshHoldingAdmissions(state *aman.AirportState, at time.Time) {
 	if !at.IsZero() {
 		s.refreshApproachReleases(state, at)
 		// Report conflicts against the accepted release times too. Release
@@ -2442,7 +2458,7 @@ func (s *Service) checkHoldingPlanOrder(state *aman.AirportState, rebuiltOnly bo
 		if later.Prediction == nil || later.Prediction.HoldingPlan == nil || retainedTimingUnavailable(*later) {
 			continue
 		}
-		release := later.Prediction.HoldingPlan.ApproachReleaseTime.UTC().Truncate(time.Minute)
+		release := holdingPlanOrderTime(*later)
 		for _, j := range indices {
 			if i == j {
 				continue
@@ -2456,9 +2472,12 @@ func (s *Service) checkHoldingPlanOrder(state *aman.AirportState, rebuiltOnly bo
 			if rebuilt && !precedes || !rebuilt && (olderEntry == nil || holdingQueueID(*older) != holdingQueueID(*later) || !olderEntry.Before(*laterEntry)) {
 				continue
 			}
-			if older.Prediction != nil && older.Prediction.HoldingPlan != nil &&
-				(older.Prediction.HoldingPlan.ApproachReleaseTime.UTC().Truncate(time.Minute).Before(release) || rebuilt && holdingQueueID(*older) != holdingQueueID(*later) && !older.Prediction.HoldingPlan.ApproachReleaseTime.After(later.Prediction.HoldingPlan.ApproachReleaseTime)) {
-				continue
+			if older.Prediction != nil && older.Prediction.HoldingPlan != nil {
+				olderRelease := holdingPlanOrderTime(*older)
+				if olderRelease.Truncate(time.Minute).Before(release.Truncate(time.Minute)) ||
+					rebuilt && holdingQueueID(*older) != holdingQueueID(*later) && !olderRelease.After(release) {
+					continue
+				}
 			}
 			// Keep the calculated release visible even when committed slots
 			// conflict with the preferred holding order. Report the conflict
@@ -2470,6 +2489,13 @@ func (s *Service) checkHoldingPlanOrder(state *aman.AirportState, rebuiltOnly bo
 			break
 		}
 	}
+}
+
+func holdingPlanOrderTime(flight aman.AMANFlight) time.Time {
+	if r := flight.ApproachRelease; r != nil && r.HoldingID == stringValue(flight.SelectedHolding) {
+		return r.ReleaseAt
+	}
+	return flight.Prediction.HoldingPlan.ApproachReleaseTime
 }
 
 // holdingFeederETA lets an active authoritative holding plan supersede the

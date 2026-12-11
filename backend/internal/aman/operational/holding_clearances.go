@@ -3,6 +3,7 @@ package operational
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"FlightStrips/internal/aman"
 	"FlightStrips/internal/aman/sequence"
@@ -13,10 +14,8 @@ import (
 // newly cleared traffic without an EAT when its old route has passed the fix.
 // Assigned slots and the normal release-order checks remain authoritative.
 func (s *Service) RefreshHoldingClearances(ctx context.Context, state *aman.AirportState, callsigns []aman.Callsign) {
-	now := state.GeneratedAt
-	if s.deps.Now != nil {
-		now = s.deps.Now().UTC()
-	}
+	now := s.holdingPlanTime(*state)
+	s.captureLegacyApproachReleases(state, now)
 	for _, callsign := range callsigns {
 		index := flightIndex(state.Flights, callsign)
 		if index < 0 {
@@ -42,12 +41,14 @@ func (s *Service) RefreshHoldingClearances(ctx context.Context, state *aman.Airp
 		}
 		state.Flights[index] = updated
 	}
-	s.refreshHoldingPlans(state)
-	for _, flight := range state.Flights {
-		if flight.Prediction != nil && flight.Prediction.HoldingPlanBlockedBy != nil {
-			s.resequence(state, now)
-			break
-		}
+	s.refreshHoldingPlanTimings(state)
+	if slices.ContainsFunc(state.Flights, func(flight aman.AMANFlight) bool {
+		return flight.Prediction != nil && flight.Prediction.HoldingPlanBlockedBy != nil
+	}) {
+		s.resequenceWithAcceptedReleases(state, now, "")
+	} else {
+		s.applySettledHoldingStackOrders(state, now, "", &sequenceChanges{})
+		s.refreshHoldingAdmissions(state, now)
 	}
 
 	// Holding-order repair can move slots and invalidate offers calculated for

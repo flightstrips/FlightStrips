@@ -9,19 +9,31 @@ import (
 // CommittedSpacingAllowance captures the spacing conflicts that already exist
 // in the committed sequence for comparison with a scoped allocation.
 func CommittedSpacingAllowance(input Input) (RetainedSpacing, error) {
-	policies, groups, err := prepareInput(input)
+	warnings, err := CommittedSpacingWarnings(input)
 	if err != nil {
 		return RetainedSpacing{}, err
 	}
-	return committedSpacingAllowance(input, policies, groups), nil
+	return retainCommittedWarnings(warnings), nil
 }
 
-func committedSpacingAllowance(input Input, policies map[aman.RunwayGroupID]preparedPolicy, groups map[aman.RunwayGroupID][]preparedFlight) RetainedSpacing {
-	var baseline Result
-	for group, flights := range groups {
-		baseline.Warnings = appendSpacingConflicts(baseline.Warnings, policies[group], committedHoldingSlotEntries(flights))
+// CommittedSpacingWarnings inspects published slots even if new demand cannot
+// be allocated.
+func CommittedSpacingWarnings(input Input) ([]Warning, error) {
+	policies, groups, err := prepareInput(input)
+	if err != nil {
+		return nil, err
 	}
-	return ExistingSpacingConflicts(input, baseline)
+	warnings := committedSpacingWarnings(policies, groups)
+	sortWarnings(warnings)
+	return warnings, nil
+}
+
+func committedSpacingWarnings(policies map[aman.RunwayGroupID]preparedPolicy, groups map[aman.RunwayGroupID][]preparedFlight) []Warning {
+	var warnings []Warning
+	for group, flights := range groups {
+		warnings = appendSpacingConflicts(warnings, policies[group], committedHoldingSlotEntries(flights))
+	}
+	return warnings
 }
 
 // HoldingStackSlotsValid checks a proposed reuse of a settled stack's slots
@@ -84,7 +96,7 @@ func HoldingStackSlotsValid(before, trial Input, movable map[aman.Callsign]bool)
 			}
 		}
 	}
-	return committedSpacingAllowance(before, originalPolicies, originals).Allows(candidate)
+	return retainCommittedWarnings(committedSpacingWarnings(originalPolicies, originals)).Allows(candidate)
 }
 
 func appendSpacingConflicts(warnings []Warning, policy preparedPolicy, entries []allocatedEntry) []Warning {

@@ -13,17 +13,19 @@ import (
 
 func TestEuroScopeAircraftFactsReachBothObserversAndMerge(t *testing.T) {
 	now := time.Date(2026, 10, 4, 8, 0, 0, 0, time.UTC)
-	for _, test := range []struct{ item, aircraft, wake string }{
-		{"A320/M-SDE3FGHIRWY/LB1", "A320", "M"},
-		{"b772/h-sde2/lb1", "B772", "H"},
-		{"C172/L-S/C", "C172", "L"},
-		{"A388/J-S/LB1", "A388", "J"},
-		{"A320", "A320", ""},
-		{"A320/X-S/C", "A320", ""},
+	for _, test := range []struct{ item, category, aircraft, wake string }{
+		{"A320/M-SDE3FGHIRWY/LB1", "", "A320", "M"},
+		{"b772/h-sde2/lb1", "", "B772", "H"},
+		{"C172/L-S/C", "", "C172", "L"},
+		{"A388/J-S/LB1", "", "A388", "J"},
+		{"A320", "", "A320", ""},
+		{"A320/X-S/C", "", "A320", ""},
+		{"A320", "m", "A320", "M"},
+		{"A388/H-S/LB1", "J", "A388", "J"},
 	} {
-		t.Run(test.item, func(t *testing.T) {
+		t.Run(test.item+test.category, func(t *testing.T) {
 			sink := &euroScopeObservationSink{}
-			strip := &models.Strip{Session: 1, Callsign: "SAS123", Origin: "ESSA", Destination: "EKCH", AircraftType: &test.item}
+			strip := &models.Strip{Session: 1, Callsign: "SAS123", Origin: "ESSA", Destination: "EKCH", AircraftType: &test.item, AircraftCategory: &test.category}
 			strips, err := NewEuroScopeStripObserver(EuroScopeStripObserverDependencies{Sink: sink, EnabledAirports: []string{"EKCH"}, Now: func() time.Time { return now }})
 			require.NoError(t, err)
 			require.NoError(t, strips.ObserveEuroScopeStrip(context.Background(), strip))
@@ -38,6 +40,22 @@ func TestEuroScopeAircraftFactsReachBothObserversAndMerge(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEuroScopeTypeOnlyUpdatePreservesWakeForTheSameAircraftType(t *testing.T) {
+	now := time.Date(2026, 12, 7, 21, 21, 30, 0, time.UTC)
+	network := aman.FlightObservation{AircraftType: stringPointer("A320"), WakeCategory: stringPointer("M"), Provider: aman.ObservationProviderVATSIM, ReconciledAt: now}
+	euroscope := aman.FlightObservation{AircraftType: stringPointer("A320"), Provider: aman.ObservationProviderEuroScope, ReconciledAt: now.Add(time.Second)}
+	merged := mergeSurveillanceObservation(network, euroscope)
+	require.Equal(t, "M", stringValue(merged.WakeCategory))
+
+	euroscope.AircraftType = stringPointer("A388")
+	merged = mergeSurveillanceObservation(merged, euroscope)
+	require.Nil(t, merged.WakeCategory, "the previous type's category cannot carry over")
+	euroscope.AircraftType, euroscope.WakeCategory = nil, stringPointer("J")
+	merged = mergeSurveillanceObservation(merged, euroscope)
+	require.Equal(t, "A388", stringValue(merged.AircraftType))
+	require.Equal(t, "J", stringValue(merged.WakeCategory))
 }
 
 func TestUnclearedRouteHoldingDoesNotPropagateOutlierSlots(t *testing.T) {
@@ -66,7 +84,7 @@ func TestUnclearedRouteHoldingDoesNotPropagateOutlierSlots(t *testing.T) {
 func TestEuroScopeMediumArrivalsUseFortyPerHourGrid(t *testing.T) {
 	now := time.Date(2026, 10, 4, 8, 0, 0, 0, time.UTC)
 	group := aman.RunwayGroupID("22L")
-	aircraft, wake := euroScopeAircraft(stringPointer("A320/M-SDE3/LB1"))
+	aircraft, wake := euroScopeAircraft(stringPointer("A320/M-SDE3/LB1"), nil)
 	state := aman.AirportState{RunwayGroups: []aman.RunwayGroupPolicy{{ID: group, RateSchedule: []aman.RunwayGroupRatePoint{{EffectiveAt: now, ArrivalsPerHour: 40}}}}}
 	for _, callsign := range []string{"FIRST", "SECOND"} {
 		state.Flights = append(state.Flights, aman.AMANFlight{Callsign: callsign, State: aman.StateAirborne, FreezeReason: aman.FreezeNone, DataStatus: aman.DataFresh, SelectedRunwayGroup: &group, Prediction: &aman.Prediction{Publishable: true, RawTETA: now, OperationalTETA: now}, LatestObservation: &aman.FlightObservation{AircraftType: aircraft, WakeCategory: wake}})

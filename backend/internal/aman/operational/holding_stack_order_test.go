@@ -390,6 +390,11 @@ func TestHoldingStackReordersDespiteConflictOnAnotherRunway(t *testing.T) {
 	_, conflict, _ := denseHoldingStackFixture(t, "ARRIVAL-04R", "BAD-HOLD", "BAD-")
 	x, y := conflict.Flights[2], conflict.Flights[3]
 	y.Slot.Time = x.Slot.Time
+	for _, flight := range []*aman.AMANFlight{&x, &y} {
+		flight.FreezeReason, flight.FrozenAt = aman.FreezeManual, &now
+		flight.FrozenOperationalTETA = &flight.Prediction.OperationalTETA
+		flight.FrozenSlot = retargetSlot(flight.Slot, flight.Slot.RunwayGroupID)
+	}
 	state.Flights = append(state.Flights, x, y)
 	state.RunwayGroups = append(state.RunwayGroups, conflict.RunwayGroups...)
 

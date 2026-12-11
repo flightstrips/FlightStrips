@@ -105,6 +105,6 @@ func (s *Service) InsertFlightAfter(ctx context.Context, auth aman.CommandContex
 			after.HoldingReleaseReservation = nil
 		}
 		s.refreshHoldingPlans(&candidate)
-		return s.commandChange(candidate, true, "insert_flight_after", command.Callsign, map[string]any{"actor": auth.Actor, "role": auth.Role, "after_callsign": command.AfterCallsign, "star_family": target.STARFamilyIdentity(), "fallback_reason": stringValue(target.Prediction.DegradationReason), "movements": decision.Candidate.Movements, "operations": decision.Candidate.Operations})
+		return s.movedSequenceChange(candidate, decision, map[aman.RunwayGroupID]bool{group: true}, "insert_flight_after", command.Callsign, map[string]any{"actor": auth.Actor, "role": auth.Role, "after_callsign": command.AfterCallsign, "star_family": target.STARFamilyIdentity(), "fallback_reason": stringValue(target.Prediction.DegradationReason), "movements": decision.Candidate.Movements, "operations": decision.Candidate.Operations})
 	}, nil
 }

@@ -236,6 +236,16 @@ STAND:EKCH:E26:N055.37.42.710:E012.38.33.451:30
 	require.Nil(t, strip.VatsimCID, "the strip has not been reconciled with VATSIM yet")
 	actions := NewStandActionService(allocations, assignments, strips, nil, nil, nil)
 
+	available, err := actions.AvailableForPilot(ctx, session, "EKCH", "1234567", "SAS952")
+	require.NoError(t, err)
+	require.Len(t, available, 2)
+	assert.Equal(t, "E25", available[0].Stand)
+	assert.False(t, available[0].Available, "availability must not offer a stand that selection refuses")
+	assert.False(t, available[0].Selectable)
+	assert.Contains(t, available[0].Reason, "E25 is not available in FlyTampa")
+	assert.Equal(t, "E26", available[1].Stand)
+	assert.True(t, available[1].Available)
+
 	_, err = actions.AssignForPilot(ctx, session, "EKCH", "1234567", "SAS952", "E25", 0, false)
 	require.Error(t, err, "the pilot's FlyTampa scenery lacks E25")
 	_, err = assignments.GetAssignment(ctx, session, "SAS952")

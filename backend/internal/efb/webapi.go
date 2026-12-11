@@ -40,7 +40,7 @@ type ViffClient interface {
 
 type StandActions interface {
 	AssignForPilot(context.Context, int32, string, string, string, string, int32, bool) (*services.StandAllocationResult, error)
-	AvailableForPilot(context.Context, int32, string, string) ([]services.StandAvailability, error)
+	AvailableForPilot(context.Context, int32, string, string, string) ([]services.StandAvailability, error)
 }
 
 type PilotStandActions interface {
@@ -505,7 +505,7 @@ func (a *WebAPI) handleStandAvailability(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusServiceUnavailable, "stand availability unavailable")
 		return
 	}
-	stands, err := a.stands.AvailableForPilot(r.Context(), match.SessionID, session.Airport, match.Strip.Callsign)
+	stands, err := a.stands.AvailableForPilot(r.Context(), match.SessionID, session.Airport, user.GetCid(), match.Strip.Callsign)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "stand availability unavailable")
 		return

@@ -223,6 +223,7 @@ type standActionsStub struct {
 	err          error
 	session      int32
 	airport      string
+	cid          string
 	callsign     string
 }
 
@@ -230,8 +231,8 @@ func (s *standActionsStub) AssignForPilot(context.Context, int32, string, string
 	return nil, s.err
 }
 
-func (s *standActionsStub) AvailableForPilot(_ context.Context, session int32, airport, callsign string) ([]services.StandAvailability, error) {
-	s.session, s.airport, s.callsign = session, airport, callsign
+func (s *standActionsStub) AvailableForPilot(_ context.Context, session int32, airport, cid, callsign string) ([]services.StandAvailability, error) {
+	s.session, s.airport, s.cid, s.callsign = session, airport, cid, callsign
 	return s.availability, s.err
 }
 
@@ -301,6 +302,9 @@ func TestStandAvailabilityUsesAuthenticatedFlightAndReturnsTimeAwareEntries(t *t
 	}
 	if stands.session != 7 || stands.airport != "EKCH" || stands.callsign != "SAS123" {
 		t.Fatalf("unexpected availability request: session=%d airport=%s callsign=%s", stands.session, stands.airport, stands.callsign)
+	}
+	if stands.cid != "1234567" {
+		t.Fatalf("availability must use the authenticated CID, got %q", stands.cid)
 	}
 	var payload struct {
 		Stands []services.StandAvailability `json:"stands"`

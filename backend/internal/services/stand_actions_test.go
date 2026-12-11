@@ -57,7 +57,7 @@ func TestPilotStandAvailabilityUsesTheAssignmentRules(t *testing.T) {
 
 	_, err := actions.AssignManually(context.Background(), session, "EKCH", "GND", "SAS804", "A1", 0)
 	require.NoError(t, err)
-	availability, err := actions.AvailableForPilot(context.Background(), session, "EKCH", "SAS805")
+	availability, err := actions.AvailableForPilot(context.Background(), session, "EKCH", "1234567", "SAS805")
 
 	require.NoError(t, err)
 	byStand := make(map[string]StandAvailability, len(availability))

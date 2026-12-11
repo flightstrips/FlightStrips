@@ -1,5 +1,7 @@
 #include "WebSocketService.h"
 
+#include <algorithm>
+#include <cctype>
 #include <random>
 
 #include "ExceptionHandling.h"
@@ -218,8 +220,11 @@ namespace FlightStrips::websocket {
         if(envelope.has_control()) {
             const auto& c=envelope.context();
             if(c.instance_id()!=instance_id_ || c.transport_generation()==0 || !c.membership_id().empty()) return;
-            if(transport_generation_!=0 && transport_generation_!=c.transport_generation()) return;
-            transport_generation_=c.transport_generation();return;
+            if (transport_generation_ != 0) return;
+            transport_generation_ = c.transport_generation();
+            const auto& exclusions = envelope.control().master_election_exclusions();
+            master_election_exclusions_.assign(exclusions.begin(), exclusions.end());
+            return;
         }
         const auto& state=m_plugin->GetConnectionState();
         const bool accepted=memberships_.Accept(envelope,instance_id_,transport_generation_,GetLoginSessionName(state));
@@ -471,6 +476,7 @@ namespace FlightStrips::websocket {
 
             for(const auto& [id,m]:memberships_.members) m_plugin->RemoveMembershipAirport(id);
             pending_executions_.clear();memberships_.Reset(); active_membership_.clear(); transport_generation_=0;
+            master_election_exclusions_.clear();
             ++command_transport_revision_;
             observer = false;
             connect_after_.reset();
@@ -502,7 +508,7 @@ namespace FlightStrips::websocket {
         const auto priorControllers = visible_controllers_;
         visible_controllers_ = m_plugin->GetVisibleControllers();
         if (visible_controllers_ != priorControllers || primary != state.primary_frequency || observer!=state.observer || last_control_callsign_!=state.callsign ||
-            last_control_airport_!=state.relevant_airport || last_control_range_!=state.range ||
+            last_control_airport_!=ReportedAirport(state) || last_control_range_!=state.range ||
             !last_control_at_.has_value() || now-*last_control_at_>=std::chrono::seconds(10)) SendLoginEvent();
 
         std::vector<std::string> messages;
@@ -577,6 +583,7 @@ namespace FlightStrips::websocket {
 
             for(const auto& [id,m]:memberships_.members) m_plugin->RemoveMembershipAirport(id);
             pending_executions_.clear();memberships_.Reset(); active_membership_.clear(); transport_generation_=0;
+            master_election_exclusions_.clear();
             ++command_transport_revision_;
 
     }
@@ -642,6 +649,7 @@ namespace FlightStrips::websocket {
             SetMasterCallsign("");
             for(const auto& [id,m]:memberships_.members) m_plugin->RemoveMembershipAirport(id);
             pending_executions_.clear();memberships_.Reset(); active_membership_.clear();transport_generation_=0;source_runways_.clear();source_aircraft_.clear();
+            master_election_exclusions_.clear();
             ++command_transport_revision_;
             std::optional<std::string> connectedToken;
             { std::lock_guard lock(message_mutex_); messages_.clear();
@@ -741,6 +749,25 @@ namespace FlightStrips::websocket {
             ? playback_session_name_ : GetEffectiveSessionName(state);
     }
 
+    bool WebSocketService::ConfirmsMasterExclusion(const std::string& airport, std::string callsign) const {
+        std::transform(callsign.begin(), callsign.end(), callsign.begin(), [](unsigned char ch) {
+            return static_cast<char>(std::toupper(ch));
+        });
+        for (const auto& exclusion : master_election_exclusions_) {
+            if (exclusion.airport() != airport) continue;
+            for (const auto& prefix : exclusion.callsign_prefixes()) {
+                if (!prefix.empty() && callsign.starts_with(prefix)) return true;
+            }
+        }
+        return false;
+    }
+
+    std::string WebSocketService::ReportedAirport(const ConnectionState& state) const {
+        if (!state.relevant_airport_requires_master_exclusion ||
+            ConfirmsMasterExclusion(state.relevant_airport, state.callsign)) return state.relevant_airport;
+        return {};
+    }
+
     void WebSocketService::SendLoginEvent() {
         const auto& state = m_plugin->GetConnectionState();
         UpdatePlaybackSession(state.connection_type);
@@ -753,7 +780,8 @@ namespace FlightStrips::websocket {
         auto* control=envelope.mutable_control();
         control->set_environment(session_name);control->set_callsign(state.callsign);
         control->set_primary_frequency(state.primary_frequency);control->set_observer(state.observer);
-        control->set_relevant_airport(state.relevant_airport);control->set_range(state.range);control->set_local_ip(local_ip_);
+        const auto airport = ReportedAirport(state);
+        control->set_relevant_airport(airport);control->set_range(state.range);control->set_local_ip(local_ip_);
         for (const auto& airport : m_plugin->GetEligibleAirports()) control->add_eligible_airports(airport);
         // Acquire on the SDK thread even for the initial control/reconnect.
         // Each report carries its own observation, before membership.
@@ -774,7 +802,7 @@ namespace FlightStrips::websocket {
             }
         }
         if(transport_generation_!=0) *envelope.mutable_context()=CaptureContext();
-        last_control_callsign_=state.callsign;last_control_airport_=state.relevant_airport;last_control_range_=state.range;last_control_at_=std::chrono::steady_clock::now();
+        last_control_callsign_=state.callsign;last_control_airport_=airport;last_control_range_=state.range;last_control_at_=std::chrono::steady_clock::now();
         ++tx;webSocket->Send(envelope.SerializeAsString());
     }
 }

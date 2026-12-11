@@ -157,6 +157,18 @@ func (d *AirportDefinition) PreemptHigherPriority() bool {
 	return d.document.Master.PreemptHigherPriority
 }
 
+// ExcludesMasterCallsign applies before position priorities and fallback election.
+func (d *AirportDefinition) ExcludesMasterCallsign(callsign string) bool {
+	callsign = strings.ToUpper(strings.TrimSpace(callsign))
+	return slices.ContainsFunc(d.document.Master.ExcludedCallsignPrefixes, func(prefix string) bool {
+		return strings.HasPrefix(callsign, prefix)
+	})
+}
+
+func (d *AirportDefinition) MasterExcludedCallsignPrefixes() []string {
+	return slices.Clone(d.document.Master.ExcludedCallsignPrefixes)
+}
+
 // PositionForFrequency resolves a normalized frequency to an airport position.
 // Ambiguous frequencies confer no position authority.
 func (d *AirportDefinition) PositionForFrequency(frequency string) Position {

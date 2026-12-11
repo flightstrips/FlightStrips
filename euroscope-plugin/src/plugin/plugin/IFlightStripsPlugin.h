@@ -22,6 +22,7 @@ namespace FlightStrips {
         std::string relevant_airport;
         bool observer = false;
         bool prefer_sweatbox = false;
+        bool relevant_airport_requires_master_exclusion = false;
     };
 
     inline bool IsConnectionSessionForced(const ConnectionType connectionType) {

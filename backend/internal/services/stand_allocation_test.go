@@ -24,6 +24,24 @@ import (
 
 var standAllocationSessionSequence atomic.Int64
 
+// Estimates keep their soft reservation until promotion to ASSIGNED, including
+// while a blocked promotion is waiting to retry, so the overlap sweep never
+// deletes them early.
+func TestEstimatedSoftSharingKeepsBlockedPromotionsReserved(t *testing.T) {
+	reason := arrivalPromotionConflictReason
+	estimate := &models.StandAssignment{Direction: string(sat.AssignmentDirectionArrival), Stage: StageEstimated}
+	marked := &models.StandAssignment{Direction: estimate.Direction, Stage: StageEstimated, ConflictReason: &reason}
+	assigned := &models.StandAssignment{Direction: estimate.Direction, Stage: StageAssigned}
+	confirmed := &models.StandAssignment{Direction: estimate.Direction, Stage: StageConfirmed}
+
+	assert.True(t, estimatedSoftSharingAllowed(marked, estimate))
+	assert.True(t, estimatedSoftSharingAllowed(estimate, marked))
+	assert.True(t, estimatedSoftSharingAllowed(assigned, marked))
+	assert.True(t, estimatedSoftSharingAllowed(assigned, estimate))
+	assert.False(t, estimatedSoftSharingAllowed(assigned, confirmed), "only an ESTIMATED arrival soft-shares")
+	assert.False(t, estimatedSoftSharingAllowed(nil, estimate))
+}
+
 func TestStandAllocationServiceTransactions(t *testing.T) {
 	pool, queries := testdata.SetupTestDB(t)
 	ctx := context.Background()

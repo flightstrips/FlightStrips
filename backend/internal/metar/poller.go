@@ -48,6 +48,7 @@ type Poller struct {
 	polls         singleflight.Group
 	atisLastError error
 	metarCache    map[string]string
+	metarFetched  map[string]time.Time
 	sessionRepo   repository.SessionRepository
 	hub           FrontendHub
 	interval      time.Duration
@@ -131,6 +132,17 @@ func (p *Poller) pollOnce(ctx context.Context) {
 		if !fetched {
 			observation.metar, observation.err = p.fetch(ctx, airport)
 			observations[airport] = observation
+			// Cache each airport's observation and its fetch time once per poll. Later sessions for
+			// the same airport reuse it without making it look fresher than it is.
+			if observation.err == nil {
+				p.atisMu.Lock()
+				if p.metarCache == nil {
+					p.metarCache = make(map[string]string)
+				}
+				p.metarCache[airport] = observation.metar
+				p.recordMETARFetch(airport)
+				p.atisMu.Unlock()
+			}
 		}
 		metar, err := observation.metar, observation.err
 		if err != nil {
@@ -141,13 +153,6 @@ func (p *Poller) pollOnce(ctx context.Context) {
 			p.atisMu.RLock()
 			metar = p.metarCache[airport]
 			p.atisMu.RUnlock()
-		} else {
-			p.atisMu.Lock()
-			if p.metarCache == nil {
-				p.metarCache = make(map[string]string)
-			}
-			p.metarCache[airport] = metar
-			p.atisMu.Unlock()
 		}
 
 		info := atisMap[strings.ToUpper(airport)]
@@ -260,6 +265,64 @@ func (p *Poller) GetATIS(airport string, departure bool) *ATIS {
 	}
 	return result
 }
+
+// recordMETARFetch must be called with atisMu held for writing.
+func (p *Poller) recordMETARFetch(airport string) {
+	if p.metarFetched == nil {
+		p.metarFetched = make(map[string]time.Time)
+	}
+	p.metarFetched[airport] = time.Now().UTC()
+}
+
+// GetMETAR returns a fresh METAR for any airport. Airports with an active
+// session are refreshed by the polling loop; any other airport (for example
+// when no controller is online) is fetched on demand and cached for the same
+// staleness window. An empty string means no fresh observation is available.
+func (p *Poller) GetMETAR(ctx context.Context, airport string) string {
+	airport = strings.ToUpper(strings.TrimSpace(airport))
+	if airport == "" {
+		return ""
+	}
+	p.atisMu.RLock()
+	cached, fetchedAt := p.metarCache[airport], p.metarFetched[airport]
+	p.atisMu.RUnlock()
+	if cached != "" && !fetchedAt.IsZero() && time.Since(fetchedAt) <= p.atisStaleAfter() {
+		return cached
+	}
+	// The fetch is shared by every caller waiting on this airport, so it must
+	// not inherit the first caller's cancellation. It keeps that caller's
+	// values but gets its own bound; each caller stops waiting on its own ctx.
+	results := p.polls.DoChan("metar:"+airport, func() (any, error) {
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), metarOnDemandTimeout)
+		defer cancel()
+		metar, err := p.fetch(fetchCtx, airport)
+		if err != nil {
+			return "", err
+		}
+		p.atisMu.Lock()
+		if p.metarCache == nil {
+			p.metarCache = make(map[string]string)
+		}
+		p.metarCache[airport] = metar
+		p.recordMETARFetch(airport)
+		p.atisMu.Unlock()
+		return metar, nil
+	})
+	select {
+	case <-ctx.Done():
+		return ""
+	case result := <-results:
+		if result.Err != nil {
+			slog.WarnContext(ctx, "metar: on-demand fetch failed", slog.String("airport", airport), slog.Any("error", result.Err))
+			return ""
+		}
+		return result.Val.(string)
+	}
+}
+
+// metarOnDemandTimeout bounds a shared on-demand METAR fetch independently of
+// the request that started it.
+const metarOnDemandTimeout = 10 * time.Second
 
 func (p *Poller) atisStaleAfter() time.Duration {
 	threshold := 2 * p.interval

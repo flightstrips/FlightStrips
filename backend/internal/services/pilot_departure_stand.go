@@ -141,10 +141,19 @@ func (s *PilotDepartureStandService) run(ctx context.Context, session int32, str
 	if strip == nil || flight.CID == "" || !strings.EqualFold(strip.Callsign, flight.Callsign) {
 		return nil, errors.New("pilot stand assignment requires an identified flight")
 	}
+	// Resolve scenery before opening the transaction, since the lookup uses the pool.
+	var sceneryRequest StandAllocationRequest
+	if flight.Online || open || manual != "" {
+		cid, _ := resolvedVatsimIdentity(strip, flight.CID, flight.Revision)
+		sceneryRequest = s.lifecycle.allocations.withPilotScenery(ctx, StandAllocationRequest{
+			Airport: flight.Origin, Callsign: strip.Callsign, VatsimCID: cid,
+		})
+	}
 	var state *PilotDepartureStand
 	var result *StandAllocationResult
+	var shortage error
 	err := retrySerializableOperation(ctx, func() error {
-		state, result = nil, nil
+		state, result, shortage = nil, nil, nil
 		tx, err := s.lifecycle.allocations.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 		if err != nil {
 			return err
@@ -185,7 +194,15 @@ func (s *PilotDepartureStandService) run(ctx context.Context, session int32, str
 			}
 			state = &PilotDepartureStand{CID: flight.CID, Origin: flight.Origin, Destination: flight.Destination}
 		}
-		result, err = s.advance(ctx, tx, session, lockedStrip, flight, state, manual, version, allowUnsuitable)
+		request := s.lifecycle.buildRequest(session, lockedStrip, flight, StageReserved, nil)
+		request.SceneryExcludedStands, request.SceneryName = sceneryRequest.SceneryExcludedStands, sceneryRequest.SceneryName
+		request.ProtectReservations = true
+		request.AllowUnsuitable = allowUnsuitable
+		result, err = s.advance(ctx, tx, lockedStrip, flight, state, manual, version, request)
+		var short *pilotStandShortageError
+		if errors.As(err, &short) {
+			shortage, err = short.err, nil
+		}
 		if err != nil {
 			return err
 		}
@@ -207,11 +224,16 @@ func (s *PilotDepartureStandService) run(ctx context.Context, session int32, str
 		s.lifecycle.allocations.publishCommitted(ctx, *result)
 		s.lifecycle.allocations.relocateDisplacedArrivals(ctx, result.RemovedAssignments, "EFB stand overwrite")
 	}
+	// Feed reconciliation keeps a shortage silent; a pilot opening the EFB is told.
+	if shortage != nil && open {
+		return state, shortage
+	}
 	return state, nil
 }
 
-func (s *PilotDepartureStandService) advance(ctx context.Context, tx pgx.Tx, session int32, strip *models.Strip, flight vatsim.DepartureFlightInfo, state *PilotDepartureStand, manual string, version *int32, allowUnsuitable bool) (*StandAllocationResult, error) {
+func (s *PilotDepartureStandService) advance(ctx context.Context, tx pgx.Tx, strip *models.Strip, flight vatsim.DepartureFlightInfo, state *PilotDepartureStand, manual string, version *int32, request StandAllocationRequest) (*StandAllocationResult, error) {
 	lifecycle := s.lifecycle
+	session := request.SessionID
 	now := lifecycle.now().UTC()
 	store := lifecycle.assignments.WithTx(tx)
 	existing, err := store.GetAssignment(ctx, session, strip.Callsign)
@@ -234,9 +256,6 @@ func (s *PilotDepartureStandService) advance(ctx context.Context, tx pgx.Tx, ses
 		state.State = PilotStandExpired
 		return nil, nil
 	}
-	request := lifecycle.buildRequest(session, strip, flight, StageReserved, nil)
-	request.ProtectReservations = true
-	request.AllowUnsuitable = allowUnsuitable
 	allocate := func(command StandAllocationCommand) (*StandAllocationResult, error) {
 		if err := validateStandAllocationRequest(command, &request); err != nil {
 			return nil, err
@@ -271,7 +290,7 @@ func (s *PilotDepartureStandService) advance(ctx context.Context, tx pgx.Tx, ses
 			}
 			return nil, nil
 		}
-		if manual != "" && state.Stand == manual && state.ExpiresAt != nil && state.ExpiresAt.After(now) {
+		if manual != "" && state.Stand == manual && state.ExpiresAt != nil && state.ExpiresAt.After(now) && !request.sceneryExcludes(manual) {
 			return nil, nil
 		}
 		expires := now.Add(pilotStandHold)
@@ -354,6 +373,45 @@ func (s *PilotDepartureStandService) advance(ctx context.Context, tx pgx.Tx, ses
 		return nil, nil
 	}
 	request.Stand, request.ObservedStand, request.DisplaceArrivalStages = "", nil, nil
-	result, err = allocate(AutomaticStandAllocation)
-	return result, err
+	// Run the fallback in a savepoint. When no stand is left (for example the
+	// pilot's scenery excludes every free one), the state stays MISMATCH with
+	// its MismatchSince saved, so the overwrite delay keeps counting instead of
+	// restarting on every poll. No excluded stand is assigned in its place, and
+	// run still reports the shortage to a pilot who opened the EFB.
+	fallback, err := tx.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer fallback.Rollback(ctx)
+	if err := validateStandAllocationRequest(AutomaticStandAllocation, &request); err != nil {
+		return nil, err
+	}
+	result, _, err = lifecycle.allocations.allocateInTransaction(ctx, fallback, AutomaticStandAllocation, request, nil, 1)
+	if noStandAvailable(err) {
+		if rollbackErr := fallback.Rollback(ctx); rollbackErr != nil {
+			return nil, rollbackErr
+		}
+		return nil, &pilotStandShortageError{err: err}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := fallback.Commit(ctx); err != nil {
+		return nil, err
+	}
+	state.Stand, state.Version = result.Assignment.Stand, result.Assignment.Version
+	return result, nil
 }
+
+// noStandAvailable reports an allocation that found no stand to give, as
+// opposed to a failure that must abort the transaction.
+func noStandAvailable(err error) bool {
+	return errors.Is(err, ErrNoAvailableStand) || errors.Is(err, ErrNoPolicyStand) || errors.Is(err, ErrNoCompatibleStand)
+}
+
+// pilotStandShortageError marks a fallback that found no stand after the
+// pilot state was updated. run saves that state before reporting the shortage.
+type pilotStandShortageError struct{ err error }
+
+func (e *pilotStandShortageError) Error() string { return e.err.Error() }
+func (e *pilotStandShortageError) Unwrap() error { return e.err }

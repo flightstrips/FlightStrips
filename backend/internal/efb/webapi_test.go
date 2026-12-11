@@ -223,6 +223,7 @@ type standActionsStub struct {
 	err          error
 	session      int32
 	airport      string
+	cid          string
 	callsign     string
 }
 
@@ -230,8 +231,8 @@ func (s *standActionsStub) AssignForPilot(context.Context, int32, string, string
 	return nil, s.err
 }
 
-func (s *standActionsStub) AvailableForPilot(_ context.Context, session int32, airport, callsign string) ([]services.StandAvailability, error) {
-	s.session, s.airport, s.callsign = session, airport, callsign
+func (s *standActionsStub) AvailableForPilot(_ context.Context, session int32, airport, cid, callsign string) ([]services.StandAvailability, error) {
+	s.session, s.airport, s.cid, s.callsign = session, airport, cid, callsign
 	return s.availability, s.err
 }
 
@@ -302,6 +303,9 @@ func TestStandAvailabilityUsesAuthenticatedFlightAndReturnsTimeAwareEntries(t *t
 	if stands.session != 7 || stands.airport != "EKCH" || stands.callsign != "SAS123" {
 		t.Fatalf("unexpected availability request: session=%d airport=%s callsign=%s", stands.session, stands.airport, stands.callsign)
 	}
+	if stands.cid != "1234567" {
+		t.Fatalf("availability must use the authenticated CID, got %q", stands.cid)
+	}
 	var payload struct {
 		Stands []services.StandAvailability `json:"stands"`
 	}
@@ -356,6 +360,23 @@ func TestSnapshotUsesObservedStandAndNormalizesTSAT(t *testing.T) {
 	}
 	if result.TSAT == nil || *result.TSAT != "1245" {
 		t.Fatalf("expected four-digit TSAT, got %v", result.TSAT)
+	}
+}
+
+func TestSnapshotIncludesReleasePointForDeparturesOnly(t *testing.T) {
+	point := "j2"
+	api := NewWebAPI(WebAPIConfig{Auth: authStub{}})
+	departure := api.buildSnapshot(context.Background(), pdc.WebStripMatch{Strip: &models.Strip{
+		Callsign: "SAS123", Origin: "EKCH", Destination: "ESSA", ReleasePoint: &point,
+	}}, &models.Session{Airport: "EKCH"})
+	if departure.ReleasePoint == nil || *departure.ReleasePoint != "J2" {
+		t.Fatalf("expected departure release point J2, got %v", departure.ReleasePoint)
+	}
+	arrival := api.buildSnapshot(context.Background(), pdc.WebStripMatch{Strip: &models.Strip{
+		Callsign: "SAS124", Origin: "ESSA", Destination: "EKCH", ReleasePoint: &point,
+	}}, &models.Session{Airport: "EKCH"})
+	if arrival.ReleasePoint != nil {
+		t.Fatalf("expected no release point for an arrival, got %q", *arrival.ReleasePoint)
 	}
 }
 

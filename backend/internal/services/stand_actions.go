@@ -73,7 +73,7 @@ func (s *StandActionService) Preview(ctx context.Context, session int32, airport
 
 // AvailableForPilot returns the live, time-aware availability of each
 // configured stand for an authenticated EFB flight.
-func (s *StandActionService) AvailableForPilot(ctx context.Context, session int32, airport, callsign string) ([]StandAvailability, error) {
+func (s *StandActionService) AvailableForPilot(ctx context.Context, session int32, airport, cid, callsign string) ([]StandAvailability, error) {
 	if s == nil || s.allocations == nil {
 		return nil, errors.New("stand availability is unavailable")
 	}
@@ -87,6 +87,7 @@ func (s *StandActionService) AvailableForPilot(ctx context.Context, session int3
 	if err != nil {
 		return nil, err
 	}
+	req = s.withAuthenticatedPilotScenery(ctx, req, cid)
 	if req.Direction == sat.AssignmentDirectionDeparture {
 		expiry := time.Now().UTC().Add(pilotStandHold)
 		req.ExpiresAt, req.Stage, req.ProtectReservations = &expiry, StageReserved, true
@@ -121,10 +122,29 @@ func (s *StandActionService) AssignForPilot(ctx context.Context, session int32, 
 	}
 	req.Stand, req.RequestStandSync = stand, true
 	req.AllowUnsuitable, req.ProtectReservations = allowUnsuitable, true
+	req = s.withAuthenticatedPilotScenery(ctx, req, cid)
 	if req.Direction == sat.AssignmentDirectionArrival {
 		req.Stage, req.ExpiresAt = StageAssigned, nil
 	}
 	return s.allocations.AssignManually(ctx, req)
+}
+
+// withAuthenticatedPilotScenery resolves the pilot's declared scenery with the authenticated CID
+// when the strip has none: a strip can reach the pilot before reconciliation gives it a VATSIM CID.
+// Availability and selection both use it, so a stand the scenery lacks is neither offered nor accepted.
+func (s *StandActionService) withAuthenticatedPilotScenery(ctx context.Context, req StandAllocationRequest, cid string) StandAllocationRequest {
+	if req.VatsimCID != nil {
+		return req
+	}
+	parsed := parseCID(cid)
+	if parsed == nil {
+		return req
+	}
+	lookup := req
+	lookup.VatsimCID = parsed
+	resolved := s.allocations.withPilotScenery(ctx, lookup)
+	req.SceneryExcludedStands, req.SceneryName = resolved.SceneryExcludedStands, resolved.SceneryName
+	return req
 }
 
 func (s *StandActionService) Override(ctx context.Context, session int32, airport, position, callsign, stand, reason string, version int32, assignmentID ...*int64) (*StandAllocationResult, error) {

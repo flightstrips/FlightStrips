@@ -232,13 +232,16 @@ func newRADISSuite() suite {
 				airport, environment := selected.airport, selected.environment
 				frequency, runway := "119.005", "09"
 				latitude, longitude := 55.74032194, 9.15177778
+				altitude := int32(100)
 				if airport == "EKYT" {
 					frequency, runway = "118.305", "08R"
 					latitude, longitude = 57.09278889, 9.84916389
+					// RADIS1/2 are arrivals at EKYT, admitted only from 3500 ft.
+					altitude = 3500
 				}
 				snapshot := &es.SyncEvent{Controllers: []*es.Controller{{Position: frequency, Callsign: airport + "_TWR"}}, Runways: []*es.Runway{{Name: runway, Departure: true, Arrival: true}}}
 				for _, callsign := range []string{"RADIS1", "RADIS2"} {
-					snapshot.Strips = append(snapshot.Strips, &es.Strip{Callsign: callsign, Origin: "EKBI", Destination: "EKYT", AircraftType: "A320", AircraftCategory: "M", CommunicationType: "T", HasFp: true, GroundState: es.GroundStateStartup, ClearedAltitude: 3000, RequestedAltitude: 25000, AssignedSquawk: "2401", Route: "DCT TEST", Eobt: time.Now().UTC().Add(time.Hour).Format("1504"), EnrouteDuration: "0130", Runway: runway, Position: &es.Position{Lat: latitude, Lon: longitude, Altitude: 100}})
+					snapshot.Strips = append(snapshot.Strips, &es.Strip{Callsign: callsign, Origin: "EKBI", Destination: "EKYT", AircraftType: "A320", AircraftCategory: "M", CommunicationType: "T", HasFp: true, GroundState: es.GroundStateStartup, ClearedAltitude: 3000, RequestedAltitude: 25000, AssignedSquawk: "2401", Route: "DCT TEST", Eobt: time.Now().UTC().Add(time.Hour).Format("1504"), EnrouteDuration: "0130", Runway: runway, Position: &es.Position{Lat: latitude, Lon: longitude, Altitude: altitude}})
 				}
 				var expose func(func(proto.Message, es.EventType) error)
 				if airport == "EKBI" && environment == "LIVE" {

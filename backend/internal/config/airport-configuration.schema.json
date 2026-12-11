@@ -1707,6 +1707,13 @@
                   "type": "integer",
                   "minimum": 0
                 },
+                "arrival_admission_min_altitude_ft": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
                 "removal_distance_nm": {
                   "type": [
                     "number",

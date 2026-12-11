@@ -130,8 +130,11 @@ type Decision struct {
 	ReconciledCleared                 *bool
 	Touchdown                         bool
 	Bay                               *string
-	GroundState                       *string
-	Cleared                           *bool
+	// PlaceAtTop puts a strip entering Bay above every strip already there
+	// instead of appending it.
+	PlaceAtTop  bool
+	GroundState *string
+	Cleared     *bool
 }
 
 type Clearance struct{ Cleared bool }

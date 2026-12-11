@@ -96,13 +96,18 @@ func TestRegionalRADISPersistsATDAndManualAdmissionWithRealDefinitions(t *testin
 				event := es.Strip{Callsign: callsign, Origin: origin, Destination: destination, Runway: geo.Runways[0], HasFp: true, Position: &es.Position{Lat: geo.Latitude, Lon: geo.Longitude, Altitude: int32(geo.ElevationFT) + 499}}
 				if !departure {
 					event.ClearedAltitude = 9000
+					admitted, err := s.SyncStripAdmission(ctx, session, "MASTER", event, airport)
+					require.NoError(t, err)
+					require.False(t, admitted, "arrivals below the 3500 ft admission floor stay off the board")
+					// Admission at the floor is airborne, so it stamps the automatic ATD.
+					event.Position.Altitude = 3500
 				}
 				require.NoError(t, s.SyncStrip(ctx, session, "MASTER", event, airport))
 				if departure {
 					require.Equal(t, int32(geo.InitialCFLFT[event.Runway]), *read().ClearedAltitude)
 					require.Equal(t, int32(geo.InitialCFLFT[event.Runway]), commander.ClearedAltitudes[len(commander.ClearedAltitudes)-1].Altitude)
+					require.Empty(t, read().BoardState.Annotations.ATD)
 				}
-				require.Empty(t, read().BoardState.Annotations.ATD)
 				require.NoError(t, s.UpdateAircraftPosition(ctx, session, callsign, geo.Latitude, geo.Longitude, int32(geo.ElevationFT)+500, airport))
 				require.Equal(t, now.Format("1504"), read().BoardState.Annotations.ATD)
 				require.Nil(t, read().BoardState.Annotations.ATA)

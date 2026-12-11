@@ -16,8 +16,19 @@ type StripAnnotations struct {
 	RNAV           string  `json:"rnav"`
 	Taxi           string  `json:"taxi"`
 	VFR            bool    `json:"vfr"`
+	// CLD is the paper ATC-clearance mark; SID and RFL stay blank until it is set.
+	CLD bool `json:"cld"`
+	// RunwayMark is the RUNWAY-bay check: GREEN when the strip was alone in the
+	// bay at the last click, RED when another strip was there. Empty elsewhere.
+	RunwayMark string `json:"runway_mark"`
 	// HeadingMark is VA or CA written in the HDG box in place of a heading.
 	HeadingMark string `json:"heading_mark"`
+	// Point is a departure point picked from the HDG box's POINT map. It is
+	// written in the SID/POINT box, in place of the cleared SID or first fix.
+	Point string `json:"point"`
+	// Approach is the approach type shown in the flight plan's STAR box, such
+	// as ILS-Z at EKBI. Empty means the airport's default approach.
+	Approach string `json:"approach"`
 }
 
 // StripRevision fences reused callsigns and concurrent edits as well as changes

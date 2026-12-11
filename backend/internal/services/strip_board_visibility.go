@@ -20,7 +20,7 @@ func (s *StripService) RemoveStripBoardEntry(ctx context.Context, session int32,
 	if err != nil {
 		return err
 	}
-	return s.applyStripBoardDecision(ctx, session, strip, d)
+	return s.applyStripBoardDecisionWithClearance(ctx, session, cid, strip, d)
 }
 func (s *StripService) RestoreStripBoardEntry(ctx context.Context, session int32, callsign, cid, airport, position string, revision pkg.StripRevision) error {
 	b, strip, err := s.authorizeStripBoard(ctx, session, callsign, cid, airport, position, revision)

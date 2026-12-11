@@ -42,6 +42,6 @@ describe("radisInstruction", () => {
     expect(radisInstruction(strip("EKCH", "EKBI", bay), "EKBI")).toBe("edit");
   });
   it("opens the flight plan where the airport has no taxi map", () => {
-    expect(radisInstruction(strip("EKYT", "EKCH", "ACTIVE"), "EKYT")).toBe("flight-plan");
+    expect(radisInstruction(strip("EKRN", "EKCH", "ACTIVE"), "EKRN")).toBe("flight-plan");
   });
 });

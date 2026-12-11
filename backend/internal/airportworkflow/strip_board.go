@@ -19,6 +19,7 @@ type StripVisibility struct {
 }
 type StripAdmission struct {
 	Bay         string
+	AtTop       bool
 	Annotations models.StripAnnotations
 }
 type ConnectedFlightSearch struct{ Query string }

@@ -192,6 +192,7 @@ func NewHub(deps HubDependencies) (*Hub, error) {
 	handlers.Add(frontend.AcknowledgeMessage, handleAcknowledgeMessage)
 	handlers.Add(frontend.CdmReady, handleCdmReady)
 	handlers.Add(frontend.CdmDeicePlatformUpdate, handleCdmDeicePlatformUpdate)
+	handlers.Add(frontend.CdmOffBlock, handleCdmOffBlock)
 	handlers.Add(frontend.ReleasePoint, handleReleasePoint)
 	handlers.Add(frontend.StartReq, handleStartReq)
 	handlers.Add(frontend.Marked, handleMarked)
@@ -685,6 +686,8 @@ func MapStripToFrontendModelWithClx(strip *internalModels.Strip, clxContext clx.
 		Tsat:                      cdmEvent.Tsat,
 		Ttot:                      cdmEvent.Ttot,
 		Ctot:                      cdmEvent.Ctot,
+		TaxiMinutes:               cdmEvent.TaxiMinutes,
+		TaxiRunway:                cdmEvent.TaxiRunway,
 		Aobt:                      cdmEvent.Aobt,
 		Asat:                      cdmEvent.Asat,
 		Asrt:                      cdmEvent.Asrt,

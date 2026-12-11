@@ -1,0 +1,167 @@
+import {cleanup, fireEvent, render, screen} from "@testing-library/react";
+import {expect, it, vi} from "vitest";
+import type {FrontendStrip} from "@/api/models";
+import {DndContext} from "@dnd-kit/core";
+import {SortableContext} from "@dnd-kit/sortable";
+import {RADISStrip, RADISStripPreview} from "./RADISStrip";
+
+const state = vi.hoisted(() => ({
+  readOnly: false, airport: "EKBI", selectedCallsign: null, metar: "", transitionAltitude: 5000,
+  annotateStrip: vi.fn(), cdmOffBlock: vi.fn(), selectStrip: vi.fn(), removeStripBoardEntry: vi.fn(), runwaySetup: {departure: [], arrival: []},
+}));
+vi.mock("@/store/store-hooks", () => ({
+  useWebSocketStore: (selector: (value: typeof state) => unknown) => selector(state),
+}));
+
+function departure(overrides: Partial<FrontendStrip> = {}, cld = false): FrontendStrip {
+  return {
+    callsign: "SAS123", origin: "EKBI", destination: "EKCH", route: "N0450F240 DCT VEJLE DCT KOR", sid: "",
+    star: "", requested_altitude: 24000, cleared_altitude: 5000, has_fp: true, flight_rules: "I",
+    board_state: {annotations: {notes: "", deicing: false, rea: null, ata: null, atd: "", endurance_pob: "", qnh: "", rnav: "", vfr: false, cld}, removed_at: null, removal_reason: "", local: false},
+    ...overrides,
+  } as FrontendStrip;
+}
+
+const sidPoint = () => screen.getByRole("button", {name: "SID/POINT SAS123", hidden: true}).textContent?.replace("SID/POINT", "");
+
+it("leaves the SID unwritten until CLD is pressed, but always shows the RFL", () => {
+  render(<RADISStripPreview strip={departure({sid: "ALS1B"})}/>);
+  expect(sidPoint()).toBe("");
+  expect(screen.getByText("RFL")).toBeInTheDocument();
+});
+
+it("writes the SID once cleared", () => {
+  render(<RADISStripPreview strip={departure({sid: "ALS1B"}, true)}/>);
+  expect(sidPoint()).toBe("ALS1B");
+  expect(screen.getByText("RFL")).toBeInTheDocument();
+  expect(screen.getByText("F240")).toBeInTheDocument();
+});
+
+it("writes the first filed waypoint when no SID is filed", () => {
+  render(<RADISStripPreview strip={departure({}, true)}/>);
+  expect(sidPoint()).toBe("VEJLE");
+});
+
+
+it("shrinks END/POB so endurance and persons on board both fit", () => {
+  state.readOnly = true; // read-only shows END/POB without the reveal click
+  const endPob = (value: string) => {
+    const {unmount} = render(<RADISStripPreview strip={departure({board_state: {...departure().board_state!, annotations: {...departure().board_state!.annotations, endurance_pob: value}}})}/>);
+    const strong = screen.getByRole("button", {name: "END/POB SAS123", hidden: true}).querySelector("strong")!;
+    const result = {text: strong.textContent, size: strong.style.fontSize};
+    unmount();
+    return result;
+  };
+  expect(endPob("0430/144")).toEqual({text: "0430/144", size: "0.588em"});
+  expect(endPob("/1")).toEqual({text: "/1", size: ""});
+  state.readOnly = false;
+});
+
+it("hides END/POB until clicked, then opens manual input on the next click", () => {
+  const edit = vi.fn();
+  const strip = departure({id: 77, board_state: {...departure().board_state!, annotations: {...departure().board_state!.annotations, endurance_pob: "0430/144"}}});
+  render(<RADISStripPreview strip={strip}/>);
+  const cell = () => screen.getByRole("button", {name: "END/POB SAS123", hidden: true});
+  expect(cell().querySelector("strong")!.textContent).toBe("");
+  cleanup();
+  render(<DndContext><SortableContext items={[strip.callsign]}><RADISStrip strip={strip} edit={edit} open={vi.fn()} taxi={vi.fn()}/></SortableContext></DndContext>);
+  expect(cell().querySelector("strong")!.textContent).toBe("");
+  fireEvent.click(cell());
+  expect(cell().querySelector("strong")!.textContent).toBe("0430/144");
+  expect(edit).not.toHaveBeenCalled();
+  fireEvent.click(cell());
+  expect(edit).toHaveBeenCalledWith("endurance_pob", "Endurance / persons on board", "0430/144");
+});
+
+it("marks RWY green when alone in the RUNWAY bay and red when another strip is there", () => {
+  const edit = vi.fn();
+  const live = (strip: FrontendStrip, bayCount: number) => render(<DndContext><SortableContext items={[strip.callsign]}><RADISStrip strip={strip} edit={edit} open={vi.fn()} taxi={vi.fn()} bayCount={bayCount}/></SortableContext></DndContext>);
+  const rwy = () => screen.getByRole("button", {name: "RWY SAS123"});
+  state.annotateStrip.mockClear();
+  live(departure({bay: "RUNWAY", runway: "27"}), 1);
+  fireEvent.click(rwy());
+  expect(state.annotateStrip).toHaveBeenLastCalledWith("SAS123", "runway_mark", "GREEN");
+  cleanup();
+  live(departure({bay: "RUNWAY", runway: "27"}), 2);
+  fireEvent.click(rwy());
+  expect(state.annotateStrip).toHaveBeenLastCalledWith("SAS123", "runway_mark", "RED");
+  expect(edit).not.toHaveBeenCalled();
+  cleanup();
+
+  // The stored mark colours the box, but only while the strip is in RUNWAY.
+  const marked = (bay: string) => departure({bay, board_state: {...departure().board_state!, annotations: {...departure().board_state!.annotations, runway_mark: "RED"}}});
+  live(marked("RUNWAY"), 2);
+  expect(rwy().parentElement).toHaveClass("radis-runway-mark-red");
+  cleanup();
+  live(marked("ACTIVE"), 2);
+  expect(rwy().parentElement).not.toHaveClass("radis-runway-mark-red");
+  // Outside RUNWAY, RWY still edits the runway.
+  fireEvent.click(rwy());
+  expect(edit).toHaveBeenCalledWith("runway", "Runway", undefined);
+});
+
+it("turns a departure's EOBT into AOBT on click, and AOBT back to EOBT", () => {
+  const edit = vi.fn();
+  const live = (strip: FrontendStrip) => render(<DndContext><SortableContext items={[strip.callsign]}><RADISStrip strip={strip} edit={edit} open={vi.fn()} taxi={vi.fn()}/></SortableContext></DndContext>);
+  state.cdmOffBlock.mockClear();
+  live(departure({eobt: "1200"}));
+  const eobt = screen.getByRole("button", {name: "EOBT SAS123"});
+  expect(eobt).toHaveTextContent("1200");
+  fireEvent.click(eobt);
+  expect(state.cdmOffBlock).toHaveBeenLastCalledWith("SAS123", true);
+  expect(edit).not.toHaveBeenCalled();
+  cleanup();
+
+  live(departure({eobt: "1200", aobt: "1207"}));
+  const aobt = screen.getByRole("button", {name: "AOBT SAS123"});
+  expect(aobt).toHaveTextContent("1207");
+  fireEvent.click(aobt);
+  expect(state.cdmOffBlock).toHaveBeenLastCalledWith("SAS123", false);
+  cleanup();
+
+  // Arrivals show EOBT read-only; it is edited in the flight plan window.
+  live(departure({origin: "EKCH", destination: "EKBI", eobt: "1100"}));
+  const arrival = screen.getByRole("button", {name: "EOBT SAS123"});
+  expect(arrival).toHaveTextContent("1100");
+  expect(arrival).toBeDisabled();
+  fireEvent.click(arrival);
+  expect(edit).not.toHaveBeenCalled();
+  expect(state.cdmOffBlock).toHaveBeenCalledTimes(2);
+});
+
+it("writes a departure's CTOT in the top margin above the stand", () => {
+  const live = (strip: FrontendStrip) => render(<DndContext><SortableContext items={[strip.callsign]}><RADISStrip strip={strip} edit={vi.fn()} open={vi.fn()} taxi={vi.fn()}/></SortableContext></DndContext>);
+  live(departure({ctot: "1245"}));
+  const ctot = screen.getByLabelText("CTOT SAS123");
+  expect(ctot).toHaveTextContent("CTOT1245");
+  expect(ctot.querySelector("strong")).toHaveTextContent("1245");
+  expect(ctot.closest(".radis-direction")).toHaveClass("radis-has-ctot");
+  expect(ctot.className).toMatch(/radis-ctot-(pending|window|late)/);
+  cleanup();
+
+  live(departure({ctot: ""}));
+  expect(screen.queryByLabelText("CTOT SAS123")).toBeNull();
+  cleanup();
+
+  // Arrivals never show a CTOT.
+  live(departure({origin: "EKCH", destination: "EKBI", ctot: "1245"}));
+  expect(screen.queryByLabelText("CTOT SAS123")).toBeNull();
+});
+
+it("gives an arrival the flight plan and the POINT map instead of the clearance window and SID menu", () => {
+  const edit = vi.fn();
+  const open = vi.fn();
+  const live = (strip: FrontendStrip) => render(<DndContext><SortableContext items={[strip.callsign]}><RADISStrip strip={strip} edit={edit} open={open} taxi={vi.fn()}/></SortableContext></DndContext>);
+  // Airborne: an arrival before its ATA, a departure after its ATD.
+  live(departure({origin: "EHAM", destination: "EKBI", bay: "PASSIVE_TOP"}));
+  fireEvent.click(screen.getByRole("button", {name: "ATC clearance SAS123"}));
+  expect(open).toHaveBeenLastCalledWith("view");
+  fireEvent.click(screen.getByRole("button", {name: "SID/POINT SAS123"}));
+  expect(edit).toHaveBeenLastCalledWith("point", "Point", "");
+  cleanup();
+  live(departure({sid: "ALS1B", bay: "PASSIVE_TOP", board_state: {...departure().board_state!, annotations: {...departure().board_state!.annotations, atd: "1200"}}}));
+  fireEvent.click(screen.getByRole("button", {name: "ATC clearance SAS123"}));
+  expect(open).toHaveBeenLastCalledWith("clearance");
+  fireEvent.click(screen.getByRole("button", {name: "SID/POINT SAS123"}));
+  expect(edit).toHaveBeenLastCalledWith("sid", "SID", "ALS1B");
+});

@@ -3,7 +3,7 @@ import {hasTaxiMap} from "./taxiMaps";
 
 export type RADISInstruction = "edit" | "taxi" | "flight-plan";
 
-const ACTIVE_BAYS = ["ACTIVE", "RUNWAY"];
+const ACTIVE_BAYS = ["ACTIVE", "ACTIVE_BOTTOM", "RUNWAY"];
 
 // From the paper stamps: a departure is on the ground until its ATD, and an
 // arrival is in the air until its ATA. A circuit is airborne between the two.

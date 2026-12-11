@@ -18,6 +18,8 @@ func BuildFrontendCdmDataEvent(callsign string, data *models.CdmData) frontendEv
 		Tsat:                      truncateFrontendClockValue(valueOrEmpty(data.EffectiveTsat())),
 		Ttot:                      truncateFrontendClockValue(valueOrEmpty(data.EffectiveTtot())),
 		Ctot:                      truncateFrontendClockValue(valueOrEmpty(data.EffectiveCtot())),
+		TaxiMinutes:               effectiveTaxiMinutes(data),
+		TaxiRunway:                effectiveTaxiRunway(data),
 		Aobt:                      truncateFrontendClockValue(valueOrEmpty(data.EffectiveAobt())),
 		Asat:                      truncateFrontendClockValue(valueOrEmpty(data.EffectiveAsat())),
 		Asrt:                      truncateFrontendClockValue(valueOrEmpty(data.Asrt)),
@@ -31,6 +33,24 @@ func BuildFrontendCdmDataEvent(callsign string, data *models.CdmData) frontendEv
 		Phase:                     valueOrEmpty(data.EffectivePhase()),
 		EcfmpRestrictions:         convertEcfmpRestrictions(data.EcfmpRestrictions),
 	}
+}
+
+// effectiveTaxiMinutes is the taxi time of the last CDM calculation (taxi zone
+// by stand and runway, else the airport default); 0 when none was calculated.
+func effectiveTaxiMinutes(data *models.CdmData) int {
+	if calculation := data.EffectiveCalculation(); calculation != nil && calculation.TaxiMinutes != nil {
+		return *calculation.TaxiMinutes
+	}
+	return 0
+}
+
+// effectiveTaxiRunway is the runway the taxi time was calculated for, so the
+// board can ignore it after a runway change until CDM recalculates.
+func effectiveTaxiRunway(data *models.CdmData) string {
+	if calculation := data.EffectiveCalculation(); calculation != nil {
+		return valueOrEmpty(calculation.TaxiRunway)
+	}
+	return ""
 }
 
 func convertEcfmpRestrictions(restrictions []models.EcfmpRestriction) []frontendEvents.EcfmpRestrictionDTO {

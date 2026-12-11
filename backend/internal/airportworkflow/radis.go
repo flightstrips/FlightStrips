@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -36,6 +37,12 @@ func (h radis) initial(origin string) string {
 	}
 	return h.settings.ArrivalInitialBay
 }
+
+// initialAtTop reports whether a newly admitted strip enters above the strips
+// already in its bay. Arrivals do, so departures are pushed below them.
+func (h radis) initialAtTop(origin string) bool {
+	return origin != h.airport
+}
 func (h radis) move(c Context, a Move) (Decision, error) {
 	states, ok := h.settings.BayGroundStates[a.Bay]
 	if !ok || a.Clearance || a.ConfirmedRemoval {
@@ -44,8 +51,15 @@ func (h radis) move(c Context, a Move) (Decision, error) {
 	if c.Strip.Bay == a.Bay {
 		return Decision{Bay: &a.Bay}, nil
 	}
+	// The runway mark belongs to the RUNWAY bay: leaving it clears the mark.
+	var annotations *pkg.StripAnnotations
+	if c.Strip.Bay == "RUNWAY" && c.Strip.Annotations.RunwayMark != "" {
+		v := c.Strip.Annotations
+		v.RunwayMark = ""
+		annotations = &v
+	}
 	if c.Strip.Local && !c.Strip.HasFP {
-		return Decision{Bay: &a.Bay}, nil
+		return Decision{Bay: &a.Bay, Annotations: annotations}, nil
 	}
 	if !c.Strip.EuroscopeSeen || !c.Strip.HasFP {
 		return Decision{}, shared.RejectAction("an associated EuroScope flight is required for this bay effect")
@@ -54,16 +68,21 @@ func (h radis) move(c Context, a Move) (Decision, error) {
 	if c.Strip.Origin == h.airport {
 		state = states.Departure
 	}
-	return Decision{Bay: &a.Bay, GroundState: &state}, nil
+	return Decision{Bay: &a.Bay, GroundState: &state, Annotations: annotations}, nil
 }
 func (h radis) Observe(c Context, o Observation) (Decision, error) {
 	bay := c.Strip.Bay
+	d := Decision{Bay: &bay}
 	if !c.Strip.Exists || !c.Strip.BoardMember {
-		bay = h.initial(o.Origin)
+		origin := o.Origin
+		if origin == "" {
+			origin = c.Strip.Origin
+		}
+		bay = h.initial(origin)
+		d.PlaceAtTop = h.initialAtTop(origin)
 	}
 	// ES observations update flight facts, never overwrite explicit board placement
 	// or echo a controller command back to ES.
-	d := Decision{Bay: &bay}
 	if o.Kind == FullFlight || o.Kind == Position {
 		d.Visibility = h.visibility(c, o)
 		// Only a flight departing this airport gets an ATD: arrivals and overflights
@@ -81,6 +100,16 @@ func (h radis) Observe(c Context, o Observation) (Decision, error) {
 	}
 	if o.Kind == FullFlight || o.Kind == ClearedFlag {
 		d.ReconciledCleared = &o.Cleared
+	}
+	// A clearance-flag change in EuroScope sets or clears the CLD mark. Full-flight
+	// snapshots do not, so a stale snapshot cannot undo a CLD just pressed.
+	if o.Kind == ClearedFlag && c.Strip.BoardMember {
+		if c.Strip.Annotations.CLD != o.Cleared {
+			d.ReconciledCLD = &o.Cleared
+		} else if c.Strip.Cleared == o.Cleared {
+			// The echo of our own CLD/bin command: nothing to store, no version bump.
+			d.Ignore = true
+		}
 	}
 	return d, nil
 }
@@ -101,7 +130,12 @@ func (h radis) Lifecycle(c Context, l Lifecycle) (LifecycleDecision, error) {
 	}
 	relevant := l.Origin == h.airport || l.Destination == h.airport
 	distance := RADISDistanceNM(h.latitude, h.longitude, l.Latitude, l.Longitude)
-	admit := relevant && distance <= h.settings.AdmissionDistanceNM && (l.Origin != h.airport || float64(l.Altitude)-h.elevation <= float64(h.settings.DepartureAdmissionAGLFT))
+	admit := relevant && distance <= h.settings.AdmissionDistanceNM
+	if l.Origin == h.airport {
+		admit = admit && float64(l.Altitude)-h.elevation <= float64(h.settings.DepartureAdmissionAGLFT)
+	} else if h.settings.ArrivalAdmissionMinAltitudeFT != nil {
+		admit = admit && l.Altitude >= *h.settings.ArrivalAdmissionMinAltitudeFT
+	}
 	bay := h.initial(l.Origin)
 	return LifecycleDecision{Admit: admit, Bay: &bay}, nil
 }
@@ -113,6 +147,12 @@ func RADISDistanceNM(lat1, lon1, lat2, lon2 float64) float64 {
 	r := math.Pi / 180
 	a := math.Pow(math.Sin((lat2-lat1)*r/2), 2) + math.Cos(lat1*r)*math.Cos(lat2*r)*math.Pow(math.Sin((lon2-lon1)*r/2), 2)
 	return 3440.065 * 2 * math.Asin(math.Sqrt(math.Min(1, math.Max(0, a))))
+}
+
+// The approach types offered in each airport's flight-plan STAR box, default first.
+var radisApproaches = map[string][]string{
+	"EKBI": {"ILS-Z", "ILS-Y", "RNP", "LOC"},
+	"EKYT": {"ILS", "RNP", "LOC"},
 }
 
 func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
@@ -179,8 +219,32 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 			return Decision{}, fmt.Errorf("invalid heading mark")
 		}
 		v.HeadingMark = a.Value
+	case "point":
+		// A departure point from the POINT map, such as "GELBA"; empty clears it.
+		if len(a.Value) > 8 || !regexp.MustCompile(`^[A-Z0-9]*$`).MatchString(a.Value) {
+			return Decision{}, fmt.Errorf("invalid departure point")
+		}
+		v.Point = a.Value
+	case "approach":
+		// The approach type in the flight plan's STAR box; empty is the airport default.
+		if a.Value != "" && !slices.Contains(radisApproaches[h.airport], a.Value) {
+			return Decision{}, fmt.Errorf("invalid approach type")
+		}
+		v.Approach = a.Value
 	case "vfr":
 		v.VFR = a.Enabled
+	case "runway_mark":
+		if c.Strip.Bay != "RUNWAY" {
+			return Decision{}, shared.RejectAction("the runway mark is only used in the RUNWAY bay")
+		}
+		if a.Value != "GREEN" && a.Value != "RED" {
+			return Decision{}, fmt.Errorf("invalid runway mark")
+		}
+		v.RunwayMark = a.Value
+	case "cld":
+		// CLD is the ATC clearance: it also sets EuroScope's clearance flag.
+		v.CLD = a.Enabled
+		return Decision{Annotations: &v, Cleared: &a.Enabled}, nil
 	default:
 		return Decision{}, fmt.Errorf("unknown RADIS annotation")
 	}
@@ -218,26 +282,32 @@ func (h radis) visibility(c Context, o Observation) *StripVisibility {
 }
 
 func (h radis) createLocal(c Context, r pkg.LocalStripCreation) (Decision, error) {
-	return Decision{Admission: &StripAdmission{Bay: h.initial(r.Origin), Annotations: pkg.StripAnnotations{Notes: r.Notes}}}, nil
+	return Decision{Admission: &StripAdmission{Bay: h.initial(r.Origin), AtTop: h.initialAtTop(r.Origin), Annotations: pkg.StripAnnotations{Notes: r.Notes}}}, nil
 }
 func (h radis) findConnected(c Context, r ConnectedFlightSearch) (Decision, error) {
 	return Decision{ConnectedFlights: &ConnectedFlightLookup{Airport: h.airport, Query: r.Query}}, nil
 }
 func (h radis) admitConnected(c Context, r pkg.ConnectedFlightCandidate) (Decision, error) {
-	return Decision{Admission: &StripAdmission{Bay: h.initial(r.Origin)}}, nil
+	return Decision{Admission: &StripAdmission{Bay: h.initial(r.Origin), AtTop: h.initialAtTop(r.Origin)}}, nil
 }
 func (h radis) remove(c Context, _ StripRemoval) (Decision, error) {
 	if c.Strip.RemovedAt != nil {
 		return Decision{}, nil
 	}
-	return Decision{Visibility: &StripVisibility{Reason: "manual"}}, nil
+	d := Decision{Visibility: &StripVisibility{Reason: "manual"}}
+	// Binning a strip withdraws its clearance: the CLD mark and EuroScope's flag.
+	if c.Strip.Annotations.CLD || c.Strip.Cleared {
+		v, cleared := c.Strip.Annotations, false
+		v.CLD = false
+		d.Annotations, d.Cleared = &v, &cleared
+	}
+	return d, nil
 }
 func (h radis) restore(c Context, _ StripRestoration) (Decision, error) {
 	if c.Strip.RemovedAt == nil {
 		return Decision{}, nil
 	}
-	if c.Now.Before(*c.Strip.RemovedAt) || !c.Now.Before(c.Strip.RemovedAt.Add(time.Duration(h.settings.RecoverySeconds)*time.Second)) {
-		return Decision{}, shared.RejectAction("airport strip recovery period has expired")
-	}
+	// A controller may restore a removed strip at any time. The recovery window
+	// only limits automatic reappearance (see visibility).
 	return Decision{Visibility: &StripVisibility{Visible: true}}, nil
 }

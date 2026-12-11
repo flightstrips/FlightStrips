@@ -15,7 +15,7 @@ import "./radis-menus.css";
 // small paper with the callsign, the direction marker and the strip's date.
 type Row =
   | {kind: "board"; callsign: string; origin: string; destination: string; date?: string; strip: FrontendStrip}
-  | {kind: "removed"; callsign: string; origin: string; destination: string; date?: string; strip: FrontendStrip; eligible: boolean}
+  | {kind: "removed"; callsign: string; origin: string; destination: string; date?: string; strip: FrontendStrip}
   | {kind: "connected"; callsign: string; origin: string; destination: string; date?: undefined; flight: ConnectedFlightCandidate};
 
 const SORT_MODES = [
@@ -30,13 +30,13 @@ function paperDate(stamp: string | undefined) {
   return stamp ? `${stamp.slice(8, 10)}/${stamp.slice(5, 7)}/${stamp.slice(0, 4)}` : "";
 }
 
-function FlightListRow({row, airport, readOnly, onClick}: {row: Row; airport: string; readOnly: boolean; onClick: () => void}) {
+function FlightListRow({row, airport, target, readOnly, onClick}: {row: Row; airport: string; target: RADISFlightListTarget; readOnly: boolean; onClick: () => void}) {
   const dep = row.origin === airport;
   const circuit = dep && row.destination === airport;
   const directions = circuit ? ["arrival", "departure"] : [dep ? "departure" : "arrival"];
-  const disabled = readOnly && row.kind !== "board" || row.kind === "removed" && !row.eligible;
-  const status = row.kind === "removed" ? (row.eligible ? "REMOVED" : "EXPIRED") : row.kind === "connected" ? "NOT ON BOARD" : "";
-  const label = row.kind === "board" ? `Move ${row.callsign} to passive` : row.kind === "removed" ? `Restore ${row.callsign}` : `Add ${row.callsign}`;
+  const disabled = readOnly && row.kind !== "board";
+  const status = row.kind === "removed" ? "REMOVED" : row.kind === "connected" ? "NOT ON BOARD" : "";
+  const label = row.kind === "board" ? `Move ${row.callsign} to ${target.toLowerCase()}` : row.kind === "removed" ? `Restore ${row.callsign}` : `Add ${row.callsign}`;
   return <button type="button" className={`radis-list-strip radis-list-${row.kind}`} aria-label={label} disabled={disabled} onClick={onClick}>
     <span className="radis-list-callsign"><strong>{row.callsign}</strong>{status && <small>{status}</small>}</span>
     <span className={`radis-list-direction ${circuit ? "radis-list-circuit" : ""}`}>
@@ -46,39 +46,38 @@ function FlightListRow({row, airport, readOnly, onClick}: {row: Row; airport: st
   </button>;
 }
 
-// A click puts the flight in its passive bay: a strip on the board is moved
+// Which column's heading opened the list: ACTIVE lists arrivals only and puts
+// the flight in ACTIVE; PASSIVE lists every flight and puts it in passive.
+export type RADISFlightListTarget = "ACTIVE" | "PASSIVE";
+
+// A click puts the flight in the target column: a strip on the board is moved
 // there, a removed one restored and then moved, a connected one admitted.
-export function RADISFlightList({close, toPassive}: {close: () => void; toPassive: (callsign: string) => boolean}) {
+export function RADISFlightList({target, close, place, admit}: {target: RADISFlightListTarget; close: () => void; place: (callsign: string) => boolean; admit: (flight: ConnectedFlightCandidate) => boolean}) {
   const strips = useWebSocketStore(s => s.strips);
   const airport = useWebSocketStore(s => s.airport);
   const readOnly = useWebSocketStore(s => s.readOnly);
-  const seconds = useWebSocketStore(s => s.boardDefinition?.board_state?.recovery_seconds);
   const candidates = useWebSocketStore(s => s.connectedFlightCandidates);
   const find = useWebSocketStore(s => s.findConnectedFlights);
-  const admit = useWebSocketStore(s => s.admitConnectedFlight);
   const listRef = useRef<HTMLDivElement>(null);
   const [sortKey, setSortKey] = useState<SortKey>("time");
   const [sortOpen, setSortOpen] = useState(false);
   const [pendingSort, setPendingSort] = useState<SortKey>(sortKey);
-  const [now, setNow] = useState(Date.now);
   // FIND lived beside RESTORE; the list asks for the connected flights itself.
   useEffect(() => {find("");}, [find]);
-  useEffect(() => {const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer);}, []);
 
   const onBoard = new Set(strips.map(s => s.callsign));
   const rows: Row[] = [
     ...strips.map((strip): Row => {
       const base = {callsign: strip.callsign, origin: strip.origin, destination: strip.destination, date: strip.board_state?.created_at, strip};
-      const removedAt = strip.board_state?.removed_at;
-      if (!removedAt) return {kind: "board", ...base};
-      const at = Date.parse(removedAt);
-      return {kind: "removed", ...base, eligible: seconds !== undefined && now >= at && now < at + seconds * 1000};
+      // A removed strip can be restored at any time; recovery_seconds only
+      // limits automatic reappearance.
+      return strip.board_state?.removed_at ? {kind: "removed", ...base} : {kind: "board", ...base};
     }),
     ...candidates.filter(f => !onBoard.has(f.callsign)).map((flight): Row => ({kind: "connected", callsign: flight.callsign, origin: flight.origin, destination: flight.destination, flight})),
-  ].sort(SORT_MODES.find(m => m.key === sortKey)!.compare);
+  ].filter(row => target === "PASSIVE" || row.origin !== airport).sort(SORT_MODES.find(m => m.key === sortKey)!.compare);
 
   const activate = (row: Row) => {
-    if (row.kind !== "connected") {if (toPassive(row.callsign)) close();}
+    if (row.kind !== "connected") {if (place(row.callsign)) close();}
     else if (admit(row.flight)) close();
   };
   const scrollList = (step: 1 | -1) => {const el = listRef.current; if (el) el.scrollBy({top: step * el.clientHeight * 0.8, behavior: "smooth"});};
@@ -100,7 +99,7 @@ export function RADISFlightList({close, toPassive}: {close: () => void; toPassiv
         <div className="flex flex-1 overflow-hidden" style={{padding: "8px 10px 0"}}>
           <ListScrollbar listRef={listRef} itemCount={rows.length}/>
           <div ref={listRef} className="radis-list-rows flex flex-1 flex-col overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {rows.map(row => <FlightListRow key={`${row.kind}:${row.kind === "connected" ? `${row.flight.cid}:${row.flight.logon_time}` : row.strip.id}:${row.callsign}`} row={row} airport={airport} readOnly={readOnly} onClick={() => activate(row)}/>)}
+            {rows.map(row => <FlightListRow key={`${row.kind}:${row.kind === "connected" ? `${row.flight.cid}:${row.flight.logon_time}` : row.strip.id}:${row.callsign}`} row={row} airport={airport} target={target} readOnly={readOnly} onClick={() => activate(row)}/>)}
           </div>
         </div>
         <div className="flex shrink-0 items-stretch" style={{padding: "8px 10px 10px", gap: 6}}>

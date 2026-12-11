@@ -1,0 +1,79 @@
+# FS-RADIS aircraft persons-on-board reference
+#
+# One aircraft type per line, whitespace separated:
+#   ICAO  SEATS  PILOTS  CABIN  NAME
+#
+#   ICAO    ICAO aircraft type designator (matches the flight plan aircraft type)
+#   SEATS   Maximum passenger load: the typical full configuration flown by
+#           European operators (not the certified exit limit)
+#   PILOTS  Required flight crew
+#   CABIN   Required cabin crew: EASA minimum of 1 per 50 seats or part of 50,
+#           i.e. ceil(SEATS / 50)
+#   NAME    Free text, rest of the line
+#
+# Calculation rules:
+#   crew       = PILOTS + CABIN                  (always fixed, never random)
+#   load       = random value from LOAD_FACTOR_MIN to LOAD_FACTOR_MAX percent
+#   passengers = round(SEATS * load / 100)
+#   POB        = crew + passengers
+#
+# Example: B738 -> crew 2 + 4 = 6, load 73% -> 138 pax, POB 144
+#
+# Exceptions:
+#   Callsign starting with "99"  empty aircraft: POB = crew only (B738 -> 6)
+#   Light aircraft not listed    POB = 1. Light means ICAO wake category L in
+#                                ICAO_Aircraft.json (e.g. C172, PA28, DA40)
+#   Any other unlisted type      END/POB is left blank
+#
+# Long-haul flights over about 9-10 hours carry 3-4 pilots under EASA flight
+# time rules; PILOTS lists the base requirement of 2.
+#
+# Lines starting with # and blank lines are ignored.
+
+LOAD_FACTOR_MIN 50
+LOAD_FACTOR_MAX 100
+
+# ICAO  SEATS  PILOTS  CABIN  NAME
+
+# Regional turboprops
+AT46     48     2       1     ATR 42-600
+AT72     70     2       2     ATR 72-200/500
+AT75     70     2       2     ATR 72-500
+AT76     72     2       2     ATR 72-600
+DH8D     78     2       2     De Havilland Dash 8-400
+
+# Regional jets
+CRJ9     90     2       2     Bombardier CRJ900
+E75S     88     2       2     Embraer E175 (short wing)
+E75L     88     2       2     Embraer E175 (long wing)
+E190    100     2       2     Embraer E190
+E195    120     2       3     Embraer E195
+E290    114     2       3     Embraer E190-E2
+E295    134     2       3     Embraer E195-E2
+
+# Narrowbodies
+BCS1    125     2       3     Airbus A220-100
+BCS3    145     2       3     Airbus A220-300
+A319    144     2       3     Airbus A319ceo
+A19N    156     2       4     Airbus A319neo
+A320    180     2       4     Airbus A320ceo
+A20N    186     2       4     Airbus A320neo
+A321    220     2       5     Airbus A321ceo
+A21N    232     2       5     Airbus A321neo / LR / XLR
+B737    149     2       3     Boeing 737-700
+B738    189     2       4     Boeing 737-800
+B38M    197     2       4     Boeing 737 MAX 8 / 8-200
+B39M    193     2       4     Boeing 737 MAX 9
+
+# Widebodies
+A332    280     2       6     Airbus A330-200
+A333    300     2       6     Airbus A330-300
+A339    298     2       6     Airbus A330-900neo
+A359    324     2       7     Airbus A350-900
+A35K    350     2       7     Airbus A350-1000
+B788    240     2       5     Boeing 787-8
+B789    290     2       6     Boeing 787-9
+B78X    330     2       7     Boeing 787-10
+B772    320     2       7     Boeing 777-200ER
+B77W    380     2       8     Boeing 777-300ER
+A388    509     2      11     Airbus A380-800

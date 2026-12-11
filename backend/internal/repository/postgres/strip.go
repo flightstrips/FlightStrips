@@ -1555,6 +1555,33 @@ func (r *stripRepository) AppendToBay(ctx context.Context, session int32, callsi
 // PersistAtEndOfBay keeps full-strip creation/restart append operations under
 // the same lock as dedicated positions and frontend moves.
 func (r *stripRepository) PersistAtEndOfBay(ctx context.Context, strip *models.Strip, create bool, spacing int32) error {
+	return r.persistInBay(ctx, strip, create, func(q *database.Queries, tx pgx.Tx) (int32, error) {
+		seq, err := q.GetMaxSequenceInBayUnified(ctx, database.GetMaxSequenceInBayUnifiedParams{Session: strip.Session, Bay: strip.Bay})
+		return seq + spacing, err
+	})
+}
+
+// PersistAtTopOfBay is PersistAtEndOfBay for a strip that enters above every
+// strip already in its bay.
+func (r *stripRepository) PersistAtTopOfBay(ctx context.Context, strip *models.Strip, create bool, spacing int32) error {
+	return r.persistInBay(ctx, strip, create, func(_ *database.Queries, tx pgx.Tx) (int32, error) {
+		return topSequenceInBay(ctx, tx, strip.Session, strip.Bay, spacing)
+	})
+}
+
+// topSequenceInBay returns a sequence above every strip and tactical strip in
+// bay. The caller must hold the session row lock.
+func topSequenceInBay(ctx context.Context, tx pgx.Tx, session int32, bay string, spacing int32) (int32, error) {
+	var seq int32
+	err := tx.QueryRow(ctx, `SELECT COALESCE(MIN(seq) - $3, $3)::INTEGER FROM (
+	SELECT sequence AS seq FROM strips WHERE session = $1 AND bay = $2::TEXT
+	UNION ALL
+	SELECT sequence AS seq FROM tactical_strips WHERE session_id = $1 AND bay = $2::TEXT
+) combined`, session, bay, spacing).Scan(&seq)
+	return seq, err
+}
+
+func (r *stripRepository) persistInBay(ctx context.Context, strip *models.Strip, create bool, sequence func(*database.Queries, pgx.Tx) (int32, error)) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -1564,11 +1591,10 @@ func (r *stripRepository) PersistAtEndOfBay(ctx context.Context, strip *models.S
 		return err
 	}
 	q := r.queries.WithTx(tx)
-	seq, err := q.GetMaxSequenceInBayUnified(ctx, database.GetMaxSequenceInBayUnifiedParams{Session: strip.Session, Bay: strip.Bay})
+	seq, err := sequence(q, tx)
 	if err != nil {
 		return err
 	}
-	seq += spacing
 	updated := *strip
 	updated.Sequence = &seq
 	bound := &stripRepository{queries: q}

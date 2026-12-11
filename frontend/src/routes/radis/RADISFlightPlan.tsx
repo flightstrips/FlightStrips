@@ -3,6 +3,7 @@ import {paperClock} from "@/api/strip-board";
 import {useWebSocketStore} from "@/store/store-hooks";
 import {Dialog, DialogContent, DialogTitle} from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
+import {RADIS_APPROACHES, radisApproach} from "./radisApproaches";
 import {RADISServices} from "./RADISServices";
 import {effectiveRnavCapability} from "@/lib/rnav";
 import type {RADISEdit} from "./RADISStrip";
@@ -12,12 +13,20 @@ export type RADISFlightPlanMode = "clearance" | "view";
 
 // The EKCH flight-plan dialogue in RADIS boxes. In "clearance" mode it is the ATC
 // clearance window: CDM times beside EOBT, no arrival section, and ESC/CLD in
-// place of OK. RADIS has no clearance flag to set yet, so CLD only closes it.
+// place of OK. CLD issues the clearance (the strip's CLD mark, which writes its
+// SID/POINT, plus the airport's initial CFL) and closes the window; ESC closes it unchanged.
 export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: FrontendStrip | undefined; onClose: () => void; edit: (strip: FrontendStrip, field: RADISEdit["field"], title: string, value: string) => void; mode?: RADISFlightPlanMode}) {
-  const clearance = mode === "clearance";
+  const airport = useWebSocketStore(s => s.airport);
+  // Only a departure (or local circuit) opens as the ATC clearance window. An
+  // arrival always gets the plain flight plan: departure and arrival, then OK.
+  const departure = strip?.origin === airport;
+  // The STAR box shows the approach type, picked from this airport's list.
+  const approaches = RADIS_APPROACHES[airport.toUpperCase()] ?? [];
+  const clearance = mode === "clearance" && departure;
   const readOnly = useWebSocketStore(s => s.readOnly);
   const draftContext = useWebSocketStore(s => `${s.boardContext?.subscription_id ?? ""}:${s.boardContext?.transport_generation ?? ""}:${s.boardContext?.generation ?? ""}:${s.readOnly}`);
   const annotate = useWebSocketStore(s => s.annotateStrip);
+  const giveClearance = useWebSocketStore(s => s.giveRadisClearance);
   const capabilities = useWebSocketStore(s => s.boardDefinition?.capabilities);
   const transitionAltitude = useWebSocketStore(s => s.transitionAltitude);
   const showRequestedFlightLevel = !strip?.requested_altitude || strip.requested_altitude > transitionAltitude;
@@ -33,7 +42,7 @@ export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: F
           {field("SID", strip.sid, "sid")}{field("SSR", strip.assigned_squawk, "assigned_squawk")}
           <div className="radis-fpl-field"><span>CTOT</span><div className="radis-fpl-slot"><button type="button" aria-label="CTOT source" disabled>{strip.ctot_source || ""}</button><button type="button" aria-label="CTOT UTC" disabled>{strip.ctot}</button></div></div>
         </div>
-        <div className="radis-fpl-timing">{field("EOBT", strip.eobt, "eobt")}{clearance && capabilities?.cdm && <>{field("TOBT", strip.tobt)}{field("TSAT", strip.tsat)}{field("TTOT", strip.ttot)}</>}{field("RWY", strip.runway, "runway")}<label className="radis-fpl-field"><span>REA</span><button disabled={readOnly} onClick={() => annotate(strip.callsign, "rea", "", !strip.board_state?.annotations.rea)}>{paperClock(strip.board_state?.annotations.rea)}</button></label></div>
+        <div className="radis-fpl-timing">{field("EOBT", strip.eobt, "eobt")}{field("RWY", strip.runway, "runway")}<label className="radis-fpl-field"><span>REA</span><button disabled={readOnly} onClick={() => annotate(strip.callsign, "rea", "", !strip.board_state?.annotations.rea)}>{paperClock(strip.board_state?.annotations.rea)}</button></label></div>
         <div className="radis-fpl-performance">{field("TYPE", strip.aircraft_type, "aircraft_type")}{field(showRequestedFlightLevel ? "FL" : "ALT", strip.requested_altitude ? showRequestedFlightLevel ? strip.requested_altitude / 100 : strip.requested_altitude : "")}{field("SPEED", undefined)}{field("STS", strip.status)}</div>
         <div className="radis-fpl-route">{field("ROUTE", strip.route, "route")}</div>
         <div className="radis-fpl-remarks">{field("EXTERNAL REMARKS", strip.remarks, "remarks")}</div>
@@ -46,12 +55,13 @@ export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: F
       </fieldset>
       {clearance ? <div className="radis-fpl-actions">
         <Button variant="darkaction" onClick={onClose}>ESC</Button>
-        <Button variant="darkaction" onClick={onClose}>CLD</Button>
+        <Button variant="darkaction" disabled={readOnly} onClick={() => {giveClearance(strip.callsign); onClose();}}>CLD</Button>
       </div> : <>
-      <fieldset className="radis-fpl-arrival"><legend>ARRIVAL</legend><div className="radis-fpl-grid">{field("ADEP", strip.origin)}{field("STAR", strip.star)}{field("RWY", strip.runway, "runway")}{field("ETA", strip.eldt)}{field("AOBT", strip.aobt)}</div></fieldset>
+      <fieldset className="radis-fpl-arrival"><legend>ARRIVAL</legend><div className="radis-fpl-grid">{field("ADEP", strip.origin)}{field("STAR", strip.board_state?.annotations.approach ?? "", approaches.length ? "approach" : undefined, radisApproach(airport, strip.board_state?.annotations.approach))}{field("RWY", strip.runway, "runway")}{field("ETA", strip.eldt)}{field("AOBT", strip.aobt)}</div></fieldset>
       <Button variant="darkaction" className="radis-fpl-dismiss" onClick={onClose}>OK</Button>
       </>}
     </div>
-    {!clearance && (capabilities?.cdm || capabilities?.text_pilot) && <RADISServices key={`${strip.id}:${strip.version}:${strip.tobt ?? ""}:${draftContext}`} strip={strip} close={onClose}/>}
+    {/* RADIS runs CDM only as the vIFF AOBT/CTOT link: its times and controls stay off the board. */}
+    {!clearance && departure && capabilities?.text_pilot && <RADISServices key={`${strip.id}:${strip.version}:${strip.tobt ?? ""}:${draftContext}`} strip={strip} close={onClose}/>}
   </>}</DialogContent></Dialog>;
 }

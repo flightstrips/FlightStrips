@@ -65,3 +65,21 @@ export const STAND_ASSIGNMENT_LAYOUTS: Record<DrawnStandPanel, readonly (readonl
     ["H103", 40, 277], ["H102", 122, 311], ["H101", 40, 385],
   ],
 };
+
+// Airports on the RADIS board whose stand click opens the drawn stand assignment dialog.
+export const RADIS_DRAWN_STAND_AIRPORTS: ReadonlySet<string> = new Set(["EKBI"]);
+
+// EKBI uses a single flat panel. Coordinates come from the supplied 1505 x 1110 drawing,
+// relative to the stand panel at (87, 187, 1266 x 758).
+export const EKBI_STAND_PANEL = { left: 87, top: 187, width: 1266, height: 758 } as const;
+// The optional value is the stand written to the strip when it differs from the button id.
+export const EKBI_STAND_LAYOUT: readonly (readonly [id: string, left: number, top: number, width?: number, label?: string, value?: string])[] = [
+  ["27", 335, 192], ["36", 845, 194], ["39", 1018, 194],
+  ["25", 207, 303], ["26", 292, 303], ["28", 377, 303], ["29", 462, 303], ["31", 547, 303], ["32", 632, 303],
+  ["34", 717, 303], ["35", 802, 303], ["37", 887, 303], ["38", 972, 303], ["40", 1057, 303],
+  ["65", 504, 489], ["66", 589, 489], ["67", 674, 489], ["68", 759, 489], ["69", 844, 489],
+  ["90", 504, 606], ["91", 589, 606], ["92", 674, 606], ["93", 759, 606], ["94", 844, 606],
+  ["HANGARW", 113, 837, 147, "HANGAR\nWEST", "GA"],
+  ["1", 363, 837], ["2", 465, 837], ["3", 567, 837], ["4", 669, 837], ["5", 771, 837], ["6", 873, 837], ["7", 975, 837],
+  ["HANGARE", 1175, 837, 147, "HANGAR\nEAST", "GA"],
+];

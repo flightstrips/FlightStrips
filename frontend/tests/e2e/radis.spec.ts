@@ -74,12 +74,14 @@ test("RADIS production sessions converge through database, own-plugin commands a
     await expect(b.getByRole("button", {name: "TEXT PILOT", exact: true})).toBeHidden();
     await b.getByRole("button", {name: "OK", exact: true}).click();
     await strip(b).getByRole("button", {name: /Stand/}).click();
-    await expect(b.getByRole("dialog", {name: "Stand \u00b7 RADIS1"})).toBeVisible();
-    await expect(b.getByRole("button", {name: "AUTO", exact: true})).toBeEnabled();
-    await b.getByRole("textbox", {name: "Airport stand"}).fill("35");
-    await b.getByRole("button", {name: "ASSIGN STAND"}).click();
+    // EKBI opens the drawn stand assignment dialog; it closes itself once the assignment lands.
+    const standDialog = b.getByRole("dialog", {name: "STAND ASSIGNMENT"});
+    await expect(standDialog).toBeVisible();
+    await expect(standDialog.getByRole("button", {name: "AUTO ASSIGN", exact: true})).toBeEnabled();
+    await standDialog.getByRole("button", {name: "35", exact: true}).click();
+    await standDialog.getByRole("button", {name: "OK", exact: true}).click();
     await expect(strip(a).locator(".radis-stand")).toContainText("35");
-    await b.getByRole("button", {name: "DISMISS", exact: true}).click();
+    await expect(standDialog).toBeHidden();
     await expect(strip(other).locator(".radis-stand")).not.toContainText("35");
     await strip(other).getByRole("button", {name: /Stand/}).click();
     await other.getByRole("button", {name: "AUTO", exact: true}).click();
@@ -93,7 +95,7 @@ test("RADIS production sessions converge through database, own-plugin commands a
     for (const page of [a,b]) await expect(strip(page,"LOCAL7")).toBeVisible();
     await expect(strip(other,"LOCAL7")).toBeHidden();
     expect((await rows(request)).find(s => s.Callsign === "LOCAL7")?.BoardState.local).toBe(true);
-    await b.getByRole("button", {name: "Flight list", exact: true}).first().click();
+    await b.getByRole("button", {name: "Flight list", exact: true}).last().click();
     await b.getByRole("button", {name: "Add FIND23", exact: true}).click();
     await expect(strip(a,"FIND23")).toBeVisible();
     // Without an associated EuroScope flight the cleared altitude cannot be edited.
@@ -154,7 +156,7 @@ test("RADIS production sessions converge through database, own-plugin commands a
     await b.reload(); await expect(b.getByRole("main", {name: "RADIS board"})).toBeVisible();
     await expect(strip(b)).toBeHidden();
     await expect(strip(other)).toBeVisible();
-    await b.getByRole("button", {name: "Flight list", exact: true}).first().click();
+    await b.getByRole("button", {name: "Flight list", exact: true}).last().click();
     await b.getByRole("button", {name: "Restore RADIS1", exact: true}).click();
     await expect(strip(a)).toBeVisible();
     const restored = (await rows(request)).find(s => s.Callsign === "RADIS1")!;

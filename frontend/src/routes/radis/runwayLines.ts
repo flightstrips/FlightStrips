@@ -7,7 +7,15 @@ const PARALLEL_OFFSET = 60;
 
 type Point = {x: number; y: number};
 type RunwayEnd = {name: string; at: Point};
-type RunwayLine = {from: Point; to: Point; ends: RunwayEnd[]};
+export type RunwayLine = {from: Point; to: Point; ends: RunwayEnd[]; width?: number};
+
+// Airports whose runway picker is drawn by hand rather than from runway headings.
+export const RUNWAY_MAPS: Record<string, RunwayLine[]> = {
+  EKYT: [
+    {from: {x: 86, y: 212}, to: {x: 486, y: 208}, ends: [{name: "08L", at: {x: 51, y: 211}}, {name: "26R", at: {x: 521, y: 210}}]},
+    {from: {x: 86, y: 288}, to: {x: 486, y: 284}, width: 6, ends: [{name: "08R", at: {x: 51, y: 287}}, {name: "26L", at: {x: 521, y: 287}}]},
+  ],
+};
 
 function parse(name: string) {
   const match = /^(\d{1,2})([LCR]?)$/.exec(name.trim().toUpperCase());

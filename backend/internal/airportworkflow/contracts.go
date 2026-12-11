@@ -123,6 +123,7 @@ type Decision struct {
 	Visibility                        *StripVisibility
 	Annotations                       *pkgmodels.StripAnnotations
 	ReconciledATD                     *string
+	ReconciledCLD                     *bool
 	ATDManual                         bool
 	AutoAssume, ConfirmVoiceClearance bool
 	Ignore                            bool
@@ -130,8 +131,11 @@ type Decision struct {
 	ReconciledCleared                 *bool
 	Touchdown                         bool
 	Bay                               *string
-	GroundState                       *string
-	Cleared                           *bool
+	// PlaceAtTop puts a strip entering Bay above every strip already there
+	// instead of appending it.
+	PlaceAtTop  bool
+	GroundState *string
+	Cleared     *bool
 }
 
 type Clearance struct{ Cleared bool }
@@ -238,6 +242,10 @@ func (b *Bound) ActionCatalog() []string {
 func (b *Bound) BoardStatePolicy() BoardStatePolicy    { return b.boardState }
 func (b *Bound) Definition() *config.AirportDefinition { return b.definition }
 func (b *Bound) HasBay(bay string) bool                { return b.bays[bay] }
+
+// DeclaresAnnotation reports whether the airport definition declares a board
+// annotation with this JSON name and type.
+func (b *Bound) DeclaresAnnotation(name, typ string) bool { return b.annotations[name] == typ }
 func (b *Bound) context(c Context) (Context, error) {
 	if c.Session <= 0 || (c.Definition != nil && c.Definition != b.definition) {
 		return c, fmt.Errorf("workflow scope mismatch")
@@ -248,6 +256,9 @@ func (b *Bound) context(c Context) (Context, error) {
 func (b *Bound) Validate(c Context, d Decision) error {
 	if d.ReconciledATD != nil && (c.Source != ObservationSource || !b.boardState.Revisioned || b.annotations["atd"] != "string") {
 		return fmt.Errorf("invalid ATD observation decision")
+	}
+	if d.ReconciledCLD != nil && (c.Source != ObservationSource || !b.boardState.Revisioned || b.annotations["cld"] != "boolean") {
+		return fmt.Errorf("invalid CLD observation decision")
 	}
 	if d.ATDManual && (c.Source != HumanSource || d.Annotations == nil) {
 		return fmt.Errorf("manual ATD requires a human annotation")

@@ -79,6 +79,7 @@ export enum ActionType {
   FrontendSendPrivateMessage = "send_private_message",
   FrontendSubmitPrivateMessage = "submit_private_message",
   FrontendCdmReady = "cdm_ready",
+  FrontendCdmOffBlock = "cdm_off_block",
   FrontendReleasePoint = "release_point",
   FrontendStartReq = "start_req",
   FrontendMarked = "marked",
@@ -210,6 +211,10 @@ export interface FrontendStrip {
   tsat: string;
   ttot?: string;
   ctot: string;
+  /** CDM taxi time in minutes (taxi zone by stand and runway). */
+  taxi_minutes?: number;
+  /** Runway the taxi time was calculated for. */
+  taxi_runway?: string;
   aobt?: string;
   asat?: string;
   asrt?: string;
@@ -594,6 +599,10 @@ export interface FrontendCdmDataEvent {
   tsat: string;
   ttot?: string;
   ctot: string;
+  /** CDM taxi time in minutes (taxi zone by stand and runway). */
+  taxi_minutes?: number;
+  /** Runway the taxi time was calculated for. */
+  taxi_runway?: string;
   aobt?: string;
   asat?: string;
   asrt?: string;
@@ -992,6 +1001,13 @@ export interface FrontendPrivateMessageResultEvent extends PrivateMessageSubmiss
   callsign: string;
 }
 
+/** RADIS EOBT box: off_block stamps AOBT now and reports it to vIFF; false clears it. */
+export interface FrontendCdmOffBlockEvent {
+  type: ActionType.FrontendCdmOffBlock;
+  callsign: string;
+  off_block: boolean;
+}
+
 export interface FrontendCdmReadyEvent {
   type: ActionType.FrontendCdmReady;
   callsign: string;
@@ -1180,7 +1196,7 @@ export interface FrontendSendFrequencyMessageEvent {
 
 export type FrontendVacsRequest = {type: ActionType.FrontendVacsRequest; request_id: string; action: import("@/vacs/types").VacsRelayAction; call_id?: string; client_id?: string};
 
-export type FrontendSendEvent = { type: ActionType.FrontendActionReconciliation; request_id: string } | FrontendVacsRequest | import("./strip-board").StripVisibilityEvent | import("./strip-board").StripCreateLocalEvent | import("./strip-board").FindConnectedFlightsEvent | import("./strip-board").StripAdmitConnectedEvent | import("./strip-board").StripAnnotationEvent | FrontendNextControllerSelectEvent | FrontendSendFrequencyMessageEvent | FrontendUpdateRunwayStatusEvent | FrontendMissedApproachEvent |FrontendCreateManualFPLAction | FrontendCreateVFRFPLAction |FrontendAuthenticationEvent | FrontendMoveEvent | FrontendGenerateSquawkEvent | FrontendUpdateStripDataEvent | FrontendUpdateOrder | FrontendSendMessageEvent | FrontendAcknowledgeMessageEvent | FrontendSendPrivateMessageEvent | FrontendCdmReadyEvent | FrontendCdmDeicePlatformUpdateEvent | FrontendSendReleasePointEvent | FrontendSetStartReqAction | FrontendSendMarkedEvent | FrontendSendRunwayClearanceEvent | FrontendSendRunwayConfirmationEvent | FrontendSendResetRunwayClearanceEvent | FrontendIssuePdcClearanceRequest | FrontendRevertToVoiceRequest | FrontendCoordinationTransferRequestEvent | FrontendCoordinationAssumeRequestEvent | FrontendCoordinationForceAssumeRequestEvent | FrontendCoordinationFreeRequestEvent | FrontendCoordinationCancelTransferRequestEvent | FrontendCoordinationTagRequestEvent | FrontendCoordinationAcceptTagRequestEvent | FrontendCreateTacticalStripAction | FrontendDeleteTacticalStripAction | FrontendConfirmTacticalStripAction | FrontendForceAssumeTacticalStripAction | FrontendMarkTacticalStripAction | FrontendStartTacticalTimerAction | FrontendMoveTacticalStripAction | FrontendAcknowledgeUnexpectedChangeEvent | FrontendAcknowledgeValidationStatusEvent | FrontendClxOverrideValidationEvent | FrontendClxUpdateTobtEvent | FrontendStandOccupyAction | FrontendStandVacateAction | FrontendStandAutomaticRequestAction | FrontendStandManualRequestAction | FrontendStandConfirmedOverrideAction | FrontendStandAcknowledgeAction | FrontendStandBlockCreateAction | FrontendStandBlockRemoveAction | AMANCommandMessage | AMANForcedFMPMessage;
+export type FrontendSendEvent = { type: ActionType.FrontendActionReconciliation; request_id: string } | FrontendVacsRequest | import("./strip-board").StripVisibilityEvent | import("./strip-board").StripCreateLocalEvent | import("./strip-board").FindConnectedFlightsEvent | import("./strip-board").StripAdmitConnectedEvent | import("./strip-board").StripAnnotationEvent | FrontendNextControllerSelectEvent | FrontendSendFrequencyMessageEvent | FrontendUpdateRunwayStatusEvent | FrontendMissedApproachEvent |FrontendCreateManualFPLAction | FrontendCreateVFRFPLAction |FrontendAuthenticationEvent | FrontendMoveEvent | FrontendGenerateSquawkEvent | FrontendUpdateStripDataEvent | FrontendUpdateOrder | FrontendSendMessageEvent | FrontendAcknowledgeMessageEvent | FrontendSendPrivateMessageEvent | FrontendCdmReadyEvent | FrontendCdmOffBlockEvent | FrontendCdmDeicePlatformUpdateEvent | FrontendSendReleasePointEvent | FrontendSetStartReqAction | FrontendSendMarkedEvent | FrontendSendRunwayClearanceEvent | FrontendSendRunwayConfirmationEvent | FrontendSendResetRunwayClearanceEvent | FrontendIssuePdcClearanceRequest | FrontendRevertToVoiceRequest | FrontendCoordinationTransferRequestEvent | FrontendCoordinationAssumeRequestEvent | FrontendCoordinationForceAssumeRequestEvent | FrontendCoordinationFreeRequestEvent | FrontendCoordinationCancelTransferRequestEvent | FrontendCoordinationTagRequestEvent | FrontendCoordinationAcceptTagRequestEvent | FrontendCreateTacticalStripAction | FrontendDeleteTacticalStripAction | FrontendConfirmTacticalStripAction | FrontendForceAssumeTacticalStripAction | FrontendMarkTacticalStripAction | FrontendStartTacticalTimerAction | FrontendMoveTacticalStripAction | FrontendAcknowledgeUnexpectedChangeEvent | FrontendAcknowledgeValidationStatusEvent | FrontendClxOverrideValidationEvent | FrontendClxUpdateTobtEvent | FrontendStandOccupyAction | FrontendStandVacateAction | FrontendStandAutomaticRequestAction | FrontendStandManualRequestAction | FrontendStandConfirmedOverrideAction | FrontendStandAcknowledgeAction | FrontendStandBlockCreateAction | FrontendStandBlockRemoveAction | AMANCommandMessage | AMANForcedFMPMessage;
 
 
 export type AnyStrip = FrontendStrip | TacticalStrip;

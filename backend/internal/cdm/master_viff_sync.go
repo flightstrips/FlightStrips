@@ -56,7 +56,7 @@ type viffPushState struct {
 
 func (c *MasterViffSync) ensureMasterFlightExport(ctx context.Context, session int32, callsign string, local *models.CdmData, remote IFPSData) {
 	s := c.service
-	if !s.client.isValid || !s.usesViffSession(session) || local == nil || local.ReadySyncPending || local.NeedsLocalRecalculation() || !masterFlightNeedsExport(local, remote) {
+	if !s.client.isValid || !s.usesViffSession(session) || local == nil || local.ReadySyncPending || local.NeedsLocalRecalculation() || !masterFlightNeedsExport(local, remote) || s.viffCtotOnlyFlight(session, nil) {
 		return
 	}
 
@@ -203,7 +203,7 @@ func (c *MasterViffSync) pushCdmDataAfterRecalc(ctx context.Context, session int
 
 func (c *MasterViffSync) pushViffAfterRecalcAsync(ctx context.Context, session int32, callsign string, strip *models.Strip, data *models.CdmData) {
 	s := c.service
-	if !s.client.isValid || !s.usesViffSession(session) || s.isSessionRemoved(session) {
+	if !s.client.isValid || !s.usesViffSession(session) || s.isSessionRemoved(session) || s.viffCtotOnlyFlight(session, strip) {
 		return
 	}
 	state, ok := buildViffPushState(callsign, strip, data)
@@ -321,6 +321,9 @@ func (c *MasterViffSync) pushViffAfterRecalcAsync(ctx context.Context, session i
 
 func (c *MasterViffSync) pushViffAfterRecalc(ctx context.Context, callsign string, strip *models.Strip, data *models.CdmData) error {
 	s := c.service
+	if strip != nil && s.viffCtotOnlyFlight(strip.Session, strip) {
+		return nil
+	}
 	state, ok := buildViffPushState(callsign, strip, data)
 	if !ok {
 		return nil
@@ -340,6 +343,9 @@ func (c *MasterViffSync) pushViffAfterRecalc(ctx context.Context, callsign strin
 }
 
 func (c *MasterViffSync) pushAuthoritativeViffState(ctx context.Context, callsign string, strip *models.Strip, data *models.CdmData) error {
+	if strip != nil && c.service.viffCtotOnlyFlight(strip.Session, strip) {
+		return nil
+	}
 	if strip != nil {
 		if err := shared.ValidateCommandAuthority(ctx, strip.Session); err != nil {
 			return err
@@ -461,7 +467,7 @@ func (c *MasterViffSync) masterPosition() string {
 
 func (c *MasterViffSync) registerMasterAsync(ctx context.Context, session int32, airport string) {
 	s := c.service
-	if !s.client.isValid || airport == "" || !s.airportEnabled(airport) || !s.usesViffSession(session) || s.isSessionRemoved(session) {
+	if !s.client.isValid || airport == "" || !s.airportEnabled(airport) || !s.usesViffSession(session) || s.isSessionRemoved(session) || s.viffCtotOnly(airport) {
 		return
 	}
 	position := s.masterPosition()
@@ -488,7 +494,7 @@ func (c *MasterViffSync) registerMasterAsync(ctx context.Context, session int32,
 func (c *MasterViffSync) deregisterMaster(ctx context.Context, airport string) error {
 	s := c.service
 	airport = strings.TrimSpace(airport)
-	if !s.client.isValid || airport == "" || !s.airportEnabled(airport) {
+	if !s.client.isValid || airport == "" || !s.airportEnabled(airport) || s.viffCtotOnly(airport) {
 		return nil
 	}
 	return s.client.ClearMasterAirport(ctx, airport, s.masterPosition())

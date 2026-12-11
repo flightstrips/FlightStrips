@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   openTextPilotMenu: vi.fn(),
   sendFrequencyMessage: vi.fn(),
   satEnabled: false,
+  airport: "EKCH",
   amanSessionID: 7,
   strips: [] as WebSocketState["strips"],
   standAssignments: [] as WebSocketState["standAssignments"],
@@ -20,6 +21,7 @@ const state = vi.hoisted(() => ({
   confirmStandOverride: vi.fn(),
   clearStandActionRejection: vi.fn(),
   updateStrip: vi.fn(),
+  acknowledgeStandAssignment: vi.fn(),
 }));
 
 const auth = vi.hoisted(() => ({
@@ -49,6 +51,7 @@ beforeEach(() => {
   });
   state.strip = undefined;
   state.satEnabled = false;
+  state.airport = "EKCH";
   state.strips = [];
   state.standAssignments = [];
   state.standBlocks = [];
@@ -189,6 +192,95 @@ describe("arrival stand assignment dialog", () => {
     rerender(<ArrStandDialog {...props} open={false} />);
     rerender(<ArrStandDialog {...props} />);
     expect(within(screen.getByRole("group", { name: "Stand selection" })).queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("draws the flat EKBI stand panel without letter selectors or GRAPHIC", () => {
+    state.airport = "EKBI";
+    state.standArrivalRestrictions = [{ stand: "66", reason: "Closed" }] as WebSocketState["standArrivalRestrictions"];
+    show("");
+    const panel = screen.getByRole("group", { name: "Stand selection" });
+    const labels = within(panel).getAllByRole("button").map(button => button.getAttribute("aria-label"));
+    expect(labels).toHaveLength(32);
+    expect(labels).toEqual(expect.arrayContaining(["27", "39", "40", "65", "94", "1", "7", "HANGARW", "HANGARE"]));
+    expect(labels).not.toContain("66");
+    expect(screen.queryByRole("button", { name: "A" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "GRAPHIC" })).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "39" }));
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(state.updateStrip).toHaveBeenCalledWith("SAS123", { stand: "39" });
+  });
+
+  it("uses the board's direct update when SAT is not allowed for the strip", () => {
+    state.airport = "EKBI";
+    state.satEnabled = true;
+    const onLegacyAssign = vi.fn().mockReturnValue(true);
+    render(<ArrStandDialog open callsign="SAS123" onOpenChange={vi.fn()} satAllowed={false} onLegacyAssign={onLegacyAssign} />);
+    expect(screen.getByRole("button", { name: "AUTO ASSIGN" })).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "92" }));
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(onLegacyAssign).toHaveBeenCalledWith("92");
+    expect(state.updateStrip).not.toHaveBeenCalled();
+    expect(state.requestManualStand).not.toHaveBeenCalled();
+  });
+
+  it("keeps the draft open when the board does not send the direct update", () => {
+    state.airport = "EKBI";
+    const onOpenChange = vi.fn();
+    const onLegacyAssign = vi.fn().mockReturnValue(false);
+    render(<ArrStandDialog open callsign="SAS123" onOpenChange={onOpenChange} satAllowed={false} onLegacyAssign={onLegacyAssign} />);
+    fireEvent.click(screen.getByRole("button", { name: "92" }));
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(onLegacyAssign).toHaveBeenCalledWith("92");
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "Manual stand" })).toHaveProperty("value", "92");
+  });
+
+  it("uses the board's direct update for a text pilot when SAT is not allowed", () => {
+    state.airport = "EKBI";
+    state.strip = { communication_type: "T" };
+    const onLegacyAssign = vi.fn().mockReturnValue(true);
+    render(<ArrStandDialog open callsign="SAS123" onOpenChange={vi.fn()} satAllowed={false} onLegacyAssign={onLegacyAssign} />);
+    fireEvent.click(screen.getByRole("button", { name: "92" }));
+    fireEvent.click(screen.getByRole("button", { name: "SEND REQ" }));
+    expect(onLegacyAssign).toHaveBeenCalledWith("92");
+    expect(state.sendFrequencyMessage).not.toHaveBeenCalled();
+  });
+
+  it("blocks a draft once another controller changes the assignment", () => {
+    state.airport = "EKBI";
+    state.satEnabled = true;
+    state.standAssignments = [{ id: 4, callsign: "SAS123", stand: "31", version: 9 }] as WebSocketState["standAssignments"];
+    const { rerender, props } = show("");
+    fireEvent.click(screen.getByRole("button", { name: "92" }));
+    state.standAssignments = [{ id: 4, callsign: "SAS123", stand: "40", version: 10 }] as WebSocketState["standAssignments"];
+    rerender(<ArrStandDialog {...props} />);
+    expect(screen.getByRole("status")).toHaveTextContent("STAND ASSIGNMENT CHANGED");
+    expect(screen.getByRole("button", { name: "OK" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "AUTO ASSIGN" })).toHaveProperty("disabled", true);
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Manual stand" }), { key: "Enter" });
+    expect(state.requestManualStand).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges a pending EKBI assignment from the dialog", () => {
+    state.airport = "EKBI";
+    state.satEnabled = true;
+    state.standAssignments = [{ id: 4, callsign: "SAS123", stand: "31", version: 9, pending_acknowledgement: true }] as WebSocketState["standAssignments"];
+    show("");
+    fireEvent.click(screen.getByRole("button", { name: "ACKNOWLEDGE" }));
+    expect(state.acknowledgeStandAssignment).toHaveBeenCalledWith("SAS123", 9);
+  });
+
+  it("assigns GA from either EKBI hangar and highlights only the pressed one", () => {
+    state.airport = "EKBI";
+    show("");
+    const west = screen.getByRole("button", { name: "HANGARW" });
+    const east = screen.getByRole("button", { name: "HANGARE" });
+    fireEvent.click(east);
+    expect(screen.getByRole("textbox", { name: "Manual stand" })).toHaveProperty("value", "GA");
+    expect(east.getAttribute("aria-pressed")).toBe("true");
+    expect(west.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(state.updateStrip).toHaveBeenCalledWith("SAS123", { stand: "GA" });
   });
 
   it("draws the A panel and only one H, with HANGAR under WEST", () => {
@@ -608,6 +700,40 @@ describe("arrival stand assignment dialog", () => {
     expect(screen.getByText("Stand is occupied")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "YES" }));
     expect(state.confirmStandOverride).toHaveBeenCalledWith("SAS123", "A23", 0, "Stand is occupied");
+  });
+
+  it("stays open for an outside assignment after its own request was rejected", () => {
+    state.satEnabled = true;
+    const { rerender, props, onOpenChange } = show("");
+    fireEvent.click(screen.getByRole("button", { name: "A" }));
+    fireEvent.click(screen.getByRole("button", { name: "A23" }));
+    fireEvent.click(screen.getByRole("button", { name: /^ASSIGN/ }));
+    state.standActionRejection = {
+      type: EventType.FrontendActionRejected,
+      callsign: "SAS123",
+      action: ActionType.FrontendStandAssignmentManualRequest,
+      code: "invalid_stand",
+      reason: "Stand not found",
+    };
+    rerender(<ArrStandDialog {...props} />);
+    state.standAssignments = [{ id: 5, callsign: "SAS123", stand: "A18", version: 1 }] as WebSocketState["standAssignments"];
+    rerender(<ArrStandDialog {...props} />);
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("treats a text pilot as voice when the board has no text pilot service", () => {
+    state.airport = "EKBI";
+    state.satEnabled = true;
+    state.strip = { communication_type: "T" };
+    const onOpenChange = vi.fn();
+    const { rerender } = render(<ArrStandDialog open callsign="SAS123" onOpenChange={onOpenChange} textPilotAllowed={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "35" }));
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(state.requestManualStand).toHaveBeenCalledWith("SAS123", "35", 0);
+    state.standAssignments = [{ id: 5, callsign: "SAS123", stand: "35", version: 1 }] as WebSocketState["standAssignments"];
+    rerender(<ArrStandDialog open callsign="SAS123" onOpenChange={onOpenChange} textPilotAllowed={false} />);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(state.openTextPilotMenu).not.toHaveBeenCalled();
   });
 });
 

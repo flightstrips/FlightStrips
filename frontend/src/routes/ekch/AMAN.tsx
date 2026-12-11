@@ -15,7 +15,7 @@ import {AMANUnslottedFlights} from "@/components/aman/AMANUnslottedFlights";
 import {AMANSwapDialog} from "@/components/aman/AMANSwapDialog";
 import {AMANWorkspaceShell} from "@/components/aman/AMANWorkspaceShell";
 import {AMANSettingsPanel} from "@/components/aman/AMANSettingsPanel";
-import {AMANWarningPanel} from "@/components/aman/AMANWarningPanel";
+import {AMANWarningPanel, type AMANWarningFlightNavigation} from "@/components/aman/AMANWarningPanel";
 import {TMTHoldingGraph} from "@/components/aman/TMTHoldingGraph";
 import {TMTTrafficPrediction} from "@/components/aman/TMTTrafficPrediction";
 import {canInsertAMANFlight, getAMANSwapBlockReason, getAMANMutationBlockReason, isExcludedAMANFlight, isUnslottedAMANFlight} from "@/api/aman";
@@ -24,7 +24,7 @@ import {markAMANStateReceived, measureAMANStatePaint} from "@/lib/aman-performan
 import {useWebSocketStore} from "@/store/store-hooks";
 import {EKCH_STAR_FAMILY_HOLDING, EKCH_TMT_HOLDING_ORDER, holdingsForFamilies} from "@/config/aman";
 import {AMANHoldingSequenceList} from "@/components/aman/AMANHoldingSequenceList";
-import {orderAMANFlights} from "@/components/aman/presentation";
+import {operationalMarkerTimestamp, orderAMANFlights, unreliablePredictionCallsigns} from "@/components/aman/presentation";
 import {Dialog, DialogContent, DialogTitle} from "@/components/ui/dialog";
 import {placeFlightMenu} from "@/components/aman/flightMenuPlacement";
 import {cn} from "@/lib/utils";
@@ -51,8 +51,7 @@ export default function AMAN() {
   const euroScopeSelectionGeneration = useWebSocketStore(value => value.amanEuroScopeSelectionGeneration);
   const setSelectedCallsign = useWebSocketStore(value => value.selectAMANFlight);
   const [dialogCallsign, setDialogCallsign] = useState<string | null>(null);
-  const [detailOpen, setDetailOpen] = useState(false);
-  const [detailAction, setDetailAction] = useState<"none" | "all" | "missed" | "remove">("none");
+  const [flightDetail, setFlightDetail] = useState<{action: "none" | "all" | "missed" | "remove"; restoreFocus?: () => void} | null>(null);
   const [flightActionsOpen, setFlightActionsOpen] = useState(false);
   const [sendHoldingEATCallsign, setSendHoldingEATCallsign] = useState<string | null>(null);
   const [flightActionsSelectionGeneration, setFlightActionsSelectionGeneration] = useState(euroScopeSelectionGeneration);
@@ -88,6 +87,7 @@ export default function AMAN() {
     : placeFlightMenu(flightActionsAnchor, flightActionsSize, viewport);
   const [coordinationOpen, setCoordinationOpen] = useState(false);
   const [coordinationCommandID, setCoordinationCommandID] = useState<string | null>(null);
+  const [recomputeCommandID, setRecomputeCommandID] = useState<string | null>(null);
   const [missedApproachCommandID, setMissedApproachCommandID] = useState<string | null>(null);
   const [decisionCommandID, setDecisionCommandID] = useState<string | null>(null);
   const [removalCommandID, setRemovalCommandID] = useState<string | null>(null);
@@ -146,11 +146,31 @@ export default function AMAN() {
     : mutationBlockReason;
   const sequenceBlockReason = sequenceBlockFor(dialogFlight);
   const swapBlockReason = getAMANSwapBlockReason(dialogFlight, sequenceBlockReason);
+  const recomputePending = Object.values(pendingCommands).some(command => command.type === "aman.recompute_flight" && command.callsign === dialogCallsign);
+  const recomputeDisabled = mutationBlockReason !== null || dialogFlight === null;
+  const recomputeFlight = () => {
+    if (recomputeDisabled || recomputePending || dialogCallsign === null) return;
+    setRecomputeCommandID(sendCommand({type: "aman.recompute_flight", callsign: dialogCallsign}));
+  };
 
-  const navigateToWarningFlight = (callsign: string): boolean => {
-    if (!state?.flights.some((flight) => flight.callsign === callsign)) return false;
+  const openFlightDetails = (callsign: string, restoreFocus?: () => void) => {
     setSelectedCallsign(callsign);
-    return true;
+    setDialogCallsign(callsign);
+    setRecomputeCommandID(null);
+    setMissedApproachCommandID(null);
+    setRemovalCommandID(null);
+    setFlightDetail({action: "all", restoreFocus});
+  };
+
+  const navigateToWarningFlight = (callsign: string, restoreFocus: () => void): AMANWarningFlightNavigation => {
+    const flight = state?.flights.find((flight) => flight.callsign === callsign);
+    if (!flight) return "unavailable";
+    if (unreliablePredictionCallsigns(state?.flights, state?.warnings).has(callsign) || operationalMarkerTimestamp(flight) === null) {
+      openFlightDetails(callsign, restoreFocus);
+      return "details";
+    }
+    setSelectedCallsign(callsign);
+    return "selected";
   };
 
   const dialogBoardIdentity = JSON.stringify(boardContext);
@@ -159,7 +179,7 @@ export default function AMAN() {
     setDialogCallsign(null);
     setControlsOpen(false);
     setFlightActionsOpen(false);
-    setDetailOpen(false);
+    setFlightDetail(null);
     setCoordinationOpen(false);
     setQuickGapOpen(false);
     setSwapOpen(false);
@@ -190,14 +210,7 @@ export default function AMAN() {
             focusedRunwayGroupID={focusedRunwayGroupID}
             onOpenControls={() => { setDialogCallsign(effectiveSelectedCallsign); setControlsOpen(true); }}
             onOpenFlightActions={openFlightActions}
-            onOpenFlightDetails={(callsign) => {
-              setSelectedCallsign(callsign);
-              setDialogCallsign(callsign);
-              setDetailAction("all");
-              setMissedApproachCommandID(null);
-              setRemovalCommandID(null);
-              setDetailOpen(true);
-            }}
+            onOpenFlightDetails={openFlightDetails}
             onViewStateChange={setBoardViewState}
             presentationStatus={presentationStatus}
             selectedCallsign={effectiveSelectedCallsign}
@@ -313,19 +326,16 @@ export default function AMAN() {
             <button className="flex min-h-6 items-center rounded-md border border-[#dcdcdc] bg-[#a3d5e8] px-3 text-left text-[#10265c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white" onClick={() => {
               if (dialogCallsign !== null) {
                 setFlightActionsOpen(false);
-                setDetailAction("none");
-                setDetailOpen(true);
+                setFlightDetail({action: "none"});
               }
             }} type="button">Information</button>
             {dialogHolding && <button className="min-h-5 px-3 text-left hover:bg-[#6685c2] disabled:opacity-40" disabled={sendEATBlockReason !== null} onClick={() => {
               setFlightActionsOpen(false);
               setSendHoldingEATCallsign(dialogCallsign);
             }} title={sendEATBlockReason ?? undefined} type="button">Send holding EAT…</button>}
-            <button className="min-h-5 px-3 text-left hover:bg-[#6685c2] disabled:opacity-50" disabled={mutationBlockReason !== null || dialogFlight === null} onClick={() => {
-              if (dialogCallsign !== null) {
-                sendCommand({type: "aman.recompute_flight", callsign: dialogCallsign});
-                setFlightActionsOpen(false);
-              }
+            <button className="min-h-5 px-3 text-left hover:bg-[#6685c2] disabled:opacity-50" disabled={recomputeDisabled || recomputePending} onClick={() => {
+              recomputeFlight();
+              setFlightActionsOpen(false);
             }} type="button">Recompute</button>
             <div className="mx-1 my-0.5 border-t-2 border-white" />
             {[{label: "Alternate Runway", child: false}, {label: "Change Runway", child: true}, {label: "Change ETA-FF", child: false}].map(({label, child}) => (
@@ -360,8 +370,7 @@ export default function AMAN() {
               <button className="flex min-h-5 items-center justify-between px-3 text-left hover:bg-[#6685c2]" key={label} onClick={() => {
                 setFlightActionsOpen(false);
                 if (label === "Missed Approach") {
-                  setDetailAction("missed");
-                  setDetailOpen(true);
+                  setFlightDetail({action: "missed"});
                 }
                 else if (label === "Insert Gap") setQuickGapOpen(true);
                 else setControlsOpen(true);
@@ -369,7 +378,7 @@ export default function AMAN() {
             ))}
             <button className="min-h-5 px-3 text-left hover:bg-[#6685c2]" onClick={() => { setFlightActionsOpen(false); setControlsOpen(true); }} type="button">Extra Flight</button>
             <div className="mx-1 my-0.5 border-t-2 border-white" />
-            <button className="min-h-5 px-3 text-left hover:bg-[#6685c2]" onClick={() => { setFlightActionsOpen(false); setDetailAction("remove"); setDetailOpen(true); }} type="button">Remove</button>
+            <button className="min-h-5 px-3 text-left hover:bg-[#6685c2]" onClick={() => { setFlightActionsOpen(false); setFlightDetail({action: "remove"}); }} type="button">Remove</button>
           </div>
           {mutationBlockReason !== null && <p className="sr-only">Operational changes are currently unavailable: {mutationBlockReason.replaceAll("_", " ")}.</p>}
         </DialogContent>
@@ -414,7 +423,12 @@ export default function AMAN() {
         requests={(state.coordination_requests ?? []).filter((request) => request.callsign === dialogCallsign)}
         submitting={coordinationCommandID !== null && pendingCommands[coordinationCommandID] !== undefined}
       />}
-      {detailOpen && state !== null && dialogCallsign !== null && (dialogFlight !== null || detailAction === "none") && <AMANFlightDetailDialog board={boardContext ?? undefined} airport={state.airport} callsign={dialogCallsign} estimate={dialogFlight ?? undefined} revision={state.revision} initialAction={detailAction === "missed" ? "missed-approach" : detailAction === "remove" ? "removal" : undefined} onClose={() => setDetailOpen(false)} missedApproach={detailAction === "none" || dialogFlight === null ? undefined : {
+      {flightDetail !== null && state !== null && dialogCallsign !== null && (dialogFlight !== null || flightDetail.action === "none") && <AMANFlightDetailDialog board={boardContext ?? undefined} airport={state.airport} callsign={dialogCallsign} estimate={dialogFlight ?? undefined} revision={state.revision} initialAction={flightDetail.action === "missed" ? "missed-approach" : flightDetail.action === "remove" ? "removal" : undefined} onClose={() => setFlightDetail(null)} restoreFocus={flightDetail.restoreFocus} recompute={flightDetail.action === "all" ? {
+        disabled: recomputeDisabled,
+        pending: recomputePending,
+        rejection: recomputeCommandID ? commandRejections[recomputeCommandID]?.message : undefined,
+        onRecompute: recomputeFlight,
+      } : undefined} missedApproach={flightDetail.action === "none" || dialogFlight === null ? undefined : {
         blockReason: mutationBlockReason,
         confirmation: dialogFlight?.go_around_confirmation,
         confirmed: dialogFlight?.lifecycle_state === "go_around",
@@ -426,13 +440,13 @@ export default function AMAN() {
             ? {type: "aman.confirm_go_around", callsign: dialogCallsign, episode_id: detection.episode_id}
             : {type: "aman.report_go_around", callsign: dialogCallsign, detected_at: new Date().toISOString()}));
         },
-      }} removal={detailAction === "none" || dialogFlight === null ? undefined : {
+      }} removal={flightDetail.action === "none" || dialogFlight === null ? undefined : {
         blockReason: mutationBlockReason,
         confirmed: dialogFlight?.lifecycle_state === "removed",
         pending: removalCommandID !== null && pendingCommands[removalCommandID] !== undefined,
         rejection: removalCommandID ? commandRejections[removalCommandID] ?? null : null,
         onConfirm: () => setRemovalCommandID(sendCommand({type: "aman.remove_flight", callsign: dialogCallsign})),
-      }} coordination={detailAction === "all" && hasFMPAuthority ? {
+      }} coordination={flightDetail.action === "all" && hasFMPAuthority ? {
         requests: (state.coordination_requests ?? []).filter((request) => request.callsign === dialogCallsign),
         canSubmit: getAMANMutationBlockReason({state, connection_state: connectionState, read_only: readOnly, has_fmp_authority: hasFMPAuthority}) === null,
         submitting: coordinationCommandID !== null && pendingCommands[coordinationCommandID] !== undefined,

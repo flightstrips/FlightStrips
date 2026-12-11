@@ -90,8 +90,27 @@ describe("complete AMAN timeline and strips", () => {
     clientHeight.mockRestore();
   });
 
-  it("renders the timeline when a flight prediction becomes unreliable", () => {
+  it.each(["FMP", "RWY", "ACC"])("keeps retained slots visible unless a prediction is explicitly unreliable in the %s timeline", (view) => {
     const data = state();
+    const healthy = {
+      ...structuredClone(data.flights[0]), callsign: "SAS456", order: 4, gain_loss_seconds: 0,
+      slot: {...data.flights[0].slot!, sequence: 4},
+    };
+    const unslotted = {
+      ...structuredClone(data.flights[0]), callsign: "SAS789", lifecycle_state: "airborne" as const,
+      order: null, slot: null, gain_loss_seconds: null,
+    };
+    const protectedTMA = {
+      ...structuredClone(data.flights[0]), callsign: "SAS246", order: 5, freeze_reason: "tma" as const,
+      frozen_at: data.generated_at, data_status: "disconnected" as const,
+      slot: {...data.flights[0].slot!, sequence: 5, time: "2026-07-22T10:21:00.000Z"},
+      raw_teta: null, operational_teta: null, gain_loss_seconds: null,
+    };
+    const retained = {
+      ...protectedTMA, callsign: "SAS357", order: 6, freeze_reason: "none" as const, frozen_at: null,
+      slot: {...protectedTMA.slot, sequence: 6, time: "2026-07-22T10:23:00.000Z"},
+    };
+    data.flights.push(healthy, unslotted, protectedTMA, retained);
     data.warnings = [{
       id: 'warning:"traffic_prediction"/"prediction"/"prediction_unreliable"/-/"SAS123"/-',
       source: "traffic_prediction", component: "prediction", severity: "warning", code: "prediction_unreliable",
@@ -102,10 +121,41 @@ describe("complete AMAN timeline and strips", () => {
     data.flights[0].operational_teta = null;
     const result = replaceAMANState(null, {...golden, data});
     expect(result.accepted).toBe(true);
-    renderBoard(result.state, {presentationStatus: result.status, error: result.error});
+    const props: AMANBoardViewProps = {
+      accView: "TESPI", connectionState: "connected", error: result.error,
+      presentationStatus: result.status, selectedCallsign: null, state: result.state,
+    };
+    const {rerender} = render(<AMANBoardView {...props} />);
+    if (view !== "FMP") fireEvent.click(screen.getByRole("button", {name: view}));
+
     expect(screen.queryByText("AMAN timeline unavailable")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", {name: /Select SAS123/})).toBeInTheDocument();
-    expect(screen.getByTestId("operational-marker-SAS123")).toHaveAttribute("data-marker-time", data.flights[0].slot!.time);
+    expect(screen.queryByRole("button", {name: /Select SAS123/})).not.toBeInTheDocument();
+    const marker = screen.getByRole("button", {name: /Select SAS456;.*current delay =00/}).closest<HTMLElement>('[role="listitem"]');
+    expect(marker).toHaveAttribute("data-marker-time", healthy.slot!.time);
+    expect(marker?.style.top).toMatch(/\+ 0px\)$/);
+    const estimate = screen.getByRole("button", {name: /Select SAS789/});
+    expect(estimate.closest('[role="listitem"]')).toHaveAttribute("data-marker-time", unslotted.operational_teta);
+    expect(estimate).not.toHaveTextContent("Unavailable");
+    const protectedTarget = screen.getByRole("button", {name: /Select SAS246.*TMA entry protection/});
+    expect(protectedTarget.closest('[role="listitem"]')).toHaveAttribute("data-marker-time", protectedTMA.slot.time);
+    expect(protectedTarget).not.toHaveTextContent("Unavailable");
+    const retainedTarget = screen.getByRole("button", {name: /Select SAS357/});
+    expect(retainedTarget.closest('[role="listitem"]')).toHaveAttribute("data-marker-time", retained.slot.time);
+    expect(retainedTarget).not.toHaveTextContent("Unavailable");
+    expect(retainedTarget).not.toHaveAccessibleName(/current delay/);
+
+    const recovered = {...result.state!, warnings: []};
+    rerender(<AMANBoardView {...props} state={recovered} />);
+    const recoveredTarget = screen.getByRole("button", {name: /Select SAS123/});
+    expect(recoveredTarget.closest('[role="listitem"]')).toHaveAttribute("data-marker-time", recovered.flights[0].slot!.time);
+    expect(recoveredTarget).not.toHaveTextContent("Unavailable");
+    screen.getByRole("button", {name: /Select SAS123/}).focus();
+    const unreliable = {...recovered, flights: recovered.flights.map((flight) => flight.callsign === "SAS123"
+      ? {...flight, prediction_reason: "prediction_unreliable"}
+      : flight)};
+    rerender(<AMANBoardView {...props} state={unreliable} />);
+    expect(screen.queryByRole("button", {name: /Select SAS123/})).not.toBeInTheDocument();
+    expect(screen.getByRole("region", {name: "AMAN timeline"})).toHaveFocus();
   });
 
   it("renders the normal golden state with backend values and explicit unavailable contract fields", () => {

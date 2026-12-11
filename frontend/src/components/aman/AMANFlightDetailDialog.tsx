@@ -425,10 +425,12 @@ function FlightInformationSummary({detail, callsign, estimate, onClose, onToggle
   </section>;
 }
 
-export function AMANFlightDetailDialog({airport, callsign, revision, board, estimate, coordination, initialAction, missedApproach, removal, onClose}: {airport: string; callsign: string; revision?: number; board?: import("@/api/sessions").BoardContext; estimate?: Pick<AMANFlight, "basic_estimate" | "prediction_reason">; coordination?: {
+export function AMANFlightDetailDialog({airport, callsign, revision, board, estimate, coordination, initialAction, missedApproach, removal, recompute, onClose, restoreFocus}: {airport: string; callsign: string; revision?: number; board?: import("@/api/sessions").BoardContext; estimate?: Pick<AMANFlight, "basic_estimate" | "prediction_reason">; coordination?: {
   requests: AMANCoordinationRequest[]; canSubmit: boolean; submitting: boolean; rejection?: string | null;
   onSubmit: (submission: {kind: "route_direct"; route?: string; direct_to?: string} | {kind: "speed"; requested: string}) => void;
-}; initialAction?: "missed-approach" | "removal"; missedApproach?: MissedApproachAction; removal?: RemovalAction; onClose: () => void}) {
+}; initialAction?: "missed-approach" | "removal"; missedApproach?: MissedApproachAction; removal?: RemovalAction; recompute?: {
+  disabled: boolean; pending: boolean; rejection?: string; onRecompute: () => void;
+}; onClose: () => void; restoreFocus?: () => void}) {
   const {getAccessTokenSilently} = useAuth0();
   const [detail, setDetail] = useState<AMANFlightDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -441,8 +443,6 @@ export function AMANFlightDetailDialog({airport, callsign, revision, board, esti
   const dialogRef = useRef<HTMLDivElement>(null);
   const detailKey = useMemo(() => `${airport}/${callsign}`, [airport, callsign]);
   const loadedDetailKey = useRef<string | null>(null);
-
-  useEffect(() => () => returnFocusRef.current?.focus(), []);
 
   useEffect(() => {
     setCoordinationOpen(false);
@@ -492,11 +492,21 @@ export function AMANFlightDetailDialog({airport, callsign, revision, board, esti
   };
 
   return <Dialog onOpenChange={(open) => !open && onClose()} open>
-    <DialogContent ref={dialogRef} onOpenAutoFocus={(event) => {event.preventDefault(); dialogRef.current?.focus();}} className="flex max-h-[calc(100dvh-1rem)] w-[min(1658px,calc(100vw-1rem))] max-w-none flex-col gap-0 overflow-hidden border-0 bg-[#555355] p-0 text-white shadow-2xl outline-none [&>button]:hidden">
+    <DialogContent
+      ref={dialogRef}
+      onOpenAutoFocus={(event) => {event.preventDefault(); dialogRef.current?.focus();}}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        if (restoreFocus) restoreFocus();
+        else returnFocusRef.current?.focus();
+      }}
+      className="flex max-h-[calc(100dvh-1rem)] w-[min(1658px,calc(100vw-1rem))] max-w-none flex-col gap-0 overflow-hidden border-0 bg-[#555355] p-0 text-white shadow-2xl outline-none [&>button]:hidden"
+    >
       <FlightInformationSummary callsign={callsign} detail={detail} estimate={estimate} onClose={onClose} onToggleTechnical={() => setTechnicalOpen((open) => !open)} technicalOpen={technicalOpen} />
-      {(missedApproach || removal || coordination) && <header className="flex items-center justify-between border-t-2 border-[#dcdcdc] bg-[#555355] px-3 py-2 font-['Rubik',sans-serif]">
+      {(missedApproach || removal || coordination || recompute) && <header className="flex items-center justify-between border-t-2 border-[#dcdcdc] bg-[#555355] px-3 py-2 font-['Rubik',sans-serif]">
         <span className="text-xs">state revision {detail?.revision ?? "—"}</span>
         <div className="flex gap-2">
+          {recompute && <button className="rounded border border-cyan-400 px-3 py-1 text-sm hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50" disabled={recompute.disabled || recompute.pending} onClick={recompute.onRecompute} type="button">{recompute.pending ? "Recomputing…" : "Recompute"}</button>}
           {missedApproach && <button aria-expanded={missedApproachOpen} className="rounded border border-amber-400 px-3 py-1 text-sm hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white" disabled={missedApproach.confirmed} onClick={openMissedApproach} type="button">{missedApproach.confirmed ? "Missed approach confirmed" : "Missed approach"}</button>}
           {removal && <button
             aria-controls="remove-flight-confirmation"
@@ -509,6 +519,7 @@ export function AMANFlightDetailDialog({airport, callsign, revision, board, esti
           {coordination && <button aria-expanded={coordinationOpen} className="rounded border border-cyan-400 px-3 py-1 text-sm hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white" onClick={openCoordination} type="button">Coordinate</button>}
         </div>
       </header>}
+      {recompute?.rejection && <p className="border-t border-red-500 bg-red-950 px-3 py-2 text-sm text-red-100" role="alert">{recompute.rejection}</p>}
       {missedApproachOpen && missedApproach && <MissedApproachConfirmation action={missedApproach} onClose={() => setMissedApproachOpen(false)} />}
       {removalOpen && removal && <RemovalConfirmation action={removal} onClose={() => setRemovalOpen(false)} />}
       {technicalOpen && <div className="min-h-0 overflow-x-hidden overflow-y-auto p-3 sm:p-5">

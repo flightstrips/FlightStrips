@@ -103,9 +103,12 @@ export function AMANAircraftTarget({
   const guidanceTitle = retainedGuidance ? "Last known gain/lose; awaiting current prediction"
     : forecastRelease ? `Gain/lose includes forecast approach absorption. Forecast release ${new Date(forecastRelease).toISOString().slice(11, 19)} UTC; release is not committed.` : undefined;
   const displayedDelay = forecastRelease && delay !== "Unavailable" ? `~${delay}` : delay;
+  const delayField = flight.gain_loss_seconds === null ? null : (
+    <span title={guidanceTitle} data-retained-guidance={retainedGuidance || undefined} className={cn("flex items-center justify-center", compact ? "min-w-7 px-1" : "min-w-10 px-1.5", guidanceTone)}>{displayedDelay}</span>
+  );
   return (
     <button
-      aria-label={`Select ${flight.callsign}; ${lifecycle.label}; current delay ${delay}${forecastRelease ? "; Forecast approach release; not committed" : ""}${flight.basic_estimate ? "; Basic estimate" : ""}${emphasis ? `; ${emphasis === "primary" ? "emphasized STAR family" : "other STAR family"}` : ""}${clearedAltitude ? `; cleared altitude ${clearedAltitude}` : ""}`}
+      aria-label={`Select ${flight.callsign}; ${lifecycle.label}${delayField ? `; current delay ${delay}` : ""}${forecastRelease ? "; Forecast approach release; not committed" : ""}${flight.basic_estimate ? "; Basic estimate" : ""}${emphasis ? `; ${emphasis === "primary" ? "emphasized STAR family" : "other STAR family"}` : ""}${clearedAltitude ? `; cleared altitude ${clearedAltitude}` : ""}`}
       aria-pressed={selected}
       className={cn(
         "group inline-flex min-h-7 max-w-[358px] items-stretch overflow-hidden rounded border-2 border-transparent bg-transparent text-left font-mono text-[11px] font-semibold leading-none text-[#dcdcdc]",
@@ -119,6 +122,7 @@ export function AMANAircraftTarget({
         emphasis === "subdued" && "text-[#686868] [&>span:not([data-retained-guidance])]:!text-[#686868]",
         dimmed && "text-[#747474] [&>span]:!text-[#747474]",
       )}
+      data-aman-target={flight.callsign}
       data-dimmed={dimmed || undefined}
       data-emphasis={emphasis}
       disabled={disabled}
@@ -126,12 +130,12 @@ export function AMANAircraftTarget({
       type="button"
     >
       <TargetFields fields={leadingFields} />
-      {delayFirst && <span title={guidanceTitle} data-retained-guidance={retainedGuidance || undefined} className={cn("flex items-center justify-center", compact ? "min-w-7 px-1" : "min-w-10 px-1.5", guidanceTone)}>{displayedDelay}</span>}
+      {delayFirst && delayField}
       <span className={cn("flex items-center", compact ? "min-w-14 px-1.5" : "min-w-20 px-2", lifecycle.tone)}>
         {flight.callsign}
         {flight.basic_estimate && <span aria-hidden="true" className="ml-0.5 shrink-0 font-normal">≈</span>}
       </span>
-      {!delayFirst && <span title={guidanceTitle} data-retained-guidance={retainedGuidance || undefined} className={cn("flex items-center justify-center", compact ? "min-w-7 px-1" : "min-w-10 px-1.5", guidanceTone)}>{displayedDelay}</span>}
+      {!delayFirst && delayField}
       {clearedAltitude && <span className="flex shrink-0 items-center px-1 text-[#a9bdc5]" data-field="cfl" title="Cleared flight level (EuroScope)">{clearedAltitude}</span>}
       <TargetFields fields={trailingFields} />
       <span className="sr-only">{lifecycle.label}</span>

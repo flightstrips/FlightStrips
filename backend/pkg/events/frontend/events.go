@@ -1040,6 +1040,9 @@ type IssuePdcClearanceRequest struct {
 	Remarks  string    `json:"remarks"`
 }
 
+	// AssumeOnClear makes the issuing position the owner once the pilot acknowledges,
+	// instead of the configured clearance handover target.
+	AssumeOnClear bool `json:"assume_on_clear,omitempty"`
 type RevertToVoiceRequest struct {
 	Type     EventType `json:"type"`
 	Callsign string    `json:"callsign"`

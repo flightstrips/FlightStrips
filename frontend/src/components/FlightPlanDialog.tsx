@@ -933,7 +933,7 @@ export default function FlightPlanDialog({
                         return;
                       }
                       if (strip.pdc_state === "REQUESTED" || strip.pdc_state === "REQUESTED_WITH_FAULTS") {
-                        clearPdc(strip.callsign, null);
+                        clearPdc(strip.callsign, null, assumeOnClear);
                       } else {
                         clearStrip(strip.callsign);
                       }
@@ -999,7 +999,7 @@ export default function FlightPlanDialog({
           pdcRequested={isPdcRequest}
           onConfirm={() => {
             if (isPdcRequest) {
-              clearPdc(strip.callsign, null);
+              clearPdc(strip.callsign, null, assumeOnClear);
             } else {
               if (mandatoryRouteSidMismatch) {
                 updateStrip(callsign, { sid: mandatoryRouteSid, heading: 0 });

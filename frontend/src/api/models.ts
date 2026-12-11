@@ -1008,6 +1008,8 @@ export interface FrontendIssuePdcClearanceRequest {
 
 export interface FrontendRevertToVoiceRequest {
   type: ActionType.FrontendRevertToVoiceRequest;
+  /** The issuing position keeps the strip once the pilot acknowledges. */
+  assume_on_clear?: boolean;
   callsign: string;
 }
 

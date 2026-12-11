@@ -651,6 +651,34 @@ func TestHandleWilcoFlow(t *testing.T) {
 	assert.Equal(t, "CONFIRMED", readStripPdcState(t, strip))
 }
 
+func TestHandleWilcoKeepsOwnershipChoiceFromIssuing(t *testing.T) {
+	t.Parallel()
+	for _, assume := range []bool{true, false} {
+		t.Run(fmt.Sprintf("assume on clear %t", assume), func(t *testing.T) {
+			suite := &PDCIntegrationTestSuite{}
+			suite.SetupTest(t)
+			callsign, sessionID, cid := "SAS123", int32(1), "CID123"
+
+			suite.mockHoppie.On("SendCPDLC", mock.Anything, mock.Anything, callsign, mock.Anything).Return(nil)
+			suite.mockStrip.On("MoveToBay", mock.Anything, sessionID, callsign, shared.BAY_CLEARED, true).Return(nil)
+			suite.mockFrontend.On("SendPdcStateChange", sessionID, callsign, mock.Anything, "").Return()
+			suite.mockFrontend.On("SendStripUpdate", sessionID, callsign).Return()
+			suite.mockStrip.On("ConfirmPdcClearance", mock.Anything, sessionID, callsign, shared.BAY_CLEARED, cid).Return(nil)
+			suite.mockStrip.On("AutoAssumeForClearedStripByCid", mock.MatchedBy(func(ctx context.Context) bool {
+				return shared.AssumesOnClear(ctx) == assume
+			}), sessionID, callsign, cid).Return(nil)
+
+			issueCtx := shared.WithAssumeOnClear(context.Background(), assume)
+			require.NoError(t, suite.service.IssueClearance(issueCtx, callsign, "", cid, sessionID))
+
+			// The acknowledgement arrives from Hoppie polling, without the issuing request's context.
+			wilco := &IncomingMessage{Type: MsgWilco, From: callsign, To: "EKCH", Payload: "/data2/1/1/N/WILCO"}
+			require.NoError(t, suite.service.HandleWilco(context.Background(), wilco, sessionInformation{id: sessionID, callsign: "EKCH"}))
+			suite.mockStrip.AssertNumberOfCalls(t, "AutoAssumeForClearedStripByCid", 1)
+		})
+	}
+}
+
 func TestHandleWilcoConfirmClearanceFailureLeavesPdcCleared(t *testing.T) {
 	t.Parallel()
 	suite := &PDCIntegrationTestSuite{}

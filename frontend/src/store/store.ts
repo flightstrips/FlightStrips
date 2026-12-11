@@ -325,7 +325,7 @@ export interface WebSocketState {
  updateBoardStrip:(callsign:string,fields:StripFieldEdit,expected?:StripRevision)=>boolean;
   setReleasePoint: (callsign: string, releasePoint: string) => void;
   setStartReq: (callsign: string, startReq: boolean) => void;
-  issuePdcClearance: (callsign: string, remarks: string | null) => void;
+  issuePdcClearance: (callsign: string, remarks: string | null, assumeOnClear?: boolean) => void;
   revertToVoice: (callsign: string) => void;
   transferStrip: (callsign: string, toPosition?: string) => void;
   selectNextController: (callsign: string, sector: string) => void;
@@ -935,8 +935,8 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       }
       updateLocalStartReq(callsign, startReq);
     },
-    issuePdcClearance: (callsign, remarks) => {
-      if (!sendIfWritable({type: ActionType.FrontendIssuePdcClearanceRequest, callsign, remarks})) {
+    issuePdcClearance: (callsign, remarks, assumeOnClear = false) => {
+      if (!sendIfWritable({type: ActionType.FrontendIssuePdcClearanceRequest, callsign, remarks, ...(assumeOnClear ? { assume_on_clear: true } : {})})) {
         return;
       }
 

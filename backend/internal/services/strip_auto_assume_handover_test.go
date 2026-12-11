@@ -222,7 +222,7 @@ func TestAutoAssumeForClearedStripByCid_AssumeOnClearKeepsClearingPosition(t *te
 			hub := &testutil.MockFrontendHub{}
 			service := newWorkflowTestService(repo, WithRouteRecalculator(route), WithStripEventPublisher(hub), WithControllerReader(controllers))
 
-			ctx := WithAssumeOnClear(context.Background(), tc.assume)
+			ctx := shared.WithAssumeOnClear(context.Background(), tc.assume)
 			require.NoError(t, service.AutoAssumeForClearedStripByCid(ctx, 42, strip.Callsign, "CID"))
 			require.Len(t, hub.OwnersUpdates, 1)
 			assert.Equal(t, tc.expected, hub.OwnersUpdates[0].Owner)

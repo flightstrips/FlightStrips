@@ -37,24 +37,8 @@ func (s *StripService) AutoAssumeUnownedClearedStripByCid(ctx context.Context, s
 	return s.autoAssumeForClearedStrip(ctx, session, callsign, actingPosition, true)
 }
 
-type assumeOnClearContextKey struct{}
-
-// WithAssumeOnClear marks a frontend clearance as kept by the clearing position:
-// the strip is owned by that position instead of the clearance handover target.
-func WithAssumeOnClear(ctx context.Context, assume bool) context.Context {
-	if !assume {
-		return ctx
-	}
-	return context.WithValue(ctx, assumeOnClearContextKey{}, true)
-}
-
-func assumesOnClear(ctx context.Context) bool {
-	assume, _ := ctx.Value(assumeOnClearContextKey{}).(bool)
-	return assume
-}
-
 func (s *StripService) autoAssumeForClearedStrip(ctx context.Context, session int32, callsign string, actingPosition string, onlyIfUnowned bool) error {
-	keepForActingPosition := actingPosition != "" && assumesOnClear(ctx)
+	keepForActingPosition := actingPosition != "" && shared.AssumesOnClear(ctx)
 	if s.sectorOwnerRepo == nil && s.clearedOwnerResolver == nil && !keepForActingPosition {
 		return nil
 	}

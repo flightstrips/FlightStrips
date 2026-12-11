@@ -499,19 +499,39 @@ func (s *Service) SetHoldingEATWriteback(auth aman.CommandContext, command aman.
 
 func (s *Service) SetRate(auth aman.CommandContext, command aman.SetRateCommand) (sequence.CommandMutation, error) {
 	return func(state aman.AirportState) (sequence.CommandChange, error) {
+		state.Flights = slices.Clone(state.Flights)
+		s.captureLegacyApproachReleases(&state, auth.ReceivedAt)
 		input := s.sequenceInput(state)
-		decision, err := sequence.ApplyRate(input, sequence.SetRateCommand{Metadata: command.Metadata, RunwayGroupID: command.RunwayGroupID, ArrivalsPerHour: command.ArrivalsPerHour, EffectiveAt: command.EffectiveAt})
+		holdingBounds := make(map[aman.Callsign]time.Time)
+		for _, flight := range state.Flights {
+			if flight.Slot == nil || flight.Slot.RunwayGroupID != command.RunwayGroupID || activeHoldingSince(flight) == nil ||
+				retainedTimingUnavailable(flight) || flight.ApproachRelease != nil || flight.ManualOrder != nil ||
+				flight.ManualPosition != nil || flight.FreezeReason == aman.FreezeManual {
+				continue
+			}
+			if transit := holdingTransit(flight); transit > 0 {
+				// A missed planned EAT does not mean a controller released the
+				// aircraft. A confirmed hold can still be given a new target.
+				holdingBounds[flight.Callsign] = auth.ReceivedAt.Add(transit + time.Second)
+			}
+		}
+		decision, err := sequence.ApplyRate(input, sequence.SetRateCommand{
+			Metadata: command.Metadata, RunwayGroupID: command.RunwayGroupID, ArrivalsPerHour: command.ArrivalsPerHour,
+			EffectiveAt: command.EffectiveAt, HoldingSlotNotBefore: holdingBounds,
+		})
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
-		audit := map[string]any{"runway_group_id": command.RunwayGroupID, "arrivals_per_hour": command.ArrivalsPerHour}
+		audit := map[string]any{"runway_group_id": command.RunwayGroupID, "arrivals_per_hour": command.ArrivalsPerHour, "effective_at": command.EffectiveAt}
 		if !decision.Changed {
 			return commandChange(state, false, "set_rate", "", audit)
 		}
-		decision.Candidate.Entries = slices.DeleteFunc(decision.Candidate.Entries, func(entry sequence.CandidateEntry) bool {
-			return entry.RunwayGroupID != command.RunwayGroupID
-		})
-		state = applySequenceDecision(state, decision)
+		if decision.RateReplanDeferred == "" {
+			decision.Candidate.Entries = slices.DeleteFunc(decision.Candidate.Entries, func(entry sequence.CandidateEntry) bool {
+				return entry.RunwayGroupID != command.RunwayGroupID
+			})
+			state = applySequenceDecision(state, decision)
+		}
 		state.RunwayGroups = slices.Clone(state.RunwayGroups)
 		for i := range state.RunwayGroups {
 			if state.RunwayGroups[i].ID == command.RunwayGroupID {
@@ -528,7 +548,12 @@ func (s *Service) SetRate(auth aman.CommandContext, command aman.SetRateCommand)
 			}
 		}
 		updateActiveRates(state.RunwayGroups, auth.ReceivedAt)
-		promotions := s.resequencePreservingTMA(&state, auth.ReceivedAt, command.RunwayGroupID)
+		if decision.RateReplanDeferred != "" {
+			audit["replan_deferred"] = decision.RateReplanDeferred
+			// The coordinator clears old queue offers with the rate revision.
+			return commandChange(state, true, "set_rate", "", audit)
+		}
+		promotions := s.resequenceWithAcceptedReleases(&state, auth.ReceivedAt, command.RunwayGroupID)
 		change, err := s.finalCommandChange(state, true, "set_rate", "", audit)
 		change.Audit = append(change.Audit, vacancyPromotionAuditEntries(promotions)...)
 		return change, err

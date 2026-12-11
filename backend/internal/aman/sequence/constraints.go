@@ -188,7 +188,7 @@ func committedTMAPair(leading, trailing allocatedEntry) bool {
 }
 
 func committedTMATarget(entry allocatedEntry) bool {
-	return entry.flight.inTerminalArea() && committedSlotAt(entry) != nil
+	return !entry.flight.respaceHoldingTarget && entry.flight.inTerminalArea() && committedSlotAt(entry) != nil
 }
 
 func committedSlotAt(entry allocatedEntry) *aman.Slot {

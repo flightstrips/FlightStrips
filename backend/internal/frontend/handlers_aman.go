@@ -620,7 +620,7 @@ func rejectAMAN(ctx context.Context, client *Client, commandID string, revision 
 		return mapErr
 	}
 	client.Enqueue(event)
-	slog.WarnContext(ctx, "AMAN command rejected", slog.String("command_id", commandID), slog.String("airport", identity.airport),
+	slog.WarnContext(ctx, "AMAN command rejected", slog.String("command_id", commandID), slog.String("airport", identity.airport), slog.Int("session", int(identity.session)),
 		slog.String("actor", client.GetCid()), slog.String("code", string(domain.Class)), slog.String("reason", domain.Message), slog.Uint64("revision", uint64(revision)))
 	return nil
 }

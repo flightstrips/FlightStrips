@@ -66,14 +66,14 @@ export const STAND_ASSIGNMENT_LAYOUTS: Record<DrawnStandPanel, readonly (readonl
   ],
 };
 
-// Airports on the RADIS board whose stand click opens the drawn stand assignment dialog.
-export const RADIS_DRAWN_STAND_AIRPORTS: ReadonlySet<string> = new Set(["EKBI"]);
-
-// EKBI uses a single flat panel. Coordinates come from the supplied 1505 x 1110 drawing,
-// relative to the stand panel at (87, 187, 1266 x 758).
-export const EKBI_STAND_PANEL = { left: 87, top: 187, width: 1266, height: 758 } as const;
+// RADIS airports use a single flat panel, drawn in the same 1505 x 1110 frame for every
+// airport. Coordinates are in that drawing; the stand panel sits at (87, 187, 1266 x 758).
+export const DRAWN_STAND_PANEL = { left: 87, top: 187, width: 1266, height: 758 } as const;
 // The optional value is the stand written to the strip when it differs from the button id.
-export const EKBI_STAND_LAYOUT: readonly (readonly [id: string, left: number, top: number, width?: number, label?: string, value?: string])[] = [
+// Buttons are 72 x 96 unless a width or height is given.
+export type DrawnStandButton = readonly [id: string, left: number, top: number, width?: number, label?: string, value?: string, height?: number];
+
+const EKBI_STAND_LAYOUT: readonly DrawnStandButton[] = [
   ["27", 335, 192], ["36", 845, 194], ["39", 1018, 194],
   ["25", 207, 303], ["26", 292, 303], ["28", 377, 303], ["29", 462, 303], ["31", 547, 303], ["32", 632, 303],
   ["34", 717, 303], ["35", 802, 303], ["37", 887, 303], ["38", 972, 303], ["40", 1057, 303],
@@ -83,3 +83,21 @@ export const EKBI_STAND_LAYOUT: readonly (readonly [id: string, left: number, to
   ["1", 363, 837], ["2", 465, 837], ["3", 567, 837], ["4", 669, 837], ["5", 771, 837], ["6", 873, 837], ["7", 975, 837],
   ["HANGARE", 1175, 837, 147, "HANGAR\nEAST", "GA"],
 ];
+
+const EKYT_STAND_LAYOUT: readonly DrawnStandButton[] = [
+  ["MILN", 100, 195, 160, "MIL\nNORTH", undefined, 96],
+  ["MILE", 100, 310, 160, "MIL EAST", undefined, 96],
+  ["12", 653, 652, 72, undefined, undefined, 95], ["11", 742, 652, 72, undefined, undefined, 95],
+  ["GA", 653, 757, 160, undefined, undefined, 96], ["10", 857, 757, 71, undefined, undefined, 96],
+  ["8", 1047, 256, 97, undefined, undefined, 70], ["7", 1047, 336, 97, undefined, undefined, 70],
+  ["6", 1047, 438, 97, undefined, undefined, 70], ["5", 1047, 518, 97, undefined, undefined, 70],
+  ["4", 1047, 598, 97, undefined, undefined, 70], ["3", 1047, 678, 97, undefined, undefined, 70],
+  ["2", 1047, 758, 97, undefined, undefined, 70], ["1", 1047, 862, 97, undefined, undefined, 70],
+];
+
+// RADIS airports whose stand click opens the drawn stand assignment dialog.
+export const RADIS_DRAWN_STAND_LAYOUTS: Readonly<Record<string, readonly DrawnStandButton[]>> = {
+  EKBI: EKBI_STAND_LAYOUT,
+  EKYT: EKYT_STAND_LAYOUT,
+};
+export const RADIS_DRAWN_STAND_AIRPORTS: ReadonlySet<string> = new Set(Object.keys(RADIS_DRAWN_STAND_LAYOUTS));

@@ -210,6 +210,21 @@ describe("arrival stand assignment dialog", () => {
     expect(state.updateStrip).toHaveBeenCalledWith("SAS123", { stand: "39" });
   });
 
+  it("draws the flat EKYT stand panel from its own layout", () => {
+    state.airport = "EKYT";
+    show("");
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-airport-layout", "EKYT");
+    const panel = screen.getByRole("group", { name: "Stand selection" });
+    const labels = within(panel).getAllByRole("button").map(button => button.getAttribute("aria-label"));
+    expect(labels.sort()).toEqual(["1", "10", "11", "12", "2", "3", "4", "5", "6", "7", "8", "GA", "MILE", "MILN"]);
+    expect(within(panel).getByRole("button", { name: "MILN" })).toHaveTextContent("MIL NORTH");
+    expect(screen.getByRole("textbox", { name: "Manual stand" })).toHaveAttribute("placeholder", "e.g. 10");
+    expect(screen.queryByRole("button", { name: "GRAPHIC" })).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "GA" }));
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(state.updateStrip).toHaveBeenCalledWith("SAS123", { stand: "GA" });
+  });
+
   it("uses the board's direct update when SAT is not allowed for the strip", () => {
     state.airport = "EKBI";
     state.satEnabled = true;

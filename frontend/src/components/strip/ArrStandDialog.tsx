@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { ActionType } from "@/api/models";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useWebSocketStore } from "@/store/store-hooks";
-import { EKBI_STAND_LAYOUT, EKBI_STAND_PANEL, STAND_ASSIGNMENT_LAYOUTS, STAND_ASSIGNMENT_LETTERS as LETTERS } from "./standAssignmentLayouts";
+import { DRAWN_STAND_PANEL, RADIS_DRAWN_STAND_LAYOUTS, STAND_ASSIGNMENT_LAYOUTS, STAND_ASSIGNMENT_LETTERS as LETTERS } from "./standAssignmentLayouts";
 import { deriveStandAvailability, type StandBadge } from "./standAvailability";
 import StandStatusPage from "@/pages/stand-status";
 import "./ArrStandDialog.css";
@@ -33,7 +33,7 @@ function position(left: number, top: number, width: number, height: number, fram
   };
 }
 
-function ekbiPosition(left: number, top: number, width: number, height: number): CSSProperties {
+function drawnPosition(left: number, top: number, width: number, height: number): CSSProperties {
   return position(left, top, width, height, 1505, 1110);
 }
 
@@ -143,11 +143,13 @@ function StandAssignmentMenu({ onOpenChange, callsign, currentStand, satAllowed 
   const clearRejection = useWebSocketStore(s => s.clearStandActionRejection);
   const updateStrip = useWebSocketStore(s => s.updateStrip);
   const acknowledge = useWebSocketStore(s => s.acknowledgeStandAssignment);
-  const isEkbi = useWebSocketStore(s => s.airport) === "EKBI";
+  const airport = useWebSocketStore(s => s.airport);
+  // RADIS airports (EKBI, EKYT) draw one flat stand panel instead of the EKCH letter panels.
+  const drawnLayout = RADIS_DRAWN_STAND_LAYOUTS[airport];
   const initialStand = (satEnabled ? assignment?.stand : undefined) ?? currentStand ?? "";
   const [manualStand, setManualStand] = useState(initialStand);
   const [graphicOpen, setGraphicOpen] = useState(false);
-  // Several EKBI buttons share a stand value (both hangars are GA), so remember which one was pressed.
+  // Several drawn buttons can share a stand value (both EKBI hangars are GA), so remember which one was pressed.
   const [pressedButton, setPressedButton] = useState<string | null>(null);
   const [automaticSelected, setAutomaticSelected] = useState(satEnabled);
   const [group, setGroup] = useState<StandGroup | null>(() => defaultGroup(initialStand));
@@ -266,13 +268,13 @@ function StandAssignmentMenu({ onOpenChange, callsign, currentStand, satAllowed 
       displayLabel: label,
       style: position(left - 11, top - 7, 72, 96, 774, 751),
     }));
-  const ekbiStands = EKBI_STAND_LAYOUT
+  const drawnStands = (drawnLayout ?? [])
     .filter(([label]) => !arrivalRestrictionReasons.has(label))
-    .map(([label, left, top, width = 72, displayLabel = label, value = label]) => ({
+    .map(([label, left, top, width = 72, displayLabel = label, value = label, height = 96]) => ({
       label,
       displayLabel,
       value,
-      style: position(left - EKBI_STAND_PANEL.left, top - EKBI_STAND_PANEL.top, width, 96, EKBI_STAND_PANEL.width, EKBI_STAND_PANEL.height),
+      style: position(left - DRAWN_STAND_PANEL.left, top - DRAWN_STAND_PANEL.top, width, height, DRAWN_STAND_PANEL.width, DRAWN_STAND_PANEL.height),
     }));
 
   return (
@@ -302,31 +304,31 @@ function StandAssignmentMenu({ onOpenChange, callsign, currentStand, satAllowed 
       ) : (
         <DialogContent
           ref={dialogRef}
-          data-airport-layout={isEkbi ? "EKBI" : undefined}
+          data-airport-layout={drawnLayout ? airport : undefined}
           onOpenAutoFocus={(event) => {
             // Stand buttons should be usable without opening the on-screen keyboard.
             event.preventDefault();
             dialogRef.current?.focus();
           }}
-          className={`stand-assignment-frame${isEkbi ? " stand-assignment-frame-ekbi" : ""} block max-w-none gap-0 rounded-none border-black bg-[#e4e4e4] p-0 text-black [&>button]:hidden`}
+          className={`stand-assignment-frame${drawnLayout ? " stand-assignment-frame-drawn" : ""} block max-w-none gap-0 rounded-none border-black bg-[#e4e4e4] p-0 text-black [&>button]:hidden`}
         >
-          {isEkbi ? (
+          {drawnLayout ? (
             <div className="stand-assignment-content">
-              <DialogTitle className="stand-assignment-title" style={ekbiPosition(0, 33, 1505, 26)}>STAND ASSIGNMENT</DialogTitle>
-              <div className="stand-assignment-outline" style={ekbiPosition(22, 67, 1422, 1015)} />
-              <MenuButton tone="dark" style={ekbiPosition(552, 88, 190, 70)} onClick={erase}>ERASE</MenuButton>
+              <DialogTitle className="stand-assignment-title" style={drawnPosition(0, 33, 1505, 26)}>STAND ASSIGNMENT</DialogTitle>
+              <div className="stand-assignment-outline" style={drawnPosition(22, 67, 1422, 1015)} />
+              <MenuButton tone="dark" style={drawnPosition(552, 88, 190, 70)} onClick={erase}>ERASE</MenuButton>
               <input
                 className="stand-assignment-input"
-                style={ekbiPosition(773, 89, 190, 70)}
+                style={drawnPosition(773, 89, 190, 70)}
                 aria-label="Manual stand"
-                placeholder="e.g. 39"
+                placeholder={airport === "EKYT" ? "e.g. 10" : "e.g. 39"}
                 value={manualStand}
                 maxLength={8}
                 onChange={e => selectManualStand(e.target.value.toUpperCase())}
                 onKeyDown={e => { if (e.key === "Enter") send(); }}
               />
-              <div className="stand-assignment-panel" role="group" aria-label="Stand selection" style={ekbiPosition(EKBI_STAND_PANEL.left, EKBI_STAND_PANEL.top, EKBI_STAND_PANEL.width, EKBI_STAND_PANEL.height)}>
-                {ekbiStands.map(stand => (
+              <div className="stand-assignment-panel" role="group" aria-label="Stand selection" style={drawnPosition(DRAWN_STAND_PANEL.left, DRAWN_STAND_PANEL.top, DRAWN_STAND_PANEL.width, DRAWN_STAND_PANEL.height)}>
+                {drawnStands.map(stand => (
                   <MenuButton
                     key={stand.label}
                     label={stand.label}
@@ -339,14 +341,14 @@ function StandAssignmentMenu({ onOpenChange, callsign, currentStand, satAllowed 
                   </MenuButton>
                 ))}
               </div>
-              {stale && <p role="status" className="stand-assignment-stale" style={ekbiPosition(22, 1056, 1422, 24)}>{STALE_MESSAGE}</p>}
-              <MenuButton tone="dark" style={ekbiPosition(180, 984, 243, 70)} onClick={close}>ESC</MenuButton>
-              <MenuButton tone="auto" selected={automaticSelected} style={ekbiPosition(446, 984, 243, 70)} onClick={selectAutomatic} disabled={!satEnabled || stale} title={!satEnabled ? "Automatic stand assignment is not enabled for this session" : undefined}>AUTO ASSIGN</MenuButton>
-              <MenuButton tone="dark" style={ekbiPosition(714, 984, 249, 70)} onClick={send} disabled={legacyPending || stale || (satEnabled && !automaticSelected && !manualStand.trim())}>
+              {stale && <p role="status" className="stand-assignment-stale" style={drawnPosition(22, 1056, 1422, 24)}>{STALE_MESSAGE}</p>}
+              <MenuButton tone="dark" style={drawnPosition(180, 984, 243, 70)} onClick={close}>ESC</MenuButton>
+              <MenuButton tone="auto" selected={automaticSelected} style={drawnPosition(446, 984, 243, 70)} onClick={selectAutomatic} disabled={!satEnabled || stale} title={!satEnabled ? "Automatic stand assignment is not enabled for this session" : undefined}>AUTO ASSIGN</MenuButton>
+              <MenuButton tone="dark" style={drawnPosition(714, 984, 249, 70)} onClick={send} disabled={legacyPending || stale || (satEnabled && !automaticSelected && !manualStand.trim())}>
                 {textPilot ? "SEND REQ" : "OK"}
               </MenuButton>
               {satEnabled && assignment?.pending_acknowledgement && assignment.version !== undefined && (
-                <MenuButton tone="dark" style={ekbiPosition(981, 984, 243, 70)} onClick={() => acknowledge(callsign, assignment.version!)}>ACKNOWLEDGE</MenuButton>
+                <MenuButton tone="dark" style={drawnPosition(981, 984, 243, 70)} onClick={() => acknowledge(callsign, assignment.version!)}>ACKNOWLEDGE</MenuButton>
               )}
             </div>
           ) : (

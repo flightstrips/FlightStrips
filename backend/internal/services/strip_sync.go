@@ -265,7 +265,7 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 			observed := time.Now().UTC()
 			newStrip.EuroscopeSeenAt = &observed
 			created := s.boardTime()
-			newStrip.BoardState = &internalModels.StripBoardState{CreatedAt: &created}
+			newStrip.BoardState = &internalModels.StripBoardState{CreatedAt: &created, Annotations: s.initialBoardAnnotations(bound, strip.AircraftType, models.StripAnnotations{})}
 			newStrip.Owner = nil
 		}
 		validationStrip = newStrip

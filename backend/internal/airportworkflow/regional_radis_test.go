@@ -41,7 +41,7 @@ func TestRegionalRADISConfirmedBayEffectsAndLifecycle(t *testing.T) {
 					origin, destination = airport, "EGLL"
 				}
 				c := Context{Session: 1, Source: HumanSource, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{Exists: true, BoardMember: true, HasFP: true, EuroscopeSeen: true, Origin: origin, Destination: destination, Bay: "OTHER"}}
-				for bay, pair := range map[string][2]string{"ACTIVE": {"TAXI", "TAXI"}, "RUNWAY": {"TKOFF", "LAND"}, "PASSIVE_TOP": {"", ""}, "PASSIVE_BOTTOM": {"", "PARK"}} {
+				for bay, pair := range map[string][2]string{"ACTIVE": {"TAXI", "TAXI"}, "ACTIVE_BOTTOM": {"TAXI", "TAXI"}, "RUNWAY": {"TKOFF", "LAND"}, "PASSIVE_TOP": {"", ""}, "PASSIVE_BOTTOM": {"", "PARK"}} {
 					d, err := b.Action(c, "strip.move", Move{Bay: bay})
 					require.NoError(t, err)
 					index := 1

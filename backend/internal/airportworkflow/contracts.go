@@ -238,6 +238,10 @@ func (b *Bound) ActionCatalog() []string {
 func (b *Bound) BoardStatePolicy() BoardStatePolicy    { return b.boardState }
 func (b *Bound) Definition() *config.AirportDefinition { return b.definition }
 func (b *Bound) HasBay(bay string) bool                { return b.bays[bay] }
+
+// DeclaresAnnotation reports whether the airport definition declares a board
+// annotation with this JSON name and type.
+func (b *Bound) DeclaresAnnotation(name, typ string) bool { return b.annotations[name] == typ }
 func (b *Bound) context(c Context) (Context, error) {
 	if c.Session <= 0 || (c.Definition != nil && c.Definition != b.definition) {
 		return c, fmt.Errorf("workflow scope mismatch")

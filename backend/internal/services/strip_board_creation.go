@@ -81,7 +81,7 @@ func (s *StripService) CreateLocalStrip(ctx context.Context, session int32, cid,
 	}
 	bay := decision.Admission.Bay
 	created := s.boardTime()
-	state := &models.StripBoardState{CreatedAt: &created, Local: true, Annotations: decision.Admission.Annotations}
+	state := &models.StripBoardState{CreatedAt: &created, Local: true, Annotations: s.initialBoardAnnotations(b, req.Aircraft, decision.Admission.Annotations)}
 	strip := &models.Strip{Callsign: req.Callsign, Session: session, Origin: req.Origin, Destination: req.Destination, AircraftType: &req.Aircraft, Route: &req.Route, Registration: &req.Registration, RequestedAltitude: &req.RequestedAltitude, Runway: &req.Runway, Bay: bay, IsManual: true, HasFP: false, BoardState: state}
 	return s.admitStripBoardEntry(ctx, strip, false, nil)
 }
@@ -175,7 +175,7 @@ func (s *StripService) AdmitConnectedFlight(ctx context.Context, session int32, 
 		aircraft = f.FlightPlan.Aircraft
 	}
 	created := s.boardTime()
-	strip := &models.Strip{FlightPlanEET: f.FlightPlan.EnrouteDuration, Callsign: f.Callsign, Session: session, Origin: f.FlightPlan.Origin, Destination: f.FlightPlan.Destination, AircraftType: &aircraft, Alternative: &f.FlightPlan.Alternate, FlightRules: f.FlightPlan.FlightRules, Route: &f.FlightPlan.Route, Remarks: &f.FlightPlan.Remarks, AssignedSquawk: &f.FlightPlan.AssignedSquawk, Bay: bay, HasFP: false, VatsimCID: &f.CID, VatsimRevision: &f.FlightPlan.Revision, VatsimSeenAt: &snapshot.Timestamp, BoardState: &models.StripBoardState{CreatedAt: &created, ManualAdmission: true, Annotations: decision.Admission.Annotations}}
+	strip := &models.Strip{FlightPlanEET: f.FlightPlan.EnrouteDuration, Callsign: f.Callsign, Session: session, Origin: f.FlightPlan.Origin, Destination: f.FlightPlan.Destination, AircraftType: &aircraft, Alternative: &f.FlightPlan.Alternate, FlightRules: f.FlightPlan.FlightRules, Route: &f.FlightPlan.Route, Remarks: &f.FlightPlan.Remarks, AssignedSquawk: &f.FlightPlan.AssignedSquawk, Bay: bay, HasFP: false, VatsimCID: &f.CID, VatsimRevision: &f.FlightPlan.Revision, VatsimSeenAt: &snapshot.Timestamp, BoardState: &models.StripBoardState{CreatedAt: &created, ManualAdmission: true, Annotations: s.initialBoardAnnotations(b, aircraft, decision.Admission.Annotations)}}
 	return s.admitStripBoardEntry(ctx, strip, true, func() error {
 		current, err := s.currentConnectedSnapshot()
 		if err != nil {

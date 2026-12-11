@@ -1530,6 +1530,7 @@
                 "departure_initial_bay": {
                   "enum": [
                     "ACTIVE",
+                    "ACTIVE_BOTTOM",
                     "RUNWAY",
                     "PASSIVE_TOP",
                     "PASSIVE_BOTTOM"
@@ -1538,6 +1539,7 @@
                 "arrival_initial_bay": {
                   "enum": [
                     "ACTIVE",
+                    "ACTIVE_BOTTOM",
                     "RUNWAY",
                     "PASSIVE_TOP",
                     "PASSIVE_BOTTOM"
@@ -1547,6 +1549,42 @@
                   "type": "object",
                   "properties": {
                     "ACTIVE": {
+                      "type": "object",
+                      "properties": {
+                        "departure": {
+                          "enum": [
+                            "",
+                            "ST-UP",
+                            "PUSH",
+                            "TAXI",
+                            "LINEUP",
+                            "DEPA",
+                            "PARK",
+                            "TKOFF",
+                            "LAND"
+                          ]
+                        },
+                        "arrival": {
+                          "enum": [
+                            "",
+                            "ST-UP",
+                            "PUSH",
+                            "TAXI",
+                            "LINEUP",
+                            "DEPA",
+                            "PARK",
+                            "TKOFF",
+                            "LAND"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "departure",
+                        "arrival"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "ACTIVE_BOTTOM": {
                       "type": "object",
                       "properties": {
                         "departure": {
@@ -1693,6 +1731,7 @@
                   },
                   "required": [
                     "ACTIVE",
+                    "ACTIVE_BOTTOM",
                     "RUNWAY",
                     "PASSIVE_TOP",
                     "PASSIVE_BOTTOM"

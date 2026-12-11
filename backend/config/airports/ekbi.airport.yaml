@@ -134,6 +134,9 @@ workflow:
       ACTIVE:
         departure: TAXI
         arrival: TAXI
+      ACTIVE_BOTTOM:
+        departure: TAXI
+        arrival: TAXI
       RUNWAY:
         departure: TKOFF
         arrival: LAND
@@ -155,6 +158,8 @@ workflow:
   bays:
   - id: ACTIVE
     label: ACTIVE
+  - id: ACTIVE_BOTTOM
+    label: ACTIVE_BOTTOM
   - id: RUNWAY
     label: RUNWAY
   - id: PASSIVE_TOP

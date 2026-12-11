@@ -119,6 +119,31 @@ func TestVacancyAdvancesImmediateFollowerUsingPhysicalETA(t *testing.T) {
 	}
 }
 
+func TestVacancyRemainsAfterLockedLeaderWhenRateChangesBeforeGap(t *testing.T) {
+	at := testTime()
+	leadAt, followerAt := at.Add(15*time.Minute), at.Add(23*time.Minute)
+	lead := queueFlight("LEAD", "A", leadAt, "M", 1, leadAt)
+	lead.FreezeReason, lead.CapturedSlot = aman.FreezeManual, lead.CurrentSlot
+	lead.FrozenAt, lead.FrozenOperationalTETA = &at, &lead.OperationalTETA
+	follower := queueFlight("FOLLOWER", "A", followerAt, "M", 2, followerAt)
+	follower.ProtectCurrentSlot = true
+	physicalAt := at.Add(time.Minute)
+	follower.PromotionNotBefore = &physicalAt
+	follower.UsePhysicalTimeForGaps = true
+	lead.STARFamily, follower.STARFamily = "TESPI", "MONAK"
+	policy := continuousCPHPolicy(at)
+	policy.Rates[0].ArrivalsPerHour = 8
+	policy.Rates = append(policy.Rates, sequence.RatePoint{EffectiveAt: at.Add(5 * time.Minute), ArrivalsPerHour: 40})
+	policy.AllowCrossFeederOvertake = false
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{lead, follower}}
+
+	result, _, err := sequence.GenerateWithVacancyPromotions(input, nil, at)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, []aman.Callsign{"LEAD", "FOLLOWER"}, entryIDs(result))
+	require.Equal(t, []time.Time{leadAt, leadAt.Add(90 * time.Second)}, entryTimes(result))
+}
+
 func TestCrossSTARVacancyPreservesPinnedTMAArrival(t *testing.T) {
 	for _, freeze := range []aman.FreezeReason{aman.FreezeNone, aman.FreezeSuperstable} {
 		t.Run(string(freeze), func(t *testing.T) {

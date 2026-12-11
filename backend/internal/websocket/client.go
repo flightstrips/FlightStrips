@@ -40,7 +40,7 @@ type Client interface {
 	SetUser(user shared.AuthenticatedUser)
 	CanHandleMessage(messageType string) error
 
-	HandlePong() error
+	HandlePong(context.Context) error
 
 	GetSendChannel() chan events.OutgoingMessage
 	Enqueue(message events.OutgoingMessage) bool
@@ -51,7 +51,13 @@ type Client interface {
 
 // ReadPump pumps messages from the WebSocket connection to the hub.
 func ReadPump[TType comparable, TClient Client, THub Hub[TType, TClient]](hub THub, client TClient) {
+	readPump(hub, client, constants.PongWait)
+}
+
+func readPump[TType comparable, TClient Client, THub Hub[TType, TClient]](hub THub, client TClient, pongWait time.Duration) {
 	slog.Debug("ReadPump started", slog.String("cid", client.GetCid()))
+	conn := client.GetConnection()
+	ctx, cancel := context.WithCancel(context.Background())
 	var dispatcher *shared.PositionDispatcher
 	if provider, ok := any(client).(interface {
 		PositionDispatcher() *shared.PositionDispatcher
@@ -59,7 +65,7 @@ func ReadPump[TType comparable, TClient Client, THub Hub[TType, TClient]](hub TH
 		dispatcher = provider.PositionDispatcher()
 	}
 	defer func() {
-		defer physicalConnections.Delete(client.GetConnection())
+		defer physicalConnections.Delete(conn)
 		metrics.RecordConnectionEvent(context.Background(), client.GetSource(), "closed")
 		if dispatcher != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -68,52 +74,37 @@ func ReadPump[TType comparable, TClient Client, THub Hub[TType, TClient]](hub TH
 				slog.Warn("Position drain cancelled", "error", err)
 			}
 		}
+		cancel()
 		hub.Unregister(client)
-		client.GetConnection().Close()
+		conn.Close()
 	}()
 
-	err := client.GetConnection().SetReadDeadline(time.Now().Add(constants.PongWait))
+	err := conn.SetReadDeadline(time.Now().Add(pongWait))
 	if err != nil {
 		slog.Warn("Failed to set read deadline", slog.Any("error", err))
 		return
 	}
-	client.GetConnection().SetPongHandler(func(string) error {
-		if d := diagnostics(client.GetConnection()); d != nil {
-			d.lastPong.Store(time.Now().UnixNano())
-		}
-		err := client.GetConnection().SetReadDeadline(time.Now().Add(constants.PongWait))
-		if err != nil {
-			slog.Warn("Failed to set read deadline in pong handler", slog.Any("error", err))
-			return err
-		}
-		return client.HandlePong()
-	})
+	receive := func() (inboundFrame, bool) {
+		frame, err := readFrame(client)
+		return frame, err == nil
+	}
+	if isEuroscopeType[TType]() {
+		receive = startEuroscopeReader(ctx, cancel, client, dispatcher, pongWait, euroscopeCloseDrainWait)
+	} else {
+		setPongHandler(conn, pongWait, func() error { return client.HandlePong(ctx) })
+	}
 
 	for {
-		frameType, message, err := client.GetConnection().ReadMessage()
-		if err != nil {
-			logReadError(client, err)
-			// An unexpected disconnect fences queued work immediately. Explicit
-			// application shutdown uses the separate bounded drain path.
-			draining := false
-			if state, ok := any(client).(interface{ IsDraining() bool }); ok {
-				draining = state.IsDraining()
-			}
-			if dispatcher != nil && !draining {
-				_ = client.Close()
-				dispatcher.Cancel()
-			}
+		frame, ok := receive()
+		if !ok || ctx.Err() != nil || clientIsDraining(client) {
 			break
 		}
-		if draining, ok := any(client).(interface{ IsDraining() bool }); ok && draining.IsDraining() {
-			break
-		}
-		if isEuroscopeType[TType]() && frameType != websocket.BinaryMessage {
+		if isEuroscopeType[TType]() && frame.kind != websocket.BinaryMessage {
 			slog.Warn("Rejected non-binary EuroScope websocket message")
 			continue
 		}
 
-		receivedAt := time.Now()
+		message, receivedAt := frame.payload, frame.receivedAt
 		// Record the message if recording is enabled
 
 		parsedMessage, err := parseMessage[TType](message)
@@ -172,7 +163,7 @@ func ReadPump[TType comparable, TClient Client, THub Hub[TType, TClient]](hub TH
 					attribute.Int("session", int(client.GetSession())),
 				),
 			)
-			span.SetAttributes(connectionSpanAttributes(client.GetConnection())...)
+			span.SetAttributes(connectionSpanAttributes(conn)...)
 			if shouldTrackMessageDBOperations(client.GetSource(), msgType) {
 				ctx = shared.WithWebsocketMessageState(ctx, &shared.WebsocketMessageState{
 					MessageType: msgType, AutoCountDBOperations: true,
@@ -226,7 +217,7 @@ func ReadPump[TType comparable, TClient Client, THub Hub[TType, TClient]](hub TH
 					receiver.PositionReceived(position.Callsign)
 				}
 				key := fmt.Sprintf("%d/%s", client.GetSession(), strings.ToUpper(strings.TrimSpace(position.Callsign)))
-				if submitErr := dispatcher.Submit(context.Background(), key, run); submitErr != nil {
+				if submitErr := dispatcher.Submit(ctx, key, run); submitErr != nil {
 					cancelled, cancel := context.WithCancel(context.Background())
 					cancel()
 					run(cancelled)
@@ -242,14 +233,14 @@ func ReadPump[TType comparable, TClient Client, THub Hub[TType, TClient]](hub TH
 		// disconnect worker and leave the aircraft online indefinitely.
 		if dispatcher != nil {
 			if msgType == "aircraft_disconnect" {
-				_ = dispatcher.RunBarrier(context.Background(), func() { run(context.Background()) })
+				_ = dispatcher.RunBarrier(ctx, func() { run(ctx) })
 				continue
 			}
 			// Ask a database batch that is still collecting to start now, but do
 			// not wait for it.
 			dispatcher.Flush()
 		}
-		run(context.Background())
+		run(ctx)
 	}
 }
 

@@ -121,6 +121,8 @@ type PerformanceWindInput struct {
 	// the aircraft is established at its cruise level. In that case, observed
 	// GS is the best speed source for the remaining cruise distance.
 	UseObservedGroundspeedBeforeTOD bool
+	// Climbing prevents the current climb speed from being interpreted as wind.
+	Climbing bool
 	// DescentConfirmed anchors the remaining vertical profile at the observed
 	// altitude instead of allowing nominal TOD geometry to replace it.
 	DescentConfirmed bool
@@ -280,7 +282,7 @@ func EstimatePerformanceWind(ctx context.Context, performance AircraftPerformanc
 }
 
 func applySurveillanceWindFallback(result PerformanceWindResult, input PerformanceWindInput, segments []descentSegment, config PerformanceWindConfig) (PerformanceWindResult, bool) {
-	if input.CurrentTrackTrueDegrees == nil || input.AltitudeFeet < minSurveillanceWindAltitudeFt ||
+	if input.Climbing || input.CurrentTrackTrueDegrees == nil || input.AltitudeFeet < minSurveillanceWindAltitudeFt ||
 		(!input.UseObservedGroundspeedBeforeTOD && input.CruiseAltitudeFeet > input.AltitudeFeet+100) {
 		return result, false
 	}

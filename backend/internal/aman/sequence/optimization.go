@@ -16,6 +16,7 @@ func optimizeMovableOrder(policy preparedPolicy, protected []allocatedEntry, ord
 	ordered = slices.Clone(ordered)
 	bestDelay := sequenceDelay(best)
 	trials := 0
+adjacent:
 	for pass := 0; pass < 2; pass++ {
 		changed := false
 		for i := 0; i+1 < len(ordered); i++ {
@@ -24,7 +25,7 @@ func optimizeMovableOrder(policy preparedPolicy, protected []allocatedEntry, ord
 				continue
 			}
 			if trials == 32 {
-				return best
+				break adjacent
 			}
 			trials++
 			ordered[i], ordered[i+1] = right, left
@@ -45,6 +46,62 @@ func optimizeMovableOrder(policy preparedPolicy, protected []allocatedEntry, ord
 			}
 		}
 		if !changed {
+			break
+		}
+	}
+	return optimizeSTARInterleaving(policy, protected, ordered, best, bestDelay)
+}
+
+// An adjacent trial can leave the sequence unchanged even when trying the
+// other STAR two or more places earlier would use an otherwise empty interval.
+func optimizeSTARInterleaving(policy preparedPolicy, protected []allocatedEntry, ordered []preparedFlight, best []allocatedEntry, bestDelay time.Duration) []allocatedEntry {
+	if !policy.AllowCrossFeederOvertake {
+		return best
+	}
+	const (
+		lookAhead  = 6
+		trialLimit = 12
+	)
+	trials := 0
+	for gap := 1; gap < len(best) && trials < trialLimit; gap++ {
+		leading, trailing := best[gap-1], best[gap]
+		if !automaticOrderEligible(trailing.flight) || sameSTARGap(policy, leading.flight, trailing.flight, trailing.time) == 0 {
+			continue
+		}
+		insertion := slices.IndexFunc(ordered, func(f preparedFlight) bool { return f.Callsign == trailing.flight.Callsign })
+		if insertion < 0 {
+			continue
+		}
+		for i := gap + 1; i < min(len(best), gap+1+lookAhead) && trials < trialLimit; i++ {
+			filler := best[i].flight
+			if !automaticOrderEligible(filler) || filler.State != trailing.flight.State || filler.STARFamily == "" || filler.STARFamily == trailing.flight.STARFamily {
+				continue
+			}
+			original := slices.IndexFunc(ordered, func(f preparedFlight) bool { return f.Callsign == filler.Callsign })
+			if original <= insertion+1 {
+				continue
+			}
+			trial := slices.Clone(ordered)
+			copy(trial[insertion+1:original+1], ordered[insertion:original])
+			trial[insertion] = ordered[original]
+			trials++
+			candidate, err := allocateMovableFlights(policy, protected, trial)
+			if err != nil {
+				continue
+			}
+			delay := sequenceDelay(candidate)
+			if delay >= bestDelay {
+				continue
+			}
+			leadIndex := slices.IndexFunc(candidate, func(e allocatedEntry) bool { return e.flight.Callsign == leading.flight.Callsign })
+			fillIndex := slices.IndexFunc(candidate, func(e allocatedEntry) bool { return e.flight.Callsign == filler.Callsign })
+			trailIndex := slices.IndexFunc(candidate, func(e allocatedEntry) bool { return e.flight.Callsign == trailing.flight.Callsign })
+			if fillIndex <= leadIndex || fillIndex >= trailIndex || !retainsSTAROrder(best, candidate) || !retainsOrderBoundaries(best, candidate) {
+				continue
+			}
+			noteOperation(&trial[insertion], "automatic_order_optimization")
+			noteOperation(&candidate[fillIndex].flight, "automatic_order_optimization")
+			ordered, best, bestDelay = trial, candidate, delay
 			break
 		}
 	}

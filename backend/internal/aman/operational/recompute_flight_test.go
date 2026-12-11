@@ -86,6 +86,8 @@ func TestRecomputeFlightPredictionFailureIsAtomic(t *testing.T) {
 func TestReprocessingSamePositionDoesNotPushArrivalTimesBack(t *testing.T) {
 	service, state, now := recomputeFlightFixture(t)
 	previous := state.Flights[0]
+	require.NotNil(t, previous.Prediction.RouteFeederETA)
+	require.Equal(t, previous.DerivedFeederETA, previous.Prediction.RouteFeederETA)
 	updated, err := service.reconcileFlight(context.Background(), state, previous, *previous.LatestObservation, now)
 	require.NoError(t, err)
 	require.Equal(t, previous.Prediction.RawTETA, updated.Prediction.RawTETA)

@@ -16,10 +16,16 @@ import (
 func sequenceSTARProgress(flight aman.AMANFlight) *sequence.STARProgress {
 	if flight.DataStatus != aman.DataFresh || flight.SelectedSTARFamily == nil ||
 		flight.SelectedFeederFix == nil || flight.RouteProgress == nil ||
-		flight.RouteProgress.TerminalDigest == "" || flight.Prediction == nil || !flight.Prediction.Publishable {
+		flight.RouteProgress.TerminalDigest == "" || !flight.HasCurrentPredictionRoute() {
 		return nil
 	}
-	feeder := flight.DerivedFeederETA
+	feeder := flight.Prediction.RouteFeederETA
+	if feeder != nil && flight.RouteProgress.GeometryDigest != flight.Prediction.GeometryDigest {
+		return nil
+	}
+	if feeder == nil {
+		feeder = flight.DerivedFeederETA
+	}
 	if feeder == nil {
 		feeder = flight.FeederETA
 	}

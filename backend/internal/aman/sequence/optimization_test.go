@@ -50,6 +50,35 @@ func TestAutomaticOrderReducesSameSTARDelay(t *testing.T) {
 	require.Equal(t, result, replayed)
 }
 
+func TestAutomaticOrderInterleavesAcrossTwoMovableArrivals(t *testing.T) {
+	start := testTime()
+	policy := continuousCPHPolicy(start)
+	policy.AllowCrossFeederOvertake = true
+	policy.SameSTARSpacing = sequence.SameSTARSpacing{Enabled: true, ActivationRatePerHour: 1, MinimumEmptySlots: 1}
+	ready := start.Add(100 * time.Second)
+	flights := []sequence.Flight{
+		flight("FIRST", "A", start, "M"),
+		flight("SECOND", "A", start, "M"),
+		flight("THIRD", "A", start, "M"),
+		flight("OTHER", "A", ready, "M"),
+	}
+	for i, family := range []string{"MONAK", "MONAK", "MONAK", "TIDVU"} {
+		flights[i].STARFamily, flights[i].SelectedSTARFamily = family, family
+		flights[i].DemandArrivalAt = &start
+	}
+	flights[3].SlotNotBefore, flights[3].PromotionNotBefore = &ready, &ready
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: flights}
+	result, _, err := sequence.GenerateWithVacancyPromotions(input, nil, start)
+	require.NoError(t, err)
+	require.True(t, result.CanCommit())
+	require.Equal(t, []aman.Callsign{"FIRST", "OTHER", "SECOND", "THIRD"}, entryIDs(result))
+	require.Equal(t, []time.Time{start, ready, ready.Add(90 * time.Second), ready.Add(270 * time.Second)}, entryTimes(result))
+	slices.Reverse(input.Flights)
+	replayed, _, err := sequence.GenerateWithVacancyPromotions(input, nil, start)
+	require.NoError(t, err)
+	require.Equal(t, result, replayed)
+}
+
 func TestAutomaticOrderKeepsEqualCostAndManualOrders(t *testing.T) {
 	start := testTime()
 	policy := simplePolicy("A", start, 30)

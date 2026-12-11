@@ -674,6 +674,7 @@ func MapStripToFrontendModelWithClx(strip *internalModels.Strip, clxContext clx.
 		Sequence:                  helpers.ValueOrDefault(strip.Sequence),
 		NextControllers:           strip.NextOwners,
 		PreviousControllers:       strip.PreviousOwners,
+		RouteSectors:              routeSectorsOrEmpty(strip.RouteSectors),
 		NextDisplay:               mapNextDisplayToDTO(strip.NextDisplay),
 		Owner:                     helpers.ValueOrDefault(strip.Owner),
 		Eobt:                      cdmEvent.Eobt,
@@ -1703,14 +1704,33 @@ func (hub *Hub) SendCoordinationFree(session int32, callsign string) {
 }
 
 func (hub *Hub) SendOwnersUpdate(session int32, callsign, owner string, nextOwners []string, previousOwners []string, nextDisplay *internalModels.NextDisplay) {
+	hub.sendOwnersUpdate(session, callsign, owner, nextOwners, previousOwners, nextDisplay, nil)
+}
+
+// SendRouteOwnersUpdate is SendOwnersUpdate after a route recalculation: it also
+// carries the sectors of the recomputed ground route.
+func (hub *Hub) SendRouteOwnersUpdate(session int32, callsign, owner string, nextOwners []string, previousOwners []string, nextDisplay *internalModels.NextDisplay, routeSectors []string) {
+	sectors := routeSectorsOrEmpty(routeSectors)
+	hub.sendOwnersUpdate(session, callsign, owner, nextOwners, previousOwners, nextDisplay, &sectors)
+}
+
+func (hub *Hub) sendOwnersUpdate(session int32, callsign, owner string, nextOwners []string, previousOwners []string, nextDisplay *internalModels.NextDisplay, routeSectors *[]string) {
 	event := frontend.OwnersUpdateEvent{
 		Callsign:       callsign,
 		Owner:          owner,
 		NextOwners:     nextOwners,
 		PreviousOwners: previousOwners,
 		NextDisplay:    mapNextDisplayToDTO(hub.resolveOwnersUpdateNextDisplay(session, callsign, nextDisplay)),
+		RouteSectors:   routeSectors,
 	}
 	hub.Broadcast(session, event)
+}
+
+func routeSectorsOrEmpty(sectors []string) []string {
+	if sectors == nil {
+		return []string{}
+	}
+	return sectors
 }
 
 func (hub *Hub) resolveOwnersUpdateNextDisplay(session int32, callsign string, nextDisplay *internalModels.NextDisplay) *internalModels.NextDisplay {

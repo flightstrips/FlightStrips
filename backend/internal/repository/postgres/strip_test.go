@@ -81,12 +81,13 @@ func TestOwnerWritesNormalizeNilBeforeExecutingQuery(t *testing.T) {
 	repo := &stripRepository{queries: database.New(recorder)}
 	ctx := context.Background()
 
-	require.NoError(t, repo.SetRouteState(ctx, 7, "SAS123", nil, nil))
+	require.NoError(t, repo.SetRouteState(ctx, 7, "SAS123", nil, nil, nil))
 	require.NoError(t, repo.SetNextAndPreviousOwners(ctx, 7, "SAS123", nil, nil))
 	require.NoError(t, repo.SetPreviousOwners(ctx, 7, "SAS123", nil))
 	require.Len(t, recorder.arguments, 3)
 
 	assertEmptyOwnersArgument(t, recorder.arguments[0][0])
+	assertEmptyOwnersArgument(t, recorder.arguments[0][1])
 	assertEmptyOwnersArgument(t, recorder.arguments[1][0])
 	assertEmptyOwnersArgument(t, recorder.arguments[1][1])
 	assertEmptyOwnersArgument(t, recorder.arguments[2][0])
@@ -99,7 +100,7 @@ func TestOwnerWritesPersistNilAsEmptyArrays(t *testing.T) {
 	repo := NewStripRepository(pool)
 	ctx := context.Background()
 
-	require.NoError(t, repo.SetRouteState(ctx, sessionID, "SAS123", nil, nil))
+	require.NoError(t, repo.SetRouteState(ctx, sessionID, "SAS123", nil, nil, nil))
 	require.NoError(t, repo.SetNextAndPreviousOwners(ctx, sessionID, "SAS123", nil, nil))
 	require.NoError(t, repo.SetPreviousOwners(ctx, sessionID, "SAS123", nil))
 
@@ -108,6 +109,8 @@ func TestOwnerWritesPersistNilAsEmptyArrays(t *testing.T) {
 	require.NotNil(t, strip.NextOwners)
 	require.Empty(t, strip.NextOwners)
 	require.NotNil(t, strip.PreviousOwners)
+	require.NotNil(t, strip.RouteSectors)
+	require.Empty(t, strip.RouteSectors)
 	require.Empty(t, strip.PreviousOwners)
 
 	created := &models.Strip{

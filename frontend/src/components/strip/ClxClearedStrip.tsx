@@ -69,6 +69,7 @@ export function ClxClearedStrip({
   owner,
   nextControllers,
   previousControllers,
+  routeSectors,
   nextDisplay,
   myPosition,
   selectable,
@@ -102,7 +103,7 @@ export function ClxClearedStrip({
     isUnconcerned && !ignoreOwnershipBackground,
     stripBackgroundPdcStatus,
     bay,
-    [owner, ...(nextControllers ?? []), ...(previousControllers ?? [])],
+    routeSectors,
   );
   const showClearedCallsignHighlight = usePdcClearedCallsignBlink(pdcStatus);
   const setStartReq = useWebSocketStore(s => s.setStartReq);

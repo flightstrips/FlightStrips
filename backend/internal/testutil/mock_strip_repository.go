@@ -56,7 +56,7 @@ type MockStripRepository struct {
 	UpdateRegistrationFn            func(ctx context.Context, session int32, callsign string, registration string) error
 	UpdateTrackingControllerFn      func(ctx context.Context, session int32, callsign string, trackingController string) (int64, error)
 	SetOwnerFn                      func(ctx context.Context, session int32, callsign string, owner *string, version int32) (int64, error)
-	SetRouteStateFn                 func(ctx context.Context, session int32, callsign string, nextOwners []string, nextDisplay *models.NextDisplay) error
+	SetRouteStateFn                 func(ctx context.Context, session int32, callsign string, nextOwners []string, nextDisplay *models.NextDisplay, routeSectors []string) error
 	SetNextControllerSelectionFn    func(ctx context.Context, session int32, callsign, owner, sector string, nextOwners []string, nextDisplay *models.NextDisplay) (int64, error)
 	SetPreviousOwnersFn             func(ctx context.Context, session int32, callsign string, previousOwners []string) error
 	SetNextAndPreviousOwnersFn      func(ctx context.Context, session int32, callsign string, nextOwners []string, previousOwners []string) error
@@ -433,11 +433,11 @@ func (m *MockStripRepository) SetOwner(ctx context.Context, session int32, calls
 	return m.SetOwnerFn(ctx, session, callsign, owner, version)
 }
 
-func (m *MockStripRepository) SetRouteState(ctx context.Context, session int32, callsign string, nextOwners []string, nextDisplay *models.NextDisplay) error {
+func (m *MockStripRepository) SetRouteState(ctx context.Context, session int32, callsign string, nextOwners []string, nextDisplay *models.NextDisplay, routeSectors []string) error {
 	if m.SetRouteStateFn == nil {
 		panic("unexpected call to MockStripRepository.SetRouteState")
 	}
-	return m.SetRouteStateFn(ctx, session, callsign, nextOwners, nextDisplay)
+	return m.SetRouteStateFn(ctx, session, callsign, nextOwners, nextDisplay, routeSectors)
 }
 
 func (m *MockStripRepository) SetPreviousOwners(ctx context.Context, session int32, callsign string, previousOwners []string) error {

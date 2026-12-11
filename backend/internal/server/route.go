@@ -23,6 +23,10 @@ import (
 type computedRouteState struct {
 	NextOwners  []string
 	NextDisplay *models.NextDisplay
+	// RouteSectors are the sectors of the computed ground route, in order and
+	// before trimming to the current owner. They say which sectors the flight
+	// passes through, independent of who staffs them.
+	RouteSectors []string
 }
 
 type resolvedRouteStage struct {
@@ -229,7 +233,7 @@ func (s *Server) ComputeNextDisplayForStripContext(ctx context.Context, strip *m
 	if preserveRoute {
 		display, reliable := reconstructNextDisplayForPreservedRoute(strip, session, owners, radio)
 		if reliable && display != nil && s.stripRepo != nil {
-			if err := s.stripRepo.SetRouteState(ctx, sessionId, strip.Callsign, strip.NextOwners, display); err != nil {
+			if err := s.stripRepo.SetRouteState(ctx, sessionId, strip.Callsign, strip.NextOwners, display, strip.RouteSectors); err != nil {
 				return nil, err
 			}
 			shared.AddDBOperations(ctx, 1)
@@ -362,7 +366,7 @@ func (s *Server) ComputeNextDisplaysForStripsContext(ctx context.Context, strips
 			if strip.NextDisplay == nil && len(strip.NextOwners) > 0 {
 				display, reliable := reconstructNextDisplayForPreservedRoute(strip, session, owners, radio)
 				if reliable && display != nil && s.stripRepo != nil {
-					if err := s.stripRepo.SetRouteState(ctx, sessionId, strip.Callsign, strip.NextOwners, display); err != nil {
+					if err := s.stripRepo.SetRouteState(ctx, sessionId, strip.Callsign, strip.NextOwners, display, strip.RouteSectors); err != nil {
 						return err
 					}
 					shared.AddDBOperations(ctx, 1)
@@ -484,7 +488,8 @@ func (s *Server) updateRouteForStripHelper(ctx context.Context, strip *models.St
 
 	nextOwnersChanged := !slices.Equal(strip.NextOwners, result.NextOwners)
 	nextDisplayChanged := !nextDisplaysEqual(strip.NextDisplay, result.NextDisplay)
-	if !nextOwnersChanged && !nextDisplayChanged {
+	routeSectorsChanged := !slices.Equal(strip.RouteSectors, result.RouteSectors)
+	if !nextOwnersChanged && !nextDisplayChanged && !routeSectorsChanged {
 		slog.Debug("Route recalculation produced no route-display change",
 			slog.Int("session", int(session.ID)),
 			slog.String("callsign", strip.Callsign),
@@ -501,22 +506,25 @@ func (s *Server) updateRouteForStripHelper(ctx context.Context, strip *models.St
 		slog.Any("previous_next_display", strip.NextDisplay),
 		slog.Any("next_display", result.NextDisplay))
 
-	err = s.stripRepo.SetRouteState(ctx, session.ID, strip.Callsign, result.NextOwners, result.NextDisplay)
+	err = s.stripRepo.SetRouteState(ctx, session.ID, strip.Callsign, result.NextOwners, result.NextDisplay, result.RouteSectors)
 	if err == nil {
 		strip.NextOwners = slices.Clone(result.NextOwners)
 		strip.NextDisplay = cloneNextDisplay(result.NextDisplay)
+		strip.RouteSectors = slices.Clone(result.RouteSectors)
 
 		shared.AddDBOperations(ctx, 1)
 		if syncState := shared.GetSyncState(ctx); syncState != nil && syncState.ExistingStrips != nil {
 			if existing := syncState.ExistingStrips[strip.Callsign]; existing != nil {
 				existing.NextOwners = slices.Clone(result.NextOwners)
 				existing.NextDisplay = cloneNextDisplay(result.NextDisplay)
+				existing.RouteSectors = slices.Clone(result.RouteSectors)
 			}
 		}
 		if messageState := shared.GetWebsocketMessageState(ctx); messageState != nil && messageState.ExistingStrips != nil {
 			if existing := messageState.ExistingStrips[strings.ToUpper(strings.TrimSpace(strip.Callsign))]; existing != nil {
 				existing.NextOwners = slices.Clone(result.NextOwners)
 				existing.NextDisplay = cloneNextDisplay(result.NextDisplay)
+				existing.RouteSectors = slices.Clone(result.RouteSectors)
 			}
 		}
 	}
@@ -526,7 +534,7 @@ func (s *Server) updateRouteForStripHelper(ctx context.Context, strip *models.St
 		if strip.Owner != nil {
 			owner = *strip.Owner
 		}
-		s.frontendHub.SendOwnersUpdate(session.ID, strip.Callsign, owner, result.NextOwners, strip.PreviousOwners, cloneNextDisplay(result.NextDisplay))
+		s.frontendHub.SendRouteOwnersUpdate(session.ID, strip.Callsign, owner, result.NextOwners, strip.PreviousOwners, cloneNextDisplay(result.NextDisplay), result.RouteSectors)
 	}
 
 	return err
@@ -588,10 +596,12 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 
 	if strip.NextControllerSector != nil {
 		stage, ok := resolveRouteStage(strip, session, *strip.NextControllerSector, buildRouteOwnership(owners), nil, radio, isArrival)
+		// A manual next-controller selection does not change the ground route.
+		routeSectors := slices.Clone(strip.RouteSectors)
 		if ok && stage.Owner != currentOwner {
-			return computedRouteState{NextOwners: []string{stage.Owner}, NextDisplay: cloneNextDisplay(stage.Display)}, true, nil
+			return computedRouteState{NextOwners: []string{stage.Owner}, NextDisplay: cloneNextDisplay(stage.Display), RouteSectors: routeSectors}, true, nil
 		}
-		return computedRouteState{}, true, nil
+		return computedRouteState{RouteSectors: routeSectors}, true, nil
 	}
 
 	// Departures require a runway to compute a route.
@@ -794,8 +804,9 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 	}
 
 	return computedRouteState{
-		NextOwners:  actualRoute,
-		NextDisplay: cloneNextDisplay(nextDisplay),
+		NextOwners:   actualRoute,
+		NextDisplay:  cloneNextDisplay(nextDisplay),
+		RouteSectors: slices.Clone(route.Path),
 	}, true, nil
 }
 

@@ -182,6 +182,7 @@ type Strip struct {
 	Sequence                  int32                 `json:"sequence"`
 	NextControllers           []string              `json:"next_controllers"`
 	PreviousControllers       []string              `json:"previous_controllers"`
+	RouteSectors              []string              `json:"route_sectors"`
 	NextDisplay               *NextDisplay          `json:"next_display,omitempty"`
 	Owner                     string                `json:"owner"`
 	Tobt                      string                `json:"tobt"`
@@ -776,6 +777,9 @@ type OwnersUpdateEvent struct {
 	NextOwners     []string     `json:"next_owners"`
 	PreviousOwners []string     `json:"previous_owners"`
 	NextDisplay    *NextDisplay `json:"next_display,omitempty"`
+	// RouteSectors is set only when the route was recomputed. Absent means the
+	// strip's route sectors are unchanged.
+	RouteSectors *[]string `json:"route_sectors,omitempty"`
 }
 
 func (o OwnersUpdateEvent) Marshal() ([]byte, error) {

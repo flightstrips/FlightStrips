@@ -96,12 +96,14 @@ describe("apron layout unconcerned colouring", () => {
   });
 
   it.each([
-    { layout: "AD", route: ["118.105", "121.905"], expected: "normal" },
-    { layout: "AD", route: ["118.105"], expected: COLOR_UNCONCERNED_BG },
+    { layout: "AD", route: ["SQ", "AD", "GW", "TW"], expected: "normal" },
+    { layout: "AD", route: ["TE", "GWA", "AA"], expected: "normal" },
+    // West stand to runway 12 bypasses the apron, whoever staffs SQ and AA.
+    { layout: "AD", route: ["SQ", "GW", "TW"], expected: COLOR_UNCONCERNED_BG },
     { layout: "AD", route: [], expected: COLOR_UNCONCERNED_BG },
-    { layout: "AA", route: ["118.105", "121.905"], expected: "normal" },
-    { layout: "AA", route: ["118.105"], expected: COLOR_UNCONCERNED_BG },
-    { layout: "TWTE", route: ["118.105", "121.905"], expected: COLOR_UNCONCERNED_BG },
+    { layout: "AA", route: ["TE", "AA", "GWA", "GE"], expected: "normal" },
+    { layout: "AA", route: ["SQ", "GW", "TW"], expected: COLOR_UNCONCERNED_BG },
+    { layout: "TWTE", route: ["SQ", "AD", "GW", "TW"], expected: COLOR_UNCONCERNED_BG },
   ])("on $layout with route $route resolves $expected", ({ layout, route, expected }) => {
     storeState.displayedLayout = layout;
     const { result } = renderHook(() => useStripBg(undefined, "normal", false, true, undefined, Bay.Stand, route));

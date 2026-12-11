@@ -75,6 +75,16 @@ type AmanFlight struct {
 	Callsign   string
 }
 
+type AmanForcedFmp struct {
+	SessionID      int32
+	Airport        string
+	Callsign       string
+	Cid            string
+	GrantedAt      pgtype.Timestamptz
+	ControllerID   int32
+	FmpFrequencies []string
+}
+
 type AmanNavActiveManifest struct {
 	Airport    string
 	ManifestID int64
@@ -218,6 +228,11 @@ type AmanWeatherRequestLedger struct {
 	RequestedAt pgtype.Timestamptz
 }
 
+type ArrivalEtaRevision struct {
+	SessionID int32
+	Revision  int64
+}
+
 type Controller struct {
 	ID                int32
 	Session           int32
@@ -240,6 +255,15 @@ type Coordination struct {
 	FromEs        bool
 	EsHandoverCid *string
 	IsTagRequest  bool
+}
+
+type DepartureOnlineSighting struct {
+	StripID int32
+	SeenAt  pgtype.Timestamptz
+}
+
+type DepartureStandRelease struct {
+	StripID int32
 }
 
 type EfbDepartureStand struct {
@@ -380,6 +404,7 @@ type Strip struct {
 	BoardState               []byte
 	FlightPlanEet            string
 	DedicatedCflVersion      int32
+	RouteSectors             []string
 }
 
 type TacticalStrip struct {

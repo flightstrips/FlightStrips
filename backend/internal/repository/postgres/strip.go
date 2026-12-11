@@ -160,6 +160,7 @@ func stripToModel(db database.Strip) (*models.Strip, error) {
 		NextOwners:               db.NextOwners,
 		PreviousOwners:           db.PreviousOwners,
 		NextDisplay:              nextDisplayFromColumns(db.NextDisplayLabel, db.NextDisplayFrequency),
+		RouteSectors:             db.RouteSectors,
 		NextControllerSector:     db.NextControllerSector,
 		ReleasePoint:             db.ReleasePoint,
 		PdcState:                 pdcData.State,
@@ -906,9 +907,14 @@ func marshalOwners(owners []string) ([]byte, error) {
 	return marshalStringSlice(owners)
 }
 
-// SetRouteState atomically stores the ownership route and its user-facing display.
-func (r *stripRepository) SetRouteState(ctx context.Context, session int32, callsign string, nextOwners []string, nextDisplay *models.NextDisplay) error {
+// SetRouteState atomically stores the ownership route, the sectors of the
+// computed ground route and the route's user-facing display.
+func (r *stripRepository) SetRouteState(ctx context.Context, session int32, callsign string, nextOwners []string, nextDisplay *models.NextDisplay, routeSectors []string) error {
 	nextOwnersJSON, err := marshalOwners(nextOwners)
+	if err != nil {
+		return err
+	}
+	routeSectorsJSON, err := marshalOwners(routeSectors)
 	if err != nil {
 		return err
 	}
@@ -918,6 +924,7 @@ func (r *stripRepository) SetRouteState(ctx context.Context, session int32, call
 		Session:              session,
 		Callsign:             callsign,
 		NextOwners:           nextOwnersJSON,
+		RouteSectors:         routeSectorsJSON,
 		NextDisplayLabel:     label,
 		NextDisplayFrequency: frequency,
 	})

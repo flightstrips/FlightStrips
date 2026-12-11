@@ -228,6 +228,8 @@ export interface FrontendStrip {
   sequence: number;
   next_controllers: string[];
   previous_controllers: string[];
+  /** Sectors of the computed ground route, in route order. */
+  route_sectors?: string[];
   next_display?: NextDisplay;
   owner: string;
   pdc_state: PdcStatus;
@@ -555,6 +557,8 @@ export interface FrontendOwnersUpdateEvent {
   next_owners: string[];
   previous_owners: string[];
   next_display?: NextDisplay;
+  /** Present only when the route was recomputed. */
+  route_sectors?: string[];
 }
 
 export interface FrontendCoordinationForceAssumeResultEvent {

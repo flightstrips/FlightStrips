@@ -323,6 +323,8 @@ export interface WebSocketState {
  annotateStrip:(callsign:string,field:keyof StripAnnotations,value?:string,enabled?:boolean,expected?:StripRevision)=>boolean;
  moveBoardStrip:(callsign:string,bay:string,after:string|null,expected?:StripRevision)=>boolean;
  updateBoardStrip:(callsign:string,fields:StripFieldEdit,expected?:StripRevision)=>boolean;
+ /** RADIS ATC clearance (CLD): marks the strip cleared, then sets the airport's initial CFL. */
+ giveRadisClearance:(callsign:string)=>boolean;
   setReleasePoint: (callsign: string, releasePoint: string) => void;
   setStartReq: (callsign: string, startReq: boolean) => void;
   issuePdcClearance: (callsign: string, remarks: string | null) => void;
@@ -342,6 +344,8 @@ export interface WebSocketState {
   runwayConfirmation: (callsign: string) => void;
   resetRunwayClearance: (callsign: string) => void;
   cdmReady: (callsign: string, rea?: boolean) => void;
+  /** RADIS off-block: stamp AOBT now (sent to vIFF), or clear it back to EOBT. */
+  cdmOffBlock: (callsign: string, offBlock: boolean) => boolean;
   cdmDeicePlatformUpdate: (callsign: string, platform: string) => void;
   clxUpdateTobt: (callsign: string, tobt?: string) => void;
   clxOverrideValidation: (callsign: string, overrideKey: string) => void;
@@ -490,7 +494,7 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
     Object.assign(initialState, {connectedFlightCandidates:[],connectedFlightSearchRequest:null,readOnly:true, ownPluginReady:false, contextMenu:null, textPilotDraft:null, validationDialogCallsign:null, selectedCallsign:null, amanSelectedCallsign:null, amanEuroScopeSelectionRevision:0, markArmed:false, tagRequestArmed:false, amanPendingCommands:{}, amanCommandRejections:{}, amanCommandTypes:{}, amanFMPAuthority:false, amanForcedFMP:null, amanForceFMPCommandID:null, amanForceFMPRejection:null, amanAwaitingSnapshot:true, amanRebuildResult:null});
   }
   // Create the store
-  const store = createStore<WebSocketState>()((set, get) => {
+  const store = createStore<WebSocketState>()((set, get, api) => {
     const ensureWritable = () => !disposed && !get().readOnly && !get().reconciling;
     const sendIfWritable = (event: FrontendSendEvent) => {
       if (!ensureWritable()) {
@@ -774,6 +778,24 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
     updateBoardStrip(callsign,fields,expected){
       const state=get(),revision=expected??stripRevision(findStrip(callsign),state.boardDefinition);
       return !!revision && state.ownPluginReady && !!state.boardDefinition?.board_state?.revisioned && sendIfWritable({type:ActionType.FrontendUpdateStripData,callsign,...fields,revision});
+    },
+    giveRadisClearance(callsign){
+      const state=get(), strip=findStrip(callsign);
+      if (!strip || !state.annotateStrip(callsign,"cld","",true)) return false;
+      // The runway's initial CFL, or the airport's single standard level when the strip has no runway yet.
+      const levels=[...new Set(Object.values(state.initialCflByRunway))];
+      const cfl=(strip.runway && state.initialCflByRunway[strip.runway]) || (levels.length===1 ? levels[0] : 0);
+      if (!cfl || strip.cleared_altitude===cfl) return true;
+      // Both writes are fenced on the strip version, so the CFL waits for the CLD mark to land.
+      let unsubscribe=()=>{};
+      const timeout=setTimeout(()=>unsubscribe(),5000);
+      unsubscribe=api.subscribe(next=>{
+        const current=next.strips.find(s=>s.callsign===callsign);
+        if (current && current.id===strip.id && (current.version===strip.version || !current.board_state?.annotations.cld)) return;
+        clearTimeout(timeout); unsubscribe();
+        if (current && current.id===strip.id && current.cleared_altitude!==cfl) get().updateBoardStrip(callsign,{altitude:cfl});
+      });
+      return true;
     },
     updateStrip(callsign: string, update: UpdateStrip) {
       const strip = findStrip(callsign);
@@ -1103,6 +1125,7 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
     cdmReady: (callsign, rea = false) => {
       sendGuardedStripEvent(callsign, { type: "cdm_ready" }, { type: ActionType.FrontendCdmReady, callsign, ...(rea ? { rea: true } : {}) });
     },
+    cdmOffBlock: (callsign, offBlock) => sendIfWritable({ type: ActionType.FrontendCdmOffBlock, callsign, off_block: offBlock }),
     cdmDeicePlatformUpdate: (callsign, platform) => {
       sendIfWritable({
         type: EventType.FrontendCdmDeicePlatformUpdate,
@@ -1884,6 +1907,8 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       state.strips[stripIndex].ctot = normalizeCdmTime(data.ctot)
       state.strips[stripIndex].tobt_set_by = data.tobt_set_by ?? ""
       if (data.ttot !== undefined) state.strips[stripIndex].ttot = normalizeCdmTime(data.ttot)
+      state.strips[stripIndex].taxi_minutes = data.taxi_minutes
+      state.strips[stripIndex].taxi_runway = data.taxi_runway
       if (data.aobt !== undefined) state.strips[stripIndex].aobt = normalizeCdmTime(data.aobt)
       if (data.asat !== undefined) state.strips[stripIndex].asat = normalizeCdmTime(data.asat)
       if (data.asrt !== undefined) state.strips[stripIndex].asrt = normalizeCdmTime(data.asrt)

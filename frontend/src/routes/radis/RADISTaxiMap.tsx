@@ -14,8 +14,9 @@ export function RADISTaxiMap({airport, callsign, value, disabled, choose, close}
 }) {
   const map = TAXI_MAPS[airport];
   if (!map) return null;
+  // Some maps repeat a name (EKYT has two C/26L), so keys include the position.
   const point = (name: string, position: Point, className: string) => <Button
-    key={name}
+    key={`${name}@${position.join(",")}`}
     variant="trf"
     type="button"
     className={className}
@@ -30,10 +31,10 @@ export function RADISTaxiMap({airport, callsign, value, disabled, choose, close}
       <div className="radis-edit-panel">
         <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
           {map.links.map((link, index) => <polyline key={index} points={link.join(" ")}/>)}
-          <line className="radis-taxi-runway" x1={map.runway.from[0]} y1={map.runway.from[1]} x2={map.runway.to[0]} y2={map.runway.to[1]}/>
+          {map.runways.map(runway => <line key={runway.ends[0].name} className="radis-taxi-runway" x1={runway.from[0]} y1={runway.from[1]} x2={runway.to[0]} y2={runway.to[1]} style={runway.width ? {strokeWidth: runway.width} : undefined}/>)}
         </svg>
         {map.points.map(p => point(p.name, p.at, "radis-taxi-point"))}
-        {map.runway.ends.map(end => point(end.name, end.at, "radis-taxi-runway-end"))}
+        {map.runways.flatMap(runway => runway.ends).map(end => point(end.name, end.at, "radis-taxi-runway-end"))}
         <Button variant="darkaction" type="button" className="radis-taxi-esc" onClick={close}>ESC</Button>
       </div>
     </DialogContent>

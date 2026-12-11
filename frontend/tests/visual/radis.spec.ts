@@ -100,7 +100,7 @@ test("NEW shares a local strip and FIND presents uncapped connected airport cand
  const server=await setup(context);const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");await page.getByRole("button",{name:/EKBI/}).click();
  await page.getByRole("button",{name:"New flight plan",exact:true}).first().click();await page.getByRole("textbox",{name:"C/S",exact:true}).fill("LOCAL77");await page.getByRole("button",{name:"OK",exact:true}).click();
  await expect(page.getByTestId("radis-strip-LOCAL77")).toBeVisible();await expect(page.getByRole("button",{name:"Squawk LOCAL77",exact:true})).toBeDisabled();
- await page.getByRole("button",{name:"Flight list",exact:true}).first().click();await expect(page.getByRole("button",{name:"Add FIND23",exact:true})).toBeVisible();await page.getByRole("button",{name:"Add FIND23",exact:true}).click();await expect(page.getByTestId("radis-strip-FIND23")).toBeVisible();
+ await page.getByRole("button",{name:"Flight list",exact:true}).last().click();await expect(page.getByRole("button",{name:"Add FIND23",exact:true})).toBeVisible();await page.getByRole("button",{name:"Add FIND23",exact:true}).click();await expect(page.getByTestId("radis-strip-FIND23")).toBeVisible();
  expect(server.actions.map(a=>a.type)).toEqual(["strip.create-local","flight.find-connected","strip.admit-connected"]);
  expect(server.actions[0]).toMatchObject({definition_revision:"synthetic-EKBI",callsign:"LOCAL77",board:expect.objectContaining({session_id:1})});
 });
@@ -108,21 +108,45 @@ test("NEW shares a local strip and FIND presents uncapped connected airport cand
 test("manual removal is shared and restores the same identity",async({context})=>{
  const server=await setup(context);const a=await context.newPage(),b=await context.newPage();await Promise.all([a,b].map(p=>p.goto("/visual-tests/airport-session-preview.html")));await a.getByRole("button",{name:/EKBI/}).click();await b.getByRole("button",{name:/EKBI/}).click();
  await a.getByRole("button",{name:"Remove SAME123",exact:true}).click();await expect(a.getByTestId("radis-strip-SAME123")).toHaveCount(0);await expect(b.getByTestId("radis-strip-SAME123")).toHaveCount(0);
- await b.getByRole("button",{name:"Flight list",exact:true}).first().click();await b.getByRole("button",{name:"Restore SAME123",exact:true}).click();await expect(a.getByTestId("radis-strip-SAME123")).toHaveCount(1);await expect(b.getByTestId("radis-strip-SAME123")).toHaveCount(1);
+ await b.getByRole("button",{name:"Flight list",exact:true}).last().click();await b.getByRole("button",{name:"Restore SAME123",exact:true}).click();await expect(a.getByTestId("radis-strip-SAME123")).toHaveCount(1);await expect(b.getByTestId("radis-strip-SAME123")).toHaveCount(1);
  expect(server.actions.map(a=>a.type)).toEqual(["strip.remove","flight.find-connected","strip.restore"]);expect(server.actions[2]).toMatchObject({strip_id:11,version:2});
 });
 test("the flight list moves a flight to its passive bay, after restoring a removed one",async({context})=>{
  const server=await setup(context);const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");await page.getByRole("button",{name:/EKBI/}).click();
  const current=server.boards.get(1)!;current.bay="ACTIVE";current.version++;server.emit(1);
  await expect(page.getByRole("region",{name:"ACTIVE",exact:true}).getByTestId("radis-strip-SAME123")).toBeVisible();
- await page.getByRole("button",{name:"Flight list",exact:true}).first().click();await page.getByRole("button",{name:"Move SAME123 to passive",exact:true}).click();
+ await page.getByRole("button",{name:"Flight list",exact:true}).last().click();await page.getByRole("button",{name:"Move SAME123 to passive",exact:true}).click();
  await expect(page.getByRole("region",{name:"PASSIVE TOP",exact:true}).getByTestId("radis-strip-SAME123")).toBeVisible();
  await expect(page.getByRole("dialog",{name:"Flight list"})).toBeHidden();
  current.bay="ACTIVE";current.version++;server.emit(1);
  await page.getByRole("button",{name:"Remove SAME123",exact:true}).click();await expect(page.getByTestId("radis-strip-SAME123")).toHaveCount(0);
- await page.getByRole("button",{name:"Flight list",exact:true}).first().click();await page.getByRole("button",{name:"Restore SAME123",exact:true}).click();
+ await page.getByRole("button",{name:"Flight list",exact:true}).last().click();await page.getByRole("button",{name:"Restore SAME123",exact:true}).click();
  await expect(page.getByRole("region",{name:"PASSIVE TOP",exact:true}).getByTestId("radis-strip-SAME123")).toBeVisible();
  expect(server.actions.filter(a=>a.type!=="flight.find-connected").map(a=>[a.type,a.bay??""])).toEqual([["move","PASSIVE_TOP"],["strip.remove",""],["strip.restore",""],["move","PASSIVE_TOP"]]);
+});
+test("the flight list puts an arrival at the very top of the passive bay",async({context})=>{
+ const server=await setup(context);const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");await page.getByRole("button",{name:/EKYT/}).click();
+ const current=server.boards.get(2)!;current.bay="ACTIVE";current.version++;server.emit(2);
+ await expect(page.getByRole("region",{name:"ACTIVE",exact:true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+ await page.getByRole("button",{name:"Flight list",exact:true}).last().click();await page.getByRole("button",{name:"Move SAME123 to passive",exact:true}).click();
+ await expect(page.getByRole("region",{name:"PASSIVE TOP",exact:true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+ expect(server.actions.filter(a=>a.type==="move")).toEqual([expect.objectContaining({callsign:"SAME123",bay:"PASSIVE_TOP",insert_after:null})]);
+});
+test("the ACTIVE flight list lists arrivals only",async({context})=>{
+ await setup(context);const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");
+ // SAME123 departs EKBI, so the EKBI ACTIVE list leaves it out while the PASSIVE list keeps it.
+ await page.getByRole("button",{name:/EKBI/}).click();
+ await page.getByRole("button",{name:"Flight list",exact:true}).first().click();await expect(page.getByRole("dialog",{name:"Flight list"})).toBeVisible();
+ await expect(page.getByRole("dialog",{name:"Flight list"}).getByRole("button",{name:/SAME123/})).toHaveCount(0);
+ await page.getByRole("button",{name:"DISMISS",exact:true}).click();
+ await page.getByRole("button",{name:"Flight list",exact:true}).last().click();await expect(page.getByRole("button",{name:"Move SAME123 to passive",exact:true})).toBeVisible();
+});
+test("the ACTIVE flight list puts an arrival at the very top of ACTIVE",async({context})=>{
+ // At EKYT SAME123 is an arrival.
+ const server=await setup(context);const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");await page.getByRole("button",{name:/EKYT/}).click();
+ await page.getByRole("button",{name:"Flight list",exact:true}).first().click();await page.getByRole("button",{name:"Move SAME123 to active",exact:true}).click();
+ await expect(page.getByRole("region",{name:"ACTIVE",exact:true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+ expect(server.actions.filter(a=>a.type==="move")).toEqual([expect.objectContaining({callsign:"SAME123",bay:"ACTIVE",insert_after:null})]);
 });
 test("a dialog keeps its observed strip revision when another participant edits",async({context})=>{
  const server=await setup(context);const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");await page.getByRole("button",{name:/EKBI/}).click();await page.getByRole("button",{name:"Notes SAME123",exact:true}).click();
@@ -288,4 +312,28 @@ test("on the ground in ACTIVE the HDG box opens the taxi map and carries the rou
   await expect(hdg).not.toHaveText(/K\/N/);
   await hdg.click();
   await expect(page.getByRole("dialog", {name: "Route / heading"})).toBeVisible();
+});
+
+test("END/POB fits endurance and persons on board inside its paper cell", async ({context}, info) => {
+  const server = await setup(context);
+  (server.boards.get(1) as {board_state: {annotations: {endurance_pob: string}}}).board_state.annotations.endurance_pob = "0430/144";
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: /EKBI/}).click();
+  const cell = page.getByRole("button", {name: "END/POB SAME123", exact: true});
+  await expect(cell).not.toContainText("0430/144");
+  await cell.click();
+  await expect(cell).toContainText("0430/144");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Measure the rendered text itself: an ellipsis keeps the element's own box inside the cell.
+  const fit = await cell.locator("strong").evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return {text: range.getBoundingClientRect().width, box: el.getBoundingClientRect().width};
+  });
+  expect(fit.text).toBeLessThanOrEqual(fit.box + 0.5);
+  await cell.screenshot({path: info.outputPath("radis-end-pob.png")});
+  await page.locator("article.radis-strip").first().screenshot({path: info.outputPath("radis-end-pob-strip.png")});
+  await cell.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });

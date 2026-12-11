@@ -1,15 +1,31 @@
-/* Heading menu, drawn after the EKCH heading keypad on a 606x631 sheet (1cqw = 6.06px). */
-.radis-dialog.radis-edit-dialog.radis-heading-menu { width: min(606px, 95vw, calc(90svh * 606 / 631)); aspect-ratio: 606 / 631; max-height: none; overflow: hidden; }
+/* Heading menu, drawn after the EKCH heading keypad on a 606x706 sheet (1cqw = 6.06px) and shown at 80%. */
+.radis-dialog.radis-edit-dialog.radis-heading-menu { width: min(485px, 76vw, calc(72svh * 606 / 706)); aspect-ratio: 606 / 706; max-height: none; overflow: hidden; }
 .radis-heading-menu .radis-heading-panel { position: absolute; inset: 2.3cqw; height: auto; border: 1px solid #393939; }
 .radis-heading-menu .radis-heading-panel button { padding: 0; border-radius: 0; font: 600 4.2cqw/1 RadisRubik, sans-serif; box-shadow: 0 .66cqw .66cqw #0004; }
 .radis-heading-menu .radis-heading-top { position: absolute; top: 2.3cqw; left: 3.15cqw; height: 10.9cqw; display: grid; grid-template-columns: 20.46cqw 40.92cqw 19.47cqw; column-gap: 1.65cqw; }
 .radis-heading-menu .radis-heading-top button { height: 100%; background: #3f3f3f; color: white; }
 .radis-heading-menu .radis-heading-top button:last-child { transform: translateX(4.8cqw); }
 .radis-heading-menu .radis-heading-top input { height: 100%; min-width: 0; padding: 0; border: 0; border-radius: 0; background: white; text-align: center; font: 600 5.6cqw/1 RadisRubik, sans-serif; }
-.radis-heading-menu .radis-heading-keys { position: absolute; top: 19.3cqw; left: 3.97cqw; display: grid; grid-template-columns: repeat(4, 19.47cqw); grid-template-rows: repeat(5, 10.73cqw); column-gap: 1.82cqw; row-gap: 1.65cqw; }
+.radis-heading-menu .radis-heading-keys { position: absolute; top: 19.3cqw; left: 3.97cqw; display: grid; grid-template-columns: repeat(4, 19.47cqw); grid-template-rows: repeat(6, 10.73cqw); column-gap: 1.82cqw; row-gap: 1.65cqw; }
 .radis-heading-menu .radis-heading-keys button { height: 100%; background: #d6d6d6; color: black; }
 .radis-heading-menu .radis-heading-keys button:disabled { opacity: 1; color: #0008; }
 .radis-heading-menu .radis-heading-keys .radis-heading-preset { grid-column: 4; transform: translateX(4.8cqw); }
 .radis-heading-menu .radis-heading-keys .radis-heading-preset[aria-pressed=true] { background: #1bff16; }
-.radis-heading-menu .radis-heading-footer { position: absolute; top: 85.8cqw; left: 3.15cqw; display: flex; gap: 23.6cqw; }
+/* POINT spans the 0 and 00 keys above it. */
+.radis-heading-menu .radis-heading-keys .radis-heading-point { grid-row: 6; grid-column: 1 / span 3; background: #3f3f3f; color: white; }
+.radis-heading-menu .radis-heading-footer { position: absolute; top: 98.18cqw; left: 3.15cqw; display: flex; gap: 50.02cqw; } /* OK lines up under the preset column */
 .radis-heading-menu .radis-heading-footer button { width: 19.47cqw; height: 10.56cqw; background: #3f3f3f; color: white; }
+/* POINT map, opened from the heading menu, drawn on a 590x533 sheet (1cqw = 5.9px) and shown at 80%. */
+.radis-dialog.radis-edit-dialog.radis-point-menu { width: min(472px, 76vw, calc(72svh * 590 / 533)); aspect-ratio: 590 / 533; max-height: none; overflow: hidden; }
+.radis-point-map { position: absolute; inset: 0; }
+.radis-point-map .radis-point-panel { position: absolute; inset: 1.53cqw; border: 1px solid #393939; }
+.radis-point-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.radis-point-map .radis-point-fan { fill: none; stroke: #444; stroke-width: 3; stroke-linejoin: miter; }
+.radis-point-map .radis-point-runway { stroke: black; stroke-width: 6; }
+.radis-point-map button { position: absolute; padding: 0; border-radius: 0; font: 700 2.5cqw/1 RadisRubik, sans-serif; box-shadow: 0 .66cqw .66cqw #0004; }
+.radis-point-map .radis-point { width: 12.03cqw; height: 7.46cqw; transform: translate(-50%, -50%); background: #d6d6d6; color: black; }
+.radis-point-map .radis-point:disabled { opacity: 1; color: #0008; }
+.radis-point-map .radis-point.radis-point-locked { background: #c2c2c2; color: #0006; box-shadow: none; cursor: not-allowed; }
+.radis-point-map .radis-point-ok { left: 34.41%; top: 84.43%; width: 12.03cqw; height: 8.14cqw; background: #3f3f3f; color: white; font-size: 2.8cqw; }
+.radis-point-menu .radis-point-map input.radis-point-input { position: absolute; box-sizing: border-box; left: 47.8%; top: 84.43%; width: 25.42cqw; height: 8.14cqw; padding: 0 1cqw; border: 1px solid #393939; border-radius: 0; background: white; color: black; font: 700 2.8cqw/1 RadisRubik, sans-serif; text-align: center; text-transform: uppercase; }
+.radis-point-map .radis-point-esc { left: 74.58%; top: 84.43%; width: 20.34cqw; height: 8.14cqw; background: #3f3f3f; color: white; font-size: 2.8cqw; }

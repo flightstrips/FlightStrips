@@ -95,7 +95,7 @@ test("RADIS production sessions converge through database, own-plugin commands a
     for (const page of [a,b]) await expect(strip(page,"LOCAL7")).toBeVisible();
     await expect(strip(other,"LOCAL7")).toBeHidden();
     expect((await rows(request)).find(s => s.Callsign === "LOCAL7")?.BoardState.local).toBe(true);
-    await b.getByRole("button", {name: "Flight list", exact: true}).first().click();
+    await b.getByRole("button", {name: "Flight list", exact: true}).last().click();
     await b.getByRole("button", {name: "Add FIND23", exact: true}).click();
     await expect(strip(a,"FIND23")).toBeVisible();
     // Without an associated EuroScope flight the cleared altitude cannot be edited.
@@ -156,7 +156,7 @@ test("RADIS production sessions converge through database, own-plugin commands a
     await b.reload(); await expect(b.getByRole("main", {name: "RADIS board"})).toBeVisible();
     await expect(strip(b)).toBeHidden();
     await expect(strip(other)).toBeVisible();
-    await b.getByRole("button", {name: "Flight list", exact: true}).first().click();
+    await b.getByRole("button", {name: "Flight list", exact: true}).last().click();
     await b.getByRole("button", {name: "Restore RADIS1", exact: true}).click();
     await expect(strip(a)).toBeVisible();
     const restored = (await rows(request)).find(s => s.Callsign === "RADIS1")!;

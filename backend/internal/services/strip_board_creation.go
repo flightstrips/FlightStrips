@@ -46,7 +46,7 @@ func (s *StripService) authorizeStripBoardContext(ctx context.Context, session i
 }
 
 type stripBoardAdmissionStore interface {
-	AdmitStripBoardEntry(context.Context, *models.Strip, bool, func() error) error
+	AdmitStripBoardEntry(context.Context, *models.Strip, bool, bool, func() error) error
 }
 
 func (s *StripService) CreateLocalStrip(ctx context.Context, session int32, cid, airport string, req pkg.LocalStripCreation) error {
@@ -83,7 +83,7 @@ func (s *StripService) CreateLocalStrip(ctx context.Context, session int32, cid,
 	created := s.boardTime()
 	state := &models.StripBoardState{CreatedAt: &created, Local: true, Annotations: decision.Admission.Annotations}
 	strip := &models.Strip{Callsign: req.Callsign, Session: session, Origin: req.Origin, Destination: req.Destination, AircraftType: &req.Aircraft, Route: &req.Route, Registration: &req.Registration, RequestedAltitude: &req.RequestedAltitude, Runway: &req.Runway, Bay: bay, IsManual: true, HasFP: false, BoardState: state}
-	return s.admitStripBoardEntry(ctx, strip, false, nil)
+	return s.admitStripBoardEntry(ctx, strip, false, decision.Admission.AtTop, nil)
 }
 
 func (s *StripService) connectedSnapshot(ctx context.Context, session int32) (vatsim.Snapshot, error) {
@@ -176,7 +176,7 @@ func (s *StripService) AdmitConnectedFlight(ctx context.Context, session int32, 
 	}
 	created := s.boardTime()
 	strip := &models.Strip{FlightPlanEET: f.FlightPlan.EnrouteDuration, Callsign: f.Callsign, Session: session, Origin: f.FlightPlan.Origin, Destination: f.FlightPlan.Destination, AircraftType: &aircraft, Alternative: &f.FlightPlan.Alternate, FlightRules: f.FlightPlan.FlightRules, Route: &f.FlightPlan.Route, Remarks: &f.FlightPlan.Remarks, AssignedSquawk: &f.FlightPlan.AssignedSquawk, Bay: bay, HasFP: false, VatsimCID: &f.CID, VatsimRevision: &f.FlightPlan.Revision, VatsimSeenAt: &snapshot.Timestamp, BoardState: &models.StripBoardState{CreatedAt: &created, ManualAdmission: true, Annotations: decision.Admission.Annotations}}
-	return s.admitStripBoardEntry(ctx, strip, true, func() error {
+	return s.admitStripBoardEntry(ctx, strip, true, decision.Admission.AtTop, func() error {
 		current, err := s.currentConnectedSnapshot()
 		if err != nil {
 			return err
@@ -188,7 +188,7 @@ func (s *StripService) AdmitConnectedFlight(ctx context.Context, session int32, 
 		return nil
 	})
 }
-func (s *StripService) admitStripBoardEntry(ctx context.Context, strip *models.Strip, existing bool, sourceGuard func() error) error {
+func (s *StripService) admitStripBoardEntry(ctx context.Context, strip *models.Strip, existing, atTop bool, sourceGuard func() error) error {
 	store, ok := s.stripReader.(stripBoardAdmissionStore)
 	if !ok {
 		return fmt.Errorf("strip board admission persistence unavailable")
@@ -205,7 +205,7 @@ func (s *StripService) admitStripBoardEntry(ctx context.Context, strip *models.S
 		}
 		return nil
 	}
-	if err := store.AdmitStripBoardEntry(ctx, strip, existing, guard); err != nil {
+	if err := store.AdmitStripBoardEntry(ctx, strip, existing, atTop, guard); err != nil {
 		return err
 	}
 	shared.PublishStripUpdate(ctx, s.publisher, strip.Session, strip.Callsign)

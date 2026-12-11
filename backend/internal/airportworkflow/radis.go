@@ -179,6 +179,12 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 			return Decision{}, fmt.Errorf("invalid heading mark")
 		}
 		v.HeadingMark = a.Value
+	case "point":
+		// A departure point from the POINT map, such as "GELBA"; empty clears it.
+		if len(a.Value) > 8 || !regexp.MustCompile(`^[A-Z0-9]*$`).MatchString(a.Value) {
+			return Decision{}, fmt.Errorf("invalid departure point")
+		}
+		v.Point = a.Value
 	case "vfr":
 		v.VFR = a.Enabled
 	default:

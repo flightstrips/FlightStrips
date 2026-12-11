@@ -13,8 +13,8 @@ const current: AMANCurrentWarnings = {
 };
 
 describe("AMANWarningPanel", () => {
-  it("shows traffic timing diagnostics with navigation to the affected flight", () => {
-    const onNavigateToFlight = vi.fn(() => true);
+  it("announces that flight details opened from a traffic timing warning", () => {
+    const onNavigateToFlight = vi.fn(() => "details" as const);
     const warnings: AMANCurrentWarnings = {snapshot: "available", items: [{
       id: 'warning:"traffic_prediction"/"traffic_prediction"/"missing_departure_time"/-/"BAW822"/-',
       source: "traffic_prediction", component: "traffic_prediction", severity: "warning", callsign: "BAW822",
@@ -23,8 +23,9 @@ describe("AMANWarningPanel", () => {
     render(<AMANWarningPanel current={warnings} connectionState="connected" presentationStatus="ready" flights={[{callsign: "BAW822"}]} onNavigateToFlight={onNavigateToFlight} />);
     expect(screen.getByText("Source: Traffic prediction")).toBeInTheDocument();
     expect(screen.getByText(/no valid filed off-block time/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", {name: "Primary flight BAW822; select in AMAN"}));
-    expect(onNavigateToFlight).toHaveBeenCalledWith("BAW822");
+    fireEvent.click(screen.getByRole("button", {name: "Primary flight BAW822; view in AMAN"}));
+    expect(onNavigateToFlight).toHaveBeenCalledWith("BAW822", expect.any(Function));
+    expect(screen.getByText("Primary flight BAW822 details opened.")).toBeInTheDocument();
   });
   it("provides a keyboard-focusable named region and non-color warning cues", () => {
     render(<AMANWarningPanel connectionState="connected" current={current} presentationStatus="ready" />);
@@ -41,7 +42,7 @@ describe("AMANWarningPanel", () => {
   });
 
   it("offers primary then related flight navigation with arrow-key movement and screen-reader context", () => {
-    const onNavigateToFlight = vi.fn(() => true);
+    const onNavigateToFlight = vi.fn(() => "selected" as const);
     const warningCurrent: AMANCurrentWarnings = {snapshot: "available", items: [{
       id: "warning:spacing", source: "sequence", severity: "error", code: "spacing_conflict",
       message: "Required spacing is unavailable", callsign: "SAS101", related_callsign: "SAS202",
@@ -55,8 +56,8 @@ describe("AMANWarningPanel", () => {
     />);
 
     const list = screen.getByRole("list", {name: "Current AMAN warnings"});
-    const primary = screen.getByRole("button", {name: "Primary flight SAS101; select in AMAN"});
-    const related = screen.getByRole("button", {name: "Related flight SAS202; select in AMAN"});
+    const primary = screen.getByRole("button", {name: "Primary flight SAS101; view in AMAN"});
+    const related = screen.getByRole("button", {name: "Related flight SAS202; view in AMAN"});
     expect(screen.getByRole("listitem", {name: "error warning from Sequence: Required spacing is unavailable"})).toHaveAttribute("data-severity", "error");
     expect(primary.compareDocumentPosition(related) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
@@ -66,7 +67,7 @@ describe("AMANWarningPanel", () => {
     fireEvent.keyDown(list, {key: "Home"});
     expect(primary).toHaveFocus();
     fireEvent.click(related);
-    expect(onNavigateToFlight).toHaveBeenCalledWith("SAS202");
+    expect(onNavigateToFlight).toHaveBeenCalledWith("SAS202", expect.any(Function));
     expect(screen.getByText("Related flight SAS202 selected.")).toBeInTheDocument();
   });
 
@@ -87,7 +88,7 @@ describe("AMANWarningPanel", () => {
       connectionState="connected"
       current={warningCurrent}
       flights={[{callsign: "SAS303"}]}
-      onNavigateToFlight={() => true}
+      onNavigateToFlight={() => "selected"}
       presentationStatus="ready"
     />);
     screen.getByRole("button", {name: /Primary flight SAS303/}).focus();

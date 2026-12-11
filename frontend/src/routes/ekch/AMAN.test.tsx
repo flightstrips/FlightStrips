@@ -6,6 +6,7 @@ import type {WebSocketState} from "@/store/store";
 import type {AMANFlight, AMANHoldingEntry, AMANState} from "@/api/aman";
 import type {PrivateMessageSubmissionResult} from "@/api/models";
 import type {BoardContext} from "@/api/sessions";
+import type {AMANWarningPanelProps} from "@/components/aman/AMANWarningPanel";
 import AMAN from "./AMAN";
 
 const {boardSpy, controlsSpy, detailSpy, holdingSpy, tmtSpy, storeListeners, storeState} = vi.hoisted(() => ({
@@ -67,7 +68,12 @@ vi.mock("@/components/aman/AMANControls", () => ({
 }));
 
 vi.mock("@/components/aman/AMANWarningPanel", () => ({
-  AMANWarningPanel: ({onNavigateToFlight}: {onNavigateToFlight: (callsign: string) => boolean}) => <div>AMAN warnings<button onClick={() => onNavigateToFlight("SAS123")} type="button">Warning primary</button><button onClick={() => onNavigateToFlight("SAS456")} type="button">Warning related</button><button onClick={(event) => { if (!onNavigateToFlight("missing")) event.currentTarget.focus(); }} type="button">Warning missing</button></div>,
+  AMANWarningPanel: ({onNavigateToFlight}: Pick<AMANWarningPanelProps, "onNavigateToFlight">) => <div>
+    AMAN warnings
+    <button onClick={() => onNavigateToFlight?.("SAS123", vi.fn())} type="button">Warning primary</button>
+    <button onClick={() => onNavigateToFlight?.("SAS456", vi.fn())} type="button">Warning related</button>
+    <button onClick={(event) => { if (onNavigateToFlight?.("missing", vi.fn()) === "unavailable") event.currentTarget.focus(); }} type="button">Warning missing</button>
+  </div>,
 }));
 
 vi.mock("@/components/aman/TMTTrafficPrediction", () => ({
@@ -461,7 +467,8 @@ describe("AMAN route authorization", () => {
   });
 
   it("selects primary and related warning flights by authoritative identity without a command", () => {
-    storeState.amanState = authoritativeState([{callsign: "SAS123"}, {callsign: "SAS456"}]);
+    const flight = {callsign: "SAS123", lifecycle_state: "stable", gain_loss_seconds: 0, slot: {time: "2026-07-22T20:50:00.000Z"}};
+    storeState.amanState = authoritativeState([flight, {...flight, callsign: "SAS456", gain_loss_seconds: null}]);
     render(<AMAN />);
     fireEvent.click(screen.getByRole("tab", {name: "Warnings (0)"}));
 
@@ -469,6 +476,24 @@ describe("AMAN route authorization", () => {
     expect(boardSpy).toHaveBeenLastCalledWith(expect.objectContaining({selectedCallsign: "SAS123"}));
     fireEvent.click(screen.getByRole("button", {name: "Warning related"}));
     expect(boardSpy).toHaveBeenLastCalledWith(expect.objectContaining({selectedCallsign: "SAS456"}));
+    expect(detailSpy).not.toHaveBeenCalled();
+    expect(storeState.sendAMANCommand).not.toHaveBeenCalled();
+  });
+
+  it("opens details from a warning for a slotted flight with an explicitly unreliable prediction", () => {
+    const flight = {callsign: "SAS123", lifecycle_state: "stable", gain_loss_seconds: null, slot: {time: "2026-07-22T20:50:00.000Z"}};
+    storeState.amanState = {...authoritativeState([flight]), warnings: [{
+      id: 'warning:"traffic_prediction"/"prediction"/"prediction_unreliable"/-/"SAS123"/-',
+      source: "traffic_prediction", component: "prediction", severity: "warning", code: "prediction_unreliable",
+      callsign: "SAS123", message: "SAS123 arrival estimate remains unstable.",
+    }]};
+    render(<AMAN />);
+    fireEvent.click(screen.getByRole("tab", {name: "Warnings (0)"}));
+
+    fireEvent.click(screen.getByRole("button", {name: "Warning primary"}));
+
+    expect(detailSpy).toHaveBeenLastCalledWith(expect.objectContaining({callsign: "SAS123", estimate: flight}));
+    expect(storeState.sendAMANCommand).not.toHaveBeenCalled();
   });
 
   it("leaves selection and focus stable when a warning references an absent flight", () => {

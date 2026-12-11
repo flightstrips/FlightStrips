@@ -1,4 +1,4 @@
-import type {AMANCapacityReservation, AMANFlight, AMANRunwayClosure, AMANRunwayGap, AMANState} from "@/api/aman";
+import type {AMANCapacityReservation, AMANFlight, AMANRunwayClosure, AMANRunwayGap, AMANState, AMANWarning} from "@/api/aman";
 import {formatAltitude} from "@/lib/utils";
 
 export const AMAN_TIMELINE_MINUTES = 10;
@@ -136,6 +136,20 @@ export function operationalMarkerTimestamp(flight: AMANFlight): string | null {
   // Desequenced flights retain their former slot as history, not runway capacity.
   if (!participatesInTimeline(flight)) return null;
   return flight.slot?.time ?? flight.operational_teta;
+}
+
+export function unreliablePredictionCallsigns(flights: readonly AMANFlight[] = [], warnings: readonly AMANWarning[] = []): Set<string> {
+  const callsigns = new Set<string>();
+  for (const flight of flights) {
+    if (flight.prediction_reason === "prediction_unreliable") callsigns.add(flight.callsign);
+  }
+  for (const warning of warnings) {
+    if (warning.source === "traffic_prediction" && warning.component === "prediction"
+      && warning.code === "prediction_unreliable" && warning.callsign !== undefined) {
+      callsigns.add(warning.callsign);
+    }
+  }
+  return callsigns;
 }
 
 export function buildTimelineRange(flights: AMANFlight[]): AMANTimelineRange | null {

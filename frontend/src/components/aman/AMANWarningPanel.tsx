@@ -3,13 +3,17 @@ import {useLayoutEffect, useRef, useState, type KeyboardEvent} from "react";
 import type {AMANConnectionState, AMANFlight, AMANPresentationStatus, AMANWarning} from "@/api/aman";
 import type {AMANCurrentWarnings} from "@/store/aman-warning-store";
 
+export type AMANWarningFlightNavigation = "selected" | "details" | "unavailable";
+
 export interface AMANWarningPanelProps {
   current: AMANCurrentWarnings;
   connectionState: AMANConnectionState;
   presentationStatus: AMANPresentationStatus;
-  flights?: readonly Pick<AMANFlight, "callsign" | "callsign">[];
-  onNavigateToFlight?: (callsign: string) => boolean;
+  flights?: readonly Pick<AMANFlight, "callsign">[];
+  onNavigateToFlight?: (callsign: string, restoreFocus: () => void) => AMANWarningFlightNavigation;
 }
+
+const warningFocusRestored = "The focused warning is no longer current. Focus returned to Current warnings.";
 
 function sourceLabel(source: AMANWarning["source"]): string {
   if (source === "traffic_prediction") return "Traffic prediction";
@@ -42,8 +46,10 @@ export function AMANWarningPanel(props: AMANWarningPanelProps) {
   useLayoutEffect(() => {
     if (focusedActionRef.current?.isConnected === false) {
       focusedActionRef.current = null;
-      panelRef.current?.focus();
-      setNavigationStatus("The focused warning is no longer current. Focus returned to Current warnings.");
+      if (document.activeElement === document.body) {
+        panelRef.current?.focus();
+        setNavigationStatus(warningFocusRestored);
+      }
     }
   }, [current]);
 
@@ -67,13 +73,22 @@ export function AMANWarningPanel(props: AMANWarningPanelProps) {
     }
     return (
       <button
-        aria-label={`${kind} flight ${callsign}; select in AMAN`}
+        aria-label={`${kind} flight ${callsign}; view in AMAN`}
         className="rounded border border-slate-400 px-2 py-1 text-left text-sky-100 hover:bg-slate-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         data-warning-flight-action=""
         onClick={(event) => {
-          const navigated = onNavigateToFlight?.(callsign) ?? false;
-          setNavigationStatus(navigated ? `${kind} flight ${callsign} selected.` : `${kind} flight ${callsign} target is unavailable.`);
-          if (!navigated) event.currentTarget.focus();
+          const button = event.currentTarget;
+          const navigation = onNavigateToFlight?.(callsign, () => {
+            if (button.isConnected) button.focus();
+            else if (panelRef.current) {
+              panelRef.current.focus();
+              setNavigationStatus(warningFocusRestored);
+            }
+          }) ?? "unavailable";
+          setNavigationStatus(navigation === "details" ? `${kind} flight ${callsign} details opened.`
+            : navigation === "selected" ? `${kind} flight ${callsign} selected.`
+              : `${kind} flight ${callsign} target is unavailable.`);
+          if (navigation === "unavailable") button.focus();
         }}
         onFocus={(event) => { focusedActionRef.current = event.currentTarget; }}
         type="button"

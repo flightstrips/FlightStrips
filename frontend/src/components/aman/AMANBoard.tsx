@@ -1,4 +1,4 @@
-﻿import {useEffect, useMemo, useRef, useState} from "react";
+﻿import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 
 import type {
   AMANConnectionState,
@@ -20,7 +20,7 @@ import {ACCTimeline} from "./ACCTimeline";
 import {FMPPairedTimeline, FMPPairedTimelineFooter} from "./FMPPairedTimeline";
 import {RWYPairedTimeline} from "./RWYPairedTimeline";
 import {AMANAxisTopPercent, AMAN_MAXIMUM_HORIZON_MINUTES, AMAN_MINIMUM_HORIZON_MINUTES, useAMANTimelineAxis} from "./AMANTimelineAxis";
-import {buildAMANLanes, formatAMANTime} from "./presentation";
+import {buildAMANLanes, formatAMANTime, unreliablePredictionCallsigns} from "./presentation";
 
 const MINIMUM_TIMELINE_HEIGHT_PIXELS = 960;
 const WHEEL_STEP_MINUTES = 2;
@@ -203,6 +203,8 @@ export function AMANBoardView({
   );
   const setACCView = onACCViewChange ?? setStoredACCView;
   const lanes = useMemo(() => state ? buildAMANLanes(state) : [], [state]);
+  const unreliableCallsigns = useMemo(() => unreliablePredictionCallsigns(state?.flights, state?.warnings), [state]);
+  const timelineFlights = (state?.flights ?? []).filter((flight) => !unreliableCallsigns.has(flight.callsign));
   const [view, setView] = useState<"holds" | "runway" | "acc">("holds");
   const [selectedStarFamilies, setSelectedStarFamilies] = useState<string[]>([]);
   useEffect(() => {
@@ -213,6 +215,16 @@ export function AMANBoardView({
   const [targetPreferencesOpen, setTargetPreferencesOpen] = useState(false);
   const [gapRemoval, setGapRemoval] = useState<{gap: AMANRunwayGap; runway: string} | null>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
+  const focusedTimelineTarget = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const target = focusedTimelineTarget.current;
+    const callsign = target?.dataset.amanTarget;
+    if (target && !target.isConnected && callsign && unreliableCallsigns.has(callsign)
+      && document.activeElement === document.body) {
+      focusedTimelineTarget.current = null;
+      timelineScrollRef.current?.focus({preventScroll: true});
+    }
+  }, [unreliableCallsigns]);
   const [timelineViewportHeight, setTimelineViewportHeight] = useState(0);
   const [railHeight, setRailHeight] = useState(0);
   const sectionRef = useRef<HTMLElement>(null);
@@ -382,9 +394,18 @@ export function AMANBoardView({
       />
       <div className="relative min-h-0 flex-1">
         <div
+          aria-label="AMAN timeline"
           className="h-full overflow-hidden pl-[13.2px]"
+          onBlurCapture={(event) => {
+            if (event.relatedTarget) focusedTimelineTarget.current = null;
+          }}
+          onFocusCapture={(event) => {
+            focusedTimelineTarget.current = event.target.closest<HTMLElement>("[data-aman-target]");
+          }}
           onWheel={(event) => handleTimelineWheel(event.deltaY)}
           ref={timelineScrollRef}
+          role="region"
+          tabIndex={-1}
         >
           <div className="relative flex min-w-full" data-testid="aman-timeline-grid" id="aman-timeline-grid" style={{height: `${timelineHeight}px`}}>
             {view === "runway" ? (
@@ -396,14 +417,14 @@ export function AMANBoardView({
                 onRemoveGap={(gap, runway) => setGapRemoval({gap, runway})}
                 range={range}
                 renderTarget={renderRWYTarget}
-                state={state}
+                state={{...state, flights: timelineFlights}}
                 status={axisStatus}
               />
             ) : view === "acc" && accView !== AMAN_ALL_VIEW ? (
               <ACCTimeline
                 clockMs={axis.clockMs}
                 currentPosition={nowPosition}
-                flights={state.flights}
+                flights={timelineFlights}
                 label={accView}
                 gapRemovalDisabled={gapRemovalDisabled}
                 onOpenTargetInformation={() => setTargetPreferencesOpen(true)}
@@ -417,7 +438,7 @@ export function AMANBoardView({
               <FMPPairedTimeline
                 clockMs={axis.clockMs}
                 currentPosition={nowPosition}
-                flights={state.flights}
+                flights={timelineFlights}
                 gaps={activeRunwayLane?.gaps ?? []}
                 closures={activeRunwayLane?.closures ?? []}
                 capacityReservations={activeRunwayLane?.capacityReservations ?? []}

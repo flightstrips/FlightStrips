@@ -124,7 +124,10 @@ describe("AMAN presentation model", () => {
     value.raw_teta = "2026-07-22T10:50:00.000Z";
     expect(operationalMarkerTimestamp(value)).toBe(value.slot?.time);
     value.slot = null;
+    value.gain_loss_seconds = null;
     expect(operationalMarkerTimestamp(value)).toBe(value.operational_teta);
+    value.operational_teta = null;
+    expect(operationalMarkerTimestamp(value)).toBeNull();
   });
 
   it.each([

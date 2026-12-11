@@ -146,6 +146,7 @@ namespace FlightStrips::websocket::protobuf {
             payload->set_token(ToProtoValue(value.token));
             payload->set_version(ToProtoValue(value.version));
             payload->set_frequency_messages(true);
+            payload->set_private_message_results(true);
             payload->set_vacs_relay(true);
             break;
         }
@@ -264,7 +265,23 @@ namespace FlightStrips::websocket::protobuf {
         ENCODE_ONE(EVENT_CDM_READY, CdmReadyEvent, cdm_ready, callsign)
         ENCODE_TWO(EVENT_ISSUE_PDC_CLEARANCE, IssuePdcClearanceEvent, issue_pdc_clearance, callsign, remarks)
         ENCODE_ONE(EVENT_PDC_REVERT_TO_VOICE, PdcRevertToVoiceEvent, pdc_revert_to_voice, callsign)
-        ENCODE_TWO(EVENT_SEND_PRIVATE_MESSAGE, SendPrivateMessageEvent, send_private_message, callsign, message)
+        case EVENT_SEND_PRIVATE_MESSAGE: {
+            const auto& value = static_cast<const SendPrivateMessageEvent&>(event);
+            auto* payload = envelope.mutable_send_private_message();
+            payload->set_callsign(ToProtoValue(value.callsign));
+            payload->set_message(ToProtoValue(value.message));
+            payload->set_request_id(ToProtoValue(value.request_id));
+            break;
+        }
+        case EVENT_PRIVATE_MESSAGE_RESULT: {
+            const auto& value = static_cast<const PrivateMessageResultEvent&>(event);
+            auto* payload = envelope.mutable_private_message_result();
+            payload->set_request_id(ToProtoValue(value.request_id));
+            payload->set_callsign(ToProtoValue(value.callsign));
+            payload->set_queued(value.queued);
+            payload->set_error(ToProtoValue(value.error));
+            break;
+        }
         case EVENT_FREQUENCY_MESSAGE_RESULT: {
             const auto& value = static_cast<const FrequencyMessageResultEvent&>(event);
             auto* payload = envelope.mutable_frequency_message_result();
@@ -323,7 +340,11 @@ namespace FlightStrips::websocket::protobuf {
     DECODE_ONE(AssumeAndDropEvent, AssumeAndDropEvent, callsign)
     DECODE_ONE(DropTrackingEvent, DropTrackingEvent, callsign)
     DECODE_TWO(TrackingControllerChangedEvent, TrackingControllerChangedEvent, callsign, tracking_controller)
-    DECODE_TWO(SendPrivateMessageEvent, SendPrivateMessageEvent, callsign, message)
+    void Decode(const wire::SendPrivateMessageEvent& source, SendPrivateMessageEvent& target) {
+        target.callsign = source.callsign();
+        target.message = source.message();
+        target.request_id = source.request_id();
+    }
     void Decode(const wire::SendFrequencyMessageEvent& source, SendFrequencyMessageEvent& target) {
         target.request_id = source.request_id(); target.callsign = source.callsign();
         target.message = source.message(); target.primary_frequency = source.primary_frequency();

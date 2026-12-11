@@ -22,6 +22,49 @@ type fallbackFactReconciler func(context.Context)
 
 func (f fallbackFactReconciler) Reconcile(ctx context.Context) { f(ctx) }
 
+func TestClearedDirectRetainsAcceptedTimingDuringProjectionFailure(t *testing.T) {
+	service, state, now := recomputeFlightFixture(t)
+	state.SessionID = 42
+	flight := &state.Flights[0]
+	clearSequencingState(flight)
+	flight.SequenceDisposition = aman.SequenceDispositionDesequenced
+	flight.ActiveRouteFact = &aman.RouteFact{
+		ID: "previous-direct", Callsign: flight.Callsign, Fix: "TNO", Issuer: "EKCH_A_APP",
+		State: aman.RouteFactActive, ObservedAt: now.Add(-time.Minute), ReceivedAt: now.Add(-time.Minute),
+	}
+	require.True(t, flight.HasCurrentPredictionRoute())
+	accepted := flight.Prediction.OperationalTETA
+	repository := &memoryRepository{has: true, state: state}
+	geometry := service.deps.Geometry
+	facts, err := routefact.New(routefact.Dependencies{
+		Repository: repository, Strips: fallbackTrackingReader{}, Geometry: geometry,
+		Publisher: &recordingPublisher{}, Reconciler: fallbackFactReconciler(func(context.Context) {}),
+		Now: func() time.Time { return now }, NewID: func() string { return "cleared-direct" },
+	})
+	require.NoError(t, err)
+	require.NoError(t, facts.ReportDirectTo(t.Context(), 42, "EKCH", flight.Callsign, "EKCH_A_APP", nil, now))
+	pending := repository.state.Flights[0]
+	require.True(t, pending.Prediction.RouteProjectionPending)
+	observation := *pending.LatestObservation
+
+	service.deps.Geometry = unavailableGeometry{}
+	failed, err := service.reconcileFlight(t.Context(), repository.state, pending, observation, now)
+	require.Error(t, err)
+	failed = applyUnavailablePrediction(failed, observation, now, err)
+	require.Nil(t, failed.Slot)
+	require.Equal(t, aman.FreezeNone, failed.FreezeReason)
+	require.True(t, failed.Prediction.Publishable, "the route outage must not hide the accepted ETA")
+	require.Equal(t, accepted, failed.Prediction.OperationalTETA)
+	require.Equal(t, aman.DataStale, failed.DataStatus)
+	require.False(t, failed.HasCurrentPredictionRoute())
+
+	service.deps.Geometry = geometry
+	refreshed, err := service.reconcileFlight(t.Context(), repository.state, failed, observation, now.Add(time.Second))
+	require.NoError(t, err)
+	require.True(t, refreshed.HasCurrentPredictionRoute())
+	require.NotEmpty(t, refreshed.Prediction.RouteEstimate)
+}
+
 func TestLiveDirectToCommitsAndRecalculatesFallbackOnlyArrival(t *testing.T) {
 	for _, retained := range []bool{false, true} {
 		t.Run(map[bool]string{false: "without_filed_route", true: "with_obsolete_filed_route"}[retained], func(t *testing.T) {
@@ -88,7 +131,8 @@ func TestLiveDirectToCommitsAndRecalculatesFallbackOnlyArrival(t *testing.T) {
 				_, err = repository.Commit(ctx, aman.StateCommit{ExpectedRevision: previousRevision, State: next})
 				require.NoError(t, err)
 			})
-			dependencies := routefact.Dependencies{Repository: repository, Strips: fallbackTrackingReader{}, Geometry: geometry, Publisher: &recordingPublisher{}, Reconciler: replan, Now: func() time.Time { return directAt }, NewID: func() string { return "live-fallback-direct" }}
+			publisher := &recordingPublisher{}
+			dependencies := routefact.Dependencies{Repository: repository, Strips: fallbackTrackingReader{}, Geometry: geometry, Publisher: publisher, Reconciler: replan, Now: func() time.Time { return directAt }, NewID: func() string { return "live-fallback-direct" }}
 			live, err := routefact.New(dependencies)
 			require.NoError(t, err)
 			if retained {
@@ -100,6 +144,13 @@ func TestLiveDirectToCommitsAndRecalculatesFallbackOnlyArrival(t *testing.T) {
 			target := "END"
 			require.NoError(t, live.ReportDirectTo(t.Context(), 42, "EKCH", initial.Callsign, "EKCH_A_APP", &target, directAt))
 			updated := repository.state.Flights[0]
+			require.Len(t, publisher.states, 1)
+			beforeReplan := publisher.states[0].Flights[0]
+			require.Equal(t, target, beforeReplan.ActiveRouteFact.Fix)
+			require.False(t, beforeReplan.HasCurrentPredictionRoute())
+			require.Equal(t, state.Flights[0].Prediction.OperationalTETA, beforeReplan.Prediction.OperationalTETA)
+			require.True(t, updated.HasCurrentPredictionRoute())
+			require.NotEmpty(t, updated.Prediction.RouteEstimate)
 			require.Equal(t, "live-fallback-direct", updated.ActiveRouteFact.ID)
 			require.Equal(t, target, updated.ActiveRouteFact.Fix)
 			require.Equal(t, aman.PredictionBasisFallback, updated.Prediction.Basis)

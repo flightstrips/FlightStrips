@@ -209,6 +209,7 @@ func NewHub(deps HubDependencies) (*Hub, error) {
 	handlers.Add(frontend.MissedApproachRequestType, handleMissedApproach)
 	handlers.Add(frontend.ActionCreateManualFPL, handleCreateManualFPL)
 	handlers.Add(frontend.SendPrivateMessage, handleSendPrivateMessage)
+	handlers.Add(frontend.SubmitPrivateMessage, handleSubmitPrivateMessage)
 	handlers.Add(frontend.SendFrequencyMessage, handleSendFrequencyMessage)
 	handlers.Add(frontend.VacsRequest, handleVacsRequest)
 	handlers.Add(frontend.ActionCreateVFRFPL, handleCreateVFRFPL)
@@ -536,6 +537,7 @@ func (hub *Hub) sendInitialEvent(ctx context.Context, client *Client) {
 			event.Observer = controller.Observer
 		}
 		event.Definition = &definition
+		event.TransitionAltitude = definition.TransitionAltitudeFT
 		if readiness, ok := source.(frontendBoardReadinessSource); ok {
 			event.OwnPluginReady = readiness.FrontendBoardReady(client.GetCid(), *client.selection.board)
 		}

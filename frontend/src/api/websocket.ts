@@ -58,6 +58,7 @@ type EventMap = {
  [EventType.FrontendConnectedFlightResults]:import("./strip-board").ConnectedFlightSearchResult;
   [EventType.FrontendMasterInfo]: FrontendMasterInfoEvent;
   [EventType.FrontendFrequencyMessageResult]: import("@/lib/text-pilot").FrequencyMessageResult;
+  [EventType.FrontendPrivateMessageResult]: import("./models").FrontendPrivateMessageResultEvent;
   [EventType.FrontendInboundDepartures]: InboundDeparturesEvent;
   [EventType.FrontendInitial]: FrontendInitialEvent;
   [EventType.FrontendGoAround]: FrontendGoAroundEvent;

@@ -27,6 +27,18 @@ type HoldingReleaseReservation struct {
 	Rank      int
 }
 
+// PendingHoldingLevel retains the original clearance while an altitude edit settles.
+type PendingHoldingLevel struct {
+	Previous  *int32
+	ChangedAt time.Time
+}
+
+// HoldingStackReleaseOrder is local to one physical holding stack.
+type HoldingStackReleaseOrder struct {
+	EpisodeID string
+	Rank      int
+}
+
 type RebuildDiagnostic struct {
 	Code     string    `json:"code"`
 	Callsign Callsign  `json:"callsign"`
@@ -75,6 +87,8 @@ func EndHoldingEpisode(flight *AMANFlight, at time.Time) {
 		flight.HoldingEpisode = &episode
 	}
 	flight.HoldingReleaseReservation = nil
+	flight.PendingHoldingLevel = nil
+	flight.HoldingStackReleaseOrder = nil
 }
 
 // EndHoldingEpisodeFromObservation ignores delayed radar evidence without
@@ -100,30 +114,56 @@ func ActiveHoldingEpisode(flight AMANFlight) *HoldingEpisode {
 func ValidHoldingReleaseReservation(flight AMANFlight) *HoldingReleaseReservation {
 	r := flight.HoldingReleaseReservation
 	e := ActiveHoldingEpisode(flight)
-	if r == nil || e == nil || r.EpisodeID != e.ID || r.HoldingID != e.HoldingID || r.Rank < 1 ||
-		flight.HoldingClearance == nil || flight.HoldingClearance.ClearedAltitude == nil ||
-		int(*flight.HoldingClearance.ClearedAltitude) != r.Level {
+	if r == nil || e == nil || r.EpisodeID != e.ID || r.HoldingID != e.HoldingID || r.Rank < 1 {
+		return nil
+	}
+	if level := scheduledHoldingLevel(flight); level == nil || int(*level) != r.Level {
 		return nil
 	}
 	return r
 }
 
+func ActiveHoldingStackReleaseOrder(flight AMANFlight) *HoldingStackReleaseOrder {
+	episode := ActiveHoldingEpisode(flight)
+	order := flight.HoldingStackReleaseOrder
+	if episode == nil || order == nil || order.EpisodeID != episode.ID || order.Rank < 1 {
+		return nil
+	}
+	return order
+}
+
+func scheduledHoldingLevel(flight AMANFlight) *int32 {
+	if flight.PendingHoldingLevel != nil {
+		return flight.PendingHoldingLevel.Previous
+	}
+	if flight.HoldingClearance == nil {
+		return nil
+	}
+	return flight.HoldingClearance.ClearedAltitude
+}
+
 // RebuiltHoldingPrecedes is shared by sequencing and publication. It describes
 // release precedence, which need not be the order of landing slots.
 func RebuiltHoldingPrecedes(older, later AMANFlight) (bool, bool) {
-	// Keep a changed cleared level as a physical constraint until another
-	// explicit rebuild or sequence decision replaces the reservation.
+	// Keep the scheduled release order while a clearance edit settles.
 	ea, eb := ActiveHoldingEpisode(older), ActiveHoldingEpisode(later)
 	ra, rb := older.HoldingReleaseReservation, later.HoldingReleaseReservation
+	if ea != nil && eb != nil && ea.HoldingID == eb.HoldingID {
+		a, b := ActiveHoldingStackReleaseOrder(older), ActiveHoldingStackReleaseOrder(later)
+		if a != nil && b != nil {
+			return a.Rank < b.Rank, true
+		}
+	}
 	if ea != nil && eb != nil && ea.HoldingID == eb.HoldingID && ((ra != nil && ra.EpisodeID == ea.ID) || (rb != nil && rb.EpisodeID == eb.ID)) {
-		if older.HoldingClearance == nil || older.HoldingClearance.ClearedAltitude == nil {
+		olderLevel, laterLevel := scheduledHoldingLevel(older), scheduledHoldingLevel(later)
+		if olderLevel == nil {
 			return true, true
 		}
-		if later.HoldingClearance == nil || later.HoldingClearance.ClearedAltitude == nil {
+		if laterLevel == nil {
 			return false, true
 		}
-		if *older.HoldingClearance.ClearedAltitude != *later.HoldingClearance.ClearedAltitude {
-			return *older.HoldingClearance.ClearedAltitude < *later.HoldingClearance.ClearedAltitude, true
+		if *olderLevel != *laterLevel {
+			return *olderLevel < *laterLevel, true
 		}
 	}
 	a, b := ValidHoldingReleaseReservation(older), ValidHoldingReleaseReservation(later)

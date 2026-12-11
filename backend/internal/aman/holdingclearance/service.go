@@ -27,6 +27,7 @@ type Dependencies struct {
 	Repository Repository
 	Publisher  sequence.FullStatePublisher
 	Planner    Planner
+	Now        func() time.Time
 }
 
 type Service struct{ deps Dependencies }
@@ -34,6 +35,9 @@ type Service struct{ deps Dependencies }
 func New(deps Dependencies) (*Service, error) {
 	if deps.Repository == nil || deps.Publisher == nil {
 		return nil, errors.New("AMAN holding clearances require repository and publisher")
+	}
+	if deps.Now == nil {
+		deps.Now = time.Now
 	}
 	return &Service{deps: deps}, nil
 }
@@ -67,6 +71,7 @@ func (s *Service) ObserveHoldingClearances(ctx context.Context, facts []aman.Hol
 }
 
 func (s *Service) observeAirportClearances(ctx context.Context, airport string, facts []aman.HoldingClearanceFact) error {
+	acceptedAt := s.deps.Now()
 	if reader, ok := s.deps.Repository.(aman.HoldingFactReader); ok {
 		ids := make([]aman.Callsign, len(facts))
 		for i, fact := range facts {
@@ -140,7 +145,7 @@ func (s *Service) observeAirportClearances(ctx context.Context, airport string, 
 				if holdingPlanChanged(current, normalized) && !slices.Contains(replan, fact.Callsign) {
 					replan = append(replan, fact.Callsign)
 				}
-				flight.ReplaceHoldingClearance(normalized)
+				flight.ReplaceHoldingClearanceAt(normalized, acceptedAt)
 			}
 			changed = true
 			if fact.ObservedAt.After(state.GeneratedAt) {

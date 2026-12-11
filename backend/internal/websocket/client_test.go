@@ -91,7 +91,7 @@ func (testClient) SetUser(shared.AuthenticatedUser) {}
 
 func (testClient) CanHandleMessage(string) error { return nil }
 
-func (testClient) HandlePong() error { return nil }
+func (testClient) HandlePong(context.Context) error { return nil }
 
 func (testClient) GetSendChannel() chan events.OutgoingMessage { return nil }
 

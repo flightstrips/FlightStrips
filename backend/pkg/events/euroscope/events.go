@@ -61,6 +61,7 @@ const (
 	IssuePdcClearance         = EventType_EVENT_ISSUE_PDC_CLEARANCE
 	PdcRevertToVoice          = EventType_EVENT_PDC_REVERT_TO_VOICE
 	SendPrivateMessage        = EventType_EVENT_SEND_PRIVATE_MESSAGE
+	PrivateMessageResult      = EventType_EVENT_PRIVATE_MESSAGE_RESULT
 	Hold                      = EventType_EVENT_HOLD
 	AMANGainLoss              = EventType_EVENT_AMAN_GAIN_LOSS
 	AMANRouteFact             = EventType_EVENT_AMAN_ROUTE_FACT
@@ -87,6 +88,8 @@ const (
 	GroundStateLineup   = "LINEUP"
 	GroundStateDepart   = "DEPA"
 	GroundStateParked   = "PARK"
+	GroundStateTakeoff  = "TKOFF"
+	GroundStateLand     = "LAND"
 	SessionInfoMaster   = "master"
 	SessionInfoSlave    = "slave"
 	SessionInfoObserver = "observer"
@@ -372,6 +375,9 @@ func (e SendPrivateMessageEvent) GetType() EventType { return SendPrivateMessage
 func (e SendPrivateMessageEvent) Marshal() ([]byte, error) {
 	return marshalMessage(&e)
 }
+
+func (e PrivateMessageResultEvent) GetType() EventType       { return PrivateMessageResult }
+func (e PrivateMessageResultEvent) Marshal() ([]byte, error) { return marshalMessage(&e) }
 
 func (e HoldEvent) GetType() EventType { return Hold }
 func (e HoldEvent) Marshal() ([]byte, error) {

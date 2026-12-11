@@ -165,7 +165,8 @@ func TestSameSTARSpacingWarningsAreDeterministic(t *testing.T) {
 	result, err := sequence.Generate(input)
 	require.NoError(t, err)
 	require.True(t, result.HasConflicts())
-	require.Contains(t, result.Warnings, sequence.Warning{Severity: sequence.SeverityConflict, Code: sequence.WarningProtectedSameSTAR, RunwayGroupID: "A", Callsign: "TRAIL", RelatedCallsign: flightIDPointer("LEAD"), STARFamily: "MONAK"})
+	require.Contains(t, result.Warnings, sequence.Warning{Severity: sequence.SeverityConflict, Code: sequence.WarningProtectedSameSTAR, RunwayGroupID: "A", Callsign: "TRAIL", RelatedCallsign: flightIDPointer("LEAD"), STARFamily: "MONAK",
+		Spacing: &sequence.SpacingConflictDetails{LeadingAt: start, TrailingAt: start.Add(3 * time.Minute), Actual: 3 * time.Minute, Rate: 3 * time.Minute, SameSTAR: 6 * time.Minute}})
 	require.Contains(t, result.Warnings, sequence.Warning{Severity: sequence.SeverityDegraded, Code: sequence.WarningUnknownSTARFamily, RunwayGroupID: "A", Callsign: "UNKNOWN"})
 
 	encoded, err := json.Marshal(input)

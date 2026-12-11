@@ -1,5 +1,34 @@
 # Changelog
 
+## [2.14.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.13.0...frontend/v2.14.0) (2026-12-09)
+
+
+### Features
+
+* **strip:** align RADIS board and dialogs with Figma ([#1175](https://github.com/flightstrips/FlightStrips/issues/1175)) ([6dd378f](https://github.com/flightstrips/FlightStrips/commit/6dd378f0de2289f749435e4b8b9f98f34f87bd3e))
+* **strip:** apply confirmed regional RADIS rules and sector definitions ([#1100](https://github.com/flightstrips/FlightStrips/issues/1100)) ([efaf5f4](https://github.com/flightstrips/FlightStrips/commit/efaf5f487f9a0d25eb2d35b876c1f917e785c6b2))
+
+
+### Bug Fixes
+
+* **session:** coalesce weather refreshes and verify airport isolation ([#1091](https://github.com/flightstrips/FlightStrips/issues/1091)) ([0fb5e06](https://github.com/flightstrips/FlightStrips/commit/0fb5e06958691e1bc5399527564af85de768733d))
+* **session:** configure regional airport eligibility and sector hints ([#1095](https://github.com/flightstrips/FlightStrips/issues/1095)) ([a066010](https://github.com/flightstrips/FlightStrips/commit/a066010161938f6b8d1e78ad92de201fd43ffa0f))
+
+## [2.13.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.12.1...frontend/v2.13.0) (2026-12-07)
+
+
+### Features
+
+* **clearance:** warn when the destination needs ATCC Malmo approval ([#1262](https://github.com/flightstrips/FlightStrips/issues/1262)) ([7bc42de](https://github.com/flightstrips/FlightStrips/commit/7bc42dec168f6be15e8c5e0103c21824dca60523))
+
+
+### Bug Fixes
+
+* **aman:** resolve TESPT arrivals and keep TMA promotion active ([#1244](https://github.com/flightstrips/FlightStrips/issues/1244)) ([5f62703](https://github.com/flightstrips/FlightStrips/commit/5f62703ee36439a9fa0e6d1202fc77b2aa85ee79))
+* **aman:** show current projected routes in flight information ([#1256](https://github.com/flightstrips/FlightStrips/issues/1256)) ([3de6611](https://github.com/flightstrips/FlightStrips/commit/3de6611829805db4d0315333c3b6765522e7a499))
+* **strip:** allow holding points A1 and E1 for A35K, B773 and B77W ([#1260](https://github.com/flightstrips/FlightStrips/issues/1260)) ([dd0c3bc](https://github.com/flightstrips/FlightStrips/commit/dd0c3bccf852221ef3374d23ae0066642f5024e3))
+* **strip:** keep the DE-ICE A, B and V labels on one line ([#1263](https://github.com/flightstrips/FlightStrips/issues/1263)) ([cfea576](https://github.com/flightstrips/FlightStrips/commit/cfea576e1e01f4eeaa1f3118547f7d1f20dbff01))
+
 ## [2.12.1](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.12.0...frontend/v2.12.1) (2026-11-30)
 
 

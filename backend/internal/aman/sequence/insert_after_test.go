@@ -49,6 +49,86 @@ func TestInsertAfterCascadesAllFreezeKindsAndSurvivesRecalculation(t *testing.T)
 	}
 }
 
+func TestSequenceRequestsKeepExistingTMAPair(t *testing.T) {
+	at := testTime()
+	leadAt, trailAt := at.Add(8*time.Minute), at.Add(9*time.Minute)
+	lead := protectedFlight("LEAD", "A", leadAt, "H", leadAt, aman.FreezeTMA)
+	trail := protectedFlight("TRAIL", "A", trailAt, "M", trailAt, aman.FreezeTMA)
+	lead.CurrentSlot, trail.CurrentSlot = slot(leadAt, "A", 1), slot(trailAt, "A", 2)
+	lead.CapturedSlot, trail.CapturedSlot = lead.CurrentSlot, trail.CurrentSlot
+	other := queueFlight("OTHER", "A", at.Add(13*time.Minute), "M", 3, at.Add(13*time.Minute))
+	target := queueFlight("TARGET", "A", trailAt, "M", 4, at.Add(16*time.Minute))
+	other.ProtectCurrentSlot, target.ProtectCurrentSlot = true, true
+	other.SelectedSTARFamily, target.SelectedSTARFamily = "MONAK", "MONAK"
+	policy := wtcPolicy("A", at, 40)
+	policy.ContinuousSpacing = true
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{lead, trail, other, target}}
+
+	for _, request := range []struct {
+		name  string
+		apply func() (sequence.Decision, error)
+	}{
+		{"move", func() (sequence.Decision, error) {
+			return sequence.ApplyMove(input, sequence.MoveFlightCommand{
+				Metadata: aman.CommandMetadata{CommandID: "move", ExpectedRevision: 7}, Callsign: target.Callsign, RunwayGroupID: "A", AfterCallsign: &trail.Callsign,
+			})
+		}},
+		{"insert behind", func() (sequence.Decision, error) {
+			return sequence.InsertAfter(input, target.Callsign, trail.Callsign, at)
+		}},
+		{"swap", func() (sequence.Decision, error) {
+			return sequence.ApplySwap(input, aman.SwapFlightsCommand{
+				Metadata: aman.CommandMetadata{CommandID: "swap", ExpectedRevision: 7}, Callsign: target.Callsign, OtherCallsign: other.Callsign,
+			})
+		}},
+	} {
+		t.Run(request.name, func(t *testing.T) {
+			decision, err := request.apply()
+			require.NoError(t, err)
+			require.Empty(t, decision.Candidate.Warnings)
+			require.Equal(t, []aman.Callsign{"LEAD", "TRAIL", "TARGET", "OTHER"}, entryIDs(decision.Candidate))
+			require.Equal(t, leadAt, entryFor(t, decision.Candidate, lead.Callsign).Time)
+			require.Equal(t, trailAt, entryFor(t, decision.Candidate, trail.Callsign).Time)
+			require.GreaterOrEqual(t, entryFor(t, decision.Candidate, target.Callsign).Time.Sub(trailAt), 2*time.Minute)
+		})
+	}
+
+	t.Run("insert ahead of the pair", func(t *testing.T) {
+		policy.Closures = []aman.RunwayClosure{{Start: trailAt.Add(time.Second)}}
+		anchor := queueFlight("ANCHOR", "A", at.Add(2*time.Minute), "M", 1, at.Add(2*time.Minute))
+		target := flight("TARGET", "A", at.Add(4*time.Minute), "M")
+		lead, trail := lead, trail
+		lead.CurrentSlot, trail.CurrentSlot = slot(leadAt, "A", 2), slot(trailAt, "A", 3)
+		lead.CapturedSlot, trail.CapturedSlot = lead.CurrentSlot, trail.CurrentSlot
+		input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{anchor, target, lead, trail}}
+		decision, err := sequence.InsertAfter(input, target.Callsign, anchor.Callsign, at)
+		require.NoError(t, err)
+		require.Empty(t, decision.Candidate.Warnings)
+		require.Equal(t, []aman.Callsign{"ANCHOR", "TARGET", "LEAD", "TRAIL"}, entryIDs(decision.Candidate))
+		require.Equal(t, []time.Time{anchor.CurrentSlot.Time, target.OperationalTETA, leadAt, trailAt}, entryTimes(decision.Candidate))
+	})
+}
+
+func TestMovingInterleaverCannotExposeTMAWakeConflict(t *testing.T) {
+	at := testTime()
+	lead := protectedFlight("LEAD", "A", at, "J", at, aman.FreezeTMA)
+	middleAt, trailAt := at.Add(82*time.Second), at.Add(164*time.Second)
+	middle := queueFlight("MIDDLE", "A", middleAt, "M", 2, middleAt)
+	middle.TMAContainment, middle.ProtectCurrentSlot = aman.TMAInside, true
+	trail := protectedFlight("TRAIL", "A", trailAt, "M", trailAt, aman.FreezeTMA)
+	lead.CurrentSlot, trail.CurrentSlot = slot(at, "A", 1), slot(trailAt, "A", 3)
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{continuousCPHPolicy(at)}, Flights: []sequence.Flight{lead, middle, trail}}
+	baseline, err := sequence.Generate(input)
+	require.NoError(t, err)
+	require.Empty(t, baseline.Warnings)
+
+	_, err = sequence.ApplyMove(input, sequence.MoveFlightCommand{
+		Metadata: aman.CommandMetadata{CommandID: "move", ExpectedRevision: 7}, Callsign: middle.Callsign, RunwayGroupID: "A", AfterCallsign: &trail.Callsign,
+	})
+	requireDomainClass(t, err, aman.ErrorInvalidTransition)
+	require.ErrorContains(t, err, "conflict with a protected slot")
+}
+
 func TestInsertAfterInterleavesAnotherSTARBeforeCommittingDelay(t *testing.T) {
 	input, at := starGapInput()
 	for i := range input.Flights {

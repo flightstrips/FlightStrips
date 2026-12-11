@@ -208,13 +208,65 @@ func TestSTARRouteExcludesEnrouteApproachAndRunwayAndRetainsElapsedTime(t *testi
 	flight := aman.AMANFlight{
 		SelectedRunwayGroup: &group, SelectedSTARFamily: &family, SelectedFeederFix: &feeder,
 		Prediction: &aman.Prediction{Publishable: true, ConfigVersion: "terminal-v1", InputObservedAt: now,
+			RawTETA: now.Add(8 * time.Minute), OperationalTETA: now.Add(8 * time.Minute), GeneratedAt: now,
 			Calculation: &aman.PredictionCalculation{Legs: []aman.PredictionLeg{
-				{To: "ENROUTE", Duration: 3 * time.Minute}, {To: "CH626", Duration: 2 * time.Minute},
+				{ID: "leg-1", From: "CURRENT_POSITION", To: "ENROUTE", StartLatitude: 55, EndLongitude: 12, Duration: 3 * time.Minute}, {To: "CH626", Duration: 2 * time.Minute},
 				{To: "ABEGI", Duration: time.Minute}, {To: "CH2LF", Duration: time.Minute}, {To: "RWY-22L", Duration: time.Minute},
 			}},
 		},
 	}
-	require.Equal(t, []starWaypoint{{Fix: "CH626", ETA: "2026-10-05T09:05:00.000Z"}, {Fix: "ABEGI", ETA: "2026-10-05T09:06:00.000Z"}}, api.mapSTARRoute(flight))
+	want := []starWaypoint{{Fix: "CH626", ETA: "2026-10-05T09:05:00.000Z"}, {Fix: "ABEGI", ETA: "2026-10-05T09:06:00.000Z"}}
+	require.Equal(t, want, api.mapSTARRoute(flight))
+	fullCalculation := flight.Prediction.Calculation
+	flight.Prediction.Basis = aman.PredictionBasisRETA
+	distance := 30.0
+	flight.Prediction.DistanceToGoNM = &distance
+	flight.Prediction.RouteEstimate, flight.Prediction.Calculation = flight.Prediction.Calculation.Legs, nil
+	mapped, err := api.mapDetail(t.Context(), aman.AirportState{Airport: "EKCH", GeneratedAt: now}, flight)
+	require.NoError(t, err)
+	require.Nil(t, mapped.Calculation)
+	require.NotNil(t, mapped.RouteEstimate)
+	require.Equal(t, distance, *mapped.RouteEstimate.DistanceToGoNM)
+	require.Len(t, mapped.RouteEstimate.Legs, 5)
+	require.Equal(t, routeLeg{ID: "leg-1", From: "CURRENT_POSITION", To: "ENROUTE", StartLatitude: 55, EndLongitude: 12}, mapped.RouteEstimate.Legs[0])
+	require.Equal(t, want, mapped.STARRoute)
+	for _, change := range []struct {
+		name                string
+		runwayChangePending bool
+		arrivalPathChanged  bool
+		direct              *aman.RouteFact
+	}{
+		{name: "pending runway change", runwayChangePending: true},
+		{name: "pending STAR change", arrivalPathChanged: true},
+		{name: "new direct clearance", direct: &aman.RouteFact{State: aman.RouteFactActive, Fix: "ABEGI"}},
+		{name: "cleared direct", direct: &aman.RouteFact{State: aman.RouteFactCleared, Fix: "ABEGI"}},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			pending := flight
+			pending.RunwayChangePending = change.runwayChangePending
+			pending.ArrivalPathChanged = change.arrivalPathChanged
+			pending.ActiveRouteFact = change.direct
+			for _, calculation := range []*aman.PredictionCalculation{nil, fullCalculation} {
+				prediction := *flight.Prediction
+				prediction.Calculation = calculation
+				if change.direct != nil {
+					prediction = prediction.WithoutRouteProjection()
+				}
+				pending.Prediction = &prediction
+				detail, err := api.mapDetail(t.Context(), aman.AirportState{Airport: "EKCH", GeneratedAt: now}, pending)
+				require.NoError(t, err)
+				require.Nil(t, detail.RouteEstimate)
+				require.Nil(t, detail.Calculation)
+				require.Empty(t, detail.STARRoute)
+				require.Equal(t, mapped.TETABasis, detail.TETABasis)
+				if change.direct != nil && change.direct.State == aman.RouteFactActive {
+					require.Equal(t, &change.direct.Fix, detail.Flight.DirectTo)
+				} else {
+					require.Nil(t, detail.Flight.DirectTo)
+				}
+			}
+		})
+	}
 	flight.Prediction.ConfigVersion = "old-config"
 	require.Empty(t, api.mapSTARRoute(flight), "a different configuration must not classify prediction legs")
 	flight.Prediction.ConfigVersion = "terminal-v1"

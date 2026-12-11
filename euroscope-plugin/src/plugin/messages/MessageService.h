@@ -71,7 +71,7 @@ namespace FlightStrips::messages {
         std::shared_ptr<runway::RunwayService> m_runwayService;
         std::unordered_map<std::string, PendingHandoff> m_pendingHandoffs;
 
-        void PollFrequencyMessage();
+        void PollFrequencyMessage() const;
         void ProcessPendingHandoffs();
         bool AdvanceHandoff(const std::string& callsign, PendingHandoff& handoff, PendingHandoff::Clock::time_point now);
         void HandleMessage(const std::string &message);

@@ -56,10 +56,14 @@ vi.mock("./MapDialogShell", async (importOriginal) => {
 beforeEach(() => {
   vi.clearAllMocks();
   state.strip.communication_type = CommunicationType.Voice;
+  state.strip.aircraft_type = "A35K";
+  state.strip.aircraft_category = "H";
 });
 
 describe("TaxiMapDialog free-text holding points", () => {
   it("blocks manual entry of a holding point when its chart point is restricted", () => {
+    state.strip.aircraft_type = "A388";
+    state.strip.aircraft_category = "J";
     render(<TaxiMapDialog open onOpenChange={vi.fn()} callsign="SAS123" />);
 
     expect(screen.getByRole("button", { name: "A1 chart point" })).toBeDisabled();

@@ -33,8 +33,8 @@ export interface StripProps {
   tobt?: string;
   tobtSetBy?: string;
   tsat?: string;
-  /** AOBT, recorded when startup is given by a START REQ transfer. */
-  aobt?: string;
+  /** Startup was given by a START REQ transfer. */
+  startupGiven?: boolean;
   ctot?: string;
   phase?: string;
   deicePlatform?: string;

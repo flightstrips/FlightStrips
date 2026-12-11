@@ -209,6 +209,8 @@ export interface FrontendStrip {
   ttot?: string;
   ctot: string;
   aobt?: string;
+  /** Startup was given by a START REQ transfer, so the TSAT is frozen. */
+  startup_given?: boolean;
   asat?: string;
   asrt?: string;
   tsac?: string;
@@ -593,6 +595,8 @@ export interface FrontendCdmDataEvent {
   ttot?: string;
   ctot: string;
   aobt?: string;
+  /** Startup was given by a START REQ transfer, so the TSAT is frozen. */
+  startup_given?: boolean;
   asat?: string;
   asrt?: string;
   tsac?: string;
@@ -1004,12 +1008,12 @@ export interface FrontendIssuePdcClearanceRequest {
   type: ActionType.FrontendIssuePdcClearanceRequest;
   callsign: string;
   remarks: string | null;
+  /** The issuing position keeps the strip once the pilot acknowledges. */
+  assume_on_clear?: boolean;
 }
 
 export interface FrontendRevertToVoiceRequest {
   type: ActionType.FrontendRevertToVoiceRequest;
-  /** The issuing position keeps the strip once the pilot acknowledges. */
-  assume_on_clear?: boolean;
   callsign: string;
 }
 

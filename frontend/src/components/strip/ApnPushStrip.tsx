@@ -71,7 +71,7 @@ export function ApnPushStrip({
   stand,
   holdingPoint,
   tsat,
-  aobt,
+  startupGiven,
   tobt,
   tobtSetBy,
   ctot,
@@ -123,7 +123,7 @@ export function ApnPushStrip({
   const acknowledgeUnexpectedChange = useWebSocketStore(s => s.acknowledgeUnexpectedChange);
   const standYellow = unexpectedChangeFields?.includes("stand");
   const runwayYellow = unexpectedChangeFields?.includes("runway");
-  const { tsatBg } = useCDMColors({ bay: bay ?? Bay.Unknown, tsat: tsat ?? "", tobt: tobt ?? "", phase, aobt });
+  const { tsatBg } = useCDMColors({ bay: bay ?? Bay.Unknown, tsat: tsat ?? "", tobt: tobt ?? "", phase, startupGiven });
   const { ctotBg, ctotColor, showCtot } = useCTOTColor(ctot ?? "");
 	const emphasizeDisplayedTime = hasManualTobtSource(tobtSetBy);
   const canSendCdmReady = bay === Bay.Cleared;

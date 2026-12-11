@@ -89,7 +89,7 @@ export default function EstStandCell({
   const isClearedDeparture = isDeparture && strip.bay === Bay.Cleared;
   const hideDepartureCdm = departureTransferActive || departureTransferred;
   const isReady = isDeparture && !!strip?.start_req && !hideDepartureCdm;
-  const startupGiven = !!strip?.aobt?.trim();
+  const startupGiven = !!strip?.startup_given;
   const isPushing = strip?.bay === Bay.Push;
   const isArrival = strip?.bay === Bay.Stand;
 

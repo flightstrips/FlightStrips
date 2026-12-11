@@ -600,12 +600,20 @@ func TestPushbackSkipsTsatWindowOnceStartupGivenByTransfer(t *testing.T) {
 
 	t.Run("startup given by START REQ transfer", func(t *testing.T) {
 		aobt := now.Add(-15 * time.Minute).Format("1504")
-		strip := &models.Strip{Callsign: "SAS779", Origin: "EKCH", CdmData: &models.CdmData{Tobt: &tobt, Tsat: &tsat, Aobt: &aobt},
+		strip := &models.Strip{Callsign: "SAS779", Origin: "EKCH", CdmData: &models.CdmData{Tobt: &tobt, Tsat: &tsat, Aobt: &aobt, StartupGiven: true},
 			ValidationStatus: &models.ValidationStatus{IssueType: pushbackTsatValidationIssueType, Active: true}}
 		calls := 0
 		require.NoError(t, newService(strip, &calls).validatePushbackTiming(context.Background(), 779, strip, "121.630"))
 		assert.Nil(t, strip.ValidationStatus, "a stale TSAT PUSHBACK validation is cleared")
 		assert.Equal(t, 0, calls, "the frozen TSAT is not recalculated")
+	})
+
+	t.Run("retry after an aborted pushback", func(t *testing.T) {
+		aobt := now.Add(-15 * time.Minute).Format("1504")
+		strip := &models.Strip{Callsign: "SAS779", Origin: "EKCH", Bay: shared.BAY_CLEARED, CdmData: &models.CdmData{Tobt: &tobt, Tsat: &tsat, Aobt: &aobt}}
+		calls := 0
+		require.ErrorContains(t, newService(strip, &calls).validatePushbackTiming(context.Background(), 779, strip, "121.630"), "override",
+			"the AOBT from the first pushback does not mean startup was given")
 	})
 
 	t.Run("apron controls startup", func(t *testing.T) {

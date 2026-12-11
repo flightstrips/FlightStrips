@@ -20,7 +20,7 @@ type CdmBroadcaster struct {
 type cdmSnapshot struct {
 	Eobt, Tobt, Tsat, Ctot, CtotSource, Ttot, Asat, Asrt, Tsac, Aobt, Status, DeicePlatform, MostPenalizingAirspace, EcfmpID, TobtSetBy, TobtConfirmedBy, Phase string
 	EcfmpRestrictionsJSON                                                                                                                                       string
-	TobtAutoSynced, TobtManuallyConfirmed, DeicePlatformAcknowledged                                                                                            bool
+	TobtAutoSynced, TobtManuallyConfirmed, DeicePlatformAcknowledged, StartupGiven                                                                              bool
 }
 
 func (c *CdmBroadcaster) broadcastIfChanged(session int32, callsign string, before, after cdmSnapshot) {
@@ -37,6 +37,7 @@ func (c *CdmBroadcaster) broadcastIfChanged(session int32, callsign string, befo
 		Ctot:                      stringPointerIfPresent(after.Ctot),
 		CtotSource:                stringPointerIfPresent(after.CtotSource),
 		Aobt:                      stringPointerIfPresent(after.Aobt),
+		StartupGiven:              after.StartupGiven,
 		Asat:                      stringPointerIfPresent(after.Asat),
 		Asrt:                      stringPointerIfPresent(after.Asrt),
 		Tsac:                      stringPointerIfPresent(after.Tsac),
@@ -118,6 +119,7 @@ func snapshotCdm(data *models.CdmData) cdmSnapshot {
 		Asrt:                      truncateCDMClockValue(helpers.ValueOrDefault(data.Asrt)),
 		Tsac:                      helpers.ValueOrDefault(data.Tsac),
 		Aobt:                      truncateCDMClockValue(helpers.ValueOrDefault(data.Aobt)),
+		StartupGiven:              data.StartupGiven,
 		Status:                    helpers.ValueOrDefault(data.Status),
 		DeicePlatform:             helpers.ValueOrDefault(data.DeicePlatform),
 		DeicePlatformAcknowledged: data.DeicePlatformAcknowledged,

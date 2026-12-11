@@ -81,7 +81,7 @@ describe("STARTUP TSAT colouring", () => {
 
   it("freezes the TSAT without colouring once a START REQ transfer gave startup", () => {
     state.displayedLayout = "AAAD";
-    render(<ApnPushStrip callsign="SAS123" bay={Bay.Cleared} tsat={tsatNow()} aobt={tsatNow()} />);
+    render(<ApnPushStrip callsign="SAS123" bay={Bay.Cleared} tsat={tsatNow()} startupGiven />);
     expect(tsatCell().style.backgroundColor).toBe("");
   });
 });

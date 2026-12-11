@@ -1856,6 +1856,7 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       state.strips[stripIndex].tobt_set_by = data.tobt_set_by ?? ""
       if (data.ttot !== undefined) state.strips[stripIndex].ttot = normalizeCdmTime(data.ttot)
       if (data.aobt !== undefined) state.strips[stripIndex].aobt = normalizeCdmTime(data.aobt)
+      if (data.startup_given !== undefined) state.strips[stripIndex].startup_given = data.startup_given
       if (data.asat !== undefined) state.strips[stripIndex].asat = normalizeCdmTime(data.asat)
       if (data.asrt !== undefined) state.strips[stripIndex].asrt = normalizeCdmTime(data.asrt)
       if (data.tsac !== undefined) state.strips[stripIndex].tsac = normalizeCdmTime(data.tsac)

@@ -372,11 +372,12 @@ func (s *StripService) validatePushbackTiming(ctx context.Context, session int32
 }
 
 // startupGivenByTransfer reports whether startup was already given when the
-// strip was handed over with START REQ (SEQ PLN SI or EST START REQ+TRF). That
-// transfer records AOBT, so the TSAT is frozen and the pushback TSAT window no
-// longer applies.
+// strip was handed over with START REQ (SEQ PLN SI or EST START REQ+TRF), so the
+// TSAT is frozen and the pushback TSAT window no longer applies. AOBT is not
+// enough to tell: an ordinary pushback records it too, and it survives moving the
+// strip back to STARTUP.
 func startupGivenByTransfer(strip *internalModels.Strip) bool {
-	return strings.TrimSpace(valueOrEmptyStripTime(strip.EffectiveAobt())) != ""
+	return strip.CdmData != nil && strip.CdmData.StartupGiven
 }
 
 func (s *StripService) clearPushbackTimingValidation(ctx context.Context, session int32, strip *internalModels.Strip) error {

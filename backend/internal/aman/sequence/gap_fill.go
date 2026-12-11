@@ -116,6 +116,11 @@ func gapFillLowerBound(policy preparedPolicy, entries []allocatedEntry, gap, ind
 		}
 	}
 	leading := entries[gap]
+	// A rate change can reduce the spacing inside this gap, but it cannot
+	// move the start of the search to the other side of the leading slot.
+	if !lower.After(leading.time) {
+		lower = leading.time.Add(time.Nanosecond)
+	}
 	if boundary := leading.time.Add(requiredGap(policy, leading.flight, flight, lower)); boundary.After(lower) {
 		lower = policy.limitToNextRateChange(lower, boundary)
 	}

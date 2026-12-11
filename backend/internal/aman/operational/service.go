@@ -85,6 +85,7 @@ type AircraftEngineReference interface {
 
 type Dependencies struct {
 	Repository                 Repository
+	ClearedAltitudes           ClearedAltitudeSource
 	Materializer               NavigationMaterializer
 	Geometry                   GeometryCache
 	Wind                       predictor.WindProfileReader
@@ -125,6 +126,13 @@ type Service struct {
 	health              serviceHealth
 	sessionSourceHealth map[int32]aman.ComponentHealth
 	liveSessions        map[int32]bool
+	pendingReconciles   map[reconciliationTarget]struct{}
+	reconcileWake       chan struct{}
+}
+
+type reconciliationTarget struct {
+	session int32
+	airport string
 }
 
 type serviceHealth struct {
@@ -181,6 +189,8 @@ func New(deps Dependencies) (*Service, error) {
 		lastWeatherRefresh:  map[string]time.Time{},
 		sessionSourceHealth: map[int32]aman.ComponentHealth{},
 		liveSessions:        map[int32]bool{},
+		pendingReconciles:   map[reconciliationTarget]struct{}{},
+		reconcileWake:       make(chan struct{}, 1),
 		health: serviceHealth{
 			vatsim: pending("source_not_observed"), euroScope: pending("source_not_observed"), navigation: pending("navigation_not_refreshed"),
 			weather: pending("weather_not_observed"), repository: pending("repository_not_checked"),
@@ -522,7 +532,34 @@ func (s *Service) Run(ctx context.Context, interval time.Duration) {
 			return
 		case <-ticker.C:
 			s.reconcileAll(ctx)
+		case <-s.reconcileWake:
+			s.mu.Lock()
+			pending := s.pendingReconciles
+			s.pendingReconciles = make(map[reconciliationTarget]struct{})
+			s.mu.Unlock()
+			for target := range pending {
+				if ctx.Err() != nil {
+					return
+				}
+				s.ReconcileSession(aman.WithSession(ctx, target.session), target.airport)
+			}
 		}
+	}
+}
+
+// RequestSessionReconciliation coalesces durable controller facts for the
+// runtime worker. It never keeps the caller's transaction or read scope.
+func (s *Service) RequestSessionReconciliation(ctx context.Context, airport string) {
+	session := aman.SessionID(ctx)
+	if session <= 0 || !s.enabledAirport(airport) {
+		return
+	}
+	s.mu.Lock()
+	s.pendingReconciles[reconciliationTarget{session: session, airport: airport}] = struct{}{}
+	s.mu.Unlock()
+	select {
+	case s.reconcileWake <- struct{}{}:
+	default:
 	}
 }
 
@@ -690,7 +727,13 @@ func (s *Service) observeNavigationCache(ctx context.Context, airport string) {
 }
 
 func (s *Service) reconcileAirport(ctx context.Context, airport string) error {
+	ctx = context.WithValue(ctx, routeMaterializationCacheKey{}, &reconciliationRoutes{
+		materialized: make(map[routeMaterializationInput]navdata.RouteKey),
+	})
 	for attempt := 0; attempt < maxReconciliationAttempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		err := s.reconcileAirportOnce(ctx, airport)
 		if err == nil {
 			return nil
@@ -737,10 +780,15 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 	} else {
 		s.setHealthComponent("repository", aman.HealthReady, "", now)
 	}
+	ctx = s.reconciliationGeometry(ctx, current)
 	if err := s.restoreDestinationAuthority(ctx, current); err != nil {
 		return err
 	}
 	observations := s.reconciliationObservations(ctx, airport, current.Flights)
+	clearances, err := s.persistedClearedAltitudes(ctx, airport)
+	if err != nil {
+		return fmt.Errorf("load saved AMAN cleared levels: %w", err)
+	}
 	// Compare observation timestamps with a precise clock sampled after the
 	// complete snapshot, including destination authority. Reading live facts
 	// again after this clock sample can make a later report appear future-dated.
@@ -797,7 +845,9 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 	}
 	indexes := make(map[aman.Callsign]int, len(next.Flights))
 	for i := range next.Flights {
-		indexes[next.Flights[i].Callsign] = i
+		flight := &next.Flights[i]
+		applySavedClearedAltitude(flight, clearances[flight.Callsign], observations[flight.Callsign], now)
+		indexes[flight.Callsign] = i
 	}
 
 	for _, observation := range observations {
@@ -820,8 +870,13 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 			next.Flights = append(next.Flights, newFlight(observation, now))
 			index = len(next.Flights) - 1
 			indexes[observation.Callsign] = index
+			applySavedClearedAltitude(&next.Flights[index], clearances[observation.Callsign], observation, now)
 		}
 		flight := next.Flights[index]
+		fact := clearances[observation.Callsign]
+		if flight.HoldingClearance == nil || !fact.StripRevision.IsOlderThan(flight.HoldingClearance.StripRevision) {
+			applySavedAltitudeToObservation(&observation, fact)
+		}
 		updated, updateErr := s.reconcileFlight(ctx, next, flight, observation, now)
 		if updateErr != nil {
 			slog.WarnContext(ctx, "AMAN flight prediction degraded", "scope", "flight", "session", aman.SessionID(ctx), "airport", airport, "callsign", observation.Callsign, "error", updateErr)
@@ -894,6 +949,7 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 		}
 	}
 	repairIneligibleSequencingState(&next)
+	auditRecords = append(auditRecords, s.retryDeferredRateReplans(&next, now)...)
 
 	promotions := s.resequenceWithAcceptedReleases(&next, now, "")
 	promotions.ExposedTMASpacing = append(activationWarnings, promotions.ExposedTMASpacing...)
@@ -1512,7 +1568,7 @@ func (s *Service) reconcileFlightPrimary(ctx context.Context, state aman.Airport
 		}
 		retryAt := now.Add(retryEvery)
 		flight.RouteRefreshAfter = &retryAt
-		newKey, materializeErr := s.deps.Materializer.MaterializeRoute(ctx, query, routeResolverVersion)
+		newKey, materializeErr := s.materializeRoute(ctx, query, semanticKey)
 		if materializeErr != nil {
 			if key == "" {
 				return flight, materializeErr
@@ -3078,11 +3134,7 @@ func holdingStackAltitude(flight aman.AMANFlight) *int {
 
 func sequenceRates(group aman.RunwayGroupPolicy) []sequence.RatePoint {
 	if len(group.RateSchedule) > 0 {
-		rates := make([]sequence.RatePoint, len(group.RateSchedule))
-		for i, rate := range group.RateSchedule {
-			rates[i] = sequence.RatePoint{EffectiveAt: rate.EffectiveAt, ArrivalsPerHour: rate.ArrivalsPerHour}
-		}
-		return rates
+		return slices.Clone(group.RateSchedule)
 	}
 	if group.ActiveRatePerHour == 0 || group.RateEffectiveAt == nil {
 		return nil

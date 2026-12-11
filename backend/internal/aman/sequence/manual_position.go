@@ -92,7 +92,7 @@ func resolveManualHoldingOrder(flights []preparedFlight) error {
 	// This pass orders holding candidates before merging their FIFO edges
 	// with controller relationships. Those relationships are absent from the
 	// copies above, so automatic STAR edges would lose their manual exceptions.
-	ordered, err := orderFlightsByPrecedence(holding, false)
+	ordered, err := orderFlightsByPrecedence(holding, false, HoldingPrecedes)
 	if err != nil {
 		return err
 	}

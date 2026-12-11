@@ -23,10 +23,7 @@ const WakeUnknown WakeCategory = "UNKNOWN"
 
 // RatePoint changes a runway group's slot interval at EffectiveAt. Each point
 // starts a new grid at its exact effective instant.
-type RatePoint struct {
-	EffectiveAt     time.Time
-	ArrivalsPerHour uint32
-}
+type RatePoint = aman.RunwayGroupRatePoint
 
 // Gap is an accepted absolute [Start, End) runway-capacity interval. It carries
 // neither an arrival rate nor a slot count, so later rate changes cannot resize it.
@@ -61,6 +58,7 @@ type Policy struct {
 	SeparationRules          []SeparationRule
 	UnknownSeparation        time.Duration
 	SameSTARSpacing          SameSTARSpacing
+	retainRankedReleases     bool
 }
 
 // SameSTARSpacing applies an additional grid gap between flights using the
@@ -124,6 +122,7 @@ type Flight struct {
 	TMAContainment        aman.TMAContainment
 	ExitedTMA             bool
 	PreserveTMASlot       bool
+	respaceHoldingTarget  bool
 	// ReportedTMASpacingLeader keeps an exposed pair visible on later revisions.
 	ReportedTMASpacingLeader aman.Callsign `json:",omitempty"`
 	HoldingStackID           string
@@ -697,7 +696,7 @@ func generateGroup(policy preparedPolicy, flights []preparedFlight, promotions m
 	}
 	sortEntries(entries)
 
-	ordered, err := orderMovableFlights(movable)
+	ordered, err := orderFlightsByPrecedence(movable, true, policy.holdingOrderPrecedes)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -751,11 +750,7 @@ func allocateMovableFlights(policy preparedPolicy, protected []allocatedEntry, o
 // Allocate earlier holding traffic before later entrants on the same runway,
 // so placement can enforce holding priority against its assigned slot and
 // assess any cross-feeder gap without displacing it.
-func orderMovableFlights(flights []preparedFlight) ([]preparedFlight, error) {
-	return orderFlightsByPrecedence(flights, true)
-}
-
-func orderFlightsByPrecedence(flights []preparedFlight, includeAutomaticSTAR bool) ([]preparedFlight, error) {
+func orderFlightsByPrecedence(flights []preparedFlight, includeAutomaticSTAR bool, holdingPrecedes func(Flight, Flight) bool) ([]preparedFlight, error) {
 	remaining := slices.Clone(flights)
 	sort.Slice(remaining, func(i, j int) bool { return flightLess(remaining[i], remaining[j]) })
 	ordered := make([]preparedFlight, 0, len(remaining))
@@ -769,7 +764,7 @@ func orderFlightsByPrecedence(flights []preparedFlight, includeAutomaticSTAR boo
 					olderPending = true
 					break
 				}
-				if HoldingPrecedes(other.Flight, flight.Flight) {
+				if holdingPrecedes(other.Flight, flight.Flight) {
 					// Explicit manual or committed Stable order retains its
 					// existing precedence over the automatic hold queue.
 					if orderPrecedes(flight, other) || (flight.ManualOrder != nil && (other.ManualOrder == nil || *flight.ManualOrder < *other.ManualOrder)) {
@@ -969,7 +964,7 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 	for i := range entries {
 		entry := &entries[i]
 		older := &entry.flight
-		if !HoldingPrecedes(older.Flight, flight.Flight) ||
+		if !policy.holdingOrderPrecedes(older.Flight, flight.Flight) ||
 			canFillHoldingGap(policy, entries, *entry, *flight, candidate, candidateIndex) {
 			continue
 		}
@@ -1028,6 +1023,17 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 		}
 	}
 	return bound
+}
+
+func (p preparedPolicy) holdingOrderPrecedes(older, later Flight) bool {
+	// During a reduction an unranked flight at another fix cannot interpose
+	// itself into the committed release order by holding age alone. Preserve
+	// the physical order within each stack and all explicit sequencing rules.
+	if p.retainRankedReleases && older.HoldingQueueID != later.HoldingQueueID &&
+		!sameRankedHoldingStack(older, later) && older.ReleaseRank == nil && later.ReleaseRank != nil {
+		return false
+	}
+	return HoldingPrecedes(older, later)
 }
 
 // HoldingPrecedes prevents later arrivals from passing traffic already holding

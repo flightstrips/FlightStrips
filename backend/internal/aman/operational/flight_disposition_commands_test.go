@@ -253,6 +253,113 @@ func TestRateChangeRetainsUnfrozenTMATargetOnNextResequence(t *testing.T) {
 	require.Equal(t, aman.FreezeNone, state.Flights[1].FreezeReason)
 }
 
+func TestRateReductionCommitsNewHoldingTargetsAndEATs(t *testing.T) {
+	now := time.Date(2026, 12, 7, 19, 0, 0, 0, time.UTC)
+	group := aman.RunwayGroupID("north")
+	leadAt, firstAt, secondAt := now.Add(10*time.Minute), now.Add(11*time.Minute+30*time.Second), now.Add(13*time.Minute)
+	leader := dispositionTMAFlight("LEAD", group, leadAt, leadAt, 1, "M", aman.FreezeTMA, now)
+	first := dispositionHeldTMAFlight("HELD-1", group, firstAt, now.Add(-2*time.Minute), now, 2, aman.FreezeTMA)
+	second := dispositionHeldTMAFlight("HELD-2", group, secondAt, now.Add(-time.Minute), now, 3, aman.FreezeNone)
+	repository := dispositionRepository(now, group, leader, first, second)
+	policy := &repository.state.RunwayGroups[0]
+	policy.Gaps, policy.SameSTARSpacing = nil, nil
+	policy.ActiveRatePerHour, policy.RateSchedule[0].ArrivalsPerHour = 40, 40
+	actions := dispositionActions(t, repository, now)
+	auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+	result, err := actions.SetRate(t.Context(), auth, aman.SetRateCommand{
+		Metadata: aman.CommandMetadata{CommandID: "slow-held-arrivals", ExpectedRevision: 5}, RunwayGroupID: group,
+		ArrivalsPerHour: 30, EffectiveAt: now,
+	})
+	require.NoError(t, err)
+	require.True(t, result.Changed)
+	require.EqualValues(t, 30, repository.state.RunwayGroups[0].ActiveRatePerHour)
+	require.Equal(t, leadAt, stateFlight(t, repository.state, leader.Callsign).Slot.Time)
+	for index, original := range []aman.AMANFlight{first, second} {
+		got := stateFlight(t, repository.state, original.Callsign)
+		target := leadAt.Add(time.Duration(index+1) * 2 * time.Minute)
+		require.Equal(t, target, got.Slot.Time)
+		require.Equal(t, target.Add(-5*time.Minute), got.Prediction.HoldingPlan.ApproachReleaseTime)
+	}
+	require.NotContains(t, string(repository.commits[0].CommandOutcome.Payload), "replan_deferred")
+	reloaded := cloneGapState(t, repository.state)
+	(&Service{}).resequence(&reloaded, now.Add(time.Second))
+	for _, original := range repository.state.Flights {
+		got := stateFlight(t, reloaded, original.Callsign)
+		require.Equal(t, original.Slot.Time, got.Slot.Time)
+		require.Equal(t, original.Prediction.HoldingPlan, got.Prediction.HoldingPlan)
+	}
+}
+
+func TestDeferredRateReductionReplansHoldingTargetsAfterBlockerClears(t *testing.T) {
+	now := time.Date(2026, 12, 7, 19, 0, 0, 0, time.UTC)
+	const group aman.RunwayGroupID = "north"
+	leadAt, trailAt := now.Add(3*time.Minute), now.Add(4*time.Minute+30*time.Second)
+	lead := dispositionTMAFlight("LEAD", group, leadAt, leadAt, 1, "M", aman.FreezeManual, now)
+	lead.TMAEntry.LastContainment = aman.TMAOutside
+	// A vacancy from a desequenced flight leaves a sparse order.
+	trail := dispositionTMAFlight("TRAIL", group, trailAt, trailAt, 3, "M", aman.FreezeTMA, now)
+	firstAt, secondAt := now.Add(10*time.Minute), now.Add(11*time.Minute+30*time.Second)
+	first := dispositionHeldTMAFlight("HELD-1", group, firstAt, now.Add(-2*time.Minute), now, 4, aman.FreezeTMA)
+	second := dispositionHeldTMAFlight("HELD-2", group, secondAt, now.Add(-time.Minute), now, 5, aman.FreezeTMA)
+	repository := dispositionRepository(now, group, lead, trail, first, second)
+	policy := &repository.state.RunwayGroups[0]
+	policy.Gaps, policy.SameSTARSpacing = nil, nil
+	policy.ActiveRatePerHour, policy.RateSchedule[0].ArrivalsPerHour = 40, 40
+
+	auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+	actions := dispositionActions(t, repository, now)
+	effectiveAt := now.Add(4 * time.Minute)
+	result, err := actions.SetRate(t.Context(), auth, aman.SetRateCommand{
+		Metadata: aman.CommandMetadata{CommandID: "defer-rate", ExpectedRevision: 5}, RunwayGroupID: group,
+		ArrivalsPerHour: 30, EffectiveAt: effectiveAt,
+	})
+	require.NoError(t, err)
+	require.True(t, result.Changed)
+	require.Equal(t, aman.RunwayGroupRatePoint{EffectiveAt: effectiveAt, ArrivalsPerHour: 30, ReplanFromRate: 40},
+		repository.state.RunwayGroups[0].RateSchedule[1])
+	require.Equal(t, secondAt, stateFlight(t, repository.state, second.Callsign).Slot.Time)
+
+	// A worker created after the command reloads the deferred replan from
+	// persisted state. A blocked retry cannot clear it or move any slots.
+	reloaded := cloneGapState(t, repository.state)
+	service := &Service{}
+	require.Empty(t, service.retryDeferredRateReplans(&reloaded, now))
+	require.Equal(t, repository.state.RunwayGroups[0].RateSchedule, reloaded.RunwayGroups[0].RateSchedule)
+	require.Equal(t, secondAt, stateFlight(t, reloaded, second.Callsign).Slot.Time)
+
+	retryAt := effectiveAt.Add(time.Second)
+	reloaded.Flights = reloaded.Flights[1:]
+	audits := service.retryDeferredRateReplans(&reloaded, retryAt)
+	service.resequence(&reloaded, retryAt)
+	require.Len(t, audits, 1)
+	require.Equal(t, "aman.rate_replanned", audits[0].Category)
+	require.Zero(t, reloaded.RunwayGroups[0].RateSchedule[1].ReplanFromRate)
+	require.EqualValues(t, 30, reloaded.RunwayGroups[0].ActiveRatePerHour)
+	require.Equal(t, trailAt, stateFlight(t, reloaded, trail.Callsign).Slot.Time)
+	require.Equal(t, firstAt, stateFlight(t, reloaded, first.Callsign).Slot.Time)
+	got := stateFlight(t, reloaded, second.Callsign)
+	require.Equal(t, firstAt.Add(2*time.Minute), got.Slot.Time)
+	require.Equal(t, got.Slot.Time.Add(-5*time.Minute), got.Prediction.HoldingPlan.ApproachReleaseTime)
+	require.Empty(t, service.retryDeferredRateReplans(&reloaded, retryAt))
+}
+
+func dispositionHeldTMAFlight(callsign aman.Callsign, group aman.RunwayGroupID, at, entered, now time.Time, order int, freeze aman.FreezeReason) aman.AMANFlight {
+	f := dispositionTMAFlight(callsign, group, at, at, order, "M", freeze, now)
+	const transit = 5 * time.Minute
+	fix := "OLPIB"
+	f.SelectedHolding = &fix
+	f.HoldingStack = &aman.HoldingStackState{
+		HoldingID: fix, Confirmed: true, FirstObservedAt: entered, CandidateObservedAt: now, ConsecutiveObservations: 2,
+	}
+	f.Prediction.HoldingFixETA = &entered
+	f.Prediction.RawTETA = entered.Add(transit)
+	f.Prediction.HoldingPlan = &aman.HoldingPlan{
+		HoldingEntryTime: entered, ApproachReleaseTime: at.Add(-transit), PostHoldingTransit: transit,
+		ExpectedHoldingDuration: at.Add(-transit).Sub(entered),
+	}
+	return f
+}
+
 func TestRateChangePreservesCommittedTMATargetOnAnotherRunway(t *testing.T) {
 	now := time.Date(2026, 11, 30, 20, 52, 0, 0, time.UTC)
 	north, south := aman.RunwayGroupID("north"), aman.RunwayGroupID("south")

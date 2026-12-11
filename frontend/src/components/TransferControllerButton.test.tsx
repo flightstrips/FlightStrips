@@ -6,7 +6,7 @@ import { TRANSFER_CONTROLLER_STATIONS } from "@/lib/transferControllerStations";
 const state = vi.hoisted(() => ({
   selectedCallsign: "SAS123" as string | null,
   position: "119.905",
-  callsign: "EKCH_DEL",
+  callsign: "EKCH_CL_DEL",
   strip: { owner: "119.905", next_controllers: ["121.830"] } as { owner: string; next_controllers: string[] } | undefined,
   controllers: [{ callsign: "EKCH_GW_TWR", position: "119.999", identifier: "GW", section: "GND", owned_sectors: ["GWD"] }],
   transferStrip: vi.fn(),
@@ -26,7 +26,7 @@ describe("TransferControllerButton", () => {
   beforeEach(() => {
     state.selectedCallsign = "SAS123";
     state.position = "119.905";
-    state.callsign = "EKCH_DEL";
+    state.callsign = "EKCH_CL_DEL";
     state.strip = { owner: "119.905", next_controllers: ["121.830"] };
     state.controllers = [{
       callsign: "EKCH_GW_TWR",

@@ -17,11 +17,11 @@ import (
 func TestSnapshotBuilder_BuildFrequencyLayout_UsesSelectedFrequency(t *testing.T) {
 	t.Cleanup(config.SetPositionsForTest([]config.Position{
 		{Name: "EKCH_A_TWR", Frequency: "118.105", Section: "TWR"},
-		{Name: "EKCH_B_GND", Frequency: "121.905", Section: "GND"},
+		{Name: "EKCH_SP_GND", Frequency: "121.905", Section: "GND"},
 	}))
 	t.Cleanup(config.SetLayoutsForTest(map[string][]config.LayoutVariant{
 		"EKCH_A_TWR": {{Layout: "TWTE"}},
-		"EKCH_B_GND": {{Layout: "SEQPLN"}},
+		"EKCH_SP_GND": {{Layout: "SEQPLN"}},
 	}))
 
 	builder := NewSnapshotBuilder(SnapshotBuilderDependencies{})

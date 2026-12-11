@@ -61,10 +61,10 @@ func TestGetControllerSectors_AlwaysOnSectorIncluded(t *testing.T) {
 	t.Cleanup(func() { sectors = original })
 
 	sectors = []Sector{
-		{Name: "DEL", Active: []string{}, Owner: []string{"EKCH_DEL"}, Region: []string{"DELIVERY"}},
+		{Name: "DEL", Active: []string{}, Owner: []string{"EKCH_CL_DEL"}, Region: []string{"DELIVERY"}},
 	}
 
-	controllers := []*Position{{Name: "EKCH_DEL", Frequency: "121.900"}}
+	controllers := []*Position{{Name: "EKCH_CL_DEL", Frequency: "121.900"}}
 	result := GetControllerSectors(controllers, []string{"22L"})
 
 	if len(result["121.900"]) != 1 {
@@ -253,7 +253,7 @@ func TestGetControllerSectors_FallsBackToAirborneOwnerPriority(t *testing.T) {
 	})
 
 	sectors = []Sector{
-		{Name: "DEL", Owner: []string{"EKCH_DEL"}},
+		{Name: "DEL", Owner: []string{"EKCH_CL_DEL"}},
 	}
 	airborneOwners = []string{"EKCH_W_APP", "EKCH_O_APP"}
 
@@ -346,12 +346,12 @@ func TestGetControllerSectors_PrefersConfiguredOwnerOverAirborneFallback(t *test
 	})
 
 	sectors = []Sector{
-		{Name: "DEL", Owner: []string{"EKCH_DEL"}},
+		{Name: "DEL", Owner: []string{"EKCH_CL_DEL"}},
 	}
 	airborneOwners = []string{"EKCH_W_APP"}
 
 	controllers := []*Position{
-		{Name: "EKCH_DEL", Frequency: "119.905"},
+		{Name: "EKCH_CL_DEL", Frequency: "119.905"},
 		{Name: "EKCH_W_APP", Frequency: "119.805"},
 	}
 
@@ -498,12 +498,12 @@ func TestGetControllerSectorsWithCoverage_UsesOwnerPriorityForIndirectMatches(t 
 	t.Cleanup(SetPositionsForTest([]Position{
 		{Name: "EKCH_A_TWR", Frequency: "118.100"},
 		{Name: "EKCH_W_APP", Frequency: "119.805"},
-		{Name: "EKCH_A_GND", Frequency: "121.600"},
-		{Name: "EKCH_B_GND", Frequency: "121.900"},
+		{Name: "EKCH_AA_GND", Frequency: "121.600"},
+		{Name: "EKCH_SP_GND", Frequency: "121.900"},
 	}))
 
 	sectors = []Sector{
-		{Name: "TE", Owner: []string{"EKCH_A_GND", "EKCH_B_GND"}},
+		{Name: "TE", Owner: []string{"EKCH_AA_GND", "EKCH_SP_GND"}},
 	}
 
 	result := GetControllerSectorsWithCoverage([]ControllerCoverage{

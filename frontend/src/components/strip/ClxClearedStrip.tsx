@@ -62,6 +62,7 @@ export function ClxClearedStrip({
   tobt,
   tobtSetBy,
   tsat,
+  startupGiven,
   ctot,
   phase,
   arrival,
@@ -107,7 +108,7 @@ export function ClxClearedStrip({
   const setStartReq = useWebSocketStore(s => s.setStartReq);
   const acknowledgeUnexpectedChange = useWebSocketStore(s => s.acknowledgeUnexpectedChange);
   const standYellow = unexpectedChangeFields?.includes("stand");
-  const { tobtBg, tsatBg } = useCDMColors({ bay: bay ?? Bay.Unknown, tsat: tsat ?? "", tobt: tobt ?? "", phase });
+  const { tobtBg, tsatBg } = useCDMColors({ bay: bay ?? Bay.Unknown, tsat: tsat ?? "", tobt: tobt ?? "", phase, startupGiven });
   const { ctotBg, ctotColor, showCtot } = useCTOTColor(ctot ?? "");
 	const emphasizeTobtTime = hasManualTobtSource(tobtSetBy);
   const hasCtot = Boolean(ctot?.trim());

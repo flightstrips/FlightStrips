@@ -81,10 +81,10 @@ func TestSequencePlanningNextOwnerByStand(t *testing.T) {
 
 func TestEKCHSequencePlanningConfiguredLayouts(t *testing.T) {
 	positions := []*config.Position{
-		{Name: "EKCH_DEL", Frequency: "119.905"},
-		{Name: "EKCH_A_GND", Frequency: "121.630"},
-		{Name: "EKCH_B_GND", Frequency: "121.905"},
-		{Name: "EKCH_C_GND", Frequency: "121.730"},
+		{Name: "EKCH_CL_DEL", Frequency: "119.905"},
+		{Name: "EKCH_AA_GND", Frequency: "121.630"},
+		{Name: "EKCH_SP_GND", Frequency: "121.905"},
+		{Name: "EKCH_AD_GND", Frequency: "121.730"},
 	}
 	all := config.GetLayouts(positions, []string{"22R"})
 	require.NotNil(t, all["119.905"])
@@ -131,7 +131,7 @@ func TestComputeRouteStateForStrip_ClearsDepartureRouteUntilStandIsKnown(t *test
 		Origin:      "EKCH",
 		Destination: "ESSA",
 		Runway:      stringPtr("22R"),
-		NextOwners:  []string{"EKCH_DEL"},
+		NextOwners:  []string{"EKCH_CL_DEL"},
 	}
 	session := &models.Session{ID: 42, Airport: "EKCH"}
 
@@ -334,12 +334,12 @@ func TestComputeDepartureFrequencyForStrip_UsesCrossCoupledDepartureFrequency(t 
 
 func TestUpdateRouteForStrip_UsesCrossCoupledFrequencyFromOfficialTransceiverPayload(t *testing.T) {
 	aTowerPosition := frequencyForPosition(t, "EKCH_A_TWR")
-	aGroundPosition := frequencyForPosition(t, "EKCH_A_GND")
-	bGroundPosition := frequencyForPosition(t, "EKCH_B_GND")
+	aGroundPosition := frequencyForPosition(t, "EKCH_AA_GND")
+	bGroundPosition := frequencyForPosition(t, "EKCH_SP_GND")
 
 	var transceiverPayload atomic.Value
 	transceiverPayload.Store(`[{
-		"callsign":"EKCH_B_GND",
+		"callsign":"EKCH_SP_GND",
 		"transceivers":[
 			{"id":0,"frequency":121905000,"latDeg":55.6,"lonDeg":12.6},
 			{"id":1,"frequency":121630000,"latDeg":55.6,"lonDeg":12.6}
@@ -410,7 +410,7 @@ func TestUpdateRouteForStrip_UsesCrossCoupledFrequencyFromOfficialTransceiverPay
 		}, nil
 	}
 	controllerRepo.ListFn = func(_ context.Context, _ int32) ([]*models.Controller, error) {
-		return []*models.Controller{{Session: 42, Callsign: "EKCH_B_GND", Position: bGroundPosition}}, nil
+		return []*models.Controller{{Session: 42, Callsign: "EKCH_SP_GND", Position: bGroundPosition}}, nil
 	}
 
 	srv := &Server{workflows: testWorkflows,
@@ -433,7 +433,7 @@ func TestUpdateRouteForStrip_UsesCrossCoupledFrequencyFromOfficialTransceiverPay
 	assert.Equal(t, aGroundPosition, persistedDisplay.Frequency)
 
 	transceiverPayload.Store(`[{
-		"callsign":"EKCH_B_GND",
+		"callsign":"EKCH_SP_GND",
 		"transceivers":[{"id":0,"frequency":121905000,"latDeg":55.6,"lonDeg":12.6}],
 		"shoutLineIds":[]
 	}]`)
@@ -553,7 +553,7 @@ func TestUpdateRouteForStrip_ArrivalUsesConfigDrivenCrossingSectorSplit(t *testi
 	sectorRepo := &testutil.MockSectorOwnerRepository{}
 
 	aTowerPosition := frequencyForPosition(t, "EKCH_A_TWR")
-	apronPosition := frequencyForPosition(t, "EKCH_A_GND")
+	apronPosition := frequencyForPosition(t, "EKCH_AA_GND")
 
 	strip := &models.Strip{
 		Callsign:          "SAS789",
@@ -649,7 +649,7 @@ func TestUpdateRouteForStrip_ArrivalKeepsGWAOwnerWhenControllersAreSplit(t *test
 
 	aTowerPosition := frequencyForPosition(t, "EKCH_A_TWR")
 	gwTowerPosition := frequencyForPosition(t, "EKCH_GW_TWR")
-	apronPosition := frequencyForPosition(t, "EKCH_A_GND")
+	apronPosition := frequencyForPosition(t, "EKCH_AA_GND")
 
 	strip := &models.Strip{
 		Callsign:          "SAS790",
@@ -790,14 +790,14 @@ func TestResolveRouteDisplayFrequency_UsesSectorFrequencyForGroundSectorWhenCove
 		nil,
 		session,
 		"AD",
-		frequencyForPosition(t, "EKCH_A_GND"),
-		map[string]struct{}{frequencyForPosition(t, "EKCH_C_GND"): {}},
+		frequencyForPosition(t, "EKCH_AA_GND"),
+		map[string]struct{}{frequencyForPosition(t, "EKCH_AD_GND"): {}},
 		false,
 	)
 
 	require.NotNil(t, nextDisplay)
 	assert.Equal(t, "AD", nextDisplay.Label)
-	assert.Equal(t, frequencyForPosition(t, "EKCH_C_GND"), nextDisplay.Frequency)
+	assert.Equal(t, frequencyForPosition(t, "EKCH_AD_GND"), nextDisplay.Frequency)
 }
 
 func TestResolveRouteDisplayFrequency_UsesPrimaryDisplayWhenOwnerIsConfiguredPrimary(t *testing.T) {
@@ -873,7 +873,7 @@ func TestEKCHArrivalRoute_04LApronStandsUseGroundWest(t *testing.T) {
 func TestComputeRouteStateForStrip_04LApronHandoverSequence(t *testing.T) {
 	tower := frequencyForPosition(t, "EKCH_D_TWR")
 	ground := frequencyForPosition(t, "EKCH_GW_TWR")
-	apron := frequencyForPosition(t, "EKCH_A_GND")
+	apron := frequencyForPosition(t, "EKCH_AA_GND")
 	session := &models.Session{
 		ID: 42, Airport: "EKCH",
 		ActiveRunways: pkgModels.ActiveRunways{
@@ -941,7 +941,7 @@ func TestEKCHArrivalRoute_22LAnd22RRestKeepTowerOverrides(t *testing.T) {
 func TestComputeRouteStateForStrip_04LApronCombinedPositions(t *testing.T) {
 	tower := frequencyForPosition(t, "EKCH_D_TWR")
 	ground := frequencyForPosition(t, "EKCH_GW_TWR")
-	apron := frequencyForPosition(t, "EKCH_A_GND")
+	apron := frequencyForPosition(t, "EKCH_AA_GND")
 	session := &models.Session{
 		ID: 42, Airport: "EKCH",
 		ActiveRunways: pkgModels.ActiveRunways{ArrivalRunways: []string{"04L"}},
@@ -1288,7 +1288,7 @@ func TestComputeNextDisplaysForStrips_PreservesDisplaysDuringPendingCoordination
 
 func TestComputeNextDisplayForStrip_ReconstructsMissingDisplayDuringPendingCoordination(t *testing.T) {
 	strip, sessionRepo, sectorRepo, controllerRepo, deliveryPosition, apronOwnerPosition := pendingDepartureDisplayFixture(t)
-	apronDisplayFrequency := frequencyForPosition(t, "EKCH_C_GND")
+	apronDisplayFrequency := frequencyForPosition(t, "EKCH_AD_GND")
 	coordRepo := &testutil.MockCoordinationRepository{
 		GetByStripIDFn: func(_ context.Context, session int32, stripID int32) (*models.Coordination, error) {
 			require.Equal(t, int32(42), session)
@@ -1314,7 +1314,7 @@ func TestComputeNextDisplayForStrip_ReconstructsMissingDisplayDuringPendingCoord
 		sectorRepo:     sectorRepo,
 		controllerRepo: controllerRepo,
 		frequencyProviders: []TransceiverLookup{routeTransceiverStub{
-			"EKCH_A_GND": {apronDisplayFrequency},
+			"EKCH_AA_GND": {apronDisplayFrequency},
 		}},
 	}
 	display, err := srv.ComputeNextDisplayForStripContext(context.Background(), strip, 42)
@@ -1330,7 +1330,7 @@ func TestComputeNextDisplayForStrip_ReconstructsMissingDisplayDuringPendingCoord
 
 func TestComputeNextDisplaysForStrips_ReconstructsMissingDisplayDuringPendingCoordination(t *testing.T) {
 	strip, sessionRepo, sectorRepo, controllerRepo, _, apronOwnerPosition := pendingDepartureDisplayFixture(t)
-	apronDisplayFrequency := frequencyForPosition(t, "EKCH_C_GND")
+	apronDisplayFrequency := frequencyForPosition(t, "EKCH_AD_GND")
 	coordRepo := &testutil.MockCoordinationRepository{
 		ListBySessionFn: func(_ context.Context, session int32) ([]*models.Coordination, error) {
 			require.Equal(t, int32(42), session)
@@ -1353,7 +1353,7 @@ func TestComputeNextDisplaysForStrips_ReconstructsMissingDisplayDuringPendingCoo
 		sectorRepo:     sectorRepo,
 		controllerRepo: controllerRepo,
 		frequencyProviders: []TransceiverLookup{routeTransceiverStub{
-			"EKCH_A_GND": {apronDisplayFrequency},
+			"EKCH_AA_GND": {apronDisplayFrequency},
 		}},
 	}
 	err := srv.ComputeNextDisplaysForStripsContext(context.Background(), []*models.Strip{strip}, 42)
@@ -1368,7 +1368,7 @@ func TestComputeNextDisplaysForStrips_ReconstructsMissingDisplayDuringPendingCoo
 
 func TestComputeNextDisplayForStrip_PreservesPersistedCrossCoupledDepartureDisplayWhenStandTemporarilyMissing(t *testing.T) {
 	strip, sessionRepo, _, controllerRepo, _, apronOwnerPosition := pendingDepartureDisplayFixture(t)
-	apronDisplayFrequency := frequencyForPosition(t, "EKCH_C_GND")
+	apronDisplayFrequency := frequencyForPosition(t, "EKCH_AD_GND")
 	strip.NextDisplay = &models.NextDisplay{Label: "AD", Frequency: apronDisplayFrequency}
 	strip.Stand = nil
 	groundWestPosition := frequencyForPosition(t, "EKCH_GW_TWR")
@@ -1399,7 +1399,7 @@ func TestComputeNextDisplayForStrip_PreservesPersistedCrossCoupledDepartureDispl
 		sectorRepo:     sectorRepo,
 		controllerRepo: controllerRepo,
 		frequencyProviders: []TransceiverLookup{routeTransceiverStub{
-			"EKCH_A_GND": {apronDisplayFrequency},
+			"EKCH_AA_GND": {apronDisplayFrequency},
 		}},
 	}
 
@@ -1491,8 +1491,8 @@ func mustArrivalRunwayAndTowerSector(t *testing.T) (string, string) {
 func pendingDepartureDisplayFixture(t *testing.T) (*models.Strip, *testutil.MockSessionRepository, *testutil.MockSectorOwnerRepository, *testutil.MockControllerRepository, string, string) {
 	t.Helper()
 
-	deliveryPosition := frequencyForPosition(t, "EKCH_DEL")
-	apronOwnerPosition := frequencyForPosition(t, "EKCH_A_GND")
+	deliveryPosition := frequencyForPosition(t, "EKCH_CL_DEL")
+	apronOwnerPosition := frequencyForPosition(t, "EKCH_AA_GND")
 	groundWestPosition := frequencyForPosition(t, "EKCH_GW_TWR")
 	towerWestPosition := frequencyForPosition(t, "EKCH_A_TWR")
 	strip := &models.Strip{
@@ -1532,7 +1532,7 @@ func pendingDepartureDisplayFixture(t *testing.T) (*models.Strip, *testutil.Mock
 	controllerRepo := &testutil.MockControllerRepository{
 		ListFn: func(_ context.Context, session int32) ([]*models.Controller, error) {
 			require.Equal(t, int32(42), session)
-			return []*models.Controller{{Session: session, Callsign: "EKCH_A_GND", Position: apronOwnerPosition}}, nil
+			return []*models.Controller{{Session: session, Callsign: "EKCH_AA_GND", Position: apronOwnerPosition}}, nil
 		},
 	}
 

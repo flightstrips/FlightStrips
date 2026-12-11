@@ -12,7 +12,7 @@ func TestBuildEuroscopeBackendSyncCdmData_MatchesCdmUpdateFields(t *testing.T) {
 	data := (&models.CdmData{
 		Eobt:            testStringPointer("101500"),
 		Tobt:            testStringPointer("102000"),
-		TobtSetBy:       testStringPointer("EKCH_DEL"),
+		TobtSetBy:       testStringPointer("EKCH_CL_DEL"),
 		TobtConfirmedBy: testStringPointer("ATC"),
 		Tsat:            testStringPointer("103000"),
 		Ttot:            testStringPointer("104000"),

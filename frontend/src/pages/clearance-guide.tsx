@@ -57,12 +57,12 @@ export default function ClearanceGuidePage() {
       position: "121.725",
       identifier: "DEL",
       airport: "EKCH",
-      callsign: "EKCH_DEL",
+      callsign: "EKCH_CL_DEL",
       readOnly: false,
       positionAvailable: true,
       controllers: [
-        { callsign: "EKCH_DEL", position: "121.725", identifier: "DEL", section: "DEL", owned_sectors: ["DEL"] },
-        { callsign: "EKCH_A_GND", position: "121.905", identifier: "AD", section: "AD", owned_sectors: ["AD"] },
+        { callsign: "EKCH_CL_DEL", position: "121.725", identifier: "DEL", section: "DEL", owned_sectors: ["DEL"] },
+        { callsign: "EKCH_AA_GND", position: "121.905", identifier: "AD", section: "AD", owned_sectors: ["AD"] },
       ],
       strips: [{
         ...guideFlight,

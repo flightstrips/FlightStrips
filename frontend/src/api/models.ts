@@ -211,6 +211,8 @@ export interface FrontendStrip {
   ttot?: string;
   ctot: string;
   aobt?: string;
+  /** Startup was given by a START REQ transfer, so the TSAT is frozen. */
+  startup_given?: boolean;
   asat?: string;
   asrt?: string;
   tsac?: string;
@@ -595,6 +597,8 @@ export interface FrontendCdmDataEvent {
   ttot?: string;
   ctot: string;
   aobt?: string;
+  /** Startup was given by a START REQ transfer, so the TSAT is frozen. */
+  startup_given?: boolean;
   asat?: string;
   asrt?: string;
   tsac?: string;
@@ -931,6 +935,8 @@ export interface FrontendMoveEvent {
   clearance?: boolean;
   confirmed_removal?: boolean;
   manual_placement?: boolean;
+  /** A clearance makes the sending position the owner instead of the configured handover target. */
+  assume_on_clear?: boolean;
   ordered?: boolean;
   insert_after?: StripRef | null;
 }
@@ -1014,6 +1020,8 @@ export interface FrontendIssuePdcClearanceRequest {
   type: ActionType.FrontendIssuePdcClearanceRequest;
   callsign: string;
   remarks: string | null;
+  /** The issuing position keeps the strip once the pilot acknowledges. */
+  assume_on_clear?: boolean;
 }
 
 export interface FrontendRevertToVoiceRequest {

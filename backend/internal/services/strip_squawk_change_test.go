@@ -11,7 +11,7 @@ import (
 
 func TestChangedSquawkResolvesOldPeersAndPreservesOtherDuplicates(t *testing.T) {
 	oldCode, newCode, otherCode := "4231", "4232", "4233"
-	owner := "EKCH_A_GND"
+	owner := "EKCH_AA_GND"
 	oldWarning := func() *models.ValidationStatus {
 		return &models.ValidationStatus{IssueType: duplicateSquawkValidationIssueType, OwningPosition: owner, Active: true, ActivationKey: "prior"}
 	}

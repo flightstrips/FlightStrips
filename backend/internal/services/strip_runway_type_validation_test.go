@@ -16,7 +16,7 @@ import (
 func TestApplyRunwayTypeValidation_ActivatesForGroundOwnerInDepartureFlow(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_A_GND"
+	owner := "EKCH_AA_GND"
 	aircraftType := "A388"
 	runway := "22R"
 	var persisted *models.ValidationStatus
@@ -80,7 +80,7 @@ func TestApplyRunwayTypeValidation_ActivatesForTowerOwnerAtDepartureBay(t *testi
 func TestApplyRunwayTypeValidation_ClearsWhenRunwayBecomesCompatible(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_A_GND"
+	owner := "EKCH_AA_GND"
 	aircraftType := "A388"
 	runway := "22L"
 	cleared := false
@@ -116,7 +116,7 @@ func TestApplyRunwayTypeValidation_ClearsWhenRunwayBecomesCompatible(t *testing.
 func TestApplyRunwayTypeValidation_ClearsForNonApplicableOwner(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	aircraftType := "AN225"
 	runway := "30"
 	cleared := false
@@ -151,7 +151,7 @@ func TestApplyRunwayTypeValidation_ClearsForNonApplicableOwner(t *testing.T) {
 func TestApplyRunwayTypeValidation_ReactivatesOnOwnerChange(t *testing.T) {
 	t.Parallel()
 
-	oldOwner := "EKCH_A_GND"
+	oldOwner := "EKCH_AA_GND"
 	newOwner := "EKCH_A_TWR"
 	aircraftType := "A388"
 	runway := "22R"

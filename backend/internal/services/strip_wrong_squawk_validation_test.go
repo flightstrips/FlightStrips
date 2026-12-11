@@ -124,7 +124,7 @@ func TestWrongSquawkValidationApplies_DoesNotApplyInClearedBay(t *testing.T) {
 func TestReevaluateSquawkValidation_ClearsWrongSquawkForNonApplicableOwner(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	assigned := "4231"
 	observed := "5231"
 	cleared := false
@@ -230,7 +230,7 @@ func TestReevaluateSquawkValidation_ClearsWrongSquawkInClearedBay(t *testing.T) 
 func TestApplyWrongSquawkValidation_PreservesAcknowledgedStateForSameMessage(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_A_GND"
+	owner := "EKCH_AA_GND"
 	assigned := "4231"
 	observed := "5231"
 	current := &models.ValidationStatus{
@@ -255,7 +255,7 @@ func TestApplyWrongSquawkValidation_PreservesAcknowledgedStateForSameMessage(t *
 func TestApplyWrongSquawkValidation_ReactivatesOnSquawkChange(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_A_GND"
+	owner := "EKCH_AA_GND"
 	assigned := "4231"
 	oldObserved := "5231"
 	newObserved := "6231"
@@ -301,7 +301,7 @@ func TestApplyWrongSquawkValidation_ReactivatesOnSquawkChange(t *testing.T) {
 func TestReevaluateSquawkValidation_DuplicateTakesPrecedenceOverWrongSquawk(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_A_GND"
+	owner := "EKCH_AA_GND"
 	assigned := "4231"
 	observed := "5231"
 	otherObserved := "4231"

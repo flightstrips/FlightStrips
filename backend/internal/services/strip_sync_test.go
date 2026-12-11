@@ -647,7 +647,7 @@ func TestSyncEuroscopeStrip_ParkedArrivalRefilesAsDepartureResetsLifecycleState(
 		ValidationStatus: &models.ValidationStatus{
 			IssueType:      "PDC INVALID",
 			Message:        "Old validation",
-			OwningPosition: "EKCH_DEL",
+			OwningPosition: "EKCH_CL_DEL",
 			Active:         true,
 			ActivationKey:  "old-key",
 		},
@@ -672,7 +672,7 @@ func TestSyncEuroscopeStrip_ParkedArrivalRefilesAsDepartureResetsLifecycleState(
 		computeNextOwnersFn: func(_ context.Context, strip *models.Strip, sessionID int32) ([]string, bool, error) {
 			require.Equal(t, session, sessionID)
 			require.Equal(t, callsign, strip.Callsign)
-			return []string{"EKCH_DEL"}, true, nil
+			return []string{"EKCH_CL_DEL"}, true, nil
 		},
 	}
 	svc.SetRouteRecalculator(routeServer)
@@ -701,7 +701,7 @@ func TestSyncEuroscopeStrip_ParkedArrivalRefilesAsDepartureResetsLifecycleState(
 	require.NotNil(t, updatedStrip.State)
 	assert.Equal(t, euroscope.GroundStateParked, *updatedStrip.State)
 	assert.Nil(t, updatedStrip.Owner)
-	assert.Equal(t, []string{"EKCH_DEL"}, updatedStrip.NextOwners)
+	assert.Equal(t, []string{"EKCH_CL_DEL"}, updatedStrip.NextOwners)
 	assert.Empty(t, updatedStrip.PreviousOwners)
 	assert.Nil(t, updatedStrip.ReleasePoint)
 	assert.False(t, updatedStrip.Marked)
@@ -1844,7 +1844,7 @@ func TestSyncEuroscopeStrip_MoveBackToNotCleared_ClearsOwner(t *testing.T) {
 		Owner:          &owner,
 		Version:        int32(7),
 		NextOwners:     []string{"EKCH_TWR"},
-		PreviousOwners: []string{"EKCH_DEL"},
+		PreviousOwners: []string{"EKCH_CL_DEL"},
 	}
 
 	var updatedStrip *models.Strip

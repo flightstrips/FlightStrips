@@ -219,7 +219,7 @@ func TestHandleCoordinationTransferRequest_ClearsMarkForMarkedStrip(t *testing.T
 	ctx := context.Background()
 	const session = int32(7)
 	const callsign = "SAS123"
-	const owner = "EKCH_DEL"
+	const owner = "EKCH_CL_DEL"
 	const target = "EKCH_GND"
 
 	stripRepo := &testutil.MockStripRepository{
@@ -283,7 +283,7 @@ func TestHandleCoordinationTransferRequest_ClearsMarkForMarkedStrip(t *testing.T
 }
 
 func TestHandleCoordinationTransferRequest_StartReqTransferIsOneServerAction(t *testing.T) {
-	const owner = "EKCH_B_GND"
+	const owner = "EKCH_SP_GND"
 	const callsign = "SAS779"
 	steps := []string{}
 	cdm := &recordingCdmService{
@@ -310,7 +310,7 @@ func TestHandleCoordinationTransferRequest_StartReqTransferIsOneServerAction(t *
 		createCoordinationTransferFn: func(_ context.Context, _ int32, gotCallsign, from, to string) error {
 			assert.Equal(t, callsign, gotCallsign)
 			assert.Equal(t, owner, from)
-			assert.Equal(t, "EKCH_C_GND", to)
+			assert.Equal(t, "EKCH_AD_GND", to)
 			steps = append(steps, "transfer")
 			return nil
 		},
@@ -326,7 +326,7 @@ func TestHandleCoordinationTransferRequest_StartReqTransferIsOneServerAction(t *
 		steps = nil
 		payload, err := json.Marshal(frontendEvents.CoordinationTransferRequestEvent{
 			Type: string(frontendEvents.CoordinationTransferRequestType), Callsign: callsign,
-			To: "EKCH_C_GND", StartReqTransfer: startReqTransfer,
+			To: "EKCH_AD_GND", StartReqTransfer: startReqTransfer,
 		})
 		require.NoError(t, err)
 		require.NoError(t, handleCoordinationTransferRequest(context.Background(), client, Message{
@@ -341,7 +341,7 @@ func TestHandleCoordinationTransferRequest_StartReqTransferIsOneServerAction(t *
 }
 
 func TestHandleCoordinationTransferRequest_DoesNotStartReadyWhenTransferFails(t *testing.T) {
-	const owner = "EKCH_B_GND"
+	const owner = "EKCH_SP_GND"
 	readyCalls := 0
 	server := &testutil.MockServer{
 		StripRepoVal: &testutil.MockStripRepository{GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
@@ -358,7 +358,7 @@ func TestHandleCoordinationTransferRequest_DoesNotStartReadyWhenTransferFails(t 
 	client := &Client{session: 779, position: owner, hub: &Hub{server: server, stripService: stripService}}
 	payload, err := json.Marshal(frontendEvents.CoordinationTransferRequestEvent{
 		Type: string(frontendEvents.CoordinationTransferRequestType), Callsign: "SAS779",
-		To: "EKCH_C_GND", StartReqTransfer: true,
+		To: "EKCH_AD_GND", StartReqTransfer: true,
 	})
 	require.NoError(t, err)
 	err = handleCoordinationTransferRequest(context.Background(), client, Message{Type: frontendEvents.CoordinationTransferRequestType, Message: payload})
@@ -367,7 +367,7 @@ func TestHandleCoordinationTransferRequest_DoesNotStartReadyWhenTransferFails(t 
 }
 
 func TestHandleCoordinationTransferRequest_CancelsTransferWhenReadyFails(t *testing.T) {
-	const owner = "EKCH_B_GND"
+	const owner = "EKCH_SP_GND"
 	steps := []string{}
 	server := &testutil.MockServer{
 		StripRepoVal: &testutil.MockStripRepository{GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
@@ -391,7 +391,7 @@ func TestHandleCoordinationTransferRequest_CancelsTransferWhenReadyFails(t *test
 	client := &Client{session: 779, position: owner, hub: &Hub{server: server, stripService: stripService}}
 	payload, err := json.Marshal(frontendEvents.CoordinationTransferRequestEvent{
 		Type: string(frontendEvents.CoordinationTransferRequestType), Callsign: "SAS779",
-		To: "EKCH_C_GND", StartReqTransfer: true,
+		To: "EKCH_AD_GND", StartReqTransfer: true,
 	})
 	require.NoError(t, err)
 	err = handleCoordinationTransferRequest(context.Background(), client, Message{Type: frontendEvents.CoordinationTransferRequestType, Message: payload})
@@ -400,7 +400,7 @@ func TestHandleCoordinationTransferRequest_CancelsTransferWhenReadyFails(t *test
 }
 
 func TestHandleCoordinationTransferRequest_RequiresReadyTransferTsatOverride(t *testing.T) {
-	const owner = "EKCH_B_GND"
+	const owner = "EKCH_SP_GND"
 	const callsign = "SAS779"
 	strip := &models.Strip{
 		Callsign: callsign,
@@ -460,7 +460,7 @@ func TestHandleCoordinationTransferRequest_RequiresReadyTransferTsatOverride(t *
 	client := &Client{session: 779, position: owner, hub: &Hub{server: server, stripService: stripService}}
 	payload, err := json.Marshal(frontendEvents.CoordinationTransferRequestEvent{
 		Type: string(frontendEvents.CoordinationTransferRequestType), Callsign: callsign,
-		To: "EKCH_C_GND", StartReqTransfer: true,
+		To: "EKCH_AD_GND", StartReqTransfer: true,
 	})
 	require.NoError(t, err)
 	err = handleCoordinationTransferRequest(context.Background(), client, Message{
@@ -481,8 +481,8 @@ func TestHandleCoordinationTransferRequest_UsesNextOwnerWhenTargetIsOmitted(t *t
 	ctx := context.Background()
 	const session = int32(7)
 	const callsign = "SAS126"
-	const owner = "EKCH_DEL"
-	const target = "EKCH_A_GND"
+	const owner = "EKCH_CL_DEL"
+	const target = "EKCH_AA_GND"
 
 	stripRepo := &testutil.MockStripRepository{
 		GetByCallsignFn: func(_ context.Context, _ int32, _ string) (*models.Strip, error) {
@@ -530,7 +530,7 @@ func TestHandleNextControllerSelectDoesNotTransfer(t *testing.T) {
 
 func TestHandleCoordinationTransferRequest_RejectsOmittedTargetWithoutNextOwner(t *testing.T) {
 	ctx := context.Background()
-	const owner = "EKCH_DEL"
+	const owner = "EKCH_CL_DEL"
 
 	stripRepo := &testutil.MockStripRepository{
 		GetByCallsignFn: func(_ context.Context, _ int32, _ string) (*models.Strip, error) {
@@ -556,7 +556,7 @@ func TestHandleCoordinationTransferRequest_DoesNotClearMarkForUnmarkedStrip(t *t
 	ctx := context.Background()
 	const session = int32(7)
 	const callsign = "SAS124"
-	const owner = "EKCH_DEL"
+	const owner = "EKCH_CL_DEL"
 	const target = "EKCH_GND"
 
 	stripRepo := &testutil.MockStripRepository{
@@ -620,7 +620,7 @@ func TestHandleCoordinationTransferRequest_MarkClearFailureDoesNotRejectTransfer
 	ctx := context.Background()
 	const session = int32(7)
 	const callsign = "SAS125"
-	const owner = "EKCH_DEL"
+	const owner = "EKCH_CL_DEL"
 	const target = "EKCH_GND"
 
 	stripRepo := &testutil.MockStripRepository{
@@ -698,7 +698,7 @@ func TestHandleStripUpdate_DecodesAndDelegatesToUseCase(t *testing.T) {
 	const session = int32(7)
 	const cid = "123456"
 	const callsign = "SAS123"
-	const position = "EKCH_DEL"
+	const position = "EKCH_CL_DEL"
 	route := "NEXIL Z20"
 
 	useCase := &recordingStripUpdateUseCase{}
@@ -752,7 +752,7 @@ func TestHandleStripUpdate_UsesHubWiringForServiceDependencies(t *testing.T) {
 	const session = int32(7)
 	const callsign = "SAS123"
 	const cid = "123456"
-	const owner = "EKCH_DEL"
+	const owner = "EKCH_CL_DEL"
 	currentSid := "MIKRO"
 	selectedSid := "BETUD"
 	currentEobt := "1000"
@@ -924,7 +924,7 @@ func TestHandleStripUpdate_SameRunwayValueSkipsSideEffects(t *testing.T) {
 	client := &Client{
 		session:  session,
 		hub:      hub,
-		position: "EKCH_DEL",
+		position: "EKCH_CL_DEL",
 	}
 	client.SetUser(shared.NewAuthenticatedUser("123456", 0, nil))
 

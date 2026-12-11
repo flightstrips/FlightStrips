@@ -44,6 +44,34 @@ describe("strip move actions", () => {
     });
   });
 
+  it("asks the backend to keep a clearance for the clearing position", () => {
+    store.getState().move("OYABC", Bay.Cleared, true, false, undefined, false, true);
+
+    expect(client.send).toHaveBeenCalledWith({
+      type: ActionType.FrontendMove,
+      callsign: "OYABC",
+      bay: Bay.Cleared,
+      clearance: true,
+      confirmed_removal: false,
+      assume_on_clear: true,
+    });
+  });
+
+  it("only sends assume_on_clear with a clearance", () => {
+    store.getState().move("OYABC", Bay.Taxi, false, false, undefined, false, true);
+
+    expect(client.send).toHaveBeenCalledWith(expect.not.objectContaining({ assume_on_clear: true }));
+  });
+
+  it("carries the ownership choice with an issued PDC", () => {
+    store.getState().issuePdcClearance("OYABC", null, true);
+    store.getState().issuePdcClearance("OYABC", null);
+
+    const base = { type: ActionType.FrontendIssuePdcClearanceRequest, callsign: "OYABC", remarks: null };
+    expect(client.send).toHaveBeenNthCalledWith(1, { ...base, assume_on_clear: true });
+    expect(client.send).toHaveBeenNthCalledWith(2, base);
+  });
+
   it("marks confirmed EST removals explicitly", () => {
     store.getState().move("OYABC", Bay.Hidden, false, true);
 

@@ -20,7 +20,7 @@ import {
 
 describe("hasManualTobtSource", () => {
 	it("returns true when a controller has set the TOBT", () => {
-		expect(hasManualTobtSource("EKCH_DEL")).toBe(true);
+		expect(hasManualTobtSource("EKCH_CL_DEL")).toBe(true);
 	});
 
   it("returns false for auto-synced TOBT values", () => {
@@ -51,6 +51,10 @@ describe("isTsatWithinStartRequestWindow", () => {
 });
 
 describe("computeCDMColors", () => {
+  it("freezes TOBT and TSAT without colours once startup was given", () => {
+    expect(computeCDMColors("0954", "0954", Date.UTC(2026, 6, 14, 10, 0), Bay.Cleared, "", true)).toEqual({ tobtBg: "", tsatBg: "" });
+  });
+
   it.each([
     ["1020", "1000", "", CDM_ORANGE],
     ["1020", "1018", "", ""],

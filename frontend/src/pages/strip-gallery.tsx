@@ -441,9 +441,9 @@ export default function StripGalleryPage() {
       position: "121.905",
       identifier: "AD",
       airport: "EKCH",
-      callsign: "EKCH_A_GND",
+      callsign: "EKCH_AA_GND",
       controllers: [
-        { callsign: "EKCH_A_GND", position: "121.905", identifier: "AD", section: "AD", owned_sectors: ["AD"] },
+        { callsign: "EKCH_AA_GND", position: "121.905", identifier: "AD", section: "AD", owned_sectors: ["AD"] },
         { callsign: "EKCH_TWR", position: "118.100", identifier: "TW", section: "TW", owned_sectors: ["TW"] },
       ],
       strips: [galleryFlight],

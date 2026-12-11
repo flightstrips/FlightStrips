@@ -504,7 +504,7 @@ func TestEuroscopeSyncServiceApplySync_ChangedControllersTriggerOrchestration(t 
 		ControllerRepoVal: &testutil.MockControllerRepository{
 			ListFn: func(_ context.Context, _ int32) ([]*internalModels.Controller, error) {
 				return []*internalModels.Controller{
-					{Callsign: "EKCH_A_GND", Position: "121.900"},
+					{Callsign: "EKCH_AA_GND", Position: "121.900"},
 				}, nil
 			},
 		},
@@ -547,7 +547,7 @@ func TestEuroscopeSyncServiceApplySync_ChangedControllersTriggerOrchestration(t 
 		Position:    "118.700",
 		Event: esEvents.SyncEvent{
 			Controllers: []*esEvents.Controller{
-				{Callsign: "EKCH_A_GND", Position: "121.800"},
+				{Callsign: "EKCH_AA_GND", Position: "121.800"},
 			},
 		},
 	})

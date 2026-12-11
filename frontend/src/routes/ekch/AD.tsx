@@ -2,7 +2,7 @@ import { Strip } from "@/components/strip/Strip.tsx";
 import { CrossingButton, DeiceLaneButton, MemAidButton } from "@/components/strip/TacticalButtons.tsx";
 import { useMyPosition, useMessages, useWebSocketStore, useDelOnline } from "@/store/store-hooks.ts";
 import {
-  useClearedStrips,
+  useApronStartupStrips,
   useDeIceStrips,
   useFinalStrips,
   useInboundStrips,
@@ -70,7 +70,7 @@ export default function AD() {
   const twyDepUpr    = useTaxiDepStrips().sort((a, b) => b.sequence - a.sequence);
   const twyDepLwr    = useTaxiDepLwrStrips().sort((a, b) => b.sequence - a.sequence);
   const twyArrStrips  = useTaxiArrStrips().sort((a, b) => b.sequence - a.sequence);
-  const startupStrips = orderStripsByTsat(useClearedStrips(), "descending");
+  const startupStrips = orderStripsByTsat(useApronStartupStrips(), "descending");
   const deIceStrips   = useDeIceStrips().sort((a, b) => b.sequence - a.sequence);
   const deIceVStrips  = deIceStrips.filter((strip) => {
     if (isFlight(strip)) return strip.deice_platform?.trim().toUpperCase() === "V";

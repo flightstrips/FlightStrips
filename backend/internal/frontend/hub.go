@@ -686,6 +686,7 @@ func MapStripToFrontendModelWithClx(strip *internalModels.Strip, clxContext clx.
 		Ttot:                      cdmEvent.Ttot,
 		Ctot:                      cdmEvent.Ctot,
 		Aobt:                      cdmEvent.Aobt,
+		StartupGiven:              cdmEvent.StartupGiven,
 		Asat:                      cdmEvent.Asat,
 		Asrt:                      cdmEvent.Asrt,
 		Tsac:                      cdmEvent.Tsac,

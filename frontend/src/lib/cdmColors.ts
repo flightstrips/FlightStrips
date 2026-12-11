@@ -62,6 +62,8 @@ export function isTobtRelevant(bay?: Bay | string): boolean {
  * Planned, taxiing, and inbound strips remain neutral.
  * Cleared TOBT is orange for a large discrepancy before TSAT, and red after TSAT.
  * TSAT is colored according to its start-request window.
+ * Once startup has been given (by a START REQ transfer) the TSAT is
+ * frozen and neither time is colored.
  */
 export function computeCDMColors(
   tsat: string,
@@ -69,7 +71,9 @@ export function computeCDMColors(
   nowMs: number,
   bay?: Bay,
   phase?: string,
+  startupGiven = false,
 ): CDMColors {
+  if (startupGiven) return { tobtBg: "", tsatBg: "" };
   if (!isTobtRelevant(bay) || bay === Bay.NotCleared) return { tobtBg: "", tsatBg: "" };
   const normalizedTsat = normalizeCdmTime(tsat);
   const normalizedTobt = normalizeCdmTime(tobt);

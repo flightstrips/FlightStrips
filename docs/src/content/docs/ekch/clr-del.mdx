@@ -1,6 +1,6 @@
 ---
 title: CLR DEL
-description: Kastrup Clearance Delivery — EKCH_DEL scope, bays, and issuing clearances.
+description: Kastrup Clearance Delivery — EKCH_CL_DEL scope, bays, and issuing clearances.
 sidebar:
   order: 1
 ---
@@ -9,13 +9,15 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 ![Clearance Delivery overview](../../../assets/ekch-clr-del-view.jpg)
 
-**CLR DEL** is the scope for **EKCH_DEL** when **121.905**, **121.630**, and **121.730** are all primed. Otherwise delivery uses [SEQ PLN](/ekch/seq-pln/). Uncleared departures sit in airline bays; issuing a clearance automatically moves the strip to **Cleared**.
+**CLR DEL** is the scope for **EKCH_CL_DEL** when **121.905**, **121.630**, and **121.730** are all primed. Otherwise delivery uses [SEQ PLN](/ekch/seq-pln/). Uncleared departures sit in airline bays; issuing a clearance automatically moves the strip to **Cleared**.
 
 <Aside type="caution">
 Planned departure strips in **Others**, **SAS**, **Norwegian**, and **CLR DEL** cannot be selected or dragged, regardless of strip size. Issuing a clearance via the ATC clearance window still moves them to the cleared workflow. The **PLANNED DEP** popup is unchanged.
 </Aside>
 
 In **AA + AD**, **APRON ARR**, and **APRON DEP**, these strips use the small format while another operational controller covers **CLR DEL**. In **TWR + GND**, **TE + TW**, and **GE + GW**, they use the small format while another operational controller covers any **APRON** sector. Otherwise they use full-size strips.
+
+Every scope can still clear a planned departure in the small format: click the strip to open the ATC clearance window, then press **CLD**. When a scope other than **CLR DEL** issues the clearance, it keeps the strip, which moves straight into that scope's **STARTUP** bay instead of being handed over. Sending a mandatory route via PDC keeps the strip the same way once the pilot acknowledges. Positions without a **STARTUP** bay (**APRON ARR** and **TE + TW**) hand the strip over as usual.
 
 ## Bay overview
 
@@ -78,6 +80,8 @@ in a planned departure bay. Coloring activates after clearance. This applies
 across all scopes and EST. TOBT colors and past-TOBT/EOBT warnings stop once
 a departure enters TWY DEP and remain disabled for later stages and inbounds.
 CTOT coloring is unchanged.
+
+Once startup is given by a START REQ transfer (SI in SEQ PLN **STARTUP** or **START REQ+TRF** on EST), the TSAT freezes: TOBT and TSAT lose their coloring in every scope, the EST READY outline stays green, and moving to **PUSH BACK** skips the TSAT window check.
 
 On EST, a departure's READY, TOBT and TSAT are hidden during transfer from
 the current position and remain hidden after the receiving controller accepts
@@ -153,4 +157,4 @@ See [Pre-departure clearance](/concepts/pre-departure-clearance/) and [Validatio
 
 - [AA + AD](/ekch/aa-ad/) — combined apron after handoff
 - [SEQ PLN](/ekch/seq-pln/) — startup sequencing
-- [Apron Departure](/ekch/apn-dep/) — B/C_GND split layout
+- [Apron Departure](/ekch/apn-dep/) — SP_GND/AD_GND split layout

@@ -457,7 +457,7 @@ func TestGetCurrentControllerCoverage_UsesCallsignRoleAtActualPrimedFrequency(t 
 
 func TestGetCurrentControllerCoverage_UsesNormalizedFrequencyForGenericControllers(t *testing.T) {
 	t.Cleanup(config.SetPositionsForTest([]config.Position{
-		{Name: "EKCH_A_GND", Frequency: "121.600"},
+		{Name: "EKCH_AA_GND", Frequency: "121.600"},
 		{Name: "EKCH_GW_TWR", Frequency: "118.580"},
 	}))
 	t.Cleanup(config.SetOwnerCallsignPrefixesForTest([]string{"EKCH"}))
@@ -474,7 +474,7 @@ func TestGetCurrentControllerCoverage_UsesNormalizedFrequencyForGenericControlle
 	coverage, err := getCurrentControllerCoverage(context.Background(), controllerRepo, 1, nil)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []config.ControllerCoverage{
-		{Name: "EKCH_A_GND", Frequency: "121.600"},
+		{Name: "EKCH_AA_GND", Frequency: "121.600"},
 		{Name: "EKCH_GW_TWR", Frequency: "118.580"},
 	}, coverage)
 }

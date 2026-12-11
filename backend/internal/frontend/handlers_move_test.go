@@ -80,7 +80,7 @@ func TestHandleMove_DelegatesToStripService(t *testing.T) {
 	spy := &spyStripService{}
 	hub := buildFrontendTestHub(&testutil.MockServer{FrontendHubVal: &testutil.MockFrontendHub{}}, spy)
 	client := buildFrontendTestClient(hub, 17, "EKCH")
-	client.position = "EKCH_DEL"
+	client.position = "EKCH_CL_DEL"
 	client.SetUser(shared.NewAuthenticatedUser("1234567", 0, nil))
 
 	msg := marshalMessage(t, pkgFrontend.MoveEvent{
@@ -99,7 +99,7 @@ func TestHandleMove_DelegatesToStripService(t *testing.T) {
 		targetBay:        shared.BAY_HIDDEN,
 		cid:              "1234567",
 		airport:          "EKCH",
-		clientPosition:   "EKCH_DEL",
+		clientPosition:   "EKCH_CL_DEL",
 		clearance:        false,
 		confirmedRemoval: true,
 		manualPlacement:  true,

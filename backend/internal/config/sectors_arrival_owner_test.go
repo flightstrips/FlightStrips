@@ -24,12 +24,12 @@ func TestIsArrivalTowerOwner_MatchesApplicableTwTeOwners(t *testing.T) {
 
 func TestGetPositionLogicalIdentifier_UsesPrimaryConfiguredRole(t *testing.T) {
 	t.Cleanup(SetSectorsForTest([]Sector{
-		{Name: "SQ", NamePriority: 0, Owner: []string{"EKCH_B_GND", "EKCH_C_GND"}},
+		{Name: "SQ", NamePriority: 0, Owner: []string{"EKCH_SP_GND", "EKCH_AD_GND"}},
 		{
 			Name:         "AD",
 			NamePriority: 20,
 			Constraints:  &constraints{Departure: true},
-			Owner:        []string{"EKCH_C_GND", "EKCH_B_GND"},
+			Owner:        []string{"EKCH_AD_GND", "EKCH_SP_GND"},
 		},
 		{Name: "GE", NamePriority: 40, Owner: []string{"EKCH_GE_TWR", "EKCH_GW_TWR"}},
 		{Name: "GW", Key: "GWD", NamePriority: 40, Owner: []string{"EKCH_GW_TWR", "EKCH_GE_TWR"}},
@@ -44,8 +44,8 @@ func TestGetPositionLogicalIdentifier_UsesPrimaryConfiguredRole(t *testing.T) {
 		isArrival  bool
 		identifier string
 	}{
-		{name: "sequence", position: "EKCH_B_GND", identifier: "SQ"},
-		{name: "apron departure", position: "EKCH_C_GND", identifier: "AD"},
+		{name: "sequence", position: "EKCH_SP_GND", identifier: "SQ"},
+		{name: "apron departure", position: "EKCH_AD_GND", identifier: "AD"},
 		{name: "ground east", position: "EKCH_GE_TWR", identifier: "GE"},
 		{name: "ground west", position: "EKCH_GW_TWR", identifier: "GWD"},
 		{name: "tower east", active: []string{"22R"}, position: "EKCH_A_TWR", identifier: "TE"},

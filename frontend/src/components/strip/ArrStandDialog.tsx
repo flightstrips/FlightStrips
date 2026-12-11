@@ -17,8 +17,8 @@ interface Props {
   currentStand?: string;
   /** False when the board cannot send SAT requests for this strip; the dialog then sets the stand directly. */
   satAllowed?: boolean;
-  /** Replaces the plain strip update for a direct (non-SAT) stand change. */
-  onLegacyAssign?: (stand: string) => void;
+  /** Replaces the plain strip update for a direct (non-SAT) stand change. Returns false when nothing was sent. */
+  onLegacyAssign?: (stand: string) => boolean;
   /** False when the board has no text pilot service, so text pilots are handled like voice. */
   textPilotAllowed?: boolean;
 }
@@ -237,8 +237,8 @@ function StandAssignmentMenu({ onOpenChange, callsign, currentStand, satAllowed 
     } else if (!satEnabled) {
       if (onLegacyAssign) {
         // The caller owns direct updates (RADIS binds them to the strip revision).
-        onLegacyAssign(stand);
-        close();
+        if (onLegacyAssign(stand)) close();
+        else toast.error("Stand not sent: the board is read-only or disconnected");
       } else if (textPilot) {
         setLegacyPending(true);
         void sendFrequencyMessage(callsign, "", [{ type: ActionType.FrontendUpdateStripData, callsign, stand }], false, true).then(result => {

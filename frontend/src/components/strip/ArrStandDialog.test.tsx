@@ -213,7 +213,7 @@ describe("arrival stand assignment dialog", () => {
   it("uses the board's direct update when SAT is not allowed for the strip", () => {
     state.airport = "EKBI";
     state.satEnabled = true;
-    const onLegacyAssign = vi.fn();
+    const onLegacyAssign = vi.fn().mockReturnValue(true);
     render(<ArrStandDialog open callsign="SAS123" onOpenChange={vi.fn()} satAllowed={false} onLegacyAssign={onLegacyAssign} />);
     expect(screen.getByRole("button", { name: "AUTO ASSIGN" })).toHaveProperty("disabled", true);
     fireEvent.click(screen.getByRole("button", { name: "92" }));
@@ -223,10 +223,22 @@ describe("arrival stand assignment dialog", () => {
     expect(state.requestManualStand).not.toHaveBeenCalled();
   });
 
+  it("keeps the draft open when the board does not send the direct update", () => {
+    state.airport = "EKBI";
+    const onOpenChange = vi.fn();
+    const onLegacyAssign = vi.fn().mockReturnValue(false);
+    render(<ArrStandDialog open callsign="SAS123" onOpenChange={onOpenChange} satAllowed={false} onLegacyAssign={onLegacyAssign} />);
+    fireEvent.click(screen.getByRole("button", { name: "92" }));
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(onLegacyAssign).toHaveBeenCalledWith("92");
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "Manual stand" })).toHaveProperty("value", "92");
+  });
+
   it("uses the board's direct update for a text pilot when SAT is not allowed", () => {
     state.airport = "EKBI";
     state.strip = { communication_type: "T" };
-    const onLegacyAssign = vi.fn();
+    const onLegacyAssign = vi.fn().mockReturnValue(true);
     render(<ArrStandDialog open callsign="SAS123" onOpenChange={vi.fn()} satAllowed={false} onLegacyAssign={onLegacyAssign} />);
     fireEvent.click(screen.getByRole("button", { name: "92" }));
     fireEvent.click(screen.getByRole("button", { name: "SEND REQ" }));

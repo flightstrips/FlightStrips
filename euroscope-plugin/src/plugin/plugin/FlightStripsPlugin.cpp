@@ -298,7 +298,8 @@ namespace FlightStrips {
 
     void FlightStripsPlugin::OnTimer(int Counter) {
         SafeCall("OnTimer", [this, Counter] {
-            if (const auto container = m_container.lock(); container && container->vacsService) {
+            const auto container = m_container.lock();
+            if (container && container->vacsService) {
                 container->vacsService->Tick();
                 const auto error = container->vacsService->TakeError();
                 if (!error.empty()) Error(error);
@@ -312,6 +313,7 @@ namespace FlightStrips {
                 m_connectionState.primary_frequency = "";
                 m_connectionState.range = 0;
                 m_connectionState.relevant_airport = "";
+                m_connectionState.relevant_airport_requires_master_exclusion = false;
                 m_connectionState.observer = false;
                 m_connectionState.connection_type = connectionType;
                 m_lastAirportFallbackProbe.reset();
@@ -334,8 +336,13 @@ namespace FlightStrips {
                     m_lastAirportFallbackProbe.reset();
                 }
 
-                const auto& airportMap = m_appConfig->GetCallsignAirportMap();
-                auto resolvedAirport = ResolveAirportFromCallsign(m_connectionState.callsign, airportMap);
+                const auto& masterExcludedAirports = m_appConfig->GetMasterExcludedCallsignAirportMap();
+                auto resolvedAirport = ResolveCallsignAirportAssociation(
+                    m_connectionState.callsign, m_appConfig->GetCallsignAirportMap(),
+                    masterExcludedAirports, m_appConfig->GetAMANGainLossCallsigns(), [this, &container](const std::string& airport) {
+                        return container && container->webSocketService &&
+                            container->webSocketService->ConfirmsMasterExclusion(airport, m_connectionState.callsign);
+                    });
                 auto resolvedFromPosition = false;
                 if (resolvedAirport.empty()) {
                     const auto controllerPosition = me.GetPosition();
@@ -380,6 +387,8 @@ namespace FlightStrips {
                     }
                 }
 
+                m_connectionState.relevant_airport_requires_master_exclusion = CallsignRequiresMasterExclusion(
+                    m_connectionState.callsign, resolvedAirport, masterExcludedAirports);
                 if (resolvedAirport != m_connectionState.relevant_airport) {
                     if (!resolvedAirport.empty()) {
                         if (resolvedFromPosition) {

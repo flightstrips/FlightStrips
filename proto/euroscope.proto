@@ -195,6 +195,8 @@ message ControlEvent {
   // The controller list visible to EuroScope is the coverage roster.
   // Sent before membership and refreshed from the SDK, never from session sync.
   VisibleStaffing visible_staffing = 11;
+  // Server-only field in the authenticated transport welcome.
+  repeated MasterElectionExclusion master_election_exclusions = 12;
 }
 
 message VisibleController {
@@ -210,6 +212,11 @@ message VisibleStaffing {
   uint64 revision = 2;
   repeated VisibleController controllers = 3;
   int64 observation_age_ms = 4;
+}
+
+message MasterElectionExclusion {
+  string airport = 1;
+  repeated string callsign_prefixes = 2;
 }
 
 message MembershipRemovedEvent { string reason = 1; }

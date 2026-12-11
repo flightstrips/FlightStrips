@@ -60,6 +60,7 @@ namespace FlightStrips::websocket {
         void SetMasterCallsign(const std::string& callsign);
         std::string CurrentMembershipId() const;
         std::string CurrentAirport() const;
+        bool ConfirmsMasterExclusion(const std::string& airport, std::string callsign) const;
         uint64_t DispatchBatch() const { return dispatch_batch_; }
         const MembershipState& Memberships() const { return memberships_; }
         void SendCaptured(const Event& event, const protobuf::wire::MembershipContext& context);
@@ -115,6 +116,7 @@ namespace FlightStrips::websocket {
         bool observer = false;
         std::string instance_id_;
         uint64_t transport_generation_ = 0;
+        std::vector<protobuf::wire::MasterElectionExclusion> master_election_exclusions_;
         uint64_t command_transport_revision_ = 0;
         MembershipState memberships_;
         std::string active_membership_;
@@ -174,6 +176,7 @@ namespace FlightStrips::websocket {
         bool CanSendEventType(EventType type) const;
         void OnMessage(const std::string &message);
         void SendLoginEvent();
+        std::string ReportedAirport(const ConnectionState& state) const;
         void SendBytes(const std::string& bytes);
     };
 }

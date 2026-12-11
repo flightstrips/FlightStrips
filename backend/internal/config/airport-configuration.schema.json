@@ -307,6 +307,14 @@
         },
         "observers_eligible": {
           "const": false
+        },
+        "excluded_callsign_prefixes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z0-9_]+$"
+          },
+          "uniqueItems": true
         }
       },
       "required": [

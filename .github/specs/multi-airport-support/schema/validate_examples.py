@@ -356,12 +356,14 @@ def legacy_from_airport(new):
     }
 
 
-def production_ekch(sequencing_families):
+def production_ekch(sequencing_families, excluded_master_callsign_prefixes):
     document = migrated_ekch()
     document['$schema'] = '../../internal/config/airport-configuration.schema.json'
     document['services']['text_pilot']['layout_data']['repo_path'] = 'backend/config/ekch/text-pilot-layouts.json'
     if sequencing_families is not None:
         document['services']['aman']['controllerSequencingFamilies'] = sequencing_families
+    if excluded_master_callsign_prefixes is not None:
+        document['master']['excluded_callsign_prefixes'] = excluded_master_callsign_prefixes
     return document
 
 
@@ -427,10 +429,11 @@ def main():
     if ARGS.refresh_ekch:
         write_yaml(ekch_path, migrated_ekch())
     production_path = ROOT / 'backend/config/airports/ekch.airport.yaml'
-    # Sequencing policy is authored in the combined definition.
+    # These policies are authored in the combined definition.
     production = load(production_path) if production_path.exists() else {}
     sequencing_families = production.get('services', {}).get('aman', {}).get('controllerSequencingFamilies')
-    expected_production = production_ekch(sequencing_families)
+    excluded_master_callsign_prefixes = production.get('master', {}).get('excluded_callsign_prefixes')
+    expected_production = production_ekch(sequencing_families, excluded_master_callsign_prefixes)
     if ARGS.refresh_production_ekch:
         write_yaml(production_path, expected_production)
         production_path.write_text(production_path.read_text(encoding='utf-8').replace(

@@ -109,7 +109,7 @@ func TestSequenceRequestsKeepExistingTMAPair(t *testing.T) {
 	})
 }
 
-func TestMovingInterleaverCannotExposeTMAWakeConflict(t *testing.T) {
+func TestMovingInterleaverKeepsCommittedTMAWakeTargets(t *testing.T) {
 	at := testTime()
 	lead := protectedFlight("LEAD", "A", at, "J", at, aman.FreezeTMA)
 	middleAt, trailAt := at.Add(82*time.Second), at.Add(164*time.Second)
@@ -122,11 +122,42 @@ func TestMovingInterleaverCannotExposeTMAWakeConflict(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, baseline.Warnings)
 
-	_, err = sequence.ApplyMove(input, sequence.MoveFlightCommand{
+	decision, err := sequence.ApplyMove(input, sequence.MoveFlightCommand{
 		Metadata: aman.CommandMetadata{CommandID: "move", ExpectedRevision: 7}, Callsign: middle.Callsign, RunwayGroupID: "A", AfterCallsign: &trail.Callsign,
 	})
+	require.NoError(t, err)
+	require.True(t, decision.Candidate.CanCommit())
+	require.Equal(t, []aman.Callsign{"LEAD", "TRAIL", "MIDDLE"}, entryIDs(decision.Candidate))
+	require.Equal(t, at, entryFor(t, decision.Candidate, lead.Callsign).Time)
+	require.Equal(t, trailAt, entryFor(t, decision.Candidate, trail.Callsign).Time)
+	require.GreaterOrEqual(t, entryFor(t, decision.Candidate, middle.Callsign).Time.Sub(trailAt), 82*time.Second)
+}
+
+func TestInsertAfterRetainsExistingConflictBeforeTheAnchor(t *testing.T) {
+	at := testTime()
+	leadAt, anchorAt := at.Add(8*time.Minute), at.Add(9*time.Minute)
+	lead := queueFlight("LEAD", "A", leadAt, "H", 1, leadAt)
+	anchor := queueFlight("ANCHOR", "A", anchorAt, "M", 2, anchorAt)
+	lead.ProtectCurrentSlot, anchor.ProtectCurrentSlot = true, true
+	target := flight("TARGET", "A", anchorAt, "M")
+	policy := continuousCPHPolicy(at)
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{lead, anchor, target}}
+
+	decision, err := sequence.InsertAfter(input, target.Callsign, anchor.Callsign, at)
+	require.NoError(t, err)
+	require.True(t, decision.Candidate.CanCommit())
+	require.True(t, decision.Candidate.HasConflicts(), "the original conflict remains visible")
+	require.Equal(t, []aman.Callsign{"LEAD", "ANCHOR", "TARGET"}, entryIDs(decision.Candidate))
+	require.Equal(t, leadAt, entryFor(t, decision.Candidate, lead.Callsign).Time)
+	require.Equal(t, anchorAt, entryFor(t, decision.Candidate, anchor.Callsign).Time)
+	require.GreaterOrEqual(t, entryFor(t, decision.Candidate, target.Callsign).Time.Sub(anchorAt), 82*time.Second)
+
+	// A move must not create this adjacency by removing its interleaver.
+	input.Flights[1].CurrentSlot.Sequence = 3
+	input.Flights[2].CurrentSlot = slot(leadAt.Add(30*time.Second), "A", 2)
+	_, err = sequence.InsertAfter(input, target.Callsign, anchor.Callsign, at)
 	requireDomainClass(t, err, aman.ErrorInvalidTransition)
-	require.ErrorContains(t, err, "conflict with a protected slot")
+	require.ErrorContains(t, err, "would expose a spacing conflict between LEAD and ANCHOR")
 }
 
 func TestInsertAfterInterleavesAnotherSTARBeforeCommittingDelay(t *testing.T) {

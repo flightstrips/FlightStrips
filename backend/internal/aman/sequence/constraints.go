@@ -38,13 +38,20 @@ func spacingBetween(policy preparedPolicy, leading, trailing allocatedEntry) Spa
 
 func checkAdjacentSpacing(policy preparedPolicy, leading, trailing allocatedEntry) (Warning, bool) {
 	spacing := spacingBetween(policy, leading, trailing)
-	if retainedTMAPair(leading, trailing) || !spacing.violated() {
+	if !spacing.violated() {
 		return Warning{}, false
 	}
 	related := leading.flight.Callsign
 	warning := Warning{
 		Severity: SeverityConflict, Code: WarningProtectedSpacing, RunwayGroupID: policy.RunwayGroupID,
 		Callsign: trailing.flight.Callsign, RelatedCallsign: &related, Spacing: &spacing,
+	}
+	if committedTMAPair(leading, trailing) {
+		if retainedTMAPair(leading, trailing) && trailing.flight.ReportedTMASpacingLeader != related {
+			return Warning{}, false
+		}
+		warning.Code, warning.Severity = WarningExposedTMASpacing, SeverityDegraded
+		return warning, true
 	}
 	if spacing.SameSTAR > 0 && spacing.Actual < spacing.SameSTAR {
 		warning.Code = WarningProtectedSameSTAR
@@ -74,6 +81,28 @@ type RetainedSpacing struct {
 	committed map[spacingPair]SpacingConflictDetails
 }
 
+// GenerateWithCommittedSpacing keeps existing spacing warnings visible while
+// allowing a proposal that leaves those committed pairs unchanged. Proposed
+// slots cannot establish their own committed runway, time, or order.
+func GenerateWithCommittedSpacing(input, committed Input) (Result, error) {
+	slots := make(map[aman.Callsign]*aman.Slot, len(committed.Flights))
+	for _, flight := range committed.Flights {
+		slots[flight.Callsign] = flight.committedReservation()
+	}
+	input.Flights = slices.Clone(input.Flights)
+	for i := range input.Flights {
+		flight := &input.Flights[i]
+		flight.priorCommittedSlot = slots[flight.Callsign]
+		flight.usePriorCommittedSlot = true
+	}
+	result, err := Generate(input)
+	if err != nil || !result.HasConflicts() {
+		return result, err
+	}
+	result.retainedSpacing, err = CommittedSpacingAllowance(committed)
+	return result, err
+}
+
 // ExistingSpacingConflicts permits only existing conflicts between consecutive
 // committed slots that the baseline kept at the same times. A pair exposed by
 // removing or moving an intervening aircraft is a new conflict.
@@ -92,17 +121,33 @@ func ExistingSpacingConflicts(input Input, baseline Result) RetainedSpacing {
 		}
 		leading, trailing := slots[*warning.RelatedCallsign], slots[warning.Callsign]
 		spacing := *warning.Spacing
-		if spacing.Actual <= 0 || leading == nil || trailing == nil || leading.RunwayGroupID != warning.RunwayGroupID ||
+		if spacing.Actual < 0 || leading == nil || trailing == nil || leading.RunwayGroupID != warning.RunwayGroupID ||
 			trailing.RunwayGroupID != warning.RunwayGroupID || trailing.Sequence-leading.Sequence != 1 ||
 			!spacing.LeadingAt.Equal(leading.Time) || !spacing.TrailingAt.Equal(trailing.Time) {
 			continue
 		}
-		if retained.committed == nil {
-			retained.committed = make(map[spacingPair]SpacingConflictDetails)
-		}
-		retained.committed[spacingPair{warning.RunwayGroupID, *warning.RelatedCallsign, warning.Callsign}] = spacing
+		retained.remember(warning)
 	}
 	return retained
+}
+
+// retainCommittedWarnings takes warnings measured between adjacent published
+// slots. Their sequence numbers may have gaps after a flight leaves.
+func retainCommittedWarnings(warnings []Warning) RetainedSpacing {
+	var retained RetainedSpacing
+	for _, warning := range warnings {
+		if warning.Severity == SeverityConflict && warning.Spacing != nil && warning.RelatedCallsign != nil {
+			retained.remember(warning)
+		}
+	}
+	return retained
+}
+
+func (r *RetainedSpacing) remember(warning Warning) {
+	if r.committed == nil {
+		r.committed = make(map[spacingPair]SpacingConflictDetails)
+	}
+	r.committed[spacingPair{warning.RunwayGroupID, *warning.RelatedCallsign, warning.Callsign}] = *warning.Spacing
 }
 
 // Allows reports whether every blocking warning is an existing spacing
@@ -132,13 +177,26 @@ func (r RetainedSpacing) Blocks(warning Warning) bool {
 }
 
 func retainedTMAPair(leading, trailing allocatedEntry) bool {
-	return trailing.time.After(leading.time) && committedTMATarget(leading) && committedTMATarget(trailing) &&
+	return committedTMAPair(leading, trailing) &&
 		trailing.flight.committedReservation().Sequence-leading.flight.committedReservation().Sequence == 1
 }
 
+// Existing landing targets inside the TMA are operational commitments.
+// Check changed or new slots against those commitments during placement.
+func committedTMAPair(leading, trailing allocatedEntry) bool {
+	return trailing.time.After(leading.time) && committedTMATarget(leading) && committedTMATarget(trailing)
+}
+
 func committedTMATarget(entry allocatedEntry) bool {
+	return entry.flight.inTerminalArea() && committedSlotAt(entry) != nil
+}
+
+func committedSlotAt(entry allocatedEntry) *aman.Slot {
 	slot := entry.flight.committedReservation()
-	return entry.flight.inTerminalArea() && slot != nil && slot.RunwayGroupID == entry.flight.RunwayGroupID && slot.Time.Equal(entry.time)
+	if slot != nil && slot.RunwayGroupID == entry.flight.RunwayGroupID && slot.Time.Equal(entry.time) {
+		return slot
+	}
+	return nil
 }
 
 func (f Flight) committedReservation() *aman.Slot {
@@ -146,20 +204,4 @@ func (f Flight) committedReservation() *aman.Slot {
 		return f.priorCommittedSlot
 	}
 	return f.CurrentSlot
-}
-
-func exposedTMAPair(leading, trailing allocatedEntry, flights []preparedFlight) bool {
-	if !trailing.time.After(leading.time) || !committedTMATarget(leading) || !committedTMATarget(trailing) {
-		return false
-	}
-	first, last := leading.flight.committedReservation().Sequence, trailing.flight.committedReservation().Sequence
-	if last-first < 2 {
-		return false
-	}
-	// An aircraft that still participates must not be moved out of a gap
-	// if doing so would create a conflict between its former neighbors.
-	return !slices.ContainsFunc(flights, func(f preparedFlight) bool {
-		slot := f.committedReservation()
-		return f.State != aman.StateLanded && f.State != aman.StateRemoved && slot != nil && slot.Sequence > first && slot.Sequence < last
-	})
 }

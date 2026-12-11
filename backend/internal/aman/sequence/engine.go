@@ -121,8 +121,10 @@ type Flight struct {
 	TMAContainment        aman.TMAContainment
 	ExitedTMA             bool
 	PreserveTMASlot       bool
-	HoldingStackID        string
-	HoldingAltitudeFeet   *int
+	// ReportedTMASpacingLeader keeps an exposed pair visible on later revisions.
+	ReportedTMASpacingLeader aman.Callsign `json:",omitempty"`
+	HoldingStackID           string
+	HoldingAltitudeFeet      *int
 	// HoldingQueueTime is the first observed or predicted entry into the
 	// selected hold. HoldingQueueID also covers flights still approaching it.
 	// HoldingTransit is the current physical time from that hold to landing.
@@ -140,8 +142,10 @@ type Flight struct {
 	// slots when confirmed holding traffic is behind an aircraft still inbound.
 	// Operational preparation excludes unavailable timing and approach commitments.
 	HoldingPriorityExchange bool
-	// SlotNotBefore is an operational lower bound needed when an earlier
-	// entrant to the same hold lands on a different runway group.
+	// RepairHoldingOrder releases the old landing order for an automatic
+	// reservation that must move to satisfy the holding release order.
+	RepairHoldingOrder bool
+	// SlotNotBefore is an operational lower bound on landing time.
 	SlotNotBefore *time.Time
 	// ProtectCurrentSlot is an operational policy constraint used for stable
 	// flights. It does not create a persisted freeze.
@@ -231,7 +235,7 @@ const (
 	WarningProtectedSlotInvalid WarningCode = "protected_slot_invalid"
 	WarningProtectedSpacing     WarningCode = "protected_spacing_conflict"
 	WarningProtectedSameSTAR    WarningCode = "protected_same_star_spacing"
-	WarningExposedTMASpacing    WarningCode = "exposed_tma_spacing_conflict"
+	WarningExposedTMASpacing    WarningCode = aman.ExposedTMASpacingWarningCode
 	WarningUnknownSTARFamily    WarningCode = "unknown_star_family"
 )
 
@@ -622,7 +626,7 @@ func prepareFlights(input []Flight, policies map[aman.RunwayGroupID]preparedPoli
 			Flight: raw, category: category, known: known,
 			holdingSequencePolicy: policy.starFamilies.holdingSequencePolicyFor(raw.SelectedSTARFamily),
 		}
-		if (raw.State == aman.StateStable || raw.HoldingSlotProtected) && raw.ManualOrder == nil && raw.CurrentSlot != nil {
+		if !raw.RepairHoldingOrder && (raw.State == aman.StateStable || raw.HoldingSlotProtected) && raw.ManualOrder == nil && raw.CurrentSlot != nil {
 			order := raw.CurrentSlot.Sequence
 			prepared.stableOrder = &order
 		}
@@ -723,10 +727,6 @@ func generateGroup(policy preparedPolicy, flights []preparedFlight, promotions m
 		warning, conflict := checkAdjacentSpacing(policy, leading, trailing)
 		if !conflict {
 			continue
-		}
-		if exposedTMAPair(leading, trailing, flights) {
-			warning.Code = WarningExposedTMASpacing
-			warning.Severity = SeverityDegraded
 		}
 		warnings = append(warnings, warning)
 	}
@@ -1070,7 +1070,7 @@ func orderBefore(candidate, existing *int) bool {
 }
 
 func adjacentValid(policy preparedPolicy, leading, trailing allocatedEntry) bool {
-	return retainedTMAPair(leading, trailing) || !spacingBetween(policy, leading, trailing).violated()
+	return committedTMAPair(leading, trailing) || !spacingBetween(policy, leading, trailing).violated()
 }
 
 const rebuildTMAInterval = 90 * time.Second
@@ -1354,6 +1354,15 @@ func sortEntries(entries []allocatedEntry) {
 	sort.Slice(entries, func(i, j int) bool {
 		if !entries[i].time.Equal(entries[j].time) {
 			return entries[i].time.Before(entries[j].time)
+		}
+		// A tied reservation still has a published order. A tentative slot
+		// cannot displace it in the tie by changing its prediction or rank.
+		first, second := committedSlotAt(entries[i]), committedSlotAt(entries[j])
+		if (first == nil) != (second == nil) {
+			return first != nil
+		}
+		if first != nil && first.Sequence != second.Sequence {
+			return first.Sequence < second.Sequence
 		}
 		return flightLess(entries[i].flight, entries[j].flight)
 	})

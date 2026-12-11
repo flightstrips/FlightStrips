@@ -17,7 +17,7 @@ func (s *Service) RebuildArrivalSequence(ctx context.Context, auth aman.CommandC
 		before := state
 		state.Flights = append([]aman.AMANFlight(nil), state.Flights...)
 		state.RunwayGroups = append([]aman.RunwayGroupPolicy(nil), state.RunwayGroups...)
-		setProtectedSameSTARWarnings(state.RunwayGroups, nil, nil)
+		setProtectedSpacingWarnings(state.RunwayGroups, nil, nil)
 		state.ReleaseBuffer = nil
 		diagnostics := []aman.RebuildDiagnostic{}
 		tma := make(map[aman.Callsign]bool)

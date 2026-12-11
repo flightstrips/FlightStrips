@@ -128,7 +128,7 @@ func (o *EuroScopeStripObserver) project(strip *models.Strip, observedAt time.Ti
 	if callsign == "" || origin == "" || destination == "" {
 		return nil, nil
 	}
-	aircraftType, wakeCategory := euroScopeAircraft(strip.AircraftType)
+	aircraftType, wakeCategory := euroScopeAircraft(strip.AircraftType, strip.AircraftCategory)
 	observation := aman.FlightObservation{
 		Callsign: callsign, Origin: origin, Destination: destination,
 		AircraftType: aircraftType, WakeCategory: wakeCategory, FiledRoute: optionalStripString(strip.Route), RequestedLevel: requestedLevel(strip.RequestedAltitude),

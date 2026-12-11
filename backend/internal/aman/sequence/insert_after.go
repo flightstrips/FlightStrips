@@ -88,9 +88,12 @@ func InsertAfter(input Input, targetID, anchorID aman.Callsign, at time.Time) (D
 	}
 	prefix := slices.Clone(entries[:anchorAt+1])
 	suffix := slices.Clone(entries[anchorAt+1:])
-	for i := 1; i < len(prefix); i++ {
-		if !adjacentValid(policy, prefix[i-1], prefix[i]) {
-			return Decision{}, invalidTransition("the sequence preceding the anchor has a spacing conflict")
+	prefixWarnings := appendSpacingConflicts(nil, policy, prefix)
+	retained := retainCommittedWarnings(committedSpacingWarnings(policies, groups))
+	for _, warning := range prefixWarnings {
+		if retained.Blocks(warning) {
+			return Decision{}, invalidTransition(fmt.Sprintf("inserting %s would expose a spacing conflict between %s and %s on %s",
+				targetID, *warning.RelatedCallsign, warning.Callsign, warning.RunwayGroupID))
 		}
 	}
 	best, err := scheduleInsertion(policy, prefix, moving, suffix, at)
@@ -212,6 +215,9 @@ func InsertAfter(input Input, targetID, anchorID aman.Callsign, at time.Time) (D
 		}
 	}
 	result := insertionResult(input, anchor.RunwayGroupID, best)
+	result.Warnings = appendSpacingConflicts(result.Warnings, policy, best)
+	result.retainedSpacing = retained
+	sortWarnings(result.Warnings)
 	if remainingSearch == 0 {
 		result.Operations = append(result.Operations, Operation{Callsign: targetID, Kind: "insertion_search_bounded"})
 	}

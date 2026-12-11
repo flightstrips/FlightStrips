@@ -66,7 +66,9 @@ func (h radis) Observe(c Context, o Observation) (Decision, error) {
 	d := Decision{Bay: &bay}
 	if o.Kind == FullFlight || o.Kind == Position {
 		d.Visibility = h.visibility(c, o)
-		if h.settings.AutomaticATDAGLFT != nil && c.Strip.BoardMember && c.Strip.RemovedAt == nil && !c.Strip.ATDManual && c.Strip.Annotations.ATD == "" && !c.Now.IsZero() && float64(o.Altitude)-h.elevation >= float64(*h.settings.AutomaticATDAGLFT) {
+		// Only a flight departing this airport gets an ATD: arrivals and overflights
+		// are already airborne when they reach the board.
+		if h.settings.AutomaticATDAGLFT != nil && c.Strip.Origin == h.airport && c.Strip.BoardMember && c.Strip.RemovedAt == nil && !c.Strip.ATDManual && c.Strip.Annotations.ATD == "" && !c.Now.IsZero() && float64(o.Altitude)-h.elevation >= float64(*h.settings.AutomaticATDAGLFT) {
 			stamp := c.Now.UTC().Format("1504")
 			d.ReconciledATD = &stamp
 		}
@@ -145,6 +147,10 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 			return Decision{}, fmt.Errorf("ATD must be HHMM UTC")
 		}
 		v.ATD = a.Value
+		if a.Value != "" {
+			// Airborne: the taxi routing no longer applies.
+			v.Taxi = ""
+		}
 		return Decision{Annotations: &v, ATDManual: true}, nil
 	case "endurance_pob":
 		if len(a.Value) > 16 || !regexp.MustCompile(`^[0-9./]*$`).MatchString(a.Value) {
@@ -161,6 +167,18 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 			return Decision{}, fmt.Errorf("invalid RNAV mark")
 		}
 		v.RNAV = a.Value
+	case "taxi":
+		// A point picked on the RADIS taxi map, such as "K/N".
+		if len(a.Value) > 8 || !regexp.MustCompile(`^[A-Z0-9/]*$`).MatchString(a.Value) {
+			return Decision{}, fmt.Errorf("invalid taxi point")
+		}
+		v.Taxi = a.Value
+	case "heading_mark":
+		// VA or CA in the HDG box instead of a heading; a new heading clears it.
+		if a.Value != "" && a.Value != "VA" && a.Value != "CA" {
+			return Decision{}, fmt.Errorf("invalid heading mark")
+		}
+		v.HeadingMark = a.Value
 	case "vfr":
 		v.VFR = a.Enabled
 	default:

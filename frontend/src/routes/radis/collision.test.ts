@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import type {CollisionDetection} from "@dnd-kit/core";
-import {radisCollisionDetection} from "./collision";
+import {radisCollisionDetection, radisDropsBelow} from "./collision";
 
 type Args = Parameters<CollisionDetection>[0];
 function fixture(pointerCoordinates: Args["pointerCoordinates"] = {x: 100, y: 350}): Args {
@@ -27,5 +27,31 @@ describe("RADIS drops across independently scrolling bays", () => {
   });
   it("keeps the delete target reachable", () => {
     expect(radisCollisionDetection(fixture({x: 100, y: 525}))[0]?.id).toBe("RADIS_REMOVE");
+  });
+});
+
+function stackedBay(y: number): Args {
+  const rect = (top: number, height: number) => ({top, bottom: top + height, left: 0, right: 400, width: 400, height});
+  const container = (id: string, r: ReturnType<typeof rect>, radisBay?: string) => ({id, key: id, disabled: false, node: {current: null}, rect: {current: r}, data: {current: radisBay ? {radisBay} : {}}});
+  const bay = rect(0, 300), upper = rect(10, 80), lower = rect(96, 80);
+  return {
+    active: {id: "DRAGGED", data: {current: {}}, rect: {current: {initial: null, translated: null}}},
+    collisionRect: rect(y - 40, 80), pointerCoordinates: {x: 100, y},
+    droppableRects: new Map([["ACTIVE", bay], ["UPPER", upper], ["LOWER", lower]]),
+    droppableContainers: [container("ACTIVE", bay), container("UPPER", upper, "ACTIVE"), container("LOWER", lower, "ACTIVE")],
+  } as unknown as Args;
+}
+
+describe("RADIS drops between strips", () => {
+  it("snaps a pointer in the gap between two strips to the nearer one", () => {
+    expect(radisCollisionDetection(stackedBay(94))[0]?.id).toBe("LOWER");
+    expect(radisCollisionDetection(stackedBay(91))[0]?.id).toBe("UPPER");
+  });
+  it("still targets the bay below the last strip", () => {
+    expect(radisCollisionDetection(stackedBay(250))[0]?.id).toBe("ACTIVE");
+  });
+  it("lands below a strip once the pointer passes its centre", () => {
+    expect(radisDropsBelow({top: 20, height: 80}, {top: 0, height: 80})).toBe(true);
+    expect(radisDropsBelow({top: -20, height: 80}, {top: 0, height: 80})).toBe(false);
   });
 });

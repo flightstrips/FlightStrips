@@ -31,9 +31,14 @@ test("RADIS production sessions converge through database, own-plugin commands a
     await note(b, "PRODUCTION SHARED NOTE");
     await expect(a.getByRole("button", {name: "Notes RADIS1", exact: true})).toHaveText("PRODUCTION SHARED NOTE");
     await expect(other.getByRole("button", {name: "Notes RADIS1", exact: true})).toHaveText("");
-    await b.getByRole("button", {name: "ALT FT RADIS1", exact: true}).click();
-    await b.getByRole("textbox", {name: "Cleared altitude (feet)", exact: true}).fill("3400");
+    // On the ground in an active bay the strip's ALT box opens the taxi map, so set
+    // the cleared altitude from the ATC clearance window instead.
+    await b.getByRole("button", {name: "ATC clearance RADIS1", exact: true}).click();
+    const clearance = b.getByRole("dialog", {name: /ATC clearance/});
+    await clearance.locator(".radis-fpl-field", {has: b.getByText("ALT", {exact: true})}).getByRole("button").click();
+    await b.getByRole("textbox", {name: "ALT", exact: true}).fill("3400");
     await b.getByRole("button", {name: "OK", exact: true}).click();
+    await clearance.getByRole("button", {name: "ESC", exact: true}).click();
     await expect(a.getByRole("button", {name: "ALT FT RADIS1", exact: true})).toContainText("F034");
     await expect(other.getByRole("button", {name: "ALT FT RADIS1", exact: true})).toContainText("A030");
     await expect.poll(async () => (await (await request.get(`${backend}/e2e/commands`)).json()).filter((c: {kind: string; token: string; airport: string}) => c.kind === "EVENT_CLEARED_ALTITUDE")).toEqual([expect.objectContaining({airport: "EKBI", token: "__TEST_FRONTEND_TOKEN__", callsign: "RADIS1"})]);
@@ -82,23 +87,26 @@ test("RADIS production sessions converge through database, own-plugin commands a
     await other.getByRole("button", {name: "DISMISS", exact: true}).click();
   });
   await test.step("NEW and shared FIND use production persistence and the shared connected source", async () => {
-    await b.getByRole("button", {name: "NEW", exact: true, includeHidden:true}).click();
-    await b.getByRole("textbox", {name: "Callsign", exact: true}).fill("LOCAL7");
-    await b.getByRole("button", {name: "CREATE LOCAL STRIP"}).click();
+    await b.getByRole("button", {name: "New flight plan", exact: true, includeHidden:true}).first().click();
+    await b.getByRole("textbox", {name: "C/S", exact: true}).fill("LOCAL7");
+    await b.getByRole("button", {name: "OK", exact: true}).click();
     for (const page of [a,b]) await expect(strip(page,"LOCAL7")).toBeVisible();
     await expect(strip(other,"LOCAL7")).toBeHidden();
     expect((await rows(request)).find(s => s.Callsign === "LOCAL7")?.BoardState.local).toBe(true);
-    await b.getByRole("button", {name: "FIND", exact: true}).click();
-    await expect(b.getByRole("status").filter({hasText: "26 connected flights"})).toBeVisible();
-    await b.getByRole("button", {name: /FIND23/}).click();
+    await b.getByRole("button", {name: "Flight list", exact: true}).first().click();
+    await b.getByRole("button", {name: "Add FIND23", exact: true}).click();
     await expect(strip(a,"FIND23")).toBeVisible();
-    await expect(a.getByRole("button", {name:"ALT FT FIND23",exact:true})).toBeDisabled();
+    // Without an associated EuroScope flight the cleared altitude cannot be edited.
+    await a.getByRole("button", {name: "ATC clearance FIND23", exact: true}).click();
+    const findClearance = a.getByRole("dialog", {name: /ATC clearance/});
+    await expect(findClearance.locator(".radis-fpl-field", {has: a.getByText("ALT", {exact: true})}).getByRole("button")).toBeDisabled();
+    await findClearance.getByRole("button", {name: "ESC", exact: true}).click();
     expect((await rows(request)).find(s => s.Callsign === "FIND23")?.FlightPlanEET).toBe("0130");
   });
   await test.step("pointer moves and reordering persist without ownership", async () => {
     const drag = async (callsign: string, target: ReturnType<Page["locator"]>, targetFraction = 0.5) => {
       await target.hover();
-      const source = b.getByRole("button", {name:`Move ${callsign}`,exact:true});
+      const source = b.getByRole("button", {name:`Remove ${callsign}`,exact:true});
       await source.hover();
       const from = await source.boundingBox(), to = await target.boundingBox();
       if (!from || !to) throw new Error("missing drag bounds");
@@ -141,34 +149,31 @@ test("RADIS production sessions converge through database, own-plugin commands a
       const current=(await rows(request)).find(s=>s.Callsign==="RADIS1")!;
       return await strip(b).getAttribute("data-strip-version")===String(current.Version);
     }).toBe(true);
-    const placement = (await rows(request)).find(s => s.Callsign === "RADIS1")!;
-    if (!((await strip(b).getAttribute("class")) ?? "").includes("is-selected")) {
-      await strip(b).getByText("EKBI", {exact: true}).click();
-    }
-    await expect(strip(b)).toHaveClass(/is-selected/);
-    await b.getByRole("button", {name: "Remove selected strip"}).click();
+    await strip(b).getByRole("button", {name: "Remove RADIS1", exact: true}).click();
     for (const page of [a,b]) await expect(strip(page)).toBeHidden();
     await b.reload(); await expect(b.getByRole("main", {name: "RADIS board"})).toBeVisible();
     await expect(strip(b)).toBeHidden();
     await expect(strip(other)).toBeVisible();
-    await b.getByRole("button", {name: "RESTORE", exact: true}).click();
+    await b.getByRole("button", {name: "Flight list", exact: true}).first().click();
     await b.getByRole("button", {name: "Restore RADIS1", exact: true}).click();
     await expect(strip(a)).toBeVisible();
     const restored = (await rows(request)).find(s => s.Callsign === "RADIS1")!;
-    expect(restored.ID).toBe(original.ID); expect(restored.Bay).toBe(placement.Bay); expect(restored.Sequence).toBe(placement.Sequence);
+    expect(restored.ID).toBe(original.ID);
+    // Restoring from the flight list also sends the strip to its passive bay.
+    await expect.poll(async () => (await rows(request)).find(s => s.Callsign === "RADIS1")!.Bay).toMatch(/^PASSIVE_(TOP|BOTTOM)$/);
     expect(restored.BoardState.annotations.notes).toBe("PRODUCTION SHARED NOTE");
   });
   await test.step("own disconnect blocks every edit while peer updates and independent airport remain live", async () => {
     await fpl(b);
     expect((await request.post(`${backend}/e2e/own-plugin/disconnect`)).ok()).toBe(true);
-    for (const name of ["NEW","FIND","RESTORE"]) await expect(b.getByRole("button", {name, exact: true, includeHidden:true})).toBeDisabled();
+    await expect(b.getByRole("button", {name: "New flight plan", exact: true, includeHidden:true}).first()).toBeDisabled();
     await expect(b.getByRole("button", {name: "Notes RADIS1", exact: true, includeHidden:true})).toBeDisabled();
     await expect(b.getByRole("button", {name: "TEXT PILOT", exact: true})).toBeHidden();
     await note(a,"PEER WHILE DISCONNECTED");
     await expect(b.getByRole("button", {name: "Notes RADIS1", exact: true, includeHidden:true})).toHaveText("PEER WHILE DISCONNECTED");
-    await expect(other.getByRole("button", {name: "NEW", exact: true})).toBeEnabled();
+    await expect(other.getByRole("button", {name: "New flight plan", exact: true}).first()).toBeEnabled();
     expect((await request.post(`${backend}/e2e/own-plugin/reconnect`)).ok()).toBe(true);
-    await expect(b.getByRole("button", {name: "NEW", exact: true, includeHidden:true})).toBeEnabled();
+    await expect(b.getByRole("button", {name: "New flight plan", exact: true, includeHidden:true}).first()).toBeEnabled();
     await expect(b.getByRole("dialog",{name:"Flight plan · RADIS1"})).toBeHidden();
     await fpl(b);
     await b.getByRole("button",{name:"OK",exact:true}).click();

@@ -103,12 +103,24 @@ func TestRegionalRADISPersistsATDAndManualAdmissionWithRealDefinitions(t *testin
 					require.Equal(t, int32(geo.InitialCFLFT[event.Runway]), commander.ClearedAltitudes[len(commander.ClearedAltitudes)-1].Altitude)
 				}
 				require.Empty(t, read().BoardState.Annotations.ATD)
+				if departure {
+					taxiing := read()
+					taxiRevision := pkg.StripRevision{StripID: taxiing.ID, Version: taxiing.Version, Definition: definition.Revision()}
+					require.NoError(t, s.AnnotateStrip(own, session, callsign, "OWN", airport, "", taxiRevision, airportworkflow.StripAnnotation{Field: "taxi", Value: "K/N"}))
+					require.Equal(t, "K/N", read().BoardState.Annotations.Taxi)
+				}
 				require.NoError(t, s.UpdateAircraftPosition(ctx, session, callsign, geo.Latitude, geo.Longitude, int32(geo.ElevationFT)+500, airport))
-				require.Equal(t, now.Format("1504"), read().BoardState.Annotations.ATD)
+				require.Empty(t, read().BoardState.Annotations.Taxi, "the taxi routing clears once airborne")
+				// Only the departure is stamped: the arrival is airborne before it reaches the board.
+				stamp := ""
+				if departure {
+					stamp = now.Format("1504")
+				}
+				require.Equal(t, stamp, read().BoardState.Annotations.ATD)
 				require.Nil(t, read().BoardState.Annotations.ATA)
 				now = now.Add(time.Minute)
 				require.NoError(t, s.UpdateAircraftPosition(ctx, session, callsign, 0, 0, 40000, airport))
-				require.Equal(t, now.Add(-time.Minute).Format("1504"), read().BoardState.Annotations.ATD)
+				require.Equal(t, stamp, read().BoardState.Annotations.ATD, "the first timestamp stays frozen")
 				require.Nil(t, read().BoardState.RemovedAt)
 				current := read()
 				revision := pkg.StripRevision{StripID: current.ID, Version: current.Version, Definition: definition.Revision()}

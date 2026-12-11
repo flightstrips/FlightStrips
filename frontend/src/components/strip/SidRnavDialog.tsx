@@ -49,6 +49,8 @@ interface SidRnavDialogProps {
   onSelectSid: (sid: string) => void;
   onSelectRnav: (capability: RnavCapability) => void;
   onErase: () => void;
+  /** Label of the button that applies the choice and closes. */
+  closeLabel?: string;
 }
 
 export function SidRnavDialog({
@@ -61,6 +63,7 @@ export function SidRnavDialog({
   onSelectSid,
   onSelectRnav,
   onErase,
+  closeLabel = "ESC",
 }: SidRnavDialogProps) {
   const currentSid = sid?.trim().toUpperCase() ?? "";
   const [pendingSid, setPendingSid] = useState<string | null>(null);
@@ -182,7 +185,7 @@ export function SidRnavDialog({
             cursor: "pointer",
           }}
         >
-          ESC
+          {closeLabel}
         </button>
       </DialogContent>
     </Dialog>

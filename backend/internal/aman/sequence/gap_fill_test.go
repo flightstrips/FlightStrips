@@ -199,8 +199,8 @@ func TestGapFillingPrefersHoldingThenEarlierSequence(t *testing.T) {
 	}
 }
 
-func TestInboundFillsGapOnlyAfterPreferredArrivalsCannotUseIt(t *testing.T) {
-	for _, scenario := range []string{"holding fits", "holding cannot reach gap", "holding wake does not fit", "earlier inbound cannot reach gap"} {
+func TestInboundOnlyFillsGapsBehindOccupiedHolds(t *testing.T) {
+	for _, scenario := range []string{"holding fits", "holding cannot reach gap", "holding wake does not fit", "holding readiness unknown", "earlier inbound cannot reach gap"} {
 		t.Run(scenario, func(t *testing.T) {
 			input, at := starGapInput()
 			preferred := &input.Flights[2]
@@ -211,25 +211,32 @@ func TestInboundFillsGapOnlyAfterPreferredArrivalsCannotUseIt(t *testing.T) {
 			incoming.PromotionNotBefore = &incoming.OperationalTETA
 			arrives := at.Add(5 * time.Minute)
 			incoming.ArrivalQueueTime, incoming.HoldingQueueTime = &arrives, &arrives
-			winner := incoming.Callsign
+			var winner aman.Callsign
 			switch scenario {
 			case "holding fits":
 				winner = preferred.Callsign
 			case "holding wake does not fit":
 				preferred.WakeCategory = "?"
+			case "holding readiness unknown":
+				preferred.PromotionNotBefore = nil
 			default:
 				bound := at.Add(15 * time.Minute)
 				preferred.PromotionNotBefore = &bound
 				if scenario == "earlier inbound cannot reach gap" {
 					preferred.ActiveHoldingSince = nil
+					winner = incoming.Callsign
 				}
 			}
 			input.Flights = append(input.Flights, incoming)
 			result, _, err := sequence.GenerateWithVacancyPromotions(input, nil, at)
 			require.NoError(t, err)
 			require.False(t, result.HasConflicts())
-			require.Equal(t, winner, result.Entries[1].Callsign)
-			require.Equal(t, at.Add(12*time.Minute), result.Entries[1].Time)
+			if winner == "" {
+				require.Equal(t, []aman.Callsign{"SAS40G", "FIN3WR", preferred.Callsign, incoming.Callsign}, entryIDs(result))
+			} else {
+				require.Equal(t, winner, result.Entries[1].Callsign)
+				require.Equal(t, at.Add(12*time.Minute), result.Entries[1].Time)
+			}
 			require.Equal(t, input.Flights[0].CurrentSlot.Time, entryFor(t, result, input.Flights[0].Callsign).Time)
 			require.Equal(t, input.Flights[1].CurrentSlot.Time, entryFor(t, result, input.Flights[1].Callsign).Time)
 			slices.Reverse(input.Flights)
@@ -238,6 +245,32 @@ func TestInboundFillsGapOnlyAfterPreferredArrivalsCannotUseIt(t *testing.T) {
 			require.Equal(t, result, replayed)
 		})
 	}
+}
+
+func TestDifferentHoldingSTARsFillCapacityBeforeTIDVUInbound(t *testing.T) {
+	input, at := starGapInput()
+	input.Policies[0].SameSTARSpacing.MinimumEmptySlots = 2
+	lead, tail, monak := &input.Flights[0], &input.Flights[1], &input.Flights[2]
+	tail.CurrentSlot.Time, tail.OperationalTETA = at.Add(16*time.Minute), at.Add(16*time.Minute)
+	monak.CurrentSlot.Time, monak.CurrentSlot.Sequence = at.Add(20*time.Minute), 4
+	tudlo := queueFlight("BCS418", "A", at.Add(12*time.Minute), "M", 5, at.Add(22*time.Minute))
+	inbound := queueFlight("GCK21", "A", at.Add(12*time.Minute), "M", 3, at.Add(18*time.Minute))
+	tudlo.STARFamily, tudlo.HoldingQueueID, tudlo.ActiveHoldingSince = "TUDLO", "LUGAS", &at
+	inbound.STARFamily, inbound.HoldingQueueID = "TIDVU", "TIDVU"
+	arrives := at.Add(5 * time.Minute)
+	inbound.ArrivalQueueTime = &arrives
+	for _, f := range []*sequence.Flight{&tudlo, &inbound} {
+		f.FreezeReason, f.CapturedSlot = aman.FreezeSuperstable, f.CurrentSlot
+		f.FrozenAt, f.FrozenOperationalTETA = &at, &f.OperationalTETA
+		f.PromotionNotBefore = &f.OperationalTETA
+	}
+	input.Flights = append(input.Flights, tudlo, inbound)
+	result, promotions, err := sequence.GenerateWithVacancyPromotions(input, nil, at)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, []aman.Callsign{lead.Callsign, monak.Callsign, tudlo.Callsign, tail.Callsign, inbound.Callsign}, entryIDs(result))
+	require.Equal(t, []time.Time{at.Add(10 * time.Minute), at.Add(12 * time.Minute), at.Add(14 * time.Minute), at.Add(16 * time.Minute), at.Add(18 * time.Minute)}, entryTimes(result))
+	require.Len(t, promotions, 2)
 }
 
 func deletedSlotGapInput() (sequence.Input, time.Time) {

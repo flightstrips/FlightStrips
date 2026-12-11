@@ -189,13 +189,13 @@ func tryEarlierStableSTARSlot(policy preparedPolicy, entries []allocatedEntry, p
 			break
 		}
 		back := &entries[earlier]
-		if back.time.Before(earliest) || !stableExchangeMayReverse(policy, &back.flight, &front.flight) {
+		if back.time.Before(earliest) || !stableExchangeMayReverse(&back.flight, &front.flight) {
 			break
 		}
 		// Each preceding slot would cross these same intervening aircraft.
 		// Check each relationship once for this search.
 		for k := checked - 1; k > earlier; k-- {
-			if !stableExchangeMayReverse(policy, &entries[k].flight, &front.flight) {
+			if !stableExchangeMayReverse(&entries[k].flight, &front.flight) {
 				return -1, trials
 			}
 		}
@@ -220,7 +220,7 @@ func tryStableSTARExchange(policy preparedPolicy, entries []allocatedEntry, i, j
 	}
 	for k := i + 1; k < j; k++ {
 		// The search already checked the advancing aircraft's crossings.
-		if !stableExchangeMayReverse(policy, &left.flight, &entries[k].flight) {
+		if !stableExchangeMayReverse(&left.flight, &entries[k].flight) {
 			return false
 		}
 	}
@@ -249,7 +249,7 @@ func stableExchangeHoldingValid(policy preparedPolicy, entries []allocatedEntry,
 	if delayed.ReleaseRank != nil {
 		for index := range entries {
 			entry := &entries[index]
-			if policy.holdingPrecedes(delayed.Flight, entry.flight.Flight) &&
+			if HoldingPrecedes(delayed.Flight, entry.flight.Flight) &&
 				entry.time.Before(holdingPlacementNotBefore(policy, entries, &entry.flight, entry.time, index)) {
 				return false
 			}
@@ -259,14 +259,14 @@ func stableExchangeHoldingValid(policy preparedPolicy, entries []allocatedEntry,
 }
 
 func stableExchangePreservesHoldingGaps(policy preparedPolicy, entries []allocatedEntry, i, j int, left, right *allocatedEntry) bool {
-	if !policy.AllowCrossFeederOvertake || policy.allowInboundGapFill {
+	if !policy.AllowCrossFeederOvertake {
 		return true
 	}
 	for index := range entries {
 		if index == i || index == j {
 			continue
 		}
-		// An unchanged inbound can use a gap when an older hold cannot fit
+		// An unchanged holding aircraft can use a gap when an older hold cannot fit
 		// between its neighbors. The check skips the inbound and its later
 		// holding reservation, so the trailing neighbor can be two slots away.
 		if (index < i-2 || index > i+1) && (index < j-2 || index > j+1) {
@@ -290,8 +290,8 @@ func stableExchangePreservesHoldingGaps(policy preparedPolicy, entries []allocat
 	return true
 }
 
-func stableExchangeMayReverse(policy preparedPolicy, leading, trailing *preparedFlight) bool {
-	if positionPrecedes(*leading, *trailing) || policy.holdingPrecedes(leading.Flight, trailing.Flight) {
+func stableExchangeMayReverse(leading, trailing *preparedFlight) bool {
+	if positionPrecedes(*leading, *trailing) || HoldingPrecedes(leading.Flight, trailing.Flight) {
 		return false
 	}
 	if !sameSelectedSTAR(leading, trailing) {

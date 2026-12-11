@@ -51,6 +51,8 @@ async function setup(context: BrowserContext) {
 
 test("RADIS host views share annotations and field results while retaining airport isolation", async ({context}, info) => {
   const server = await setup(context);
+  // Airborne: on the ground the ALT box opens the flight plan instead of the altitude menu.
+  Object.assign(server.boards.get(1)!.board_state.annotations, {atd: "1205"});
   const a = await context.newPage(), b = await context.newPage(), other = await context.newPage();
   await Promise.all([a, b, other].map(p => p.goto("/visual-tests/airport-session-preview.html")));
   await a.getByRole("button", {name: /EKBI/}).click();
@@ -187,6 +189,8 @@ test("a strip picked up by its paper opens a landing gap in another bay", async 
   const order = () => active.locator(":scope > *").evaluateAll(nodes => nodes.map(n => n.classList.contains("radis-drop-gap") ? "GAP" : n.getAttribute("data-testid")));
 
   for (const [fraction, expected, insertAfter] of [[0.2, ["GAP", "radis-strip-ACTV123"], null], [0.8, ["radis-strip-ACTV123", "GAP"], {kind: "flight", callsign: "ACTV123"}]] as const) {
+    // The strips slide back after a drop; measure them once they are at rest.
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
     // Grab the strip by its paper, not the bin handle.
     const [from, to] = await Promise.all([source.locator(".radis-strip-view").boundingBox(), target.boundingBox()]);
     if (!from || !to) throw new Error("missing drag geometry");

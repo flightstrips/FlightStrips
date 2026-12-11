@@ -846,11 +846,8 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 	indexes := make(map[aman.Callsign]int, len(next.Flights))
 	for i := range next.Flights {
 		flight := &next.Flights[i]
-		fact := clearances[flight.Callsign]
-		if !fact.StripRevision.IsOlderThan(observations[flight.Callsign].ClearedAltitudeStripRevision) {
-			applySavedClearedAltitude(flight, fact, now)
-		}
-		indexes[next.Flights[i].Callsign] = i
+		applySavedClearedAltitude(flight, clearances[flight.Callsign], observations[flight.Callsign], now)
+		indexes[flight.Callsign] = i
 	}
 
 	for _, observation := range observations {
@@ -873,7 +870,7 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 			next.Flights = append(next.Flights, newFlight(observation, now))
 			index = len(next.Flights) - 1
 			indexes[observation.Callsign] = index
-			applySavedClearedAltitude(&next.Flights[index], clearances[observation.Callsign], now)
+			applySavedClearedAltitude(&next.Flights[index], clearances[observation.Callsign], observation, now)
 		}
 		flight := next.Flights[index]
 		fact := clearances[observation.Callsign]
@@ -952,6 +949,7 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 		}
 	}
 	repairIneligibleSequencingState(&next)
+	auditRecords = append(auditRecords, s.retryDeferredRateReplans(&next, now)...)
 
 	promotions := s.resequenceWithAcceptedReleases(&next, now, "")
 	promotions.ExposedTMASpacing = append(activationWarnings, promotions.ExposedTMASpacing...)
@@ -3136,11 +3134,7 @@ func holdingStackAltitude(flight aman.AMANFlight) *int {
 
 func sequenceRates(group aman.RunwayGroupPolicy) []sequence.RatePoint {
 	if len(group.RateSchedule) > 0 {
-		rates := make([]sequence.RatePoint, len(group.RateSchedule))
-		for i, rate := range group.RateSchedule {
-			rates[i] = sequence.RatePoint{EffectiveAt: rate.EffectiveAt, ArrivalsPerHour: rate.ArrivalsPerHour}
-		}
-		return rates
+		return slices.Clone(group.RateSchedule)
 	}
 	if group.ActiveRatePerHour == 0 || group.RateEffectiveAt == nil {
 		return nil

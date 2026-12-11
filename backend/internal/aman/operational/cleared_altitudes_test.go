@@ -45,11 +45,30 @@ func TestReconciliationRecoversLatestSavedClearedAltitudeAfterConflict(t *testin
 	// A replacement level made it to the strip before the worker ran.
 	stored.fact.ClearedAltitude = repairPointer(int32(9000))
 	stored.fact.StripRevision.Version++
+	// An unrelated strip edit advances the row version. The next radar
+	// position confirms the level but does not include the holding clearance.
+	position := *state.Flights[0].LatestObservation
+	position.ClearedAltitude = repairPointer(9000)
+	position.ClearedAltitudeStripRevision = stored.fact.StripRevision
+	position.ClearedAltitudeStripRevision.Version++
+	position.HoldingClearance = nil
+	require.NoError(t, service.Observe(ctx, position))
 	require.NoError(t, service.reconcileAirport(ctx, state.Airport))
 	require.Len(t, pub.states, 1)
 	flight := stateFlight(t, repo.state, stored.fact.Callsign)
 	require.EqualValues(t, 9000, *flight.HoldingClearance.ClearedAltitude)
 	require.Equal(t, stored.fact.StripRevision, flight.HoldingClearance.StripRevision)
+	require.Equal(t, position.ClearedAltitudeStripRevision, flight.LatestObservation.ClearedAltitudeStripRevision)
+
+	// A newer report with a different level must still prevent a stale hold
+	// clearance from being applied.
+	t.Run("different level", func(t *testing.T) {
+		flight := state.Flights[0]
+		newer := position
+		newer.ClearedAltitude = repairPointer(13000)
+		applySavedClearedAltitude(&flight, stored.fact, newer, now)
+		require.Equal(t, state.Flights[0].HoldingClearance, flight.HoldingClearance)
+	})
 }
 
 func reconciliationTestService(t *testing.T, deps Dependencies, state aman.AirportState, now time.Time) *Service {

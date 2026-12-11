@@ -501,23 +501,9 @@ func (s *Service) SetRate(auth aman.CommandContext, command aman.SetRateCommand)
 	return func(state aman.AirportState) (sequence.CommandChange, error) {
 		state.Flights = slices.Clone(state.Flights)
 		s.captureLegacyApproachReleases(&state, auth.ReceivedAt)
-		input := s.sequenceInput(state)
-		holdingBounds := make(map[aman.Callsign]time.Time)
-		for _, flight := range state.Flights {
-			if flight.Slot == nil || flight.Slot.RunwayGroupID != command.RunwayGroupID || activeHoldingSince(flight) == nil ||
-				retainedTimingUnavailable(flight) || flight.ApproachRelease != nil || flight.ManualOrder != nil ||
-				flight.ManualPosition != nil || flight.FreezeReason == aman.FreezeManual {
-				continue
-			}
-			if transit := holdingTransit(flight); transit > 0 {
-				// A missed planned EAT does not mean a controller released the
-				// aircraft. A confirmed hold can still be given a new target.
-				holdingBounds[flight.Callsign] = auth.ReceivedAt.Add(transit + time.Second)
-			}
-		}
-		decision, err := sequence.ApplyRate(input, sequence.SetRateCommand{
+		decision, err := sequence.ApplyRate(s.sequenceInput(state), sequence.SetRateCommand{
 			Metadata: command.Metadata, RunwayGroupID: command.RunwayGroupID, ArrivalsPerHour: command.ArrivalsPerHour,
-			EffectiveAt: command.EffectiveAt, HoldingSlotNotBefore: holdingBounds,
+			EffectiveAt: command.EffectiveAt, HoldingSlotNotBefore: holdingRateBounds(state, command.RunwayGroupID, auth.ReceivedAt),
 		})
 		if err != nil {
 			return sequence.CommandChange{}, err
@@ -526,28 +512,7 @@ func (s *Service) SetRate(auth aman.CommandContext, command aman.SetRateCommand)
 		if !decision.Changed {
 			return commandChange(state, false, "set_rate", "", audit)
 		}
-		if decision.RateReplanDeferred == "" {
-			decision.Candidate.Entries = slices.DeleteFunc(decision.Candidate.Entries, func(entry sequence.CandidateEntry) bool {
-				return entry.RunwayGroupID != command.RunwayGroupID
-			})
-			state = applySequenceDecision(state, decision)
-		}
-		state.RunwayGroups = slices.Clone(state.RunwayGroups)
-		for i := range state.RunwayGroups {
-			if state.RunwayGroups[i].ID == command.RunwayGroupID {
-				for _, policy := range decision.Input.Policies {
-					if policy.RunwayGroupID != command.RunwayGroupID {
-						continue
-					}
-					state.RunwayGroups[i].RateSchedule = make([]aman.RunwayGroupRatePoint, len(policy.Rates))
-					for rateIndex, rate := range policy.Rates {
-						state.RunwayGroups[i].RateSchedule[rateIndex] = aman.RunwayGroupRatePoint{EffectiveAt: rate.EffectiveAt, ArrivalsPerHour: rate.ArrivalsPerHour}
-					}
-					break
-				}
-			}
-		}
-		updateActiveRates(state.RunwayGroups, auth.ReceivedAt)
+		state = applyRateDecision(state, command.RunwayGroupID, decision, auth.ReceivedAt)
 		if decision.RateReplanDeferred != "" {
 			audit["replan_deferred"] = decision.RateReplanDeferred
 			// The coordinator clears old queue offers with the rate revision.

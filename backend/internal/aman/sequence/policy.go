@@ -149,36 +149,55 @@ func ApplyRate(input Input, command SetRateCommand) (Decision, error) {
 	if err := command.Validate(input.Revision); err != nil {
 		return Decision{}, err
 	}
-	working := cloneInput(input)
-	policyIndex := -1
-	for index := range working.Policies {
-		if working.Policies[index].RunwayGroupID == command.RunwayGroupID {
-			policyIndex = index
-			break
-		}
-	}
+	return applyRate(input, command, false)
+}
+
+// RetryDeferredRate replans an already accepted reduction while retaining its
+// original spacing baseline. A blocked retry leaves the deferred point intact.
+func RetryDeferredRate(input Input, group aman.RunwayGroupID, rate RatePoint, holdingBounds map[aman.Callsign]time.Time) (Decision, error) {
+	return applyRate(input, SetRateCommand{
+		RunwayGroupID: group, ArrivalsPerHour: rate.ArrivalsPerHour,
+		EffectiveAt: rate.EffectiveAt, HoldingSlotNotBefore: holdingBounds,
+	}, true)
+}
+
+func applyRate(input Input, command SetRateCommand, retry bool) (Decision, error) {
+	policyIndex := slices.IndexFunc(input.Policies, func(policy Policy) bool {
+		return policy.RunwayGroupID == command.RunwayGroupID
+	})
 	if policyIndex < 0 {
 		return Decision{}, notFound("rate runway group was not found")
 	}
-	previous := preparedPolicy{rates: slices.Clone(input.Policies[policyIndex].Rates)}
-	sort.Slice(previous.rates, func(i, j int) bool { return previous.rates[i].EffectiveAt.Before(previous.rates[j].EffectiveAt) })
-	reduction := command.ArrivalsPerHour < previous.rateAt(command.EffectiveAt)
+	working := cloneInput(input)
 	rates := working.Policies[policyIndex].Rates
-	replaced := false
-	for index := range rates {
-		if rates[index].EffectiveAt.Equal(command.EffectiveAt) {
-			if rates[index].ArrivalsPerHour == command.ArrivalsPerHour {
+	sort.Slice(rates, func(i, j int) bool { return rates[i].EffectiveAt.Before(rates[j].EffectiveAt) })
+	previous := preparedPolicy{rates: slices.Clone(rates)}
+	previousRate := previous.rateAt(command.EffectiveAt)
+	index := sort.Search(len(rates), func(i int) bool {
+		return !rates[i].EffectiveAt.Before(command.EffectiveAt)
+	})
+	rate := RatePoint{EffectiveAt: command.EffectiveAt, ArrivalsPerHour: command.ArrivalsPerHour}
+	if index < len(rates) && rates[index].EffectiveAt.Equal(rate.EffectiveAt) {
+		current := rates[index]
+		if retry {
+			if current.ReplanFromRate == 0 || current.ArrivalsPerHour != rate.ArrivalsPerHour {
 				return Decision{Input: working}, nil
 			}
-			rates[index].ArrivalsPerHour = command.ArrivalsPerHour
-			replaced = true
-			break
+		} else if current.ArrivalsPerHour == rate.ArrivalsPerHour {
+			return Decision{Input: working}, nil
 		}
+		if current.ReplanFromRate != 0 {
+			previousRate = current.ReplanFromRate
+			previous.rates[index].ArrivalsPerHour = previousRate
+		}
+		rates[index] = rate
+	} else {
+		if retry {
+			return Decision{Input: working}, nil
+		}
+		rates = slices.Insert(rates, index, rate)
 	}
-	if !replaced {
-		rates = append(rates, RatePoint{EffectiveAt: command.EffectiveAt, ArrivalsPerHour: command.ArrivalsPerHour})
-	}
-	sort.Slice(rates, func(i, j int) bool { return rates[i].EffectiveAt.Before(rates[j].EffectiveAt) })
+	reduction := rate.ArrivalsPerHour < previousRate
 	working.Policies[policyIndex].Rates = rates
 	working.Policies[policyIndex].retainRankedReleases = reduction
 	PreserveTMASlots(&working, "")
@@ -229,9 +248,13 @@ func ApplyRate(input Input, command SetRateCommand) (Decision, error) {
 		if !reduction {
 			return Decision{}, err
 		}
-		// Commit the lower intake rate without any part of an infeasible replan.
-		// Reconciliation can allocate against the new policy as traffic changes.
+		if retry {
+			return Decision{Input: input, RateReplanDeferred: err.Error()}, nil
+		}
+		// Publish the lower rate now. Persist the original rate so an
+		// airport reconciliation can retry from the same spacing baseline.
 		retained := cloneInput(input)
+		rates[index].ReplanFromRate = previousRate
 		retained.Policies[policyIndex].Rates = rates
 		return Decision{Input: retained, Changed: true, RateReplanDeferred: err.Error()}, nil
 	}

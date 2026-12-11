@@ -23,10 +23,7 @@ const WakeUnknown WakeCategory = "UNKNOWN"
 
 // RatePoint changes a runway group's slot interval at EffectiveAt. Each point
 // starts a new grid at its exact effective instant.
-type RatePoint struct {
-	EffectiveAt     time.Time
-	ArrivalsPerHour uint32
-}
+type RatePoint = aman.RunwayGroupRatePoint
 
 // Gap is an accepted absolute [Start, End) runway-capacity interval. It carries
 // neither an arrival rate nor a slot count, so later rate changes cannot resize it.

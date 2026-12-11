@@ -27,12 +27,18 @@ func (s *Service) persistedClearedAltitudes(ctx context.Context, airport string)
 	return byCallsign, nil
 }
 
-func applySavedClearedAltitude(flight *aman.AMANFlight, fact aman.HoldingClearanceFact, now time.Time) {
+func applySavedClearedAltitude(flight *aman.AMANFlight, fact aman.HoldingClearanceFact, latest aman.FlightObservation, now time.Time) {
 	if !fact.StripRevision.Known() || flight.State == aman.StateLanded || flight.State == aman.StateRemoved {
 		return
 	}
 	fact.ObservedAt = now
-	if applied, _ := holdingclearance.ApplyStripFact(flight, holdingclearance.NormalizeStripFact(fact), true, now); applied && flight.LatestObservation != nil {
+	clearance := holdingclearance.NormalizeStripFact(fact)
+	// A strip update unrelated to the cleared level can advance the row
+	// version without superseding the saved clearance.
+	if clearance.ConflictsWithNewerCFL(&latest) {
+		return
+	}
+	if applied, _ := holdingclearance.ApplyStripFact(flight, clearance, true, now); applied && flight.LatestObservation != nil {
 		observation := *flight.LatestObservation
 		applySavedAltitudeToObservation(&observation, fact)
 		flight.LatestObservation = &observation

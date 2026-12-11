@@ -21,7 +21,7 @@ func configureCDMInputs(cfg Config) *cdm.CdmConfigStore {
 			deice.Platform = append(deice.Platform, cdm.CdmDeicePlatformConfig{Name: platform.Name, Time: platform.Time})
 		}
 		inputs = append(inputs, cdm.AirportConfigInput{
-			Config:  &cdm.CdmAirportConfig{Airport: airport, DefaultRate: data.Rate, DefaultRateLvo: data.RateLvo, DefaultTaxiMinutes: data.DefaultTaxiTime, DeiceConfig: deice},
+			Config:  &cdm.CdmAirportConfig{Airport: airport, DefaultRate: data.Rate, DefaultRateLvo: data.RateLvo, DefaultTaxiMinutes: data.DefaultTaxiTime, DeiceConfig: deice, ViffCtotOnly: data.Viff == "ctot_only"},
 			RateURI: resolve(data.RateUri), SIDIntervalURI: resolve(data.SidIntervalUri), TaxiZoneURI: resolve(data.TaxizonesUri),
 		})
 	}

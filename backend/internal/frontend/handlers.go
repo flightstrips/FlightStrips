@@ -499,6 +499,45 @@ func handleCdmReady(ctx context.Context, client *Client, message Message) error 
 	return cdmService.HandleReadyRequest(ctx, identity.session, event.Callsign, identity.position, "ATC")
 }
 
+// handleCdmOffBlock is the RADIS EOBT box: off-block stamps AOBT now, sends it
+// to vIFF and sets PUSH in EuroScope; the reverse clears AOBT and the PUSH.
+func handleCdmOffBlock(ctx context.Context, client *Client, message Message) error {
+	identity := client.messageIdentity(ctx)
+	var event frontend.CdmOffBlockEvent
+	if err := message.JsonUnmarshal(&event); err != nil {
+		return err
+	}
+	if event.Callsign == "" {
+		return errors.New("callsign is required")
+	}
+	service, ok := any(client.hub.server.GetCdmService()).(interface {
+		RecordAobtForTransfer(context.Context, int32, string) error
+		ClearAobt(context.Context, int32, string) error
+	})
+	if !ok {
+		return errors.New("CDM AOBT service not available")
+	}
+	var err error
+	if event.OffBlock {
+		err = service.RecordAobtForTransfer(ctx, identity.session, event.Callsign)
+	} else {
+		err = service.ClearAobt(ctx, identity.session, event.Callsign)
+	}
+	if err != nil {
+		return err
+	}
+	if strips, ok := client.hub.stripService.(interface {
+		SetOffBlockGroundState(context.Context, int32, string, string, string, bool) error
+	}); ok {
+		if err := strips.SetOffBlockGroundState(ctx, identity.session, event.Callsign, client.GetCid(), identity.airport, event.OffBlock); err != nil {
+			return err
+		}
+	}
+	// A cleared AOBT is omitted from CDM events; the full strip carries the reset.
+	client.hub.SendStripUpdate(identity.session, event.Callsign)
+	return nil
+}
+
 func handleCdmDeicePlatformUpdate(ctx context.Context, client *Client, message Message) error {
 	identity := client.messageIdentity(ctx)
 	var event frontend.CdmDeicePlatformUpdateEvent

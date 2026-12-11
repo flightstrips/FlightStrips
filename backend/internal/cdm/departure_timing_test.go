@@ -817,3 +817,42 @@ func TestReadyRequestUsesRetainedExpiredTsat(t *testing.T) {
 	assert.True(t, changed)
 	assert.Equal(t, "1210", tobt)
 }
+
+func TestOffBlockAobtCanBeClearedAfterItWasSent(t *testing.T) {
+	requests := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.URL.Query().Get("value")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	var data atomic.Pointer[models.CdmData]
+	data.Store(&models.CdmData{})
+	repo := &testutil.MockStripRepository{
+		GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
+			return &models.Strip{Callsign: "SAS779", Origin: "EKCH"}, nil
+		},
+		GetCdmDataForCallsignFn: func(context.Context, int32, string) (*models.CdmData, error) { return data.Load().Clone(), nil },
+		SetCdmDataFn: func(_ context.Context, _ int32, _ string, updated *models.CdmData) (int64, error) {
+			data.Store(updated.Clone())
+			return 1, nil
+		},
+	}
+	service := newTestCdmService(NewClient(WithAPIKey("test-key"), WithBaseURL(server.URL)), withConcurrentMilestoneAcknowledgements(repo, &data), milestoneTestSessions(), &testutil.MockControllerRepository{})
+	setTestCdmFrontend(service, &testutil.MockFrontendHub{})
+	markSessionLive(service, 779)
+	require.NoError(t, service.RecordAobtForTransfer(context.Background(), 779, "SAS779"))
+	stamped := *data.Load().Aobt
+	select {
+	case value := <-requests:
+		assert.Equal(t, "AOBT/"+stamped, value)
+	case <-time.After(time.Second):
+		t.Fatal("AOBT was not sent to vIFF")
+	}
+	require.NoError(t, service.ClearAobt(context.Background(), 779, "SAS779"))
+	assert.Nil(t, data.Load().Aobt)
+	assert.False(t, data.Load().AobtViffPending)
+	// Clearing twice is harmless, and a new off-block stamps AOBT again.
+	require.NoError(t, service.ClearAobt(context.Background(), 779, "SAS779"))
+	require.NoError(t, service.RecordAobtForTransfer(context.Background(), 779, "SAS779"))
+	require.NotNil(t, data.Load().Aobt)
+}

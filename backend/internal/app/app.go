@@ -236,6 +236,19 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 	if departureLifecycle != nil {
 		stripService.SetDeparturePositionObserver(departureLifecycle)
 	}
+	if pobFile := appconfig.DefaultAircraftPOBFile(); pobFile != "" {
+		if table, err := appconfig.LoadAircraftPOBFile(pobFile); err != nil {
+			slog.Warn("RADIS END/POB prefill disabled", slog.String("file", pobFile), slog.Any("error", err))
+		} else {
+			lightFile := appconfig.DefaultLightAircraftFile()
+			if light, err := appconfig.LoadLightAircraftFile(lightFile); err != nil {
+				slog.Warn("RADIS END/POB light aircraft default disabled", slog.String("file", lightFile), slog.Any("error", err))
+			} else {
+				table.SetLightAircraft(light)
+			}
+			stripService.SetAircraftPOB(table, nil)
+		}
+	}
 	controllerService := services.NewControllerService(controllerRepo)
 	cdmClient := cdm.NewClient(cdm.WithAPIKey(cfg.CDMKey))
 	var efbViff efb.ViffClient

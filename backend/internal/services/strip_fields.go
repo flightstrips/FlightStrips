@@ -348,6 +348,11 @@ func (s *StripService) UpdateClearedFlag(ctx context.Context, session int32, cal
 	if err != nil {
 		return err
 	}
+	if decision.ReconciledCLD != nil {
+		if err := s.reconcileCLDMark(ctx, session, callsign, *decision.ReconciledCLD); err != nil {
+			return err
+		}
+	}
 
 	if cleared {
 		// Skip auto-assume if PDC clearance is pending pilot WILCO (strip is in CLEARED pdc state)

@@ -636,6 +636,10 @@
           "type": "integer",
           "minimum": 0
         },
+        "viff": {
+          "type": "string",
+          "enum": ["master", "ctot_only"]
+        },
         "deice": {
           "type": "object",
           "properties": {
@@ -1530,6 +1534,7 @@
                 "departure_initial_bay": {
                   "enum": [
                     "ACTIVE",
+                    "ACTIVE_BOTTOM",
                     "RUNWAY",
                     "PASSIVE_TOP",
                     "PASSIVE_BOTTOM"
@@ -1538,6 +1543,7 @@
                 "arrival_initial_bay": {
                   "enum": [
                     "ACTIVE",
+                    "ACTIVE_BOTTOM",
                     "RUNWAY",
                     "PASSIVE_TOP",
                     "PASSIVE_BOTTOM"
@@ -1547,6 +1553,42 @@
                   "type": "object",
                   "properties": {
                     "ACTIVE": {
+                      "type": "object",
+                      "properties": {
+                        "departure": {
+                          "enum": [
+                            "",
+                            "ST-UP",
+                            "PUSH",
+                            "TAXI",
+                            "LINEUP",
+                            "DEPA",
+                            "PARK",
+                            "TKOFF",
+                            "LAND"
+                          ]
+                        },
+                        "arrival": {
+                          "enum": [
+                            "",
+                            "ST-UP",
+                            "PUSH",
+                            "TAXI",
+                            "LINEUP",
+                            "DEPA",
+                            "PARK",
+                            "TKOFF",
+                            "LAND"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "departure",
+                        "arrival"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "ACTIVE_BOTTOM": {
                       "type": "object",
                       "properties": {
                         "departure": {
@@ -1693,6 +1735,7 @@
                   },
                   "required": [
                     "ACTIVE",
+                    "ACTIVE_BOTTOM",
                     "RUNWAY",
                     "PASSIVE_TOP",
                     "PASSIVE_BOTTOM"
@@ -1705,6 +1748,13 @@
                 },
                 "departure_admission_agl_ft": {
                   "type": "integer",
+                  "minimum": 0
+                },
+                "arrival_admission_min_altitude_ft": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
                   "minimum": 0
                 },
                 "removal_distance_nm": {
@@ -1981,6 +2031,46 @@
                   ],
                   "additionalProperties": false
                 },
+                "point": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
+                "approach": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
                 "vfr": {
                   "type": "object",
                   "properties": {
@@ -1992,6 +2082,46 @@
                     },
                     "default": {
                       "const": false
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
+                "cld": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "boolean"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
+                "runway_mark": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
                     }
                   },
                   "required": [
@@ -2013,7 +2143,11 @@
                 "rnav",
                 "taxi",
                 "heading_mark",
-                "vfr"
+                "point",
+                "approach",
+                "vfr",
+                "cld",
+                "runway_mark"
               ],
               "additionalProperties": false
             }

@@ -117,9 +117,12 @@ workflow:
   handler: radis/v1
   settings:
     departure_initial_bay: PASSIVE_TOP
-    arrival_initial_bay: PASSIVE_BOTTOM
+    arrival_initial_bay: PASSIVE_TOP
     bay_ground_states:
       ACTIVE:
+        departure: TAXI
+        arrival: TAXI
+      ACTIVE_BOTTOM:
         departure: TAXI
         arrival: TAXI
       RUNWAY:
@@ -129,10 +132,11 @@ workflow:
         departure: ''
         arrival: ''
       PASSIVE_BOTTOM:
-        departure: ''
+        departure: PUSH
         arrival: PARK
     admission_distance_nm: 150
     departure_admission_agl_ft: 12990
+    arrival_admission_min_altitude_ft: 3500
     removal_distance_nm: null
     departure_removal_agl_ft: null
     automatic_atd_agl_ft: 500
@@ -143,6 +147,8 @@ workflow:
   bays:
   - id: ACTIVE
     label: ACTIVE
+  - id: ACTIVE_BOTTOM
+    label: ACTIVE_BOTTOM
   - id: RUNWAY
     label: RUNWAY
   - id: PASSIVE_TOP
@@ -190,13 +196,49 @@ workflow:
       type: string
       scope: session
       default: ''
+    point:
+      type: string
+      scope: session
+      default: ''
+    approach:
+      type: string
+      scope: session
+      default: ''
     vfr:
       type: boolean
       scope: session
       default: false
+    cld:
+      type: boolean
+      scope: session
+      default: false
+    runway_mark:
+      type: string
+      scope: session
+      default: ''
 services:
+  # CDM is on only so vIFF receives AOBTs and sends CTOTs for EKYT departures
+  # (viff: ctot_only: FlightStrips is not the airport's vIFF CDM master and exports
+  # no TOBT/TSAT/TTOT). The 30/h rate keeps local sequencing from constraining anything.
   cdm:
-    availability: disabled
+    availability: deployment
+    config_root: backend/config
+    config:
+      viff: ctot_only
+      rate: 30
+      rateLvo: 30
+      rateUri: ekyt/rate.txt
+      sidIntervalUri: ekyt/sidInterval.txt
+      # No taxi zones: every flight taxis 10 minutes (defaultTaxiTime).
+      taxizonesUri: ekyt/taxizones.txt
+      defaultTaxiTime: 10
+      # De-icing is done on stand, so it adds no time.
+      deice:
+        light: 0
+        medium: 0
+        heavy: 0
+        super: 0
+        platform: []
   stand_assignment:
     availability: enabled
     stands:

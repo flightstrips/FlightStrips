@@ -70,6 +70,9 @@ workflow:
       ACTIVE:
         departure: TAXI
         arrival: TAXI
+      ACTIVE_BOTTOM:
+        departure: TAXI
+        arrival: TAXI
       RUNWAY:
         departure: LINEUP
         arrival: ''
@@ -90,6 +93,8 @@ workflow:
   bays:
   - id: ACTIVE
     label: ACTIVE
+  - id: ACTIVE_BOTTOM
+    label: ACTIVE_BOTTOM
   - id: RUNWAY
     label: RUNWAY
   - id: PASSIVE_TOP
@@ -137,10 +142,26 @@ workflow:
       type: string
       scope: session
       default: ''
+    point:
+      type: string
+      scope: session
+      default: ''
+    approach:
+      type: string
+      scope: session
+      default: ''
     vfr:
       type: boolean
       scope: session
       default: false
+    cld:
+      type: boolean
+      scope: session
+      default: false
+    runway_mark:
+      type: string
+      scope: session
+      default: ''
 services:
   cdm:
     availability: enabled

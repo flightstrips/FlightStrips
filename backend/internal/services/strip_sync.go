@@ -30,10 +30,26 @@ var errStripSyncSuperseded = errors.New("full-sync write superseded by a replace
 // SyncStrip creates or updates a strip from an EuroScope sync/strip-update event.
 // The strip parameter must be of type euroscope.Strip.
 func (s *StripService) SyncStrip(ctx context.Context, session int32, cid string, strip interface{}, airport string) error {
+	_, err := s.SyncStripAdmission(ctx, session, cid, strip, airport)
+	return err
+}
+
+// SyncStripAdmission is SyncStrip that also reports whether the airport
+// workflow admitted the strip. A declined strip is not on the board, so the
+// caller must re-evaluate the next update even if only its position changed.
+func (s *StripService) SyncStripAdmission(ctx context.Context, session int32, cid string, strip interface{}, airport string) (bool, error) {
 	esStrip, ok := strip.(euroscope.Strip)
 	if !ok {
-		return fmt.Errorf("SyncStrip: unexpected strip type %T", strip)
+		return false, fmt.Errorf("SyncStrip: unexpected strip type %T", strip)
 	}
+	err := s.syncAdmittedStrip(ctx, session, cid, esStrip, airport)
+	if errors.Is(err, errWorkflowNotAdmitted) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *StripService) syncAdmittedStrip(ctx context.Context, session int32, cid string, esStrip euroscope.Strip, airport string) error {
 	firstEuroscopeObservation := true
 	if syncState := shared.GetSyncState(ctx); syncState != nil && syncState.ExistingStrips != nil {
 		if existing := syncState.ExistingStrips[esStrip.Callsign]; existing != nil {
@@ -45,7 +61,7 @@ func (s *StripService) SyncStrip(ctx context.Context, session int32, cid string,
 	superseded := false
 	if err := s.syncEuroscopeStrip(ctx, session, cid, esStrip, airport); err != nil {
 		if errors.Is(err, errWorkflowNotAdmitted) {
-			return nil
+			return err
 		}
 		if !errors.Is(err, errStripSyncSuperseded) {
 			return err
@@ -265,13 +281,13 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 			observed := time.Now().UTC()
 			newStrip.EuroscopeSeenAt = &observed
 			created := s.boardTime()
-			newStrip.BoardState = &internalModels.StripBoardState{CreatedAt: &created}
+			newStrip.BoardState = &internalModels.StripBoardState{CreatedAt: &created, Annotations: s.initialBoardAnnotations(bound, strip.Callsign, strip.AircraftType, s.filedEndurance(ctx, session, strip.Callsign), models.StripAnnotations{})}
 			newStrip.Owner = nil
 		}
 		validationStrip = newStrip
 		amanStrip = newStrip
 		amanStrip.FlightPlanEOBT = strip.GetEobt()
-		sequence, err := s.nextSequenceAtEndOfBay(ctx, session, bay)
+		sequence, err := s.nextSequenceForBayEntry(ctx, session, bay, workflowDecision.PlaceAtTop)
 		if err != nil {
 			return err
 		}
@@ -295,10 +311,8 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 		} else {
 			routeNeedsUpdate = true
 		}
-		if appender, ok := s.lifecycleStore.(interface {
-			PersistAtEndOfBay(context.Context, *internalModels.Strip, bool, int32) error
-		}); ok {
-			err = appender.PersistAtEndOfBay(ctx, newStrip, true, InitialOrderSpacing)
+		if persisted, persistErr := s.persistBayEntry(ctx, newStrip, true, workflowDecision.PlaceAtTop); persisted {
+			err = persistErr
 		} else {
 			err = s.lifecycleStore.Create(ctx, newStrip)
 		}
@@ -637,7 +651,7 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 		}
 		bayChanged := existingStrip.Bay != updateStrip.Bay
 		if bayChanged && !restartLifecycle {
-			sequence, err := s.nextSequenceAtEndOfBay(ctx, session, bay)
+			sequence, err := s.nextSequenceForBayEntry(ctx, session, bay, workflowDecision.PlaceAtTop)
 			if err != nil {
 				return err
 			}
@@ -698,16 +712,16 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 			writeCtx := shared.WithStripSyncWriteBasis(ctx, &previousStrip)
 			writeCtx = shared.WithStripSyncLifecycleRestart(writeCtx, restartLifecycle)
 			persisted := false
-			if appender, ok := s.lifecycleStore.(interface {
-				PersistAtEndOfBay(context.Context, *internalModels.Strip, bool, int32) error
-			}); ok && (bayChanged || restartLifecycle) {
-				err = appender.PersistAtEndOfBay(writeCtx, updateStrip, false, InitialOrderSpacing)
+			handled := false
+			if bayChanged || restartLifecycle {
+				handled, err = s.persistBayEntry(writeCtx, updateStrip, false, workflowDecision.PlaceAtTop && bayChanged && !restartLifecycle)
 				if errors.Is(err, pgx.ErrNoRows) {
 					err = nil
 				} else {
-					persisted = err == nil
+					persisted = handled && err == nil
 				}
-			} else {
+			}
+			if !handled {
 				var rows int64
 				rows, err = s.lifecycleStore.Update(writeCtx, updateStrip)
 				persisted = rows == 1

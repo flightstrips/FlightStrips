@@ -30,7 +30,9 @@ func TestRegionalRADISConfirmedBayEffectsAndLifecycle(t *testing.T) {
 			b := regionalWorkflow(t, airport)
 			geography := b.Definition().Document().Geography
 			settings := b.Definition().Document().Workflow.Settings.(config.RADISSettings)
+			// CDM follows the deployment switch (off here) and only exchanges AOBT and CTOT with vIFF.
 			require.False(t, b.Definition().ServiceEnabled("cdm"))
+			require.Equal(t, "ctot_only", b.Definition().DomainConfig().Cdm.Viff)
 			require.Nil(t, settings.RemovalDistanceNM)
 			require.Nil(t, settings.DepartureRemovalAGLFT)
 			require.Equal(t, 60.0, settings.DisconnectRemovalSeconds)
@@ -41,7 +43,7 @@ func TestRegionalRADISConfirmedBayEffectsAndLifecycle(t *testing.T) {
 					origin, destination = airport, "EGLL"
 				}
 				c := Context{Session: 1, Source: HumanSource, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{Exists: true, BoardMember: true, HasFP: true, EuroscopeSeen: true, Origin: origin, Destination: destination, Bay: "OTHER"}}
-				for bay, pair := range map[string][2]string{"ACTIVE": {"TAXI", "TAXI"}, "RUNWAY": {"TKOFF", "LAND"}, "PASSIVE_TOP": {"", ""}, "PASSIVE_BOTTOM": {"", "PARK"}} {
+				for bay, pair := range map[string][2]string{"ACTIVE": {"TAXI", "TAXI"}, "ACTIVE_BOTTOM": {"TAXI", "TAXI"}, "RUNWAY": {"TKOFF", "LAND"}, "PASSIVE_TOP": {"", ""}, "PASSIVE_BOTTOM": {"PUSH", "PARK"}} {
 					d, err := b.Action(c, "strip.move", Move{Bay: bay})
 					require.NoError(t, err)
 					index := 1
@@ -183,4 +185,37 @@ func TestRegionalRADISHeadingMarkAcceptsOnlyVAOrCA(t *testing.T) {
 	}
 	_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "heading_mark", Value: "XX"})
 	require.Error(t, err)
+}
+
+func TestRegionalRADISPointAcceptsWaypointNames(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	c := Context{Session: 1, Source: HumanSource, Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL", Bay: "ACTIVE"}}
+	for _, point := range []string{"GELBA", "LOKSA", ""} {
+		d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "point", Value: point})
+		require.NoError(t, err)
+		require.Equal(t, point, d.Annotations.Point)
+	}
+	for _, point := range []string{"gelba", "TOOLONGPOINT", "GEL BA"} {
+		_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "point", Value: point})
+		require.Error(t, err, point)
+	}
+}
+
+func TestRegionalRADISApproachAcceptsOnlyTheAirportsTypes(t *testing.T) {
+	for airport, approaches := range map[string][2][]string{
+		"EKBI": {{"ILS-Z", "ILS-Y", "RNP", "LOC", ""}, {"ILS", "VOR"}},
+		"EKYT": {{"ILS", "RNP", "LOC", ""}, {"ILS-Z", "ILS-Y"}},
+	} {
+		b := regionalWorkflow(t, airport)
+		c := Context{Session: 1, Source: HumanSource, Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EGLL", Destination: airport, Bay: "PASSIVE_TOP"}}
+		for _, approach := range approaches[0] {
+			d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "approach", Value: approach})
+			require.NoError(t, err, "%s %s", airport, approach)
+			require.Equal(t, approach, d.Annotations.Approach)
+		}
+		for _, approach := range approaches[1] {
+			_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "approach", Value: approach})
+			require.Error(t, err, "%s %s", airport, approach)
+		}
+	}
 }

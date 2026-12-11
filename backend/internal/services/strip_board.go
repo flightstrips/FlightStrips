@@ -5,6 +5,7 @@ import (
 	"FlightStrips/internal/models"
 	"FlightStrips/internal/shared"
 	fe "FlightStrips/pkg/events/frontend"
+	"FlightStrips/pkg/helpers"
 	pkg "FlightStrips/pkg/models"
 	"context"
 )
@@ -105,7 +106,7 @@ func (s *StripService) AnnotateStrip(ctx context.Context, session int32, callsig
 	if err != nil {
 		return err
 	}
-	return s.applyStripBoardDecision(ctx, session, strip, d)
+	return s.applyStripBoardDecisionWithClearance(ctx, session, cid, strip, d)
 }
 func (s *StripService) persistStripBoardState(ctx context.Context, session int32, strip *models.Strip, state *models.StripBoardState) error {
 	store, ok := s.stripReader.(stripBoardStore)
@@ -150,7 +151,8 @@ func (s *StripService) initializeStripBoardState(ctx context.Context, session in
 			return nil
 		}
 		created := s.boardTime()
-		updated, err := store.UpdateStripBoardState(ctx, session, strip.ID, strip.Version, &models.StripBoardState{CreatedAt: &created})
+		annotations := s.initialBoardAnnotations(b, strip.Callsign, helpers.ValueOrDefault(strip.AircraftType), s.filedEndurance(ctx, session, strip.Callsign), pkg.StripAnnotations{})
+		updated, err := store.UpdateStripBoardState(ctx, session, strip.ID, strip.Version, &models.StripBoardState{CreatedAt: &created, Annotations: annotations})
 		if err != nil {
 			return err
 		}

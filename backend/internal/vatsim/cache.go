@@ -42,6 +42,8 @@ type FlightPlan struct {
 	Alternate       string
 	EOBT            string
 	EnrouteDuration string
+	// Endurance is the filed fuel endurance, HHMM as in the feed.
+	Endurance       string
 	RequestedLevel  string
 	Remarks         string
 	Route           string
@@ -207,6 +209,7 @@ type flightPlan struct {
 	Alternate           string `json:"alternate"`
 	DepartureTime       string `json:"deptime"`
 	EnrouteTime         string `json:"enroute_time"`
+	FuelTime            string `json:"fuel_time"`
 	Altitude            string `json:"altitude"`
 	Remarks             string `json:"remarks"`
 	Route               string `json:"route"`
@@ -543,6 +546,7 @@ func toFlight(entry networkFlight, state FlightState) Flight {
 		Alternate:       entry.FlightPlan.Alternate,
 		EOBT:            entry.FlightPlan.DepartureTime,
 		EnrouteDuration: entry.FlightPlan.EnrouteTime,
+		Endurance:       strings.TrimSpace(entry.FlightPlan.FuelTime),
 		RequestedLevel:  entry.FlightPlan.Altitude,
 		Remarks:         entry.FlightPlan.Remarks,
 		Route:           entry.FlightPlan.Route,

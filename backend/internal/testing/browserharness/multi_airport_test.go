@@ -127,7 +127,9 @@ func TestMultiAirportReleaseSocketTakeoverRejoinAndFencing(t *testing.T) {
 				}
 				mu.Unlock()
 				if first {
-					snapshot := &es.SyncEvent{Controllers: []*es.Controller{{Callsign: "EKDK_CTR", Position: "136.555"}}, Strips: []*es.Strip{{Callsign: "SAME123", Origin: "EKBI", Destination: "EKYT", AircraftType: "A320", HasFp: true, GroundState: es.GroundStateStartup, AssignedSquawk: "2401", Position: &es.Position{Lat: 55.74032194, Lon: 9.15177778, Altitude: 100}}}}
+					// 4000 ft: inside EKBI's departure admission and above EKYT's 3500 ft arrival floor,
+					// so the same callsign has a strip at both airports.
+					snapshot := &es.SyncEvent{Controllers: []*es.Controller{{Callsign: "EKDK_CTR", Position: "136.555"}}, Strips: []*es.Strip{{Callsign: "SAME123", Origin: "EKBI", Destination: "EKYT", AircraftType: "A320", HasFp: true, GroundState: es.GroundStateStartup, AssignedSquawk: "2401", Position: &es.Position{Lat: 55.74032194, Lon: 9.15177778, Altitude: 4000}}}}
 					probe := proto.Clone(snapshot.Strips[0]).(*es.Strip)
 					probe.Callsign = "FENCEPROBE"
 					snapshot.Strips = append(snapshot.Strips, probe)

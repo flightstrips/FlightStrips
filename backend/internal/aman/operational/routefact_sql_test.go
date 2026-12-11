@@ -284,6 +284,31 @@ func TestRouteFactFullEventSQLBudget(t *testing.T) {
 			require.NoError(t, facts.ReportDirectTo(ctx, session, "EKCH", "SAS100", "EKCH_A_APP", nil, now))
 			t.Logf("clear event: arrivals=%d SQL=%d elapsed=%s", flights, len(recorder.queries), time.Since(started))
 			require.LessOrEqual(t, len(recorder.queries), 10)
+
+			before, err := repository.LoadAirportState(ctx, "EKCH")
+			require.NoError(t, err)
+			var requested bool
+			queuedFacts, err := routefact.New(routefact.Dependencies{
+				Repository: repository, Strips: strips, Geometry: nav, Publisher: publisher, Reconciler: service,
+				Correlator: routeFactCorrelator{coordination},
+				Now:        func() time.Time { return now }, NewID: func() string { return "queued-direct" },
+				RequestReconciliation: func(ctx context.Context, airport string) {
+					require.Equal(t, session, aman.SessionID(ctx))
+					require.Equal(t, "EKCH", airport)
+					requested = true
+				},
+			})
+			require.NoError(t, err)
+			recorder.reset()
+			started = time.Now()
+			require.NoError(t, queuedFacts.ReportDirectTo(ctx, session, "EKCH", "SAS100", "EKCH_A_APP", &target, now))
+			t.Logf("queued route event: arrivals=%d SQL=%d elapsed=%s", flights, len(recorder.queries), time.Since(started))
+			require.LessOrEqual(t, len(recorder.queries), 12)
+			require.True(t, requested)
+			pending, err := repository.LoadAirportState(ctx, "EKCH")
+			require.NoError(t, err)
+			require.Equal(t, before.Revision+1, pending.Revision, "route report only commits the accepted fact")
+			require.Equal(t, "queued-direct", stateFlight(t, pending, "SAS100").ActiveRouteFact.ID)
 		})
 	}
 }

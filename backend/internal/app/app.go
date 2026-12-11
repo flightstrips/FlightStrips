@@ -376,9 +376,13 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 		publisher, publisherOK := amanDependencies.Publisher.(sequence.FullStatePublisher)
 		reconciler, reconcilerOK := amanDependencies.StateEngine.(routefact.Reconciler)
 		if repositoryOK && geometryOK && publisherOK && reconcilerOK {
-			amanRouteFacts, err = routefact.New(routefact.Dependencies{
+			deps := routefact.Dependencies{
 				Repository: repository, Strips: stripRepo, Geometry: geometry, Publisher: publisher, Reconciler: reconciler, Correlator: amanCoordination,
-			})
+			}
+			if worker, ok := reconciler.(interface{ RequestSessionReconciliation(context.Context, string) }); ok {
+				deps.RequestReconciliation = worker.RequestSessionReconciliation
+			}
+			amanRouteFacts, err = routefact.New(deps)
 			if err != nil {
 				if closeDB {
 					dbpool.Close()

@@ -81,6 +81,38 @@ func TestReportDirectToPersistsBackendOwnedFactAndPublishes(t *testing.T) {
 	require.Equal(t, 2, reconciler.calls)
 }
 
+func TestReportDirectToSchedulesReplanAfterDurablePublication(t *testing.T) {
+	now := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
+	repository := &memoryRepository{state: aman.AirportState{
+		Airport: "EKCH", Revision: 7, Flights: []aman.AMANFlight{routedFlight()},
+	}}
+	publisher := &publisher{}
+	reconciler := &reconciler{}
+	correlator := &correlator{}
+	var requested int
+	service, err := New(Dependencies{
+		Repository: repository, Strips: &stripReader{strip: &internalModels.Strip{Callsign: "SAS123", Session: 42, TrackingController: "EKCH_A_APP"}},
+		Geometry: geometry(now), Publisher: publisher, Reconciler: reconciler, Correlator: correlator,
+		Now: func() time.Time { return now },
+		RequestReconciliation: func(ctx context.Context, airport string) {
+			requested++
+			require.EqualValues(t, 42, aman.SessionID(ctx))
+			require.Equal(t, "EKCH", airport)
+			require.Equal(t, requested, repository.commits)
+			require.Equal(t, requested, publisher.calls)
+		},
+	})
+	require.NoError(t, err)
+	fix := "KEMAX"
+	require.NoError(t, service.ReportDirectTo(t.Context(), 42, "EKCH", "SAS123", "EKCH_A_APP", &fix, now))
+	require.Equal(t, "KEMAX", correlator.fact.Value)
+	require.NoError(t, service.ReportDirectTo(t.Context(), 42, "EKCH", "SAS123", "EKCH_A_APP", &fix, now))
+	require.Equal(t, 1, requested)
+	require.NoError(t, service.ReportDirectTo(t.Context(), 42, "EKCH", "SAS123", "EKCH_A_APP", nil, now))
+	require.Equal(t, 2, requested)
+	require.Zero(t, reconciler.calls)
+}
+
 func TestReportDirectToDoesNotRestoreExpiredTargetOnClear(t *testing.T) {
 	now := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 	flight := routedFlight()

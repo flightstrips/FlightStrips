@@ -160,9 +160,65 @@ func TestFutureRateChangeAcceptsExistingProtectedSpacingConflict(t *testing.T) {
 	require.Equal(t, []sequence.RatePoint{{EffectiveAt: start, ArrivalsPerHour: 20}, {EffectiveAt: future, ArrivalsPerHour: 15}}, decision.Input.Policies[0].Rates)
 
 	command.EffectiveAt = start.Add(time.Minute)
-	_, err = sequence.ApplyRate(input, command)
-	requireDomainClass(t, err, aman.ErrorInvalidTransition)
-	require.ErrorContains(t, err, "LEAD and TRAIL")
+	decision, err = sequence.ApplyRate(input, command)
+	require.NoError(t, err)
+	require.Empty(t, decision.RateReplanDeferred)
+	require.Equal(t, []time.Time{start, trailAt}, entryTimes(decision.Candidate))
+	require.True(t, decision.Candidate.HasConflicts(), "preserve the retained pair's spacing diagnostic")
+
+	input.Flights[1].CurrentSlot.Sequence = 3
+	decision, err = sequence.ApplyRate(input, command)
+	require.NoError(t, err)
+	require.Contains(t, decision.RateReplanDeferred, "LEAD and TRAIL")
+	require.Empty(t, decision.Candidate.Entries, "a newly exposed pair must not publish a partial replan")
+	require.Equal(t, input.Flights, decision.Input.Flights)
+	require.EqualValues(t, 15, decision.Input.Policies[0].Rates[1].ArrivalsPerHour)
+}
+
+func TestRateReductionRespacesUnreleasedHoldersInTMA(t *testing.T) {
+	start := testTime()
+	leadAt, firstAt, secondAt := start.Add(10*time.Minute), start.Add(11*time.Minute+30*time.Second), start.Add(13*time.Minute)
+	lead := protectedFlight("LOCKED", "A", leadAt, "M", leadAt, aman.FreezeManual)
+	lead.TMAContainment, lead.CurrentSlot = aman.TMAInside, slot(leadAt, "A", 1)
+	first := protectedFlight("HELD-1", "A", firstAt, "M", firstAt, aman.FreezeTMA)
+	first.TMAContainment, first.CurrentSlot = aman.TMAInside, slot(firstAt, "A", 2)
+	second := withState(flight("HELD-2", "A", secondAt, "M"), aman.StateStable)
+	second.TMAContainment, second.CurrentSlot = aman.TMAInside, slot(secondAt, "A", 3)
+	locked, early, late := start.Add(-3*time.Minute), start.Add(-2*time.Minute), start.Add(-time.Minute)
+	lead.HoldingQueueID, lead.ActiveHoldingSince, lead.HoldingQueueTime, lead.HoldingTransit = "STACK", &locked, &locked, 5*time.Minute
+	first.HoldingQueueID, first.ActiveHoldingSince, first.HoldingQueueTime, first.HoldingTransit = "STACK", &early, &early, 5*time.Minute
+	second.HoldingQueueID, second.ActiveHoldingSince, second.HoldingQueueTime, second.HoldingTransit = "STACK", &late, &late, 5*time.Minute
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{continuousCPHPolicy(start)}, Flights: []sequence.Flight{lead, first, second}}
+
+	decision, err := sequence.ApplyRate(input, sequence.SetRateCommand{
+		Metadata: aman.CommandMetadata{CommandID: "reduce-in-hold", ExpectedRevision: 7}, RunwayGroupID: "A", ArrivalsPerHour: 30,
+		EffectiveAt: start, HoldingSlotNotBefore: map[aman.Callsign]time.Time{first.Callsign: start, second.Callsign: start},
+	})
+	require.NoError(t, err)
+	require.Empty(t, decision.RateReplanDeferred)
+	require.False(t, decision.Candidate.HasConflicts())
+	require.Equal(t, []time.Time{leadAt, leadAt.Add(2 * time.Minute), leadAt.Add(4 * time.Minute)}, entryTimes(decision.Candidate))
+	require.Equal(t, leadAt.Add(2*time.Minute), policyFlight(t, decision.Input, first.Callsign).CapturedSlot.Time)
+}
+
+func TestRateReductionReplansAConfirmedHolderAfterItsOldEAT(t *testing.T) {
+	start := testTime()
+	now := start.Add(10 * time.Minute)
+	at := now.Add(-time.Minute)
+	holder := protectedFlight("HELD", "A", at, "M", at, aman.FreezeTMA)
+	holder.TMAContainment, holder.CurrentSlot = aman.TMAInside, slot(at, "A", 1)
+	holder.HoldingQueueID, holder.ActiveHoldingSince, holder.HoldingTransit = "STACK", &start, 5*time.Minute
+	reachable := now.Add(holder.HoldingTransit + time.Second)
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{continuousCPHPolicy(start)}, Flights: []sequence.Flight{holder}}
+
+	decision, err := sequence.ApplyRate(input, sequence.SetRateCommand{
+		Metadata:      aman.CommandMetadata{CommandID: "recover-expired-holding-target", ExpectedRevision: 7},
+		RunwayGroupID: "A", ArrivalsPerHour: 30, EffectiveAt: now,
+		HoldingSlotNotBefore: map[aman.Callsign]time.Time{holder.Callsign: reachable},
+	})
+	require.NoError(t, err)
+	require.Empty(t, decision.RateReplanDeferred)
+	require.Equal(t, reachable, entryFor(t, decision.Candidate, holder.Callsign).Time)
 }
 
 func TestRateTimelineImmediateFutureSameInstantAndRunwayIsolation(t *testing.T) {
@@ -332,7 +388,7 @@ func TestRateChangeMovesStableAndHoldingTargetsAndPreservesCommittedOrder(t *tes
 	require.Equal(t, decision.Candidate, reordered.Candidate, "input order must not reorder committed reservations")
 }
 
-func TestRateChangeRejectsCyclicHoldingPrecedence(t *testing.T) {
+func TestRateReductionResolvesCrossHoldCycleUsingCommittedReleaseOrder(t *testing.T) {
 	start := testTime()
 	policy := continuousCPHPolicy(start)
 	policy.AllowCrossFeederOvertake = true
@@ -361,7 +417,7 @@ func TestRateChangeRejectsCyclicHoldingPrecedence(t *testing.T) {
 		Metadata:      aman.CommandMetadata{CommandID: "cyclic-holding-rate", ExpectedRevision: 7},
 		RunwayGroupID: "A", ArrivalsPerHour: 30, EffectiveAt: start,
 	}
-	var conflict string
+	var sequenceJSON []byte
 	for _, order := range [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
 		t.Run(fmt.Sprint(order), func(t *testing.T) {
 			input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{
@@ -374,20 +430,21 @@ func TestRateChangeRejectsCyclicHoldingPrecedence(t *testing.T) {
 			before, err := json.Marshal(input)
 			require.NoError(t, err)
 			decision, err := sequence.ApplyRate(input, command)
-			requireDomainClass(t, err, aman.ErrorInvalidTransition)
-			require.ErrorContains(t, err, "holding precedence cycle")
-			for _, callsign := range []string{"RANK1", "RANK2", "UNRANKED"} {
-				require.Contains(t, err.Error(), callsign)
+			require.NoError(t, err)
+			require.Empty(t, decision.RateReplanDeferred)
+			require.False(t, decision.Candidate.HasConflicts())
+			require.Len(t, decision.Candidate.Entries, 4)
+			require.True(t, entryFor(t, decision.Candidate, "RANK1").Time.Before(entryFor(t, decision.Candidate, "RANK2").Time))
+			require.True(t, entryFor(t, decision.Candidate, "RANK2").Time.Before(entryFor(t, decision.Candidate, "UNRANKED").Time))
+			output, err := json.Marshal(decision.Candidate)
+			require.NoError(t, err)
+			if sequenceJSON == nil {
+				sequenceJSON = output
 			}
-			require.NotContains(t, err.Error(), "UNRELATED", "acyclic flights should be allocated before detecting the blocked remainder")
-			if conflict == "" {
-				conflict = err.Error()
-			}
-			require.Equal(t, conflict, err.Error(), "conflict diagnostics must not depend on input order")
-			require.Empty(t, decision.Candidate.Entries, "a conflict must not publish a partial sequence")
+			require.JSONEq(t, string(sequenceJSON), string(output), "replanning must not depend on input order")
 			after, err := json.Marshal(input)
 			require.NoError(t, err)
-			require.JSONEq(t, string(before), string(after), "a rejected rate change must preserve all input slots, protection and rates")
+			require.JSONEq(t, string(before), string(after), "a rate proposal must not modify the input")
 		})
 	}
 }

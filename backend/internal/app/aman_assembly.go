@@ -495,7 +495,7 @@ func assembleOperationalAMANWithDefinition(config aman.RuntimeConfig, source *na
 		}
 	}
 	service, err := operational.New(operational.Dependencies{
-		Repository: amanRepository, Materializer: source, Geometry: source.Geometry, Wind: openmeteo.New(openmeteo.Config{Now: now, Cache: postgres.NewAMANWeatherCache(pool)}),
+		Repository: amanRepository, ClearedAltitudes: amanRepository, Materializer: source, Geometry: source.Geometry, Wind: openmeteo.New(openmeteo.Config{Now: now, Cache: postgres.NewAMANWeatherCache(pool)}),
 		Runways: sessionArrivalRunwaySource{sessions: postgres.NewSessionRepository(pool)}, Sessions: sessionArrivalRunwaySource{sessions: postgres.NewSessionRepository(pool)}, AircraftEngines: aircraftEngines,
 		Terminal: terminalConfig, TMAVolumePath: boundary,
 		Airports: config.EnabledAirports, Mode: config.Mode, SourceMode: config.SourceMode, Publisher: transport, Now: now,
@@ -515,7 +515,9 @@ func assembleOperationalAMANWithDefinition(config aman.RuntimeConfig, source *na
 	if err != nil {
 		return operationalAMANAssembly{}, fmt.Errorf("initialize AMAN action service: %w", err)
 	}
-	holdingClearances, err := holdingclearance.New(holdingclearance.Dependencies{Repository: amanRepository, Publisher: transport, Planner: service})
+	holdingClearances, err := holdingclearance.New(holdingclearance.Dependencies{
+		Repository: amanRepository, Publisher: transport, Planner: service, ReconcileSavedCFL: service.RequestSessionReconciliation,
+	})
 	if err != nil {
 		return operationalAMANAssembly{}, fmt.Errorf("initialize AMAN holding clearances: %w", err)
 	}

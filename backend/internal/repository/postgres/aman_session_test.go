@@ -10,6 +10,30 @@ import (
 	"time"
 )
 
+func TestLoadDedicatedClearedAltitudesUsesSavedSessionAndRevision(t *testing.T) {
+	pool, queries := testdata.SetupTestDB(t)
+	session := testdata.SeedTestSession(t, queries)
+	other := testdata.SeedTestSessionNamedWithSectors(t, queries, "OTHER", nil)
+	ctx := aman.WithSession(t.Context(), session)
+	_, err := pool.Exec(ctx, `
+		INSERT INTO strips(session,callsign,origin,destination,bay,hold,hold_type,cleared_altitude,version,dedicated_cfl_version)
+		VALUES ($1,'SAS123','ENGM','EKCH','ARR','OLPIB','enroute',0,8,7),
+		       ($1,'SAS456','ENGM','EKCH','ARR','','',12000,5,0),
+		       ($2,'SAS123','ENGM','EKCH','ARR','OLPIB','enroute',18000,4,4),
+		       ($1,'SAS789','ENGM','ESSA','ARR','','',13000,2,2)`, session, other)
+	require.NoError(t, err)
+
+	facts, err := NewAMANRepository(pool).LoadDedicatedClearedAltitudes(ctx, "EKCH")
+	require.NoError(t, err)
+	require.Len(t, facts, 1)
+	require.Equal(t, "SAS123", facts[0].Callsign)
+	require.Equal(t, "OLPIB", facts[0].Hold)
+	require.Equal(t, aman.HoldingClearanceEnroute, facts[0].HoldType)
+	require.EqualValues(t, 0, *facts[0].ClearedAltitude)
+	require.True(t, facts[0].StripRevision.Known())
+	require.EqualValues(t, 7, facts[0].StripRevision.Version)
+}
+
 func TestAMANSessionQueuesRestartIsolationAndCleanup(t *testing.T) {
 	pool, queries := testdata.SetupTestDB(t)
 	first := testdata.SeedTestSession(t, queries)

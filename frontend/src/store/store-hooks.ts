@@ -186,6 +186,19 @@ export const hasSeqPlnOnline = (
 export const useSeqPlnOnline = () =>
   useWebSocketStore((state) => hasSeqPlnOnline(state.controllers, state.position, state.callsign));
 
+// Layouts with a STARTUP bay. APRON ARR and TE + TW have none (TE + TW only offers a popup).
+const STARTUP_BAY_LAYOUTS = new Set(["CLX", "SEQPLN", "AAAD", "AD", "GEGW", "TWRGND"]);
+
+export const hasStartupBay = (configuredLayout: string, displayedLayout: string) =>
+  STARTUP_BAY_LAYOUTS.has(configuredLayout || displayedLayout);
+
+/**
+ * True when the own position has a STARTUP bay to keep a cleared strip in. Uses the layout
+ * configured for the position, so browsing another scope does not change who owns a clearance.
+ */
+export const useHasStartupBay = () =>
+  useWebSocketStore((state) => hasStartupBay(state.layout, state.displayedLayout));
+
 export const useIsClrDel = () =>
   useWebSocketStore((state) =>
     state.controllers.find((c) => c.position === state.position)?.section === "DEL"

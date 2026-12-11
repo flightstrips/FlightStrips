@@ -689,6 +689,40 @@ describe("arrival stand assignment dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "YES" }));
     expect(state.confirmStandOverride).toHaveBeenCalledWith("SAS123", "A23", 0, "Stand is occupied");
   });
+
+  it("stays open for an outside assignment after its own request was rejected", () => {
+    state.satEnabled = true;
+    const { rerender, props, onOpenChange } = show("");
+    fireEvent.click(screen.getByRole("button", { name: "A" }));
+    fireEvent.click(screen.getByRole("button", { name: "A23" }));
+    fireEvent.click(screen.getByRole("button", { name: /^ASSIGN/ }));
+    state.standActionRejection = {
+      type: EventType.FrontendActionRejected,
+      callsign: "SAS123",
+      action: ActionType.FrontendStandAssignmentManualRequest,
+      code: "invalid_stand",
+      reason: "Stand not found",
+    };
+    rerender(<ArrStandDialog {...props} />);
+    state.standAssignments = [{ id: 5, callsign: "SAS123", stand: "A18", version: 1 }] as WebSocketState["standAssignments"];
+    rerender(<ArrStandDialog {...props} />);
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("treats a text pilot as voice when the board has no text pilot service", () => {
+    state.airport = "EKBI";
+    state.satEnabled = true;
+    state.strip = { communication_type: "T" };
+    const onOpenChange = vi.fn();
+    const { rerender } = render(<ArrStandDialog open callsign="SAS123" onOpenChange={onOpenChange} textPilotAllowed={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "35" }));
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(state.requestManualStand).toHaveBeenCalledWith("SAS123", "35", 0);
+    state.standAssignments = [{ id: 5, callsign: "SAS123", stand: "35", version: 1 }] as WebSocketState["standAssignments"];
+    rerender(<ArrStandDialog open callsign="SAS123" onOpenChange={onOpenChange} textPilotAllowed={false} />);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(state.openTextPilotMenu).not.toHaveBeenCalled();
+  });
 });
 
 

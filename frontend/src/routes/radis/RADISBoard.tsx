@@ -130,6 +130,7 @@ export default function RADISBoard() {
         callsign={strip.callsign}
         currentStand={strip.stand}
         satAllowed={!!definition?.capabilities.stands && !!strip.has_fp}
+        textPilotAllowed={!!definition?.capabilities.text_pilot}
         onLegacyAssign={stand => { if (!readOnly) update(strip.callsign, {stand}, drawnStand.revision); }}
         onOpenChange={open => { if (!open) setDrawnStand(null); }}
       />;

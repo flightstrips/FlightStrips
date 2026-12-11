@@ -176,7 +176,7 @@ func TestOrdinaryAllocationDoesNotFillHoldingGapWithInboundTraffic(t *testing.T)
 	require.Equal(t, start.Add(60*time.Minute+90*time.Second), entryFor(t, result, incoming.Callsign).Time)
 }
 
-func TestInboundPromotionRequiresExplicitGapFill(t *testing.T) {
+func TestInboundCannotUseGapToBypassRebuiltHoldingReservations(t *testing.T) {
 	start := testTime()
 	policy := continuousCPHPolicy(start)
 	policy.AllowCrossFeederOvertake = true
@@ -196,12 +196,11 @@ func TestInboundPromotionRequiresExplicitGapFill(t *testing.T) {
 	incoming.PromotionNotBefore = &incoming.OperationalTETA
 	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{lead, incoming, held}}
 	bindQueueRevision(&input)
-	result, _, err := sequence.GenerateWithVacancyPromotions(input, nil, start)
+	result, promotions, err := sequence.GenerateWithVacancyPromotions(input, nil, start)
 	require.NoError(t, err)
 	require.False(t, result.HasConflicts())
-	require.Equal(t, incoming.OperationalTETA, entryFor(t, result, incoming.Callsign).Time)
-	require.Contains(t, result.Operations, sequence.Operation{Callsign: incoming.Callsign, Kind: "gap_fill"},
-		"inbound must pass the ordered gap-fill search rather than bypass holding priority during routine compaction")
+	require.Empty(t, promotions)
+	require.Equal(t, incoming.CurrentSlot.Time, entryFor(t, result, incoming.Callsign).Time)
 	require.Equal(t, held.CurrentSlot.Time, entryFor(t, result, held.Callsign).Time)
 	require.Equal(t, lead.CurrentSlot.Time, entryFor(t, result, lead.Callsign).Time)
 }

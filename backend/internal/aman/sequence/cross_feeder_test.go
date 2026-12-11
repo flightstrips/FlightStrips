@@ -9,13 +9,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCrossFeederArrivalsFollowOccupiedHoldsUnlessCapacityWouldBeUnused(t *testing.T) {
+func TestNewArrivalsFollowOccupiedHolds(t *testing.T) {
 	for _, protected := range []bool{false, true} {
-		for _, otherHold := range []string{"HOLD-B", ""} {
+		for _, incomingHold := range []string{"HOLD-A", "HOLD-B", ""} {
 			start := testTime()
 			policy := continuousCPHPolicy(start)
 			policy.AllowCrossFeederOvertake = true
-			entered, arrives := start.Add(-20*time.Minute), start.Add(5*time.Minute)
+			entered, arrives := start.Add(-20*time.Minute), start.Add(-21*time.Minute)
 			first := flight("HELD1", "A", start.Add(40*time.Minute), "M")
 			first.STARFamily, first.HoldingQueueID = "MONAK", "HOLD-A"
 			first.HoldingQueueTime, first.ActiveHoldingSince, first.ArrivalQueueTime = &entered, &entered, &entered
@@ -32,8 +32,11 @@ func TestCrossFeederArrivalsFollowOccupiedHoldsUnlessCapacityWouldBeUnused(t *te
 				second.CurrentSlot = &aman.Slot{RunwayGroupID: "A", Time: second.OperationalTETA, Sequence: 2}
 			}
 			incoming := flight("NEW", "A", start.Add(15*time.Minute), "M")
-			incoming.STARFamily, incoming.HoldingQueueID = "TESPI", otherHold
+			incoming.STARFamily, incoming.HoldingQueueID = "TIDVU", incomingHold
 			incoming.ArrivalQueueTime = &arrives
+			if incomingHold != "" {
+				incoming.HoldingQueueTime = &arrives
+			}
 			input := sequence.Input{Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{incoming, second, first}}
 			result, err := sequence.Generate(input)
 			require.NoError(t, err)
@@ -52,7 +55,7 @@ func TestCrossFeederOvertakeRequiresEvidenceOfUnusedCapacity(t *testing.T) {
 		holding  bool
 	}{
 		{"held aircraft can reach the slot", 10 * time.Minute, false, false},
-		{"held aircraft cannot reach the slot", 20 * time.Minute, true, false},
+		{"unheld arrival waits even when the held aircraft cannot reach the slot", 20 * time.Minute, false, false},
 		{"assigned delay is not physical evidence", 0, false, false},
 		{"later holding aircraft respects earlier admission priority", 10 * time.Minute, false, true},
 		{"later holding aircraft may use unreachable capacity", 20 * time.Minute, true, true},

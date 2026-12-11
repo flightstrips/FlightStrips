@@ -319,7 +319,7 @@ func TestStableSTARExchangeChecksSeparationFromEarlierHold(t *testing.T) {
 	}
 }
 
-func TestStableSTARExchangePreservesUnchangedInboundHoldingGap(t *testing.T) {
+func TestStableSTARExchangePreservesIndependentHoldingGap(t *testing.T) {
 	start := testTime()
 	for _, scenario := range []struct {
 		name          string
@@ -348,7 +348,7 @@ func TestStableSTARExchangePreservesUnchangedInboundHoldingGap(t *testing.T) {
 			}
 			input := sequence.Input{Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{
 				queueFlight("BACK", "A", start, "H", 1, start),
-				queueFlight("INBOUND", "A", start, "M", 2, start.Add(90*time.Second)),
+				queueFlight("OTHER-HOLD", "A", start, "M", 2, start.Add(90*time.Second)),
 				queueFlight("BETWEEN", "A", start, "M", 3, start.Add(180*time.Second)),
 				queueFlight("FRONT", "A", start, "M", 4, start.Add(270*time.Second)),
 				queueFlight("HELD", "A", start, "L", 5, start.Add(450*time.Second)),
@@ -356,18 +356,19 @@ func TestStableSTARExchangePreservesUnchangedInboundHoldingGap(t *testing.T) {
 			for i := range input.Flights {
 				input.Flights[i].ProtectCurrentSlot = true
 			}
-			back, inbound, front, held := &input.Flights[0], &input.Flights[1], &input.Flights[3], &input.Flights[4]
+			back, otherHold, front, held := &input.Flights[0], &input.Flights[1], &input.Flights[3], &input.Flights[4]
 			later := start.Add(time.Minute)
 			back.SelectedSTARFamily, front.SelectedSTARFamily = "MONAK", "MONAK"
 			back.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &later, TerminalDigest: "terminal"}
 			front.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &start, TerminalDigest: "terminal"}
 			held.STARFamily, held.HoldingQueueID, held.ActiveHoldingSince = "ERNOV", "ERNOV", &start
-			inbound.STARFamily, inbound.HoldingQueueID, inbound.ArrivalQueueTime = "TUDLO", "TUDLO", &later
+			otherHold.STARFamily, otherHold.HoldingQueueID = "TUDLO", "TUDLO"
+			otherHold.ActiveHoldingSince, otherHold.ArrivalQueueTime = &later, &later
 
 			result, err := sequence.Generate(input)
 			require.NoError(t, err)
 			require.False(t, result.HasConflicts())
-			want := []aman.Callsign{"BACK", "INBOUND", "BETWEEN", "FRONT", "HELD"}
+			want := []aman.Callsign{"BACK", "OTHER-HOLD", "BETWEEN", "FRONT", "HELD"}
 			if scenario.wantSwap {
 				want[0], want[3] = want[3], want[0]
 				require.Len(t, result.Movements, 2)

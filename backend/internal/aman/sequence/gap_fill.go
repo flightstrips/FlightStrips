@@ -7,12 +7,10 @@ import (
 	"FlightStrips/internal/aman"
 )
 
-// Earlier holding traffic owns usable capacity first. An independent stream
-// may pass it only when it cannot use this instant itself, either because it
-// cannot physically reach the runway or because runway/STAR spacing prevents
-// it. Allocation orders the hold first, so this insertion keeps its slot.
+// An aircraft already in an independent hold may take a slot its predecessor
+// cannot reach or use under runway spacing, while keeping that reservation.
 func canFillHoldingGap(policy preparedPolicy, entries []allocatedEntry, older allocatedEntry, later preparedFlight, candidate time.Time, candidateIndex int) bool {
-	if !policy.AllowCrossFeederOvertake || !candidate.Before(older.time) ||
+	if !policy.AllowCrossFeederOvertake || !holdingGapCandidate(later) || !candidate.Before(older.time) ||
 		!canPassForGap(later, older.flight) || older.flight.ReleaseRank != nil || later.ReleaseRank != nil {
 		return false
 	}
@@ -40,9 +38,7 @@ func canFillHoldingGap(policy preparedPolicy, entries []allocatedEntry, older al
 
 // Fill unused capacity between arrivals, including vacancies left by removed
 // flights and same-STAR spacing. Prefer holding aircraft, then existing sequence
-// order. Inbound traffic may use a vacancy
-// after the preferred candidates fail the complete placement checks.
-// This does not authorize a general reorder across controller constraints.
+// order. Inbound traffic stays behind the occupied holding queues.
 func fillSequenceGaps(policy preparedPolicy, entries []allocatedEntry, at time.Time) []allocatedEntry {
 	if !policy.AllowCrossFeederOvertake {
 		return entries
@@ -72,7 +68,7 @@ func fillSequenceGaps(policy preparedPolicy, entries []allocatedEntry, at time.T
 					// Cross-stream committed order is relaxed only for this empty
 					// interval. Manual order, holding priority, gaps and spacing
 					// on both sides are still checked by normal placement.
-					valid, _, later := gapFillPlacement(policy, remaining, flight, candidate)
+					valid, _, later := placementWithStableOrder(policy, remaining, flight, candidate, false)
 					if valid {
 						target.time = candidate
 						noteOperation(&target.flight, "gap_fill")
@@ -143,16 +139,6 @@ func gapFillCandidateOrder(entries []allocatedEntry, first int) []int {
 		}
 	}
 	return indices
-}
-
-func gapFillPlacement(policy preparedPolicy, entries []allocatedEntry, flight preparedFlight, candidate time.Time) (bool, time.Time, time.Time) {
-	if !holdingGapCandidate(flight) {
-		// The ordered candidate search has already tried the holding and earlier
-		// arrivals. Relax automatic admission priority only for this empty gap;
-		// same-hold release order, controller boundaries and spacing still apply.
-		policy.allowInboundGapFill = true
-	}
-	return placementWithStableOrder(policy, entries, flight, candidate, false)
 }
 
 func canPassForGap(target, crossed preparedFlight) bool {

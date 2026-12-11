@@ -295,6 +295,26 @@ describe("text pilot composer", () => {
     await waitFor(() => expect(state.sendFrequencyMessage).toHaveBeenCalled());
     expect(state.sendFrequencyMessage.mock.calls[0][2]).toEqual([{ type: ActionType.FrontendCoordinationTransferRequest, callsign: "SAS123", to: "121.730", start_req_transfer: true }]);
   });
+  it.each([["storyboard", layouts], ["fallback", {}]])("transfers to a station without an SI preset in the %s layout", async (_name, siLayouts) => {
+    const station = { callsign: "EKDK_B_CTR", position: "119.555", owned_sectors: [] };
+    state.controllers.push(station);
+    try {
+      state.textPilotInputs = { airport: "EKCH", preset_provider: "ekch/v1", layouts: siLayouts };
+      state.textPilotDraft = { callsign: "SAS123", variant: "si", initialSelected: ["freq:119.555"], extraStation: { name: "Copenhagen Control", frequency: "119.555" }, startRequestTransfer: true };
+      render(<TextPilotDialog />);
+      const button = screen.getByRole("button", { name: /COPENHAGEN CONTROL.*119.555/ });
+      expect(button).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("textbox")).toHaveValue("Contact Copenhagen Control on frequency 119.555.");
+      fireEvent.click(button);
+      expect(screen.getByRole("textbox")).toHaveValue("");
+      fireEvent.click(button);
+      fireEvent.click(screen.getByRole("button", { name: "SEND" }));
+      await waitFor(() => expect(state.sendFrequencyMessage).toHaveBeenCalled());
+      expect(state.sendFrequencyMessage.mock.calls[0][2]).toEqual([{ type: ActionType.FrontendCoordinationTransferRequest, callsign: "SAS123", to: "119.555", start_req_transfer: true }]);
+    } finally {
+      state.controllers.pop();
+    }
+  });
   it("locks station and message edits after an SI transfer succeeds but submission fails", async () => {
     state.textPilotDraft = { callsign: "SAS123", variant: "si", initialSelected: ["readback", "freq:121.730"] };
     state.sendFrequencyMessage.mockResolvedValueOnce({ submitted: false, applied_actions: 1, error: "Input busy" });

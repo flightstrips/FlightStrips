@@ -105,9 +105,25 @@ function moveLeadingDestination(parsed: ParsedClearance, net: TaxiNetwork, assig
     items.splice(at, 0, point);
   }
   const holds = items.filter((item) => item.type === 'hold');
-  if (runway && !holds.some((item) => item.name === runway)
-    && (runwayItem || !holds.some((item) => item.segment === active))) {
-    items.push({ type: 'hold', name: runway, end, text: `.${end}`, segment: active });
+  if (runway && !holds.some((item) => item.name === runway)) {
+    const free = (segment: number) => !holds.some((item) => item.segment === segment);
+    const endsAtHoldingPoint = (segment: number) => {
+      const last = items.filter((item) => item.segment === segment && (item.type === 'twy' || item.type === 'rwy')).at(-1);
+      return last?.type === 'twy' && tokens[HOLDING_POINTS[last.name]] === runway;
+    };
+    const addHold = (segment: number) => {
+      const after = items.findIndex((item) => item.segment > segment);
+      items.splice(after >= 0 ? after : items.length, 0, { type: 'hold', name: runway, end, text: `.${end}`, segment });
+    };
+    // A clearance that ends at the runway's holding point holds short there, so an onward clearance
+    // starts from it. The onward clearance only holds short again if it ends at a holding point too.
+    const written = (holdingPoint ?? runwayItem)!.segment;
+    if (written < active && free(written) && endsAtHoldingPoint(written)) {
+      addHold(written);
+      if (free(active) && endsAtHoldingPoint(active)) addHold(active);
+    } else if (runwayItem || free(active)) {
+      addHold(active);
+    }
   }
   return { parsed: { ...parsed, items }, point: holdingPoint?.name ?? null, runway: runwayItem ? end : null, destination: end ?? null };
 }
@@ -535,13 +551,17 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
   const activeHolds = parsed.items.filter((i) => i.type === 'hold' && i.segment === parsed.activeSegment);
   const holds = activeHolds.map((i) => i.name);
   const label = Object.fromEntries(activeHolds.map((item) => [item.name, itemLabel(item)]));
-  const isPast = (i: number) => route[i].segment < parsed.activeSegment;
   const crosses = parsed.items.filter((i) => i.type === 'cross');
   const disp = (i: number) => itemLabel(route[i]);
   const legSteps: Step[][] = [];
+  /** The route element each leg belongs to (an inserted leg belongs to the element it serves). */
+  const legItems: ClearanceItem[] = [];
   let stubEdge: Edge | undefined;
-  const appendLeg = (steps: Step[], segment: number, extra: Omit<RouteLeg, 'pts' | 'nodes' | 'segment' | 'past'>) => {
+  /** The runway junction where a cleared crossing ends the drawn route. */
+  let crossedAtEnd: string | null = null;
+  const appendLeg = (steps: Step[], item: ClearanceItem, segment: number, extra: Omit<RouteLeg, 'pts' | 'nodes' | 'segment' | 'past'>) => {
     legSteps.push(steps);
+    legItems.push(item);
     res.legs.push(legFrom(steps, { ...extra, segment, past: segment < parsed.activeSegment }));
   };
 
@@ -597,7 +617,7 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
     if (startName !== names[0]) {
       const c = search(g, cur, (n) => on(n, names[0]), (e) => e.kind !== 'runway' && e.name === startName);
       if (!c) { say('err', `${res.releasePoint!.name} is on ${startName}, which does not join ${disp(0)}`); return finish(); }
-      appendLeg(c.steps, route[0].segment, { name: startName, connector: true });
+      appendLeg(c.steps, route[0], route[0].segment, { name: startName, connector: true });
       cur = c.node;
     }
   } else {
@@ -627,7 +647,7 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
     const toSegmentHold = search(g, cur, (n) => onHold(n, segmentHold.name), okFor(item), true);
     if (toSegmentHold) {
       if (toSegmentHold.steps.length) {
-        appendLeg(toSegmentHold.steps, item.segment, { name: itemLabel(item), runway: item.type === 'rwy' });
+        appendLeg(toSegmentHold.steps, item, item.segment, { name: itemLabel(item), runway: item.type === 'rwy' });
       }
       cur = toSegmentHold.node;
       return onwardSegment;
@@ -640,12 +660,12 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
     const toVia = search(g, cur, (n) => on(n, via), okFor(item), true);
     const viaToHold = toVia && search(g, toVia.node, (n) => onHold(n, segmentHold.name), (e) => e.name === via);
     if (!toVia || !viaToHold) return item.segment;
-    if (toVia.steps.length) appendLeg(toVia.steps, item.segment, { name: itemLabel(item), runway: item.type === 'rwy' });
-    appendLeg(viaToHold.steps, item.segment, { name: via });
+    if (toVia.steps.length) appendLeg(toVia.steps, item, item.segment, { name: itemLabel(item), runway: item.type === 'rwy' });
+    appendLeg(viaToHold.steps, item, item.segment, { name: via });
     say('info', `Joined ${holdLabel} via ${via} (standard routing)`);
     // The onward clearance continues on the cleared taxiway, so return along the standard taxiway to it.
     const back = search(g, viaToHold.node, (n) => n === toVia.node, (e) => e.name === via);
-    if (back?.steps.length) appendLeg(back.steps, onwardSegment, { name: via, connector: true });
+    if (back?.steps.length) appendLeg(back.steps, item, onwardSegment, { name: via, connector: true });
     cur = back ? back.node : viaToHold.node;
     return onwardSegment;
   }
@@ -659,7 +679,7 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
       say('err', route[i].type === 'rwy' ? `Heading ${disp(i)} on the runway does not reach ${disp(i + 1)}` : `${disp(i)} does not connect to ${disp(i + 1)}`);
       return finish(route[i]);
     }
-    if (r.steps.length) appendLeg(r.steps, segment, { name: disp(i), runway: route[i].type === 'rwy' });
+    if (r.steps.length) appendLeg(r.steps, route[i], segment, { name: disp(i), runway: route[i].type === 'rwy' });
     cur = r.node;
   }
 
@@ -669,16 +689,37 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
   const pending = holds.filter((h) => !reached(h));
   const approachSegment = pending.length ? continueFromPriorHold(lastItem, parsed.activeSegment) : lastItem.segment;
   const atJunction = res.legs.at(-1)?.nodes.at(-1)?.n === cur;
+  // An onward clearance with only a crossing ("KZA.30/x30") continues on the same taxiway, from the
+  // earlier hold short and over the runway.
+  const onwardCrossings = crosses.filter((c) => c.segment === parsed.activeSegment);
+  const crossingOnly = lastItem.segment < parsed.activeSegment && !holds.length
+    && onwardCrossings.some((c) => search(g, cur, (n) => on(n, c.name), okLast, true));
+  let openSegment = lastItem.segment;
+  if (crossingOnly) {
+    continueFromPriorHold(lastItem, parsed.activeSegment);
+    for (const c of onwardCrossings) {
+      const toRunway = search(g, cur, (n) => on(n, c.name), onward(), true);
+      if (!toRunway) continue;
+      if (toRunway.steps.length) appendLeg(toRunway.steps, lastItem, parsed.activeSegment, { name: disp(lastIndex), runway: lastItem.type === 'rwy' });
+      cur = toRunway.node;
+      openSegment = parsed.activeSegment;
+    }
+  }
+  /** Along the last taxiway, without turning back over the way it was reached once a crossing-only clearance continued on it. */
+  function onward(): EdgeFilter {
+    const arrivedBy = crossingOnly ? legSteps.at(-1)?.at(-1)?.e : undefined;
+    return (e, u) => e !== arrivedBy && okLast(e, u);
+  }
   const toHold = pending.length ? search(g, cur, (n) => onHold(n, pending[0]), okLast, atJunction) : null;
   if (toHold) {
-    if (toHold.steps.length) appendLeg(toHold.steps, approachSegment, { name: disp(lastIndex), runway: lastItem.type === 'rwy' });
+    if (toHold.steps.length) appendLeg(toHold.steps, lastItem, approachSegment, { name: disp(lastIndex), runway: lastItem.type === 'rwy' });
   } else if (pending.length && (HOLD_SHORT_VIA[`${lastName}>${label[pending[0]]}`] ?? HOLD_SHORT_VIA[label[pending[0]]])) {
     const via = HOLD_SHORT_VIA[`${lastName}>${label[pending[0]]}`] ?? HOLD_SHORT_VIA[label[pending[0]]];
     const a = search(g, cur, (n) => on(n, via), okLast, true);
     const b = a && search(g, a.node, (n) => onHold(n, pending[0]), (e) => e.name === via);
     if (a && b) {
-      if (a.steps.length) appendLeg(a.steps, approachSegment, { name: disp(lastIndex), runway: lastItem.type === 'rwy' });
-      appendLeg(b.steps, parsed.activeSegment, { name: via, auto: true });
+      if (a.steps.length) appendLeg(a.steps, lastItem, approachSegment, { name: disp(lastIndex), runway: lastItem.type === 'rwy' });
+      appendLeg(b.steps, lastItem, parsed.activeSegment, { name: via, auto: true });
       say('info', `Joined ${label[pending[0]]} via ${via} (standard routing)`);
     } else {
       say('warn', `Hold short ${label[pending[0]]}: ${disp(lastIndex)} does not lead to ${via}`);
@@ -687,9 +728,9 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
   }
   // Arrivals end at the stand once the last taxiway is the one the stand joins.
   if (!toHold && !res.legs.some((l) => l.auto) && res.stand && !pending.length) {
-    const toStand = search(g, cur, (n) => n.startsWith('STAND'), okLast, true);
+    const toStand = search(g, cur, (n) => n.startsWith('STAND'), onward(), true);
     if (toStand) {
-      if (toStand.steps.length) appendLeg(toStand.steps, lastItem.segment, { name: disp(lastIndex), runway: lastItem.type === 'rwy' });
+      if (toStand.steps.length) appendLeg(toStand.steps, lastItem, openSegment, { name: disp(lastIndex), runway: lastItem.type === 'rwy' });
       res.standReached = true;
       res.standEntry = g.splits[toStand.node]?.point ?? null;
     } else {
@@ -698,17 +739,20 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
     }
   }
   if (!toHold && !res.legs.some((l) => l.auto) && !res.standReached) {
-    const candidates = (g.adj[cur] ?? []).map((i) => g.edges[i]).filter((e) => okLast(e, cur))
+    const candidates = (g.adj[cur] ?? []).map((i) => g.edges[i]).filter((e) => onward()(e, cur))
       .map((e) => ({ e, length: reach(g, cur, e, lastName) })).sort((x, y) => y.length - x.length);
-    if (!candidates.length) {
+    if (!candidates.length && openSegment > lastItem.segment) {
+      // The taxiway ends at the runway it was cleared to cross.
+      crossedAtEnd = cur;
+    } else if (!candidates.length) {
       say('err', lastHeading ? `Can't taxi heading ${disp(lastIndex)} from here` : `Route does not reach ${disp(lastIndex)}`);
     } else {
       const pick = candidates[(options.flip ? 1 : 0) % candidates.length];
       stubEdge = pick.e;
       res.stub = {
         ...walk(g, cur, pick.e, lastName, lastHeading ? STUB_LENGTH * 1.6 : STUB_LENGTH),
-        name: disp(lastIndex), segment: lastItem.segment, runway: lastItem.type === 'rwy',
-        choices: lastHeading ? 1 : candidates.length, past: isPast(lastIndex),
+        name: disp(lastIndex), segment: openSegment, runway: lastItem.type === 'rwy',
+        choices: lastHeading ? 1 : candidates.length, past: openSegment < parsed.activeSegment,
       };
     }
   }
@@ -727,7 +771,14 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
       say('info', `${piece.name} is beyond the edge of the map; the route is drawn to where it joins.`);
     }
     const pendingHolds = new Set(holds);
-    const unusedCrossings = [...crosses];
+    // A crossing belongs where it is written: on the taxiway before it or the one after it. Written
+    // before any taxiway it has no position, so it applies to the first crossing of that runway.
+    const unusedCrossings = crosses.map((item) => {
+      const k = parsed.items.indexOf(item), isLeg = (x: ClearanceItem) => x.type === 'twy' || x.type === 'rwy';
+      const before = parsed.items.slice(0, k).filter(isLeg).at(-1), after = parsed.items.slice(k + 1).find(isLeg);
+      return { item, from: before ? route.indexOf(before) : 0, to: before && after ? route.indexOf(after) : route.length - 1 };
+    });
+    const positions = pieces.map((_, li) => route.indexOf(legItems[li] ?? route[route.length - 1]));
     let offset = 0;
     pieces.forEach((leg, li) => {
       const incomingRunway = leg.runway ? findRunway(leg.name, net)?.name : undefined;
@@ -748,7 +799,9 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
         const atEnd = endOfLeg && !nextLeg && !res.stub;
         // At a segment boundary, permission to proceed through the junction belongs to the onward leg,
         // unless the onward leg turns back: then the aircraft stopped there under this leg's clearance.
-        const segment = endOfLeg && !turnsBack ? onwardSegment : leg.segment;
+        const crossedHere = atEnd && x.n === crossedAtEnd;
+        const segment = crossedHere ? parsed.activeSegment : endOfLeg && !turnsBack ? onwardSegment : leg.segment;
+        const position = positions[li], onwardPosition = endOfLeg && !turnsBack ? positions[li + 1] ?? position : position;
         // A new hold can end movement on a taxiway from the earlier clearance.
         const activeHold = segment === parsed.activeSegment || (atEnd && x.n === terminalHoldNode);
         for (const name of g.nodes[x.n].names) {
@@ -758,10 +811,11 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
             if (!explicitHold && (name === incomingRunway || (endOfLeg && (turnsBack || name === onwardRunway)))) continue;
             // An active hold short outranks a crossing clearance for the same runway: keep the hold
             // and leave the crossing unused, so both conflicting instructions are reported.
-            const crossingIndex = atEnd || explicitHold ? -1 : unusedCrossings.findIndex((item) => item.segment === segment && item.name === name);
+            const crossingIndex = (atEnd && !crossedHere) || explicitHold ? -1 : unusedCrossings.findIndex((c) => c.item.segment === segment
+              && c.item.name === name && c.from <= onwardPosition && c.to >= position);
             if (crossingIndex >= 0) {
               const [crossing] = unusedCrossings.splice(crossingIndex, 1);
-              res.marks.push({ type: 'cross', name, label: itemLabel(crossing), runway: true, g: offset + x.k });
+              res.marks.push({ type: 'cross', name, label: itemLabel(crossing.item), runway: true, g: offset + x.k });
               continue;
             }
             res.marks.push({ type: 'hold', name, label: explicitHold ? label[name] : name, runway: true, implicit: !explicitHold, g: offset + x.k });
@@ -780,7 +834,7 @@ function computeRoute(spec: RouteStart, clearance: string, options: RouteOptions
       offset += leg.pts.length;
     });
     for (const h of pendingHolds) if (warned !== h) say('warn', `Hold short ${label[h]}: not on the route yet`);
-    for (const c of unusedCrossings) say('warn', `Cross ${itemLabel(c)}: the route does not cross it${res.stub ? ' yet' : ''}`);
+    for (const { item: c } of unusedCrossings) say('warn', `Cross ${itemLabel(c)}: the route does not cross it${res.stub ? ' yet' : ''}`);
     for (const m of res.marks) if (m.type === 'hold' && m.implicit) say('err', `No crossing clearance for ${m.name}. Hold short. (Add x${m.name.split('/').pop()} to cross.)`);
     // The first hold is the one whose bar is reached first: a runway bar sits further back from its
     // junction than a taxiway bar, so it can come before a taxiway hold at an earlier junction.

@@ -586,3 +586,81 @@ describe('runway hold bar before an earlier taxiway hold', () => {
     expect(route.holdAt).toBe(stop('12/30'));
   });
 });
+
+describe('crossing clearances apply where they are written', () => {
+  it.each(['KZAA4Ax30ZK', 'KZAA4x30AZK'])('holds the outbound leg short when only the return crossing is cleared (%s)', (clearance) => {
+    const route = computeTaxiRoute('Z3', clearance);
+    expect(marks(route)).toEqual(['hold:12/30!', 'cross:30']);
+    expect(levels(route, 'err')).toHaveLength(1);
+    // The route is dimmed from the outbound hold, before the cleared return crossing.
+    const a = arcs(routePoints(route));
+    expect(route.holdAt).toBe(a[route.marks[0].g] - holdBack(route.marks[0]));
+    expect(route.marks[0].g).toBeLessThan(route.marks[1].g);
+  });
+
+  it.each(['KZAx30A4', 'KZx30AA4', 'x30KZAA4'])('accepts the crossing next to its taxiway or before the whole route (%s)', (clearance) => {
+    const route = computeTaxiRoute('Z3', clearance);
+    expect(marks(route)).toEqual(['cross:30']);
+    expect(levels(route, 'err')).toEqual([]);
+  });
+});
+
+describe('implied runway hold before an onward clearance', () => {
+  it.each([
+    ['A4KZAx30/A', 'A4KZAx30.22R/A'],
+    ['22RKZAx30A4/A', '22RKZAx30A4.22R/A'],
+  ])('%s continues from A4 like %s', (implied, explicit) => {
+    const [a, b] = [implied, explicit].map((clearance) => computeTaxiRoute('Z3', clearance, { departureRunway: '22R' }));
+    expect(a.legs.filter((leg) => leg.past).map((leg) => leg.name)).toEqual(['K', 'Z', 'A', 'A4']);
+    expect(a.stub).toMatchObject({ name: 'A', past: false });
+    expect(marks(a)).toEqual(['cross:30']);
+    expect(a.parsed.items).toEqual(b.parsed.items);
+    expect(routePoints(a)).toEqual(routePoints(b));
+  });
+
+  it.each([
+    ['22RKZAx30/A4', ['K', 'Z', 'A', 'A4']],
+    ['A4KZAx30/AA3', ['K', 'Z', 'A', 'A4', 'A4', 'A', 'A3']],
+  ])('holds short where the onward clearance ends at a holding point (%s)', (clearance, legs) => {
+    const route = computeTaxiRoute('Z3', clearance, { departureRunway: '22R' });
+    expect(legNames(route)).toEqual(legs);
+    expect(marks(route)).toEqual(['cross:30', 'hold:22R']);
+  });
+});
+
+describe('onward clearance with only a crossing', () => {
+  const runwayPoint = (route: TaxiRoute) => routePoints(route)[route.marks[0].g];
+
+  it.each(['KZA.30/x30', 'KZA/x30'])('draws the cleared crossing in %s', (clearance) => {
+    for (const flip of [false, true]) {
+      const route = computeTaxiRoute('Z3', clearance, { flip });
+      expect(marks(route)).toEqual(['cross:30']);
+      expect(levels(route, 'err')).toEqual([]);
+      expect(levels(route, 'warn')).toEqual([]);
+      // It continues over the runway, never back along A.
+      expect(route.stub).toMatchObject({ name: 'A', past: false, choices: 1 });
+      const [x, y] = runwayPoint(route), [sx, sy] = route.stub!.pts[0];
+      expect(Math.hypot(sx - x, sy - y)).toBeLessThan(5);
+      const before = route.legs.at(-1)!.pts.at(-2)!, at = route.stub!.pts[0], beyond = route.stub!.pts.at(-1)!;
+      expect((at[0] - before[0]) * (beyond[0] - at[0]) + (at[1] - before[1]) * (beyond[1] - at[1])).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps the movement up to the earlier hold in the earlier clearance', () => {
+    const route = computeTaxiRoute('Z3', 'KZA.30/x30');
+    expect(route.legs.map((leg) => [leg.name, leg.past])).toEqual([['K', true], ['Z', true], ['A', true]]);
+  });
+
+  it('crosses beyond an earlier taxiway hold', () => {
+    const route = computeTaxiRoute('B', 'B.Z/x30');
+    expect(route.legs.map((leg) => [leg.name, leg.past])).toEqual([['B', true], ['B', false]]);
+    expect(marks(route)).toEqual(['cross:30']);
+  });
+
+  it('marks the crossing where the taxiway ends at the runway', () => {
+    const route = computeTaxiRoute('G6', 'GG1.30/x30');
+    expect(marks(route)).toEqual(['cross:30']);
+    expect(levels(route, 'err')).toEqual([]);
+    expect(levels(route, 'warn')).toEqual([]);
+  });
+});

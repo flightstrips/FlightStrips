@@ -69,6 +69,18 @@
 .radis-requested-altitude strong { font-weight: 400; line-height: 1; }
 .radis-cleared-altitude, .radis-arrival-altitude { position: absolute; left: .6cqw; line-height: 1; }
 .radis-cleared-altitude { left: calc(.6cqw + var(--radis-rules-mark-width)); bottom: var(--radis-rules-row-bottom); line-height: var(--radis-rules-row-height); }
+/* RUNWAY bay: the RWY box shows whether the strip was alone in the bay when last checked. */
+.radis-runway-mark-green { background: #70ED45; }
+.radis-runway-mark-red { background: #F43A3A; }
+/* vIFF CTOT in the top margin above the stand: yellow, blue in its slot (CTOT-5 to +12), red once missed. */
+.radis-ctot { position: absolute; z-index: 2; top: 0; left: 0; display: flex; flex-direction: column; align-items: center; padding: 0 .4cqw 0 .8cqw; background: #FFF500; color: black; pointer-events: none; }
+.radis-ctot-window { background: #131376; color: white; }
+.radis-ctot-late { background: #FB0000; color: black; }
+.radis-ctot small { font-size: .643em; line-height: 1.35; font-weight: 400; }
+.radis-ctot strong { font-size: 1em; line-height: 1.05; font-weight: 700; }
+.radis-has-ctot .radis-notes { left: 7.4cqw; }
+/* EOBT box: time to go off-block for the CTOT (CTOT minus taxi time). */
+.radis-push-due { background: #00D25E; }
 .radis-arrival-altitude { top: .2cqw; }
 .radis-flight-rules { position: absolute; bottom: var(--radis-rules-row-bottom); left: .6cqw; width: var(--radis-rules-mark-width); height: var(--radis-rules-row-height); text-align: left; font-size: .857em; line-height: 1; }
 .radis-times { display: flex; min-width: 0; }

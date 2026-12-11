@@ -1,4 +1,4 @@
-import {useContext, useRef, type CSSProperties, type KeyboardEventHandler} from "react";
+import {useContext, useEffect, useRef, useState, type CSSProperties, type KeyboardEventHandler} from "react";
 import {useDndContext} from "@dnd-kit/core";
 import {useSortable} from "@dnd-kit/sortable";
 import {CSS} from "@dnd-kit/utilities";
@@ -15,6 +15,8 @@ import departureIcon from "./assets/departure.png";
 import binIcon from "./assets/bin.svg";
 import viewIcon from "./assets/view.svg";
 
+import {clearedSidOrPoint} from "./clearance";
+import {ctotPhase, offBlockDue, stripTaxiMinutes} from "./ctot";
 export type RADISEdit = {revision?:StripRevision;callsign: string; field: keyof StripFieldEdit | "route_heading" | "notes" | "atd" | "endurance_pob"; title: string; value: string};
 const border = "#404040";
 
@@ -31,6 +33,8 @@ type RADISStripProps = {
   open: (mode?: RADISFlightPlanMode) => void;
   edit: (field: RADISEdit["field"], title: string, value: string) => void;
   taxi: () => void;
+  /** How many strips share this strip's bay; drives the RUNWAY-bay mark. */
+  bayCount?: number;
 };
 
 export function RADISStrip(props: RADISStripProps) {
@@ -77,8 +81,9 @@ export function RADISStripPreview({strip}: {strip: FrontendStrip}) {
   </div>;
 }
 
-function RADISStripPaper({strip, open, edit, taxi, sortable}: {
+function RADISStripPaper({strip, open, edit, taxi, sortable, bayCount = 1}: {
   strip: FrontendStrip;
+  bayCount?: number;
   open?: RADISStripProps["open"];
   edit?: RADISStripProps["edit"];
   taxi?: RADISStripProps["taxi"];
@@ -88,6 +93,7 @@ function RADISStripPaper({strip, open, edit, taxi, sortable}: {
   const airport = useWebSocketStore(s => s.airport);
   const annotate = useWebSocketStore(s => s.annotateStrip);
   const remove = useWebSocketStore(s => s.removeStripBoardEntry);
+  const setOffBlock = useWebSocketStore(s => s.cdmOffBlock);
   // A click on the bin removes the strip, like X did; a drag that starts and ends on it does not.
   const binPress = useRef<{x: number; y: number} | null>(null);
   const metar = useWebSocketStore(s => s.metar);
@@ -103,7 +109,31 @@ function RADISStripPaper({strip, open, edit, taxi, sortable}: {
   const directions = circuit ? ["arrival", "departure"] : [dep ? "departure" : "arrival"];
   const vfr = a?.vfr || strip.flight_rules?.startsWith("V");
   const routePoints = (strip.sid || strip.star || strip.route).split(/\s+/).filter(Boolean).slice(0, 2);
+  // A departure's SID/POINT is only written once CLD is pressed in the ATC clearance window.
+  const cleared = !!a?.cld;
+  const sidPoint = dep ? clearedSidOrPoint(strip, cleared) : strip.sid;
   const value = (label: string, content: string | number, onClick?: () => void, es = false, showLabel = false) => <button type="button" aria-label={`${label} ${strip.callsign}`} disabled={!onClick || readOnly || (es && !strip.has_fp)} onClick={onClick} className={`radis-cell-button ${showLabel ? "radis-labelled-cell" : ""}`}><small className={showLabel ? undefined : "sr-only"}>{label}</small><strong>{content || ""}</strong></button>;
+  // RUNWAY bay only: clicking RWY marks it GREEN when the strip is alone in the
+  // bay and RED when another strip is there, re-checked on every click.
+  // Departure EOBT box marks START/PUSH: a click turns it into AOBT with the
+  // current time (sent to vIFF, PUSH in EuroScope); clicking AOBT clears it back
+  // to EOBT. EOBT itself is edited only in the flight plan window.
+  const offBlock = !!strip.aobt;
+  // vIFF CTOT, written in the top margin above the stand (departures only).
+  const ctot = dep ? strip.ctot ?? "" : "";
+  // The CTOT box turns blue in the slot (CTOT-5 to +12) and red once it is missed.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (!ctot) return;
+    const timer = window.setInterval(() => setNow(new Date()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [ctot]);
+  const ctotState = ctot ? ctotPhase(ctot, now) : null;
+  // The EOBT box lights green from CTOT minus taxi time, until AOBT is set.
+  const pushDue = !offBlock && !!ctot && offBlockDue(ctot, stripTaxiMinutes(strip), now);
+  const runwayBay = strip.bay === "RUNWAY";
+  const runwayMark = runwayBay ? a?.runway_mark ?? "" : "";
+  const checkRunway = () => annotate(strip.callsign, "runway_mark", bayCount > 1 ? "RED" : "GREEN");
   // The lateral and vertical boxes edit the clearance in the air, and on the ground
   // open the taxi map (active bays) or the flight plan (passive bays).
   const instruction = radisInstruction(strip, airport);
@@ -120,8 +150,8 @@ function RADISStripPaper({strip, open, edit, taxi, sortable}: {
       <div className="radis-route-airports"><span>{strip.origin}</span><small>{routePoints.map((point, index) => <span key={index}>{point}</span>)}</small><span>{strip.destination}</span></div>
       <div className="radis-aircraft-line"><span>{strip.aircraft_type}</span><span>{strip.aircraft_category}</span><button disabled={readOnly || !strip.has_fp} onClick={() => edit?.("assigned_squawk", "Squawk", strip.assigned_squawk)} aria-label={`Squawk ${strip.callsign}`}>{strip.assigned_squawk}</button></div>
     </StripCell>
-    <SplitStripCell borderColor={border} top={value("RWY", strip.runway, () => edit?.("runway", "Runway", strip.runway), true)} bottom={value("QNH", a?.qnh?.replace(/^Q/, "") ?? "", stampQNH)}/>
-    <SplitStripCell borderColor={border} className="radis-clearance-cell" topClassName="radis-sid-slot" bottomClassName="radis-hdg-slot" top={value("SID/POINT", strip.sid, instruct(() => edit?.("sid", "SID", strip.sid)), clearance)} bottom={value("HDG", taxiLabel || a?.heading_mark || (strip.heading ? String(strip.heading).padStart(3, "0") : ""), instruct(() => edit?.("route_heading", "Route / heading", strip.heading ? String(strip.heading) : strip.route)), clearance)}/>
+    <SplitStripCell borderColor={border} topClassName={runwayMark ? `radis-runway-mark radis-runway-mark-${runwayMark.toLowerCase()}` : undefined} top={runwayBay ? value("RWY", strip.runway, checkRunway) : value("RWY", strip.runway, () => edit?.("runway", "Runway", strip.runway), true)} bottom={value("QNH", a?.qnh?.replace(/^Q/, "") ?? "", stampQNH)}/>
+    <SplitStripCell borderColor={border} className="radis-clearance-cell" topClassName="radis-sid-slot" bottomClassName="radis-hdg-slot" top={value("SID/POINT", sidPoint, instruct(() => edit?.("sid", "SID", strip.sid)), clearance)} bottom={value("HDG", taxiLabel || a?.heading_mark || (strip.heading ? String(strip.heading).padStart(3, "0") : ""), instruct(() => edit?.("route_heading", "Route / heading", strip.heading ? String(strip.heading) : strip.route)), clearance)}/>
     <StripCell borderColor={border} className="radis-altitude-cell">
       <button type="button" className="radis-altitude-button" aria-label={`ALT FT ${strip.callsign}`} disabled={readOnly || (clearance && !strip.has_fp)} onClick={instruct(() => edit?.("altitude", "Cleared altitude (feet)", String(strip.cleared_altitude)))}>
         {dep && !!strip.requested_altitude && <span className="radis-requested-altitude">{!vfr && <small>RFL</small>}<strong>{paperAltitude(strip.requested_altitude, transitionAltitude)}</strong></span>}
@@ -130,11 +160,12 @@ function RADISStripPaper({strip, open, edit, taxi, sortable}: {
       <button type="button" className="radis-flight-rules" aria-label={`VFR mark ${strip.callsign}`} aria-pressed={!!a?.vfr} disabled={readOnly} onClick={() => annotate(strip.callsign, "vfr", "", !a?.vfr)}>{vfr ? "V" : dep ? strip.flight_rules?.slice(0, 1) : ""}</button>
     </StripCell>
     <div className="radis-times">
-      <SplitStripCell width="33.333%" borderColor={border} top={value("EOBT", strip.eobt, () => edit?.("eobt", "EOBT (UTC HHMM)", strip.eobt), true, true)} bottom={value("ATD", a?.atd ?? "", () => edit?.("atd", "ATD (UTC HHMM)", a?.atd ?? ""), false, true)}/>
+      <SplitStripCell width="33.333%" borderColor={border} topClassName={pushDue ? "radis-push-due" : undefined} top={dep ? value(offBlock ? "AOBT" : "EOBT", offBlock ? strip.aobt ?? "" : strip.eobt, () => setOffBlock(strip.callsign, !offBlock), true, true) : value("EOBT", strip.eobt, undefined, true, true)} bottom={value("ATD", a?.atd ?? "", () => edit?.("atd", "ATD (UTC HHMM)", a?.atd ?? ""), false, true)}/>
       <SplitStripCell width="33.333%" borderColor={border} top={value("EET", strip.flight_plan_eet ?? "", undefined, false, true)} bottom={value("END/POB", a?.endurance_pob ?? "", () => edit?.("endurance_pob", "Endurance / persons on board", a?.endurance_pob ?? ""), false, true)}/>
       <SplitStripCell width="33.334%" borderColor={border} top={value("ETA", strip.eldt, undefined, false, true)} bottom={value("ATA", paperClock(a?.ata), () => annotate(strip.callsign, "ata", "", !a?.ata), false, true)}/>
     </div>
-    <StripCell borderColor={border} className="radis-direction">
+    <StripCell borderColor={border} className={`radis-direction ${ctot ? "radis-has-ctot" : ""}`}>
+      {ctot && <span className={`radis-ctot ${ctotState ? `radis-ctot-${ctotState}` : ""}`} aria-label={`CTOT ${strip.callsign}`}><small>CTOT</small><strong>{ctot}</strong></span>}
       <button className="radis-notes" disabled={readOnly} onClick={() => edit?.("notes", "RADIS notes", a?.notes ?? "")} aria-label={`Notes ${strip.callsign}`}>{a?.deicing ? "DE-ICE " : ""}{a?.notes}</button>
       <button type="button" className="radis-stand" onClick={() => edit?.("stand", "Stand", strip.stand)} disabled={readOnly || !strip.has_fp}>Stand<br/><strong>{strip.stand || "NIL"}</strong></button>
       <button type="button" className={`radis-direction-icon ${circuit ? "radis-circuit" : ""}`} onClick={() => open?.()} aria-label={`${circuit ? "Local" : dep ? "Departure" : "Arrival"} flight ${strip.callsign}`}>

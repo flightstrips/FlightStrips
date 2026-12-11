@@ -784,7 +784,7 @@ func (c *ActionService) ReadPushbackCtot(ctx context.Context, session int32, cal
 
 func (c *ActionService) completeReadyViffSync(ctx context.Context, session int32, strip *models.Strip, data *models.CdmData, shouldRecalculate bool) error {
 	s := c.service
-	if strip == nil || data == nil || !s.client.isValid || !s.usesViffSession(session) {
+	if strip == nil || data == nil || !s.client.isValid || !s.usesViffSession(session) || s.viffCtotOnlyFlight(session, strip) {
 		return nil
 	}
 	var authorityErr error
@@ -868,7 +868,7 @@ func (c *ActionService) RequestBetterTobt(ctx context.Context, session int32, ca
 		return nil
 	}
 
-	if s.usesViffSession(session) {
+	if s.usesViffSession(session) && !s.viffCtotOnlyFlight(session, nil) {
 		if err := shared.ValidateCommandAuthority(ctx, session); err != nil {
 			return err
 		}
@@ -895,7 +895,7 @@ func (c *ActionService) PushTobt(ctx context.Context, session int32, callsign st
 		return err
 	}
 	s := c.service
-	if !s.client.isValid || !s.usesViffSession(session) {
+	if !s.client.isValid || !s.usesViffSession(session) || s.viffCtotOnlyFlight(session, nil) {
 		return nil
 	}
 	ctx, cancel := s.sessionContext(ctx, session)
@@ -1126,6 +1126,18 @@ func (c *ActionService) RecordAobtForTransfer(ctx context.Context, session int32
 	}
 	c.pushAobtAsync(ctx, session, callsign, now)
 	return nil
+}
+
+func (c *ActionService) ClearAobt(ctx context.Context, session int32, callsign string) error {
+	_, data, err := c.loadCdmActionTarget(ctx, session, callsign)
+	if err != nil || data == nil || helpers.ValueOrDefault(data.Aobt) == "" {
+		return err
+	}
+	updated := data.Clone()
+	updated.Aobt = nil
+	updated.AobtViffPending = false
+	updated.AobtViffAuthority = ""
+	return c.service.persistCdmUpdate(ctx, session, callsign, snapshotCdm(data), updated)
 }
 
 func (c *ActionService) RecordTakeoffClearanceAtot(ctx context.Context, session int32, callsign string) error {

@@ -139,6 +139,14 @@ workflow:
       type: boolean
       scope: session
       default: false
+    cld:
+      type: boolean
+      scope: session
+      default: false
+    runway_mark:
+      type: string
+      scope: session
+      default: ''
 services:
   cdm:
     availability: disabled

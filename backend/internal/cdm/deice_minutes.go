@@ -2,9 +2,12 @@ package cdm
 
 import "strings"
 
+// deiceTypeToMinutes uses the airport's configured de-icing time, where 0 means
+// de-icing adds nothing (EKYT de-ices on stand). The built-in times apply only
+// when the airport has no CDM configuration.
 func deiceTypeToMinutes(config *CdmAirportConfig, deiceType string) int {
-	if configured := config.DeiceMinutesForWtc(deiceType); configured > 0 {
-		return configured
+	if config != nil {
+		return config.DeiceMinutesForWtc(deiceType)
 	}
 
 	switch strings.ToUpper(strings.TrimSpace(deiceType)) {

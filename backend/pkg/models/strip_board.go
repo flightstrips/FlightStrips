@@ -16,6 +16,11 @@ type StripAnnotations struct {
 	RNAV           string  `json:"rnav"`
 	Taxi           string  `json:"taxi"`
 	VFR            bool    `json:"vfr"`
+	// CLD is the paper ATC-clearance mark; SID and RFL stay blank until it is set.
+	CLD bool `json:"cld"`
+	// RunwayMark is the RUNWAY-bay check: GREEN when the strip was alone in the
+	// bay at the last click, RED when another strip was there. Empty elsewhere.
+	RunwayMark string `json:"runway_mark"`
 	// HeadingMark is VA or CA written in the HDG box in place of a heading.
 	HeadingMark string `json:"heading_mark"`
 }

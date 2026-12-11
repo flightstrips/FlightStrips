@@ -123,6 +123,7 @@ type Decision struct {
 	Visibility                        *StripVisibility
 	Annotations                       *pkgmodels.StripAnnotations
 	ReconciledATD                     *string
+	ReconciledCLD                     *bool
 	ATDManual                         bool
 	AutoAssume, ConfirmVoiceClearance bool
 	Ignore                            bool
@@ -252,6 +253,9 @@ func (b *Bound) context(c Context) (Context, error) {
 func (b *Bound) Validate(c Context, d Decision) error {
 	if d.ReconciledATD != nil && (c.Source != ObservationSource || !b.boardState.Revisioned || b.annotations["atd"] != "string") {
 		return fmt.Errorf("invalid ATD observation decision")
+	}
+	if d.ReconciledCLD != nil && (c.Source != ObservationSource || !b.boardState.Revisioned || b.annotations["cld"] != "boolean") {
+		return fmt.Errorf("invalid CLD observation decision")
 	}
 	if d.ATDManual && (c.Source != HumanSource || d.Annotations == nil) {
 		return fmt.Errorf("manual ATD requires a human annotation")

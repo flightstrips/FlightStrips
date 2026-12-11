@@ -199,9 +199,37 @@ workflow:
       type: boolean
       scope: session
       default: false
+    cld:
+      type: boolean
+      scope: session
+      default: false
+    runway_mark:
+      type: string
+      scope: session
+      default: ''
 services:
+  # CDM is on only so vIFF receives AOBTs and sends CTOTs for EKYT departures
+  # (viff: ctot_only: FlightStrips is not the airport's vIFF CDM master and exports
+  # no TOBT/TSAT/TTOT). The 30/h rate keeps local sequencing from constraining anything.
   cdm:
-    availability: disabled
+    availability: deployment
+    config_root: backend/config
+    config:
+      viff: ctot_only
+      rate: 30
+      rateLvo: 30
+      rateUri: ekyt/rate.txt
+      sidIntervalUri: ekyt/sidInterval.txt
+      # No taxi zones: every flight taxis 10 minutes (defaultTaxiTime).
+      taxizonesUri: ekyt/taxizones.txt
+      defaultTaxiTime: 10
+      # De-icing is done on stand, so it adds no time.
+      deice:
+        light: 0
+        medium: 0
+        heavy: 0
+        super: 0
+        platform: []
   stand_assignment:
     availability: enabled
     stands:

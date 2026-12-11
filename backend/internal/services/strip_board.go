@@ -106,7 +106,7 @@ func (s *StripService) AnnotateStrip(ctx context.Context, session int32, callsig
 	if err != nil {
 		return err
 	}
-	return s.applyStripBoardDecision(ctx, session, strip, d)
+	return s.applyStripBoardDecisionWithClearance(ctx, session, cid, strip, d)
 }
 func (s *StripService) persistStripBoardState(ctx context.Context, session int32, strip *models.Strip, state *models.StripBoardState) error {
 	store, ok := s.stripReader.(stripBoardStore)

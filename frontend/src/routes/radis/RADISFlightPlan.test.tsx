@@ -7,8 +7,10 @@ const state = vi.hoisted(() => ({
   readOnly: false,
   boardContext: null,
   boardDefinition: null,
+  airport: "EKBI",
   transitionAltitude: 5000,
   annotateStrip: vi.fn(),
+  giveRadisClearance: vi.fn(),
 }));
 vi.mock("@/store/store-hooks", () => ({
   useWebSocketStore: (selector: (value: typeof state) => unknown) => selector(state),
@@ -41,5 +43,8 @@ it("opens as the ATC clearance window with ESC and CLD", () => {
   expect(screen.queryByText("ARRIVAL")).toBeNull();
   expect(screen.queryByRole("button", {name: "OK"})).toBeNull();
   fireEvent.click(screen.getByRole("button", {name: "CLD"}));
+  expect(state.giveRadisClearance).toHaveBeenCalledWith("TEST1");
   expect(close).toHaveBeenCalledOnce();
 });
+
+

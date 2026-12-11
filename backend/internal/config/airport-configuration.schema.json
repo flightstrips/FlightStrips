@@ -636,6 +636,10 @@
           "type": "integer",
           "minimum": 0
         },
+        "viff": {
+          "type": "string",
+          "enum": ["master", "ctot_only"]
+        },
         "deice": {
           "type": "object",
           "properties": {
@@ -2039,6 +2043,46 @@
                     "default"
                   ],
                   "additionalProperties": false
+                },
+                "cld": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "boolean"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
+                "runway_mark": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -2052,7 +2096,9 @@
                 "rnav",
                 "taxi",
                 "heading_mark",
-                "vfr"
+                "vfr",
+                "cld",
+                "runway_mark"
               ],
               "additionalProperties": false
             }

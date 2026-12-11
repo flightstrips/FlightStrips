@@ -147,7 +147,9 @@ func TestRegionalRADISPersistsATDAndManualAdmissionWithRealDefinitions(t *testin
 			require.True(t, override)
 			require.Equal(t, time.Minute, delay)
 			require.Empty(t, binding.Sent(), "paper annotations and FIND do not issue ES commands")
+			// CDM follows the deployment switch (off here) and only exchanges AOBT and CTOT with vIFF.
 			require.False(t, definition.ServiceEnabled("cdm"))
+			require.Equal(t, "ctot_only", definition.DomainConfig().Cdm.Viff)
 		})
 	}
 }

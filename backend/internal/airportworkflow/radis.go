@@ -44,8 +44,15 @@ func (h radis) move(c Context, a Move) (Decision, error) {
 	if c.Strip.Bay == a.Bay {
 		return Decision{Bay: &a.Bay}, nil
 	}
+	// The runway mark belongs to the RUNWAY bay: leaving it clears the mark.
+	var annotations *pkg.StripAnnotations
+	if c.Strip.Bay == "RUNWAY" && c.Strip.Annotations.RunwayMark != "" {
+		v := c.Strip.Annotations
+		v.RunwayMark = ""
+		annotations = &v
+	}
 	if c.Strip.Local && !c.Strip.HasFP {
-		return Decision{Bay: &a.Bay}, nil
+		return Decision{Bay: &a.Bay, Annotations: annotations}, nil
 	}
 	if !c.Strip.EuroscopeSeen || !c.Strip.HasFP {
 		return Decision{}, shared.RejectAction("an associated EuroScope flight is required for this bay effect")
@@ -54,7 +61,7 @@ func (h radis) move(c Context, a Move) (Decision, error) {
 	if c.Strip.Origin == h.airport {
 		state = states.Departure
 	}
-	return Decision{Bay: &a.Bay, GroundState: &state}, nil
+	return Decision{Bay: &a.Bay, GroundState: &state, Annotations: annotations}, nil
 }
 func (h radis) Observe(c Context, o Observation) (Decision, error) {
 	bay := c.Strip.Bay
@@ -81,6 +88,16 @@ func (h radis) Observe(c Context, o Observation) (Decision, error) {
 	}
 	if o.Kind == FullFlight || o.Kind == ClearedFlag {
 		d.ReconciledCleared = &o.Cleared
+	}
+	// A clearance-flag change in EuroScope sets or clears the CLD mark. Full-flight
+	// snapshots do not, so a stale snapshot cannot undo a CLD just pressed.
+	if o.Kind == ClearedFlag && c.Strip.BoardMember {
+		if c.Strip.Annotations.CLD != o.Cleared {
+			d.ReconciledCLD = &o.Cleared
+		} else if c.Strip.Cleared == o.Cleared {
+			// The echo of our own CLD/bin command: nothing to store, no version bump.
+			d.Ignore = true
+		}
 	}
 	return d, nil
 }
@@ -181,6 +198,18 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 		v.HeadingMark = a.Value
 	case "vfr":
 		v.VFR = a.Enabled
+	case "runway_mark":
+		if c.Strip.Bay != "RUNWAY" {
+			return Decision{}, shared.RejectAction("the runway mark is only used in the RUNWAY bay")
+		}
+		if a.Value != "GREEN" && a.Value != "RED" {
+			return Decision{}, fmt.Errorf("invalid runway mark")
+		}
+		v.RunwayMark = a.Value
+	case "cld":
+		// CLD is the ATC clearance: it also sets EuroScope's clearance flag.
+		v.CLD = a.Enabled
+		return Decision{Annotations: &v, Cleared: &a.Enabled}, nil
 	default:
 		return Decision{}, fmt.Errorf("unknown RADIS annotation")
 	}
@@ -230,7 +259,14 @@ func (h radis) remove(c Context, _ StripRemoval) (Decision, error) {
 	if c.Strip.RemovedAt != nil {
 		return Decision{}, nil
 	}
-	return Decision{Visibility: &StripVisibility{Reason: "manual"}}, nil
+	d := Decision{Visibility: &StripVisibility{Reason: "manual"}}
+	// Binning a strip withdraws its clearance: the CLD mark and EuroScope's flag.
+	if c.Strip.Annotations.CLD || c.Strip.Cleared {
+		v, cleared := c.Strip.Annotations, false
+		v.CLD = false
+		d.Annotations, d.Cleared = &v, &cleared
+	}
+	return d, nil
 }
 func (h radis) restore(c Context, _ StripRestoration) (Decision, error) {
 	if c.Strip.RemovedAt == nil {

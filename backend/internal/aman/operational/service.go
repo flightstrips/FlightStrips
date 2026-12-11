@@ -2742,7 +2742,11 @@ func sequenceInputWithAircraft(state aman.AirportState, config terminal.Configur
 			Callsign: flight.Callsign, RunwayGroupID: *flight.SelectedRunwayGroup, State: flight.State, OperationalTETA: teta,
 			DemandArrivalAt:    aman.SequenceDemandArrivalAt(flight),
 			PromotionNotBefore: promotionNotBefore(flight),
-			WakeCategory:       sequence.WakeCategory(wakeCategory), STARFamily: flight.STARFamilyIdentity(),
+			UsePhysicalTimeForGaps: flight.DataStatus == aman.DataFresh && !retainedTimingUnavailable(flight) &&
+				!groundplanning.IsGround(flight) && containment != aman.TMAInside && flight.ApproachRelease == nil &&
+				flight.Prediction.OperationalReason != aman.OperationalReasonManualOverride &&
+				(flight.PredictionFilter == nil || !flight.PredictionFilter.Unreliable),
+			WakeCategory: sequence.WakeCategory(wakeCategory), STARFamily: flight.STARFamilyIdentity(),
 			SelectedSTARFamily: explicitSTARFamily(flight.SelectedSTARFamily),
 			STARProgress:       sequenceSTARProgress(flight),
 			ManualOrder:        flight.ManualOrder,

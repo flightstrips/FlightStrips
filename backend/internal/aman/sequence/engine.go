@@ -99,8 +99,11 @@ type Flight struct {
 	// PromotionNotBefore is a physical lower bound for opportunistic earlier
 	// slots. Normal candidate generation continues to use OperationalTETA.
 	PromotionNotBefore *time.Time
-	WakeCategory       WakeCategory
-	STARFamily         string
+	// UsePhysicalTimeForGaps permits a current physical prediction to supersede
+	// delay in the operational ETA when filling an open interval.
+	UsePhysicalTimeForGaps bool
+	WakeCategory           WakeCategory
+	STARFamily             string
 	// SelectedSTARFamily is the explicit terminal-path family identity used
 	// for holding-sequence policy. It deliberately remains separate from
 	// STARFamily, which may contain a legacy compatibility identity for
@@ -1134,6 +1137,15 @@ func (p preparedPolicy) rateAt(at time.Time) uint32 {
 		return 0
 	}
 	return p.rates[index].ArrivalsPerHour
+}
+
+// Recheck spacing at a rate change before using a bound derived at the old rate.
+func (p preparedPolicy) limitToNextRateChange(from, bound time.Time) time.Time {
+	index := sort.Search(len(p.rates), func(i int) bool { return p.rates[i].EffectiveAt.After(from) })
+	if index < len(p.rates) && p.rates[index].EffectiveAt.Before(bound) {
+		return p.rates[index].EffectiveAt
+	}
+	return bound
 }
 
 func rateInterval(rate uint32) time.Duration {

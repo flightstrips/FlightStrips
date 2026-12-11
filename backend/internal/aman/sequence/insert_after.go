@@ -103,9 +103,9 @@ func InsertAfter(input Input, targetID, anchorID aman.Callsign, at time.Time) (D
 	bestTime, bestCost := insertionScore(best, targetID)
 	baselineTime := bestTime
 	baseline := slices.Clone(best)
-	// Candidates retain the existing holding-first priority. Search legal
-	// interleavings before committing the cascade; each branch consumes a real
-	// interval before the baseline target, so the search is bounded by capacity.
+	// An independent stream can use the time before the target, including when
+	// the target and anchor use different STARs. Search in holding-first order
+	// before committing any delay to the existing sequence.
 	candidates := gapFillCandidateOrder(suffix, 0)
 	// Bound work by candidate evaluations, rather than wall time, so replay is
 	// deterministic even with unusually large sets of reachable arrivals.
@@ -121,7 +121,7 @@ func InsertAfter(input Input, targetID, anchorID aman.Callsign, at time.Time) (D
 			}
 			filler := rest[index]
 			retainProtected := filler.flight.FreezeReason != aman.FreezeNone && filler.flight.ManualOrder == nil && filler.time.Before(baselineTime)
-			if moving.STARFamily == "" || moving.STARFamily != anchor.STARFamily || filler.flight.STARFamily == moving.STARFamily || !gapFillEligible(filler.flight) && !retainProtected {
+			if moving.STARFamily == "" || filler.flight.STARFamily == moving.STARFamily || !gapFillEligible(filler.flight) && !retainProtected {
 				continue
 			}
 			crossed := append([]allocatedEntry{{flight: moving}}, rest[:index]...)
@@ -172,7 +172,9 @@ func InsertAfter(input Input, targetID, anchorID aman.Callsign, at time.Time) (D
 			if !canPass {
 				continue
 			}
-			filler.time, filler.reason = candidate, ReasonQueuePromotion
+			if candidate.Before(filler.time) {
+				filler.time, filler.reason = candidate, ReasonQueuePromotion
+			}
 			nextFront := append(slices.Clone(front), filler)
 			nextRest := slices.Delete(slices.Clone(rest), index, index+1)
 			remainingSearch--
@@ -298,7 +300,7 @@ func insertionTime(policy preparedPolicy, prior []allocatedEntry, f preparedFlig
 	if len(prior) > 0 {
 		last := prior[len(prior)-1]
 		if bound := last.time.Add(requiredGap(policy, last.flight, f, lower)); bound.After(lower) {
-			lower = bound
+			lower = policy.limitToNextRateChange(lower, bound)
 		}
 	}
 	candidate, ok := nextGridAtOrAfter(policy, lower)
@@ -314,7 +316,7 @@ func insertionTime(policy preparedPolicy, prior []allocatedEntry, f preparedFlig
 		if valid {
 			return candidate, true
 		}
-		candidate, ok = nextGridAtOrAfter(policy, later)
+		candidate, ok = nextGridAtOrAfter(policy, policy.limitToNextRateChange(candidate, later))
 	}
 	return time.Time{}, false
 }
@@ -322,6 +324,11 @@ func insertionTime(policy preparedPolicy, prior []allocatedEntry, f preparedFlig
 func scheduleInsertion(policy preparedPolicy, prefix []allocatedEntry, target preparedFlight, suffix []allocatedEntry, at time.Time) ([]allocatedEntry, error) {
 	result := slices.Clone(prefix)
 	lower := target.OperationalTETA.Add(-policy.EarlyTolerance)
+	if target.UsePhysicalTimeForGaps && gapFillEligible(target) && target.ReleaseRank == nil {
+		// The controller is assigning a new target. A prior automatic ETA
+		// must not strand usable capacity when current timing supports it.
+		lower = *target.PromotionNotBefore
+	}
 	if at.After(lower) {
 		lower = at
 	}

@@ -7,6 +7,7 @@ import { ClxClearedStrip } from "./ClxClearedStrip";
 import { DelStrip } from "./DelStrip";
 import { FinalArrStrip } from "./FinalArrStrip";
 import { HalfStrip } from "./HalfStrip";
+import { LocalMiniStrip } from "./LocalMiniStrip";
 import { TwyDepStrip } from "./TwyDepStrip";
 import { ClxHalfStrip } from "./ClxHalfStrip";
 import { TacticalMemaidStrip } from "./TacticalMemaidStrip";
@@ -38,6 +39,8 @@ interface StripRenderProps {
   clearanceFromPlannedBay?: boolean;
   ignoreOwnershipBackground?: boolean;
   grayTwyDepAppearance?: boolean;
+  /** Render the strip even if this controller used LCL HIDE / LCL MINI on it (e.g. in list popups). */
+  ignoreLocalHidden?: boolean;
 }
 
 // Maps each strip status to the internal width used by the corresponding flight strip component.
@@ -53,9 +56,10 @@ const STATUS_DEFAULT_WIDTH: Partial<Record<StripStatus, string>> = {
   "CLROK":    "95%",// ClxClearedStrip (non-fullWidth)
 };
 
-export function Strip({ strip, status, halfStripVariant, myPosition, selectable, delegateCallsignClick, onStripMoved, width, fullWidth, startupSiTransfer, clearanceFromPlannedBay, ignoreOwnershipBackground, grayTwyDepAppearance }: StripRenderProps) {
+export function Strip({ strip, status, halfStripVariant, myPosition, selectable, delegateCallsignClick, onStripMoved, width, fullWidth, startupSiTransfer, clearanceFromPlannedBay, ignoreOwnershipBackground, grayTwyDepAppearance, ignoreLocalHidden = false }: StripRenderProps) {
   const airport = useAirport();
-  const localHidden = useIsLocallyHidden(isFlight(strip) ? strip.callsign : "");
+  const locallyHidden = useIsLocallyHidden(isFlight(strip) ? strip.callsign : "");
+  const localHidden = locallyHidden && !ignoreLocalHidden;
   const localMarked = useWebSocketStore((state) => isFlight(strip) ? state.localMarked[strip.callsign] : undefined);
 
   if (!isFlight(strip)) {
@@ -131,6 +135,7 @@ export function Strip({ strip, status, halfStripVariant, myPosition, selectable,
     validationStatus: strip.validation_status,
     ecfmp_restrictions: strip.ecfmp_restrictions,
     requested_altitude: strip.requested_altitude,
+    positionAltitude: strip.position_altitude,
     arrival: strip.destination === airport && strip.origin !== airport,
   };
 
@@ -138,8 +143,9 @@ export function Strip({ strip, status, halfStripVariant, myPosition, selectable,
     return null;
   }
 
+  // HALF and CLX-HALF are already compact, so LCL MINI leaves them as they are.
   if (localHidden && status !== "HALF" && status !== "CLX-HALF") {
-    return <HalfStrip {...props} halfStripVariant={props.arrival ? "APN-ARR" : "APN-PUSH"} localHidden fullWidth={false} />;
+    return <LocalMiniStrip {...props} status={status} />;
   }
 
   switch (status) {

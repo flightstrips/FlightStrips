@@ -30,6 +30,8 @@ vi.mock("@/store/store-hooks", () => ({
   useSelectedCallsign: () => state.selectedCallsign,
   useSelectStrip: () => vi.fn(),
   useStrips: () => state.strips,
+  useAirport: () => state.airport,
+  useMyPosition: () => "121.905",
   useMarkArmed: () => false,
   useSetMarkArmed: () => vi.fn(),
   useStrip: (callsign: string) => state.strips.find((strip) => strip.callsign === callsign),
@@ -43,6 +45,9 @@ vi.mock("./TRFBRN", () => ({ default: () => null }));
 vi.mock("./REQBTN", () => ({ default: () => null }));
 vi.mock("./ATIS", () => ({ default: () => null }));
 vi.mock("./CDMSIM", () => ({ default: () => null }));
+vi.mock("@/components/strip/HiddenStripsDialog", () => ({
+  HiddenStripsDialog: ({ open }: { open: boolean }) => (open ? <div data-testid="hidden-strips-dialog" /> : null),
+}));
 vi.mock("@/lib/app-version", () => ({ FRONTEND_VERSION: "test" }));
 
 function openScopes() {
@@ -106,7 +111,7 @@ describe("selected-strip marking", () => {
 });
 
 describe("hidden arrival restore control", () => {
-  it("unhides locally hidden arrivals in any bay while preserving departure minis", () => {
+  it("opens the HIDDEN menu instead of unhiding everything at once", () => {
     state.strips = [
       { callsign: "ARR1", origin: "ESSA", destination: "EKCH", bay: Bay.Final },
       { callsign: "ARR2", origin: "ESSA", destination: "EKCH", bay: Bay.Stand },
@@ -115,9 +120,21 @@ describe("hidden arrival restore control", () => {
     useLocalHiddenStrips.setState({ hidden: ["ARR1", "ARR2", "DEP1"] });
     render(<CommandBar />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Unhide locally hidden arrivals" }));
+    expect(screen.queryByTestId("hidden-strips-dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show locally hidden arrivals" }));
 
-    expect(useLocalHiddenStrips.getState().hidden).toEqual(["DEP1"]);
+    expect(screen.getByTestId("hidden-strips-dialog")).toBeInTheDocument();
+    expect(useLocalHiddenStrips.getState().hidden).toEqual(["ARR1", "ARR2", "DEP1"]);
+  });
+
+  it("hides the control when only departures are minimised", () => {
+    state.strips = [
+      { callsign: "DEP1", origin: "EKCH", destination: "ESSA", bay: Bay.Push },
+    ] as FrontendStrip[];
+    useLocalHiddenStrips.setState({ hidden: ["DEP1"] });
+    render(<CommandBar />);
+
+    expect(screen.queryByRole("button", { name: "Show locally hidden arrivals" })).not.toBeInTheDocument();
   });
 
   it("shows the restore control when the only locally hidden arrival is in STAND", () => {
@@ -127,7 +144,7 @@ describe("hidden arrival restore control", () => {
     useLocalHiddenStrips.setState({ hidden: ["ARR2"] });
     render(<CommandBar />);
 
-    expect(screen.getByRole("button", { name: "Unhide locally hidden arrivals" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show locally hidden arrivals" })).toBeInTheDocument();
   });
 });
 

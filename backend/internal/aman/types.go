@@ -439,6 +439,9 @@ type Prediction struct {
 	RemainingRouteFixes []string
 	HoldingFixETA       *time.Time
 	HoldingPlan         *HoldingPlan
+	// RouteFeederETA preserves the physical feeder estimate from this prediction
+	// while the controller-facing feeder clock follows a planned holding release.
+	RouteFeederETA *FeederETAState
 	// HoldingPlanBlockedBy identifies a protected earlier release that makes
 	// this flight's current runway slot incompatible with the holding queue.
 	// It blocks automatic advancement, never publication of the calculated EAT.
@@ -469,6 +472,7 @@ type Prediction struct {
 func (p Prediction) WithoutRouteProjection() Prediction {
 	p.RouteProjectionPending = true
 	p.RouteEstimate = nil
+	p.RouteFeederETA = nil
 	return p
 }
 
@@ -1062,6 +1066,9 @@ type AMANFlight struct {
 	ArrivalBaseline     *BaselineState
 	LatestObservation   *FlightObservation
 	SelectedRunwayGroup *RunwayGroupID
+
+	// Climbing records the altitude trend at the latest surveillance timestamp.
+	Climbing bool
 	// LastGroundedAt is the latest validated ground radar time across providers.
 	// Retain it through metadata refreshes and restarts to reject old takeoffs.
 	LastGroundedAt *time.Time
@@ -1335,6 +1342,14 @@ func (p Prediction) Validate() error {
 	}
 	if p.HoldingFixETA != nil {
 		if err := requireUTCTime("holding fix ETA", *p.HoldingFixETA); err != nil {
+			return err
+		}
+	}
+	if feeder := p.RouteFeederETA; feeder != nil {
+		if feeder.Source != FeederETASourceRoute && feeder.Source != FeederETASourcePassed {
+			return invalid("prediction feeder ETA requires route provenance")
+		}
+		if err := feeder.Validate(); err != nil {
 			return err
 		}
 	}

@@ -1343,6 +1343,7 @@ func (s *Service) reconcileFlightPrimary(ctx context.Context, state aman.Airport
 	}
 	copy := observation
 	flight.LatestObservation = &copy
+	flight.Climbing = observedClimb(previousObservation, observation, flight.Climbing)
 	flight.ApproachEntry = nil
 	flight.Callsign, flight.DataStatus = observation.Callsign, observation.SourceStatus
 	if clearance := observation.HoldingClearance; clearance != nil &&
@@ -1606,7 +1607,8 @@ func (s *Service) applyProjectedPrediction(ctx context.Context, state aman.Airpo
 		WeatherEvaluationAt: now,
 		AltitudeFeet:        float64(*observation.Surveillance.AltitudeFeet), CruiseAltitudeFeet: predictionCruiseAltitudeForRoute(observation, projection.InTMA, descentConfirmed), CurrentGroundspeedKnots: *observation.Surveillance.GroundspeedKnots,
 		CurrentTrackTrueDegrees:         observation.Surveillance.TrackTrueDegrees,
-		UseObservedGroundspeedBeforeTOD: useObservedGroundspeedForRoute(observation, projection.InTMA),
+		UseObservedGroundspeedBeforeTOD: useObservedGroundspeedForRoute(observation, projection.InTMA, flight.Climbing),
+		Climbing:                        flight.Climbing,
 		DescentConfirmed:                descentConfirmed,
 		Remaining:                       predictorLegs(projection.Remaining),
 	}
@@ -1790,6 +1792,7 @@ func (s *Service) applyProjectedPrediction(ctx context.Context, state aman.Airpo
 		}
 	}
 	applyDerivedFeederETA(&flight, derivedFeeder)
+	raw.RouteFeederETA = derivedFeeder
 	if flight.ArrivalPathChanged {
 		queueCandidate := flight
 		queueCandidate.Prediction = &raw
@@ -3734,8 +3737,32 @@ func useObservedGroundspeedBeforeTOD(observation aman.FlightObservation) bool {
 	return *observation.Surveillance.AltitudeFeet >= *observation.RequestedLevel-3_000
 }
 
-func useObservedGroundspeedForRoute(observation aman.FlightObservation, inTMA bool) bool {
-	return inTMA || useObservedGroundspeedBeforeTOD(observation)
+func observedClimb(previous *aman.FlightObservation, current aman.FlightObservation, climbing bool) bool {
+	const (
+		maximumSampleInterval     = 2 * time.Minute
+		minimumClimbFeetPerMinute = 300
+	)
+	if previous == nil || previous.SurveillanceSource != current.SurveillanceSource ||
+		previous.Surveillance == nil || current.Surveillance == nil {
+		return false
+	}
+	before, after := previous.Surveillance, current.Surveillance
+	if before.ObservedAt == nil || after.ObservedAt == nil || before.AltitudeFeet == nil || after.AltitudeFeet == nil {
+		return false
+	}
+	interval := after.ObservedAt.Sub(*before.ObservedAt)
+	if interval == 0 {
+		// Metadata and route refreshes can reuse the same radar report.
+		return climbing
+	}
+	return interval > 0 && interval <= maximumSampleInterval &&
+		float64(*after.AltitudeFeet-*before.AltitudeFeet) >= minimumClimbFeetPerMinute*interval.Minutes()
+}
+
+func useObservedGroundspeedForRoute(observation aman.FlightObservation, inTMA, climbing bool) bool {
+	// The observed climb speed applies to the present position. Using it up
+	// to TOD can make the ETA jump as the aircraft approaches its filed level.
+	return inTMA || !climbing && useObservedGroundspeedBeforeTOD(observation)
 }
 
 func markUnknownSTARFamily(flight *aman.AMANFlight, now time.Time) {

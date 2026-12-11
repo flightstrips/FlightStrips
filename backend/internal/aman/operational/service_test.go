@@ -242,11 +242,16 @@ func TestResequencePersistsAndResolvesProtectedSameSTARWarnings(t *testing.T) {
 	state := aman.AirportState{RunwayGroups: []aman.RunwayGroupPolicy{{ID: group, ActiveRatePerHour: 20, RateEffectiveAt: &effective, SameSTARSpacing: spacing}}}
 	state.Flights = []aman.AMANFlight{
 		protectedOperationalFlight("LEAD", group, "MONAK", "M", start, 1, aman.FreezeManual),
-		protectedOperationalFlight("TRAIL", group, "MONAK", "M", start.Add(3*time.Minute), 2, aman.FreezeSuperstable),
+		protectedOperationalFlight("TRAIL", group, "MONAK", "M", start.Add(3*time.Minute), 2, aman.FreezeManual),
+	}
+	for i := range state.Flights {
+		flight := &state.Flights[i]
+		flight.Slot = retargetSlot(flight.FrozenSlot, group)
 	}
 	confirmSpacingHolding(&state.Flights[0], start)
 	want := []aman.RunwayGroupSequenceWarning{{
 		Code: string(sequence.WarningProtectedSameSTAR), Callsign: "TRAIL", RelatedCallsign: "LEAD", STARFamily: "MONAK",
+		ActualSpacing: 3 * time.Minute, RequiredSpacing: 6 * time.Minute,
 	}}
 
 	service.resequence(&state, start)

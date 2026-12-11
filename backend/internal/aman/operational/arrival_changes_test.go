@@ -7,6 +7,7 @@ import (
 
 	"FlightStrips/internal/aman"
 	"FlightStrips/internal/aman/navdata"
+	"FlightStrips/internal/aman/sequence"
 	"FlightStrips/internal/aman/terminal"
 	"FlightStrips/internal/models"
 	"FlightStrips/internal/shared"
@@ -316,6 +317,38 @@ func TestManualRemovalRestoresExplicitlyWithFreshPrediction(t *testing.T) {
 	state.Flights[0].State = aman.StateLanded
 	_, err = mutation(state)
 	require.Error(t, err)
+}
+
+func TestManualRemovalRestoreRetainsExistingSpacingConflict(t *testing.T) {
+	now := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
+	service, state, observation, _ := arrivalChangeFixture(now)
+	group := state.ActiveRunwayGroups[0]
+	removed := newFlight(observation, now)
+	removed.State = aman.StateRemoved
+	removed.Lifecycle = &aman.LifecycleState{EnteredAt: now, Reason: aman.LifecycleReasonManualRemoval, LastEventAt: now, LastEventID: "remove", LastEventFingerprint: "test"}
+	firstAt, secondAt := now, now.Add(time.Minute)
+	first := dispositionTMAFlight("FIRST", group, firstAt, firstAt, 1, "M", aman.FreezeManual, now)
+	second := dispositionTMAFlight("SECOND", group, secondAt, secondAt, 2, "M", aman.FreezeManual, now)
+	first.TMAEntry, second.TMAEntry = nil, nil
+	state.Flights = []aman.AMANFlight{first, second, removed}
+
+	baseline, err := sequence.Generate(service.sequenceInput(state))
+	require.NoError(t, err)
+	require.True(t, baseline.HasConflicts())
+
+	auth := aman.CommandContext{Airport: "EKCH", Role: "EKDK_FMP", Actor: "123", ReceivedAt: now}
+	mutation, err := service.ResumeFlight(auth, aman.ResumeFlightCommand{Callsign: removed.Callsign})
+	require.NoError(t, err)
+	change, err := mutation(state)
+	require.NoError(t, err)
+	require.True(t, change.Changed)
+	require.Equal(t, firstAt, change.State.Flights[0].Slot.Time)
+	require.Equal(t, secondAt, change.State.Flights[1].Slot.Time)
+	restored := change.State.Flights[2]
+	require.NotEqual(t, aman.StateRemoved, restored.State)
+	require.Equal(t, aman.SequenceDispositionActive, restored.SequenceDisposition)
+	require.NotNil(t, restored.Slot)
+	require.False(t, restored.Slot.Time.Before(secondAt.Add(3*time.Minute)))
 }
 
 type airportChangeRepository map[string]*memoryRepository

@@ -125,6 +125,35 @@ func TestChangeRunwayPreservesEveryProtectedOrderingContract(t *testing.T) {
 	}
 }
 
+func TestChangeRunwayRejectsNewConflictBetweenTMATargets(t *testing.T) {
+	service, state, now, alternate := changeRunwayFixture(t)
+	source := *state.Flights[0].SelectedRunwayGroup
+	leadAt := now.Add(12 * time.Minute)
+	transferAt := leadAt.Add(2 * time.Minute)
+	transfer := dispositionTMAFlight("SAS123", source, transferAt, transferAt, 4, "M", aman.FreezeTMA, now)
+	transfer.SelectedFeeder = stringPointer("TESPI")
+	lead := dispositionTMAFlight("LEAD", alternate, leadAt, leadAt, 1, "J", aman.FreezeTMA, now)
+	followAt := leadAt.Add(6 * time.Minute)
+	follow := dispositionTMAFlight("FOLLOW", alternate, followAt, followAt, 2, "M", aman.FreezeTMA, now)
+	state.Flights = []aman.AMANFlight{transfer, lead, follow}
+	for index, callsign := range []aman.Callsign{"SOURCE1", "SOURCE2", "SOURCE3"} {
+		at := now.Add(time.Duration(index+1) * 3 * time.Minute)
+		state.Flights = append(state.Flights, dispositionTMAFlight(callsign, source, at, at, index+1, "M", aman.FreezeTMA, now))
+	}
+	repository := &memoryRepository{state: state, has: true}
+	publisher := &recordingPublisher{}
+	actions := recomputeActions(t, service, repository, publisher, now)
+	auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+	_, err := actions.ChangeRunway(t.Context(), auth, aman.ChangeRunwayCommand{
+		Metadata: aman.CommandMetadata{CommandID: "conflicting-tma-transfer", ExpectedRevision: state.Revision},
+		Callsign: transfer.Callsign, RunwayGroupID: alternate,
+	})
+	requireDomainClass(t, err, aman.ErrorInvalidTransition)
+	require.Empty(t, repository.commits)
+	require.Empty(t, publisher.states)
+	require.Equal(t, state, repository.state)
+}
+
 func TestHoldingReservationSurvivesAutomaticAndExplicitRunwayChanges(t *testing.T) {
 	for _, action := range []string{"active runways", "selected runway", "explicit flight runway"} {
 		t.Run(action, func(t *testing.T) {

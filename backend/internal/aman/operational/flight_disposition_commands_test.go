@@ -353,6 +353,43 @@ func TestResequenceRepairsFrozenSpacingAfterTMAExit(t *testing.T) {
 	}
 }
 
+func TestResequenceRepairsSuperstableSpacingOutsideTMA(t *testing.T) {
+	for _, inside := range []bool{false, true} {
+		name := "outside"
+		if inside {
+			name = "inside"
+		}
+		t.Run(name, func(t *testing.T) {
+			now := time.Date(2026, 12, 7, 21, 21, 30, 0, time.UTC)
+			group := aman.RunwayGroupID("ARRIVAL-22L")
+			leadAt, trailAt := now.Add(20*time.Minute), now.Add(20*time.Minute+93*time.Second)
+			lead := dispositionTMAFlight("LEAD", group, leadAt, leadAt, 1, "", aman.FreezeSuperstable, now)
+			trail := dispositionTMAFlight("TRAIL", group, trailAt, trailAt, 2, "", aman.FreezeSuperstable, now)
+			if !inside {
+				lead.TMAEntry, trail.TMAEntry = nil, nil
+			}
+			state := dispositionRepository(now, group, lead, trail).state
+			state.RunwayGroups = []aman.RunwayGroupPolicy{{ID: group, ActiveRatePerHour: 39, RateEffectiveAt: &now}}
+			service := &Service{}
+			changes := service.resequence(&state, now)
+
+			require.Equal(t, leadAt, state.Flights[0].Slot.Time)
+			expected := leadAt.Add(3 * time.Minute)
+			if inside {
+				expected = trailAt
+			} else {
+				require.Contains(t, changes.Operations, sequence.Operation{Callsign: trail.Callsign, Kind: "protected_slot_respace"})
+			}
+			require.Equal(t, expected, state.Flights[1].Slot.Time)
+			require.Equal(t, expected, state.Flights[1].FrozenSlot.Time)
+			require.Equal(t, aman.FreezeSuperstable, state.Flights[1].FreezeReason)
+			result, err := sequence.Generate(service.sequenceInput(state))
+			require.NoError(t, err)
+			require.False(t, result.HasConflicts())
+		})
+	}
+}
+
 func TestResequenceKeepsAllocationsWhenTMAExitRepairCannotFit(t *testing.T) {
 	now := time.Date(2026, 11, 30, 20, 52, 0, 0, time.UTC)
 	const north, south aman.RunwayGroupID = "north", "south"
@@ -385,7 +422,7 @@ func TestResequenceKeepsAllocationsWhenTMAExitRepairCannotFit(t *testing.T) {
 	require.True(t, baseline.HasConflicts())
 	require.Empty(t, promotions)
 	require.Len(t, baseline.Entries, 4)
-	trial, repairs := sequence.RepairExitedTMASlots(input, baseline.Warnings, observedAt)
+	trial, repairs := sequence.RepairProtectedSpacing(input, baseline.Warnings, observedAt, nil)
 	require.Equal(t, trailAt.Add(8*time.Second), repairs[trail.Callsign].Time)
 	_, _, err = sequence.GenerateWithVacancyPromotions(trial, nil, observedAt)
 	require.Error(t, err, "recapturing EXITED leaves no slot for NORTH-PENDING before the closure")
@@ -421,7 +458,10 @@ func TestDesequenceAuditsNewTMAAdjacencyAndCommitsRemainingOrder(t *testing.T) {
 	require.Equal(t, leadAt, repository.state.Flights[0].Slot.Time)
 	require.Equal(t, trailAt, repository.state.Flights[2].Slot.Time)
 	require.Equal(t, 2, repository.state.Flights[2].Slot.Sequence)
-	require.Empty(t, repository.state.RunwayGroups[0].SequenceWarnings)
+	require.Equal(t, []aman.RunwayGroupSequenceWarning{{
+		Code: aman.ExposedTMASpacingWarningCode, Callsign: trail.Callsign, RelatedCallsign: lead.Callsign,
+		ActualSpacing: 164 * time.Second, RequiredSpacing: 3 * time.Minute,
+	}}, repository.state.RunwayGroups[0].SequenceWarnings)
 	foundAudit := false
 	for _, record := range repository.commits[0].AuditRecords {
 		if record.Category == "aman.tma_spacing_exposed" {
@@ -441,6 +481,213 @@ func TestDesequenceAuditsNewTMAAdjacencyAndCommitsRemainingOrder(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, trailAt.Add(90*time.Second), repository.state.Flights[1].Slot.Time)
+}
+
+func TestMovePublishesExposedTMAWarningUntilSpacingClears(t *testing.T) {
+	for _, action := range []string{"move", "manual ETA", "grid placement", "runway closure", "active runway change"} {
+		t.Run(action, func(t *testing.T) {
+			now := time.Date(2026, 11, 30, 20, 52, 0, 0, time.UTC)
+			group := aman.RunwayGroupID("north")
+			alternate := aman.RunwayGroupID("south")
+			leadAt := now.Add(time.Minute)
+			middleAt, trailAt := leadAt.Add(82*time.Second), leadAt.Add(164*time.Second)
+			lead := dispositionTMAFlight("LEAD", group, leadAt, leadAt, 1, "J", aman.FreezeTMA, now)
+			middle := dispositionTMAFlight("MIDDLE", group, middleAt, middleAt, 2, "M", aman.FreezeNone, now)
+			middle.State = aman.StateStable
+			if action == "active runway change" {
+				middle.State, middle.TMAEntry = aman.StateUnstable, nil
+			}
+			trail := dispositionTMAFlight("TRAIL", group, trailAt, trailAt, 3, "M", aman.FreezeTMA, now)
+			repository := dispositionRepository(now, group, lead, middle, trail)
+			policy := &repository.state.RunwayGroups[0]
+			policy.Gaps, policy.SameSTARSpacing = nil, nil
+			policy.ActiveRatePerHour, policy.RateSchedule[0].ArrivalsPerHour = 40, 40
+			placementAt := trailAt.Add(90 * time.Second)
+			if action == "grid placement" {
+				policy.RateSchedule[0].EffectiveAt = placementAt.Add(-6 * time.Minute)
+			}
+			publisher := &recordingPublisher{}
+			coordinator, err := sequence.NewCoordinator(sequence.CoordinatorDependencies{
+				States: repository, Outcomes: repository, Committer: repository, Publisher: publisher, Now: func() time.Time { return now },
+			})
+			require.NoError(t, err)
+			service := &Service{deps: Dependencies{Terminal: terminal.Configuration{
+				Paths: []terminal.Path{{Feeder: "MONAK", RunwayGroup: group}},
+			}}}
+			if action == "active runway change" {
+				repository.state.RunwayGroups = append(repository.state.RunwayGroups, aman.RunwayGroupPolicy{
+					ID: alternate, ActiveRatePerHour: 40, RateEffectiveAt: &now,
+				})
+				service.deps.Terminal.RunwayGroups = []terminal.RunwayGroup{{ID: group}, {ID: alternate}}
+				service.deps.Terminal.Paths = append(service.deps.Terminal.Paths, terminal.Path{Feeder: "MONAK", RunwayGroup: alternate})
+				service.deps.Terminal.ActiveRunwayGroupSets = [][]aman.RunwayGroupID{{alternate}}
+			}
+			actions, err := sequence.NewActionService(coordinator, service)
+			require.NoError(t, err)
+			auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+			metadata := aman.CommandMetadata{CommandID: "move-interleaver", ExpectedRevision: 5}
+			var moved aman.CommandExecution
+			switch action {
+			case "move":
+				moved, err = actions.MoveFlight(t.Context(), auth, aman.MoveFlightCommand{
+					Metadata: metadata, Callsign: middle.Callsign, RunwayGroupID: group, AfterCallsign: &trail.Callsign,
+				})
+			case "manual ETA":
+				moved, err = actions.SetManualETA(t.Context(), auth, aman.SetManualETACommand{
+					Metadata: metadata, Callsign: middle.Callsign, ManualETA: placementAt,
+				})
+			case "grid placement":
+				moved, err = actions.PlaceFlightAtTime(t.Context(), auth, aman.PlaceFlightAtTimeCommand{
+					Metadata: metadata, Callsign: middle.Callsign, RunwayGroupID: group, SlotTime: placementAt,
+				})
+			case "runway closure":
+				end := middleAt.Add(time.Second)
+				moved, err = actions.CreateRunwayClosure(t.Context(), auth, aman.CreateRunwayClosureCommand{
+					Metadata: metadata, Reason: "inspection",
+					Interval: aman.RunwayClosureIntervalInput{RunwayGroupID: group, Start: &middleAt, End: &end},
+				})
+			case "active runway change":
+				moved, err = actions.SetActiveRunwayGroups(t.Context(), auth, aman.SetActiveRunwayGroupsCommand{
+					Metadata: metadata, RunwayGroupIDs: []aman.RunwayGroupID{alternate},
+				})
+			}
+			require.NoError(t, err)
+			require.True(t, moved.Changed)
+			require.Len(t, publisher.states, 1)
+			published := publisher.states[0]
+			require.Equal(t, leadAt, published.Flights[0].Slot.Time)
+			require.Equal(t, trailAt, published.Flights[2].Slot.Time)
+			if action == "active runway change" {
+				require.Equal(t, alternate, published.Flights[1].Slot.RunwayGroupID)
+			} else {
+				require.Equal(t, placementAt, published.Flights[1].Slot.Time)
+			}
+			exposureAudits := slices.DeleteFunc(slices.Clone(repository.commits[0].AuditRecords), func(record aman.AuditRecord) bool {
+				return record.Category != "aman.tma_spacing_exposed"
+			})
+			require.Len(t, exposureAudits, 1)
+			warnings := aman.CurrentWarningSnapshot(aman.TechnicalHealth{}, published).Warnings
+			index := slices.IndexFunc(warnings, func(w aman.Warning) bool { return w.Code == aman.ExposedTMASpacingWarningCode })
+			require.GreaterOrEqual(t, index, 0)
+			require.Equal(t, aman.WarningSeverityWarning, warnings[index].Severity)
+			require.Equal(t, trail.Callsign, *warnings[index].Callsign)
+			require.Equal(t, lead.Callsign, *warnings[index].RelatedCallsign)
+
+			restarted := cloneGapState(t, published)
+			changes := service.resequence(&restarted, now.Add(time.Second))
+			require.Empty(t, changes.ExposedTMASpacing, "a persistent warning is not a new exposure")
+			require.Equal(t, published.RunwayGroups[0].SequenceWarnings, restarted.RunwayGroups[0].SequenceWarnings)
+			restarted.Flights[0].LatestObservation.WakeCategory = stringPointer("H")
+			service.resequence(&restarted, now.Add(2*time.Second))
+			require.Empty(t, restarted.RunwayGroups[0].SequenceWarnings)
+			require.Equal(t, leadAt, restarted.Flights[0].Slot.Time)
+			require.Equal(t, trailAt, restarted.Flights[2].Slot.Time)
+		})
+	}
+}
+
+func TestMoveOnAnotherRunwayRetainsTiedSlotsInCommittedOrder(t *testing.T) {
+	for _, sparse := range []bool{false, true} {
+		name := "consecutive"
+		if sparse {
+			name = "after desequencing the middle flight"
+		}
+		t.Run(name, func(t *testing.T) {
+			now := time.Date(2026, 11, 30, 20, 52, 0, 0, time.UTC)
+			const group, other aman.RunwayGroupID = "north", "south"
+			anchorAt := now.Add(5 * time.Minute)
+			target := dispositionFlight("TARGET", group, anchorAt.Add(-3*time.Minute), anchorAt.Add(-3*time.Minute), 1)
+			target.UpdatedAt = now
+			anchor := dispositionTMAFlight("ANCHOR", group, anchorAt, anchorAt, 2, "M", aman.FreezeTMA, now)
+			zulu := dispositionTMAFlight("ZULU", other, anchorAt, anchorAt, 1, "M", aman.FreezeManual, now)
+			alfa := dispositionTMAFlight("ALFA", other, anchorAt, anchorAt, 2, "M", aman.FreezeManual, now)
+			zulu.TMAEntry, alfa.TMAEntry = nil, nil
+			repository := dispositionRepository(now, group, target, anchor, zulu, alfa)
+			north := &repository.state.RunwayGroups[0]
+			north.Gaps, north.SameSTARSpacing = nil, nil
+			repository.state.ActiveRunwayGroups = append(repository.state.ActiveRunwayGroups, other)
+			repository.state.RunwayGroups = append(repository.state.RunwayGroups, aman.RunwayGroupPolicy{
+				ID: other, ActiveRatePerHour: 20, RateSchedule: []aman.RunwayGroupRatePoint{{EffectiveAt: now, ArrivalsPerHour: 20}},
+			})
+			publisher := &recordingPublisher{}
+			actions := recomputeActions(t, &Service{}, repository, publisher, now)
+			auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+			if sparse {
+				middle := dispositionTMAFlight("MIDDLE", other, anchorAt, anchorAt, 2, "M", aman.FreezeManual, now)
+				middle.TMAEntry = nil
+				alfa.Slot.Sequence, alfa.FrozenSlot.Sequence, *alfa.Order = 3, 3, 3
+				repository.state.Flights = append(repository.state.Flights, middle)
+				_, err := actions.DesequenceFlight(t.Context(), auth, aman.DesequenceFlightCommand{
+					Metadata: aman.CommandMetadata{CommandID: "desequence-middle", ExpectedRevision: repository.state.Revision},
+					Callsign: middle.Callsign,
+				})
+				require.NoError(t, err)
+				require.Equal(t, 3, stateFlight(t, repository.state, alfa.Callsign).Slot.Sequence)
+				publisher.states = nil
+			}
+			moved, err := actions.MoveFlight(t.Context(), auth, aman.MoveFlightCommand{
+				Metadata: aman.CommandMetadata{CommandID: "move-with-tied-slots", ExpectedRevision: repository.state.Revision},
+				Callsign: target.Callsign, RunwayGroupID: group, AfterCallsign: &anchor.Callsign,
+			})
+			require.NoError(t, err)
+			require.True(t, moved.Changed)
+			require.Len(t, publisher.states, 1)
+			published := publisher.states[0]
+			require.True(t, stateFlight(t, published, target.Callsign).Slot.Time.After(anchorAt))
+			for i, flight := range []aman.AMANFlight{zulu, alfa} {
+				after := stateFlight(t, published, flight.Callsign)
+				require.Equal(t, i+1, after.Slot.Sequence)
+				require.Equal(t, flight.Slot.Time, after.Slot.Time)
+				require.Empty(t, after.QueueOffers)
+			}
+		})
+	}
+}
+
+func TestRejectedResequencePublishesOnlyCommittedSpacingWarnings(t *testing.T) {
+	now := time.Date(2026, 11, 30, 20, 52, 0, 0, time.UTC)
+	const north, south aman.RunwayGroupID = "north", "south"
+	leadAt := now.Add(time.Minute)
+	middleAt, trailAt := leadAt.Add(82*time.Second), leadAt.Add(164*time.Second)
+	laterETA := trailAt.Add(4 * time.Minute)
+	northLead := dispositionTMAFlight("NORTH-LEAD", north, leadAt, leadAt, 1, "J", aman.FreezeTMA, now)
+	northMiddle := dispositionTMAFlight("NORTH-MIDDLE", north, laterETA, middleAt, 2, "M", aman.FreezeNone, now)
+	northTrail := dispositionTMAFlight("NORTH-TRAIL", north, trailAt, trailAt, 3, "M", aman.FreezeTMA, now)
+	southLead := dispositionTMAFlight("SOUTH-LEAD", south, leadAt, leadAt, 1, "J", aman.FreezeManual, now)
+	southMiddle := dispositionTMAFlight("SOUTH-MIDDLE", south, laterETA, middleAt, 2, "M", aman.FreezeNone, now)
+	southTrail := dispositionTMAFlight("SOUTH-TRAIL", south, trailAt, trailAt, 3, "M", aman.FreezeManual, now)
+	northMiddle.TMAEntry, southLead.TMAEntry, southMiddle.TMAEntry, southTrail.TMAEntry = nil, nil, nil, nil
+	state := dispositionRepository(now, north, northLead, northMiddle, northTrail, southLead, southMiddle, southTrail).state
+	state.RunwayGroups = []aman.RunwayGroupPolicy{
+		{ID: north, ActiveRatePerHour: 40, RateEffectiveAt: &now},
+		{ID: south, ActiveRatePerHour: 40, RateEffectiveAt: &now},
+	}
+	service := &Service{}
+	input := service.sequenceInput(state)
+	candidate, _, err := sequence.GenerateWithVacancyPromotions(input, nil, now)
+	require.NoError(t, err)
+	require.False(t, candidate.CanCommit())
+	require.True(t, slices.ContainsFunc(candidate.Warnings, func(w sequence.Warning) bool {
+		return w.RunwayGroupID == north && w.Code == sequence.WarningExposedTMASpacing
+	}))
+
+	changes, allocated := service.resequenceCurrent(&state, now, nil, "")
+	require.False(t, allocated)
+	require.Empty(t, changes.ExposedTMASpacing)
+	require.Equal(t, middleAt, stateFlight(t, state, northMiddle.Callsign).Slot.Time)
+	require.Equal(t, middleAt, stateFlight(t, state, southMiddle.Callsign).Slot.Time)
+	for i, flights := range [][3]aman.Callsign{
+		{northLead.Callsign, northMiddle.Callsign, northTrail.Callsign},
+		{southLead.Callsign, southMiddle.Callsign, southTrail.Callsign},
+	} {
+		require.Equal(t, []aman.RunwayGroupSequenceWarning{{
+			Code: string(sequence.WarningProtectedSpacing), Callsign: flights[1], RelatedCallsign: flights[0],
+			ActualSpacing: 82 * time.Second, RequiredSpacing: 3 * time.Minute,
+		}, {
+			Code: string(sequence.WarningProtectedSpacing), Callsign: flights[2], RelatedCallsign: flights[1],
+			ActualSpacing: 82 * time.Second, RequiredSpacing: 90 * time.Second,
+		}}, state.RunwayGroups[i].SequenceWarnings)
+	}
 }
 
 func TestRemoveFlightUsesLifecycleAndPersistsIdempotentAudit(t *testing.T) {

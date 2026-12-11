@@ -985,6 +985,8 @@ type RunwayGroupSequenceWarning struct {
 	Callsign        string
 	RelatedCallsign string
 	STARFamily      string
+	ActualSpacing   time.Duration `json:",omitempty"`
+	RequiredSpacing time.Duration `json:",omitempty"`
 }
 
 type RunwayGroupSelectionPoint struct {
@@ -2245,8 +2247,10 @@ func (s AirportState) Validate() error {
 			return invalid("runway group same-STAR spacing is invalid")
 		}
 		for index, warning := range group.SequenceWarnings {
-			if warning.Code != "protected_same_star_spacing" || !isTrimmedNonEmpty(warning.Callsign) ||
-				!isTrimmedNonEmpty(warning.RelatedCallsign) || !isTrimmedNonEmpty(warning.STARFamily) || warning.Callsign == warning.RelatedCallsign {
+			knownCode := warning.Code == "protected_spacing_conflict" || warning.Code == ExposedTMASpacingWarningCode ||
+				warning.Code == "protected_same_star_spacing" && isTrimmedNonEmpty(warning.STARFamily)
+			if !knownCode || !isTrimmedNonEmpty(warning.Callsign) ||
+				!isTrimmedNonEmpty(warning.RelatedCallsign) || warning.Callsign == warning.RelatedCallsign {
 				return invalid("runway group sequence warning is invalid")
 			}
 			if index > 0 && !runwayGroupWarningLess(group.SequenceWarnings[index-1], warning) {

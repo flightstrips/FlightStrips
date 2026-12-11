@@ -27,6 +27,8 @@ const (
 	WarningSeverityWarning WarningSeverity = "warning"
 )
 
+const ExposedTMASpacingWarningCode = "exposed_tma_spacing_conflict"
+
 // STAR resolution reasons are shared by accepted forecasts and diagnostics.
 const (
 	STARRunwayInferred    = "star_runway_inferred"
@@ -134,10 +136,22 @@ func CurrentWarningSnapshot(technical TechnicalHealth, state AirportState, addit
 	for _, group := range state.RunwayGroups {
 		for _, current := range group.SequenceWarnings {
 			groupID, callsign, relatedID := group.ID, current.Callsign, current.RelatedCallsign
-			add(Warning{Source: WarningSourceSequence, Severity: WarningSeverityError, Code: current.Code,
+			severity := WarningSeverityError
+			spacing := "protected runway spacing"
+			if current.STARFamily != "" {
+				spacing = "protected " + current.STARFamily + " spacing"
+			}
+			if current.Code == ExposedTMASpacingWarningCode {
+				severity, spacing = WarningSeverityWarning, "TMA spacing"
+			}
+			message := fmt.Sprintf("Flights %s and %s conflict with %s on runway group %s", callsign, relatedID, spacing, groupID)
+			if current.RequiredSpacing > 0 {
+				message = fmt.Sprintf("%s follows %s by %.1f seconds on %s. Required %s is %.1f seconds.",
+					callsign, relatedID, current.ActualSpacing.Seconds(), groupID, spacing, current.RequiredSpacing.Seconds())
+			}
+			add(Warning{Source: WarningSourceSequence, Severity: severity, Code: current.Code,
 				RunwayGroupID: &groupID, Callsign: &callsign, RelatedCallsign: &relatedID,
-				Message: fmt.Sprintf("Flights %s and %s conflict with protected %s spacing on runway group %s",
-					current.Callsign, current.RelatedCallsign, current.STARFamily, group.ID)})
+				Message: message})
 		}
 	}
 	for _, flight := range state.Flights {

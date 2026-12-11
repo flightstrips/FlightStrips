@@ -156,6 +156,23 @@ func TestHoldingOrderConflictKeepsManualEAT(t *testing.T) {
 	}
 }
 
+func TestHoldingOrderRepairCanReverseOldLandingOrder(t *testing.T) {
+	service, state, now := holdingOrderRepairFixture(aman.FreezeSuperstable)
+	leader, follower := &state.Flights[0], &state.Flights[1]
+	leader.Slot.Time, leader.Slot.Sequence = now.Add(28*time.Minute), 2
+	leader.FrozenSlot = retargetSlot(leader.Slot, leader.Slot.RunwayGroupID)
+	follower.Slot.Sequence, follower.FrozenSlot.Sequence = 1, 1
+	leaderAt := leader.Slot.Time
+
+	service.resequence(&state, now)
+
+	require.Equal(t, leaderAt, leader.Slot.Time, "the older holder keeps its committed slot")
+	require.Equal(t, now.Add(36*time.Minute), follower.Slot.Time)
+	require.Equal(t, follower.Slot.Time, follower.FrozenSlot.Time)
+	require.True(t, follower.Prediction.HoldingPlan.ApproachReleaseTime.After(leader.Prediction.HoldingPlan.ApproachReleaseTime))
+	require.Nil(t, follower.Prediction.HoldingPlanBlockedBy)
+}
+
 func holdingOrderRepairFixture(freeze aman.FreezeReason) (*Service, aman.AirportState, time.Time) {
 	now := time.Date(2026, 10, 19, 18, 43, 0, 0, time.UTC)
 	group, hold := aman.RunwayGroupID("ARRIVAL-04L"), "ROSBI-HOLD"

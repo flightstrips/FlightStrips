@@ -10,6 +10,7 @@ func (d AirportDocument) DomainConfig() Config {
 		AirborneOwners: d.Coverage.AirborneFallback, AirborneRoutes: d.Routing.Airborne,
 		AirborneFallbackLayout: d.View.AirborneFallbackLayout, Layouts: d.View.Layouts,
 		Runways: d.Geography.Runways, MessageAreas: d.View.MessageAreas, MissedApproachHandover: d.Routing.MissedApproach,
+		MissedApproachFallback: d.Routing.MissedApproachFallback,
 	}
 	if settings, ok := d.Workflow.Settings.(EKCHSettings); ok {
 		cfg.AirborneAltitudeAGL = settings.AirborneAltitudeAGLFT

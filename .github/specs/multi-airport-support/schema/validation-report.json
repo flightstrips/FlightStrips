@@ -7,7 +7,7 @@
   ],
   "ekch_roundtrip": {
     "source": "backend/config/ekch.yaml",
-    "source_sha256": "b99eade4c6d108cb27dc02b1ca902104bd05417e68f0a79670c052f01bc89c3e",
+    "source_sha256": "70a64ab3f48ee16b0ab6f3c7f0a54647365c240f986566c78dbee80735486148",
     "all_top_level_settings_preserved": [
       "airborne_altitude_agl",
       "airborne_fallback_layout",
@@ -19,6 +19,7 @@
       "layouts",
       "longitude",
       "message_areas",
+      "missed_approach_fallback",
       "missed_approach_handover",
       "owner_callsign_prefixes",
       "pdc_validation",
@@ -106,6 +107,7 @@
     "duplicate route ID",
     "duplicate master priority",
     "unknown missed-approach provider",
+    "unknown missed-approach fallback",
     "missing default airborne route",
     "inverted stand range",
     "route lacks selectors",
@@ -405,7 +407,7 @@
     "typed-selectors missing /routing/ground/0/forStandRanges/0/from",
     "typed-selectors missing /routing/ground/0/forStandRanges/0/to"
   ],
-  "production_loader_parity_cases": 349,
+  "production_loader_parity_cases": 350,
   "resource_resolution_checks": [
     "Unset region environment uses the repository fallback.",
     "Blank region environment uses the repository fallback.",

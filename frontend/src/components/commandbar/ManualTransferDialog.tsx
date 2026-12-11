@@ -2,16 +2,15 @@ import type { CSSProperties } from "react";
 import * as VisuallyHidden from "@radix-ui/react-visually-hidden";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { FrontendController } from "@/api/models";
-import { findStationController } from "@/lib/controllerStations";
+import { findStationController, type ControllerStation } from "@/lib/controllerStations";
 
-// Laid out on the 841x394 design frame and scaled against a 1920 px wide screen.
+// Scaled against a 1920 px wide screen.
 const px = (n: number) => `${((n * 0.8 / 1920) * 100).toFixed(3)}vw`;
 
-interface Station {
+interface Station extends ControllerStation {
   label: string;
   frequency: string;
-  /** Sectors a cross-coupled controller must own to cover this station. */
-  sectors: string[];
+  column?: number;
 }
 
 const STATIONS: Station[] = [
@@ -23,10 +22,12 @@ const STATIONS: Station[] = [
   { label: "GND EAST", frequency: "121.830", sectors: ["GE"] },
   { label: "TWR DEP", frequency: "119.355", sectors: ["TE"] },
   { label: "DEP R", frequency: "120.255", sectors: [] },
+  { label: "APP W", frequency: "119.805", sectors: [], column: 1 },
+  { label: "APP O", frequency: "118.455", sectors: [], column: 2 },
 ];
 
 const COLUMN_X = [66, 252, 438, 624];
-const ROW_Y = [84, 179];
+const ROW_Y = [84, 179, 274];
 
 const RAISED: CSSProperties = {
   border: "2px solid",
@@ -61,7 +62,7 @@ export function ManualTransferDialog({
         className="top-auto bottom-[8dvh] left-[62.5%] translate-y-0 max-w-none gap-0 overflow-hidden border border-black bg-[#B3B3B3] p-0 [&>button]:hidden"
         style={{
           width: px(841),
-          height: px(394),
+          height: px(489),
           ...(anchorX !== undefined
             ? { left: `calc(${anchorX}px - ${((331 * 0.8) / 1920) * 100}vw)`, translate: "none" }
             : {}),
@@ -84,7 +85,7 @@ export function ManualTransferDialog({
         {STATIONS.map((station, i) => {
           const target = findStationController(station, controllers, ownPosition, ownCallsign);
           const enabled = !!target;
-          const x = COLUMN_X[i % 4];
+          const x = COLUMN_X[station.column ?? i % 4];
           const y = ROW_Y[Math.floor(i / 4)];
           return (
             <div key={station.label}>
@@ -140,7 +141,7 @@ export function ManualTransferDialog({
             style={{
               ...RAISED,
               left: px(x),
-              top: px(296),
+              top: px(391),
               width: px(162),
               height: px(54),
               background: "#3F3F3F",

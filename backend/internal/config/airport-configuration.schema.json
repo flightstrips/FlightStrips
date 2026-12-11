@@ -486,6 +486,20 @@
           "propertyNames": {
             "$ref": "#/$defs/runway"
           }
+        },
+        "missed_approach_fallback": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/positionName"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/positionName"
+            }
+          }
         }
       },
       "required": [

@@ -107,9 +107,7 @@ func (s *StripService) MissedApproach(ctx context.Context, session int32, callsi
 	}
 	configuredFrequency := posConfig.Frequency
 
-	// Look up online controllers to resolve the actual handover target.
-	// The configured controller may not be staffed, so fall back through the
-	// airborne_owners priority list (same order used for departure airborne transfers).
+	// Look up staffed controllers to resolve the handover target.
 	controllers, err := controllerRepo.ListBySession(ctx, session)
 	if err != nil {
 		return fmt.Errorf("missed approach: failed to list controllers: %w", err)
@@ -118,7 +116,9 @@ func (s *StripService) MissedApproach(ctx context.Context, session int32, callsi
 	// Build a quick lookup: frequency → controller.
 	controllerByFreq := make(map[string]*internalModels.Controller, len(controllers))
 	for _, c := range controllers {
-		controllerByFreq[c.Position] = c
+		if shared.IsOperationalController(c) {
+			controllerByFreq[c.Position] = c
+		}
 	}
 
 	var ownerCid *string
@@ -130,11 +130,11 @@ func (s *StripService) MissedApproach(ctx context.Context, session int32, callsi
 		ownerCid = c.Cid
 	}
 
-	// Prefer the configured controller; fall back through airborne_owners in priority order.
+	// Prefer the runway's configured approach position, then try its fallback list.
 	if c, ok := controllerByFreq[configuredFrequency]; ok {
 		targetCallsign = c.Callsign
 	} else {
-		for _, posName := range config.GetAirborneOwners() {
+		for _, posName := range config.GetMissedApproachFallback(toPositionName) {
 			p, posErr := config.GetPositionByName(posName)
 			if posErr != nil {
 				continue
@@ -142,7 +142,7 @@ func (s *StripService) MissedApproach(ctx context.Context, session int32, callsi
 			if c, ok := controllerByFreq[p.Frequency]; ok {
 				targetCallsign = c.Callsign
 				toPosition = p.Frequency
-				slog.InfoContext(ctx, "missed approach: configured APP controller offline, falling back via airborne_owners",
+				slog.InfoContext(ctx, "missed approach: using configured fallback controller",
 					slog.String("callsign", callsign),
 					slog.String("configured_position", toPositionName),
 					slog.String("fallback_position_name", posName),

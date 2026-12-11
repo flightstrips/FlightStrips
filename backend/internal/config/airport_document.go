@@ -80,9 +80,10 @@ type AirportOwnership struct {
 	CallsignPrefixes []string `yaml:"callsign_prefixes"`
 }
 type AirportRouting struct {
-	Ground         []AirportRoute    `yaml:"ground"`
-	Airborne       []AirborneRoutes  `yaml:"airborne"`
-	MissedApproach map[string]string `yaml:"missed_approach"`
+	Ground                 []AirportRoute      `yaml:"ground"`
+	Airborne               []AirborneRoutes    `yaml:"airborne"`
+	MissedApproach         map[string]string   `yaml:"missed_approach"`
+	MissedApproachFallback map[string][]string `yaml:"missed_approach_fallback,omitempty"`
 }
 type AirportRoute struct {
 	ID    string `yaml:"id"`

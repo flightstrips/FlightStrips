@@ -4,6 +4,7 @@ import (
 	"FlightStrips/internal/config"
  "FlightStrips/internal/airportworkflow"
 	"FlightStrips/internal/models"
+	"FlightStrips/internal/shared"
 	"FlightStrips/internal/testutil"
 	"FlightStrips/internal/vatsim"
 	pkgModels "FlightStrips/pkg/models"
@@ -291,6 +292,38 @@ func TestUpdateRouteForStrip_ArrivalOutsideSupportedRegionFallsBackToTowerOwner(
 func TestAirborneSectorDisplayNames_UseShortLabels(t *testing.T) {
 	assert.Equal(t, "K", config.GetSectorDisplayName("K_DEP"))
 	assert.Equal(t, "R", config.GetSectorDisplayName("R_DEP"))
+}
+
+func TestKEMAXRunway22DeparturesRouteFromTowerToKDEP(t *testing.T) {
+	owners := []*models.SectorOwner{
+		{Position: "119.355", Sector: []string{"TE"}},
+		{Position: "118.105", Sector: []string{"TW"}},
+		{Position: "124.980", Sector: []string{"K_DEP"}},
+		{Position: "120.255", Sector: []string{"R_DEP"}},
+	}
+	for _, tt := range []struct {
+		sid, runway, tower string
+	}{
+		{sid: "KEMAX3F", runway: "22L", tower: "119.355"},
+		{sid: "KEMAX6C", runway: "22R", tower: "118.105"},
+	} {
+		t.Run(tt.sid, func(t *testing.T) {
+			strip := &models.Strip{
+				Callsign: "AXS123", Origin: "EKCH", Destination: "ESSA",
+				Bay: shared.BAY_DEPART, Runway: &tt.runway, Stand: stringPtr("A12"),
+				Sid: &tt.sid, Owner: &tt.tower,
+			}
+			session := &models.Session{
+				ID: 42, Airport: "EKCH",
+				ActiveRunways: pkgModels.ActiveRunways{DepartureRunways: []string{tt.runway}},
+			}
+			result, shouldUpdate, err := computeRouteStateForStrip(strip, session, owners, routeRadioState{})
+			require.NoError(t, err)
+			require.True(t, shouldUpdate)
+			assert.Equal(t, []string{"124.980"}, result.NextOwners)
+			assert.Equal(t, &models.NextDisplay{Label: "K", Frequency: "124.980"}, result.NextDisplay)
+		})
+	}
 }
 
 func TestComputeDepartureFrequencyForStrip_UsesSIDSpecificAirborneController(t *testing.T) {

@@ -250,8 +250,10 @@ airborne_routes:
       - BETUD3D
       - KEMAX2E
       - KEMAX2F
+      - KEMAX3F
       - KEMAX5A
       - KEMAX5C
+      - KEMAX6C
       - KOPEX2A
       - KOPEX2C
       - KOPEX2E
@@ -1109,6 +1111,27 @@ missed_approach_handover:
   "22L": "EKCH_O_APP"
   "22R": "EKCH_O_APP"
   "30":  "EKCH_O_APP"
+missed_approach_fallback:
+  EKCH_O_APP:
+    - EKCH_W_APP
+    - EKCH_K_DEP
+    - EKCH_R_DEP
+    - EKDK_I_CTR
+    - EKDK_B_CTR
+    - EKDK_E_CTR
+    - EKDK_D_CTR
+    - EKDK_UC_CTR
+    - EKDK_UN_CTR
+  EKCH_W_APP:
+    - EKCH_O_APP
+    - EKCH_R_DEP
+    - EKCH_K_DEP
+    - EKDK_I_CTR
+    - EKDK_B_CTR
+    - EKDK_E_CTR
+    - EKDK_D_CTR
+    - EKDK_UC_CTR
+    - EKDK_UN_CTR
 
 pdc_validation:
   heavy_runway_restriction:

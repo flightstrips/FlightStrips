@@ -117,6 +117,12 @@ func SetMissedApproachHandoverForTest(m map[string]string) func() {
 	return func() { missedApproachHandover = old }
 }
 
+func SetMissedApproachFallbackForTest(fallback map[string][]string) func() {
+	old := missedApproachFallback
+	missedApproachFallback = fallback
+	return func() { missedApproachFallback = old }
+}
+
 // AirportDefinitionWithTestGeometry captures existing geometry fixtures into a
 // new immutable definition. It never modifies the registered production value.
 func AirportDefinitionWithTestGeometry(d *AirportDefinition) *AirportDefinition {

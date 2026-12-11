@@ -53,6 +53,7 @@ type Config struct {
 	PDCValidation          PDCValidationConfig         `yaml:"pdc_validation"`
 	TaxiwayTypeValidation  TaxiwayTypeValidationConfig `yaml:"taxiway_type_validation"`
 	MissedApproachHandover map[string]string           `yaml:"missed_approach_handover"`
+	MissedApproachFallback map[string][]string         `yaml:"missed_approach_fallback,omitempty"`
 	TransitionAltitude     int                         `yaml:"transition_altitude"`
 	RunwayInitialCFL       map[string]int              `yaml:"runway_initial_cfl"`
 	Cdm                    CdmConfig                   `yaml:"cdm"`
@@ -95,6 +96,7 @@ var standRoutes []Route
 // missedApproachHandover maps a landing runway to the approach controller position that should
 // receive a missed approach handover for that runway.
 var missedApproachHandover map[string]string
+var missedApproachFallback map[string][]string
 var transitionAltitude int
 var runwayInitialCFL map[string]int
 
@@ -140,6 +142,7 @@ func installEKCHDomainConfig(cfg Config) error {
 	pdcValidationConfig = cfg.PDCValidation
 	taxiwayTypeValidationConfig = normalizeTaxiwayTypeValidationConfig(cfg.TaxiwayTypeValidation)
 	missedApproachHandover = cfg.MissedApproachHandover
+	missedApproachFallback = cfg.MissedApproachFallback
 	if missedApproachHandover == nil {
 		missedApproachHandover = make(map[string]string)
 	}
@@ -185,6 +188,14 @@ func deriveOwnerCallsignPrefixes(positions []Position) []string {
 func GetMissedApproachHandoverPosition(runway string) (string, bool) {
 	pos, ok := missedApproachHandover[runway]
 	return pos, ok && pos != ""
+}
+
+// GetMissedApproachFallback returns the ordered alternatives for the primary approach position.
+func GetMissedApproachFallback(primary string) []string {
+	if fallback, ok := missedApproachFallback[primary]; ok {
+		return slices.Clone(fallback)
+	}
+	return GetAirborneOwners()
 }
 
 // GetAirportCoordinates returns the latitude and longitude of the configured airport.

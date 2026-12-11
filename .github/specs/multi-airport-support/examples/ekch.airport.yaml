@@ -1149,8 +1149,10 @@ routing:
     - BETUD3D
     - KEMAX2E
     - KEMAX2F
+    - KEMAX3F
     - KEMAX5A
     - KEMAX5C
+    - KEMAX6C
     - KOPEX2A
     - KOPEX2C
     - KOPEX2E
@@ -1223,6 +1225,27 @@ routing:
     22L: EKCH_O_APP
     22R: EKCH_O_APP
     '30': EKCH_O_APP
+  missed_approach_fallback:
+    EKCH_O_APP:
+    - EKCH_W_APP
+    - EKCH_K_DEP
+    - EKCH_R_DEP
+    - EKDK_I_CTR
+    - EKDK_B_CTR
+    - EKDK_E_CTR
+    - EKDK_D_CTR
+    - EKDK_UC_CTR
+    - EKDK_UN_CTR
+    EKCH_W_APP:
+    - EKCH_O_APP
+    - EKCH_R_DEP
+    - EKCH_K_DEP
+    - EKDK_I_CTR
+    - EKDK_B_CTR
+    - EKDK_E_CTR
+    - EKDK_D_CTR
+    - EKDK_UC_CTR
+    - EKDK_UN_CTR
 view:
   id: ekch
   layouts:
@@ -1823,7 +1846,7 @@ validation:
         - B4
 provenance:
 - path: backend/config/ekch.yaml
-  sha256: b99eade4c6d108cb27dc02b1ca902104bd05417e68f0a79670c052f01bc89c3e
+  sha256: 70a64ab3f48ee16b0ab6f3c7f0a54647365c240f986566c78dbee80735486148
 - path: backend/internal/shared/bays.go
   sha256: eef7c0322f60384bfd560237ff5fc2998a9de4bd80a510180be4e0810dcf104d
 - path: backend/internal/euroscope/hub.go

@@ -35,7 +35,7 @@ func TestProductionEKCHPreservesAllLegacySettings(t *testing.T) {
 	if err := yaml.Unmarshal(data, &keys); err != nil {
 		t.Fatal(err)
 	}
-	if len(keys) != 20 {
+	if len(keys) != 21 {
 		t.Fatalf("legacy baseline has %d settings; review migration coverage", len(keys))
 	}
 	if len(definition.Document().Workflow.Bays) != 18 {

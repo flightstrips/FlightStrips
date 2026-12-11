@@ -192,6 +192,16 @@ func validateAirportDomains(doc *AirportDocument) error {
 			return err
 		}
 	}
+	for primary, fallback := range doc.Routing.MissedApproachFallback {
+		if err := position(primary, "routing.missed_approach_fallback"); err != nil {
+			return err
+		}
+		for _, candidate := range fallback {
+			if err := position(candidate, "routing.missed_approach_fallback"); err != nil {
+				return err
+			}
+		}
+	}
 	matchers := []string{"_GND", "_TWR", "_APP", "_DEL", "_DEP", "_CTR"}
 	for p, variants := range doc.View.Layouts {
 		if err := position(p, "view.layouts"); err != nil {

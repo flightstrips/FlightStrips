@@ -76,6 +76,36 @@ func TestInboundCanFillGapWhenNoAircraftAreHolding(t *testing.T) {
 	require.Len(t, promotions, 1)
 }
 
+func TestCrossSTARVacancyPreservesPinnedTMAArrival(t *testing.T) {
+	for _, freeze := range []aman.FreezeReason{aman.FreezeNone, aman.FreezeSuperstable} {
+		t.Run(string(freeze), func(t *testing.T) {
+			input, at := starGapInput()
+			for i := range input.Flights {
+				input.Flights[i].ActiveHoldingSince = nil
+				input.Flights[i].DemandArrivalAt = &at
+			}
+			input.Policies[0].SameSTARSpacing.ActivationRatePerHour = 1
+			target := &input.Flights[2]
+			target.TMAContainment = aman.TMAInside
+			target.FreezeReason = freeze
+			var group aman.RunwayGroupID
+			if freeze == aman.FreezeNone {
+				target.FrozenAt, target.FrozenOperationalTETA, target.CapturedSlot = nil, nil, nil
+			} else {
+				group = target.RunwayGroupID // rate change
+			}
+			sequence.PreserveTMASlots(&input, group)
+			require.True(t, target.PreserveTMASlot)
+
+			result, promotions, err := sequence.GenerateWithVacancyPromotions(input, nil, at)
+			require.NoError(t, err)
+			require.False(t, result.HasConflicts())
+			require.Empty(t, promotions)
+			require.Equal(t, target.CurrentSlot.Time, entryFor(t, result, target.Callsign).Time)
+		})
+	}
+}
+
 func TestSameSTARSwapStillAllowsOtherStreamsToInterleave(t *testing.T) {
 	for _, freeze := range []aman.FreezeReason{aman.FreezeNone, aman.FreezeSuperstable} {
 		t.Run(string(freeze), func(t *testing.T) {

@@ -2002,7 +2002,7 @@ func TestRemovedFlightExpiresActiveRouteFact(t *testing.T) {
 	require.Equal(t, aman.RouteFactExpired, flight.ActiveRouteFact.State)
 }
 
-func TestRateChangeRejectsProtectedSameSTARConflict(t *testing.T) {
+func TestRateChangeReschedulesProtectedSameSTARFlightsOutsideTMA(t *testing.T) {
 	now := time.Date(2026, time.July, 23, 12, 0, 0, 0, time.UTC)
 	service, err := New(Dependencies{
 		Repository: &memoryRepository{}, Materializer: unavailableNavigation{}, Geometry: unavailableGeometry{}, Wind: unavailableWind{},
@@ -2027,12 +2027,13 @@ func TestRateChangeRejectsProtectedSameSTARConflict(t *testing.T) {
 		RunwayGroupID: "ARRIVAL-22", ArrivalsPerHour: 20, EffectiveAt: now,
 	})
 	require.NoError(t, err)
-	_, err = mutation(state)
-	var domain *aman.DomainError
-	require.ErrorAs(t, err, &domain)
-	require.Equal(t, aman.ErrorInvalidTransition, domain.Class)
-	require.ErrorContains(t, err, string(sequence.WarningProtectedSameSTAR))
-	require.Equal(t, uint32(19), state.RunwayGroups[0].ActiveRatePerHour)
+	change, err := mutation(state)
+	require.NoError(t, err)
+	require.True(t, change.Changed)
+	require.Equal(t, uint32(20), change.State.RunwayGroups[0].ActiveRatePerHour)
+	require.Equal(t, now, change.State.Flights[0].Slot.Time)
+	require.Equal(t, now.Add(6*time.Minute), change.State.Flights[1].Slot.Time)
+	require.Equal(t, change.State.Flights[1].Slot.Time, change.State.Flights[1].FrozenSlot.Time)
 }
 
 func TestActiveRouteReuseIncludesNavigationDatasetVersion(t *testing.T) {

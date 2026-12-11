@@ -58,6 +58,50 @@ func TestExpediteFreesSlotAndCascadesFollowersDurably(t *testing.T) {
 	require.NotEqual(t, source.Slot.Time, repository.state.Flights[0].Slot.Time, "resume uses a new legal opportunity")
 }
 
+func TestVacancyCascadesBehindExistingProtectedSpacingConflict(t *testing.T) {
+	for _, action := range []string{"remove", "expedite"} {
+		t.Run(action, func(t *testing.T) {
+			now := time.Date(2026, 11, 30, 21, 23, 44, 0, time.UTC)
+			group := aman.RunwayGroupID("north")
+			leading := dispositionFlight("LEADING", group, now.Add(3*time.Minute), now.Add(3*time.Minute), 1)
+			trailing := dispositionFlight("TRAILING", group, now.Add(4*time.Minute), now.Add(4*time.Minute), 2)
+			for _, flight := range []*aman.AMANFlight{&leading, &trailing} {
+				flight.FreezeReason = aman.FreezeManual
+				flight.FrozenAt, flight.FrozenOperationalTETA = timePointer(now), timePointer(flight.Prediction.OperationalTETA)
+				flight.FrozenSlot = retargetSlot(flight.Slot, group)
+			}
+			vacated := dispositionFlight("VACATED", group, now.Add(7*time.Minute), now.Add(7*time.Minute), 3)
+			first := dispositionFlight("FIRST", group, vacated.Slot.Time, now.Add(10*time.Minute), 4)
+			second := dispositionFlight("SECOND", group, first.Slot.Time, now.Add(13*time.Minute), 5)
+			repository := dispositionRepository(now, group, leading, trailing, vacated, first, second)
+			repository.state.RunwayGroups[0].Gaps = nil
+			repository.state.RunwayGroups[0].SameSTARSpacing = nil
+			auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+			metadata := aman.CommandMetadata{CommandID: action + "-with-conflict", ExpectedRevision: repository.state.Revision}
+			actions := dispositionActions(t, repository, now)
+
+			if action == "remove" {
+				_, err := actions.RemoveFlight(t.Context(), auth, aman.RemoveFlightCommand{Metadata: metadata, Callsign: vacated.Callsign})
+				require.NoError(t, err)
+			} else {
+				_, err := actions.ExpediteFlight(t.Context(), auth, aman.ExpediteFlightCommand{Metadata: metadata, Callsign: vacated.Callsign})
+				require.NoError(t, err)
+			}
+
+			flights := repository.state.Flights
+			require.Equal(t, leading.Slot.Time, flights[0].Slot.Time)
+			require.Equal(t, trailing.Slot.Time, flights[1].Slot.Time)
+			require.Equal(t, vacated.Slot.Time, flights[3].Slot.Time)
+			require.Equal(t, first.Slot.Time, flights[4].Slot.Time)
+			require.False(t, flights[2].SequenceDisposition.Participates() && flights[2].State != aman.StateRemoved)
+			audits := actionAuditRecords(repository.commits[0].AuditRecords)
+			require.Len(t, audits, 3)
+			require.Equal(t, "aman.queue_promotion", audits[1].Category)
+			require.Equal(t, "aman.queue_promotion", audits[2].Category)
+		})
+	}
+}
+
 func TestExpediteRejectsUnsequencedGroundAndAdvisoryTraffic(t *testing.T) {
 	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
 	group := aman.RunwayGroupID("north")

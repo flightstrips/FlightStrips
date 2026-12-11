@@ -71,6 +71,8 @@ const (
 	SendMessage            EventType = "send_message"
 	AcknowledgeMessage     EventType = "acknowledge_message"
 	SendPrivateMessage     EventType = "send_private_message"
+	SubmitPrivateMessage   EventType = "submit_private_message"
+	PrivateMessageResult   EventType = "private_message_result"
 	SendFrequencyMessage   EventType = "send_frequency_message"
 	FrequencyMessageResult EventType = "frequency_message_result"
 	MessageReceived        EventType = "message_received"
@@ -1161,6 +1163,25 @@ type SendPrivateMessageEvent struct {
 
 func (e SendPrivateMessageEvent) Marshal() ([]byte, error) { return marshall(e) }
 func (e SendPrivateMessageEvent) GetType() EventType       { return SendPrivateMessage }
+
+type SubmitPrivateMessageEvent struct {
+	Callsign  string `json:"callsign"`
+	Message   string `json:"message"`
+	RequestID string `json:"request_id"`
+}
+
+func (e SubmitPrivateMessageEvent) Marshal() ([]byte, error) { return marshall(e) }
+func (e SubmitPrivateMessageEvent) GetType() EventType       { return SubmitPrivateMessage }
+
+type PrivateMessageResultEvent struct {
+	RequestID string `json:"request_id"`
+	Callsign  string `json:"callsign"`
+	Queued    bool   `json:"queued"`
+	Error     string `json:"error,omitempty"`
+}
+
+func (e PrivateMessageResultEvent) Marshal() ([]byte, error) { return marshall(e) }
+func (e PrivateMessageResultEvent) GetType() EventType       { return PrivateMessageResult }
 
 type AvailableSidsEvent struct {
 	Sids pkgModels.AvailableSids `json:"sids"`

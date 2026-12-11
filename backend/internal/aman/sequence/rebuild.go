@@ -39,6 +39,7 @@ func ApplyArrivalSequenceRebuild(input Input, at time.Time) (RebuildDecision, er
 		f.ManualOrder = nil
 		f.ManualPosition = nil
 		f.ReleaseRank = nil
+		f.HoldingStackRank = nil
 		f.ProtectCurrentSlot = false
 		f.HoldingSlotProtected = false
 		f.FreezeReason = aman.FreezeNone

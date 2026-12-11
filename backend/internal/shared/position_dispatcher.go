@@ -273,7 +273,7 @@ func (d *PositionDispatcher) Cancel() {
 }
 
 // RunBarrier also pauses timer-submitted jobs while the operational handler is
-// executing. Only the socket reader calls this method.
+// executing. Only the ordered message processor calls this method.
 func (d *PositionDispatcher) RunBarrier(ctx context.Context, run func()) error {
 	stop := context.AfterFunc(ctx, func() { d.mu.Lock(); d.changed.Broadcast(); d.mu.Unlock() })
 	defer stop()

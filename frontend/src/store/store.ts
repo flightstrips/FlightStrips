@@ -1,7 +1,7 @@
 import type {StripAnnotations,StripFieldEdit,StripRevision,LocalStripCreation,ConnectedFlightCandidate} from "@/api/strip-board";
 import {stripRevision} from "@/api/strip-board";
 import {VacsClient} from "@/vacs/vacs-client";
-import type { TextPilotInputs } from "@/api/models";
+import type { PrivateMessageSubmissionResult, TextPilotInputs } from "@/api/models";
 import type { TextPilotDraft, FrequencyMessageResult } from "@/lib/text-pilot";
 import { isTextPilot } from "@/lib/text-pilot";
 import {createStore} from 'zustand/vanilla';
@@ -311,6 +311,7 @@ export interface WebSocketState {
   sendMessage: (text: string, recipients: string[], format?: MessageFormat, recipientPositions?: string[]) => void;
   acknowledgeMessage: (id: number) => void;
   sendPrivateMessage: (callsign: string, message: string) => void;
+  submitPrivateMessage: (callsign: string, message: string) => Promise<PrivateMessageSubmissionResult>;
   textPilotDraft: TextPilotDraft | null;
   textPilotReadbacks: Record<string, boolean>;
   openTextPilotMenu: (draft: TextPilotDraft) => void;
@@ -380,6 +381,13 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
     return () => {};
   };
   const pendingFrequencyMessages = new Map<string, { callsign: string; session: number | null; position: string; resolve: (result: FrequencyMessageResult) => void; timeout: ReturnType<typeof setTimeout> }>();
+  const pendingPrivateMessages = new Map<string, {
+    callsign: string;
+    session: number | null;
+    position: string;
+    resolve: (result: PrivateMessageSubmissionResult) => void;
+    timeout: ReturnType<typeof setTimeout>;
+  }>();
   const dismissedMessageIds = new Set<number>();
   const assumptionTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const pendingReleasePoints = new Map<string, string[]>();
@@ -907,6 +915,24 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
     sendPrivateMessage: (callsign, message) => {
       sendIfWritable({type: ActionType.FrontendSendPrivateMessage, callsign, message});
     },
+    submitPrivateMessage: (callsign, message) => new Promise(resolve => {
+      const {amanSessionID: session, position, ownPluginReady} = get();
+      if (!ensureWritable() || !ownPluginReady) {
+        resolve({queued: false, error: "Connect your EuroScope plugin before sending"});
+        return;
+      }
+      const request_id = crypto.randomUUID();
+      const timeout = setTimeout(() => {
+        pendingPrivateMessages.delete(request_id);
+        resolve({queued: false, error: "No queue status received. Check EuroScope before sending again."});
+      }, 12_000);
+      pendingPrivateMessages.set(request_id, {callsign, session, position, resolve, timeout});
+      if (!sendIfWritable({type: ActionType.FrontendSubmitPrivateMessage, callsign, message, request_id})) {
+        clearTimeout(timeout);
+        pendingPrivateMessages.delete(request_id);
+        resolve({queued: false, error: "FlightStrips could not submit the message. Try again when connected."});
+      }
+    }),
     dismissMessage: (id) => {
       dismissedMessageIds.add(id);
       store.setState(
@@ -1402,6 +1428,11 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       pending.resolve({type:"frequency_message_result", request_id:id, callsign:pending.callsign, submitted:false, prepared:false, applied_actions:0, cancelled:true, error:"Connection changed; delivery outcome is unknown. Check EuroScope before sending again."});
     }
     pendingFrequencyMessages.clear();
+    for (const pending of pendingPrivateMessages.values()) {
+      clearTimeout(pending.timeout);
+      pending.resolve({queued: false, error: "Connection changed. Check EuroScope before sending again."});
+    }
+    pendingPrivateMessages.clear();
     for (const pending of pendingForceAssumeRoutes.values()) {
       clearTimeout(pending.timeout);
       pending.reject(new Error("Board context changed"));
@@ -2097,6 +2128,15 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
 
   const handleActionRejectedEvent = (data: ActionRejectedEvent) => {
  if(data.action === "flight.find-connected") store.setState({connectedFlightSearchRequest:null});
+    if (data.action === ActionType.FrontendSubmitPrivateMessage && data.request_id) {
+      const pending = pendingPrivateMessages.get(data.request_id);
+      if (pending) {
+        clearTimeout(pending.timeout);
+        pendingPrivateMessages.delete(data.request_id);
+        pending.resolve({queued: false, error: data.reason});
+      }
+      return;
+    }
     if (store.getState().readOnly) return;
     if (data.action.startsWith("stand_assignment_")) {
       store.setState({ standActionRejection: data });
@@ -2331,6 +2371,18 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
     if (pending.session !== store.getState().amanSessionID || pending.position !== store.getState().position) {
       pending.resolve({ ...result, submitted: false, prepared: false, error: "Controller context changed. Check EuroScope before sending again." });
     } else pending.resolve(result);
+  });
+  on(EventType.FrontendPrivateMessageResult, result => {
+    const pending = pendingPrivateMessages.get(result.request_id);
+    if (!pending || pending.callsign !== result.callsign) return;
+    clearTimeout(pending.timeout);
+    pendingPrivateMessages.delete(result.request_id);
+    const {amanSessionID: session, position} = store.getState();
+    if (pending.session !== session || pending.position !== position) {
+      pending.resolve({queued: false, error: "Controller context changed. Check EuroScope before sending again."});
+      return;
+    }
+    pending.resolve({queued: result.queued === true, error: result.error});
   });
   const attach = () => {
     if (attached || disposed) return;

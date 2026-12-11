@@ -325,6 +325,14 @@ func scheduleInsertion(policy preparedPolicy, prefix []allocatedEntry, target pr
 	}
 	result = append(result, allocatedEntry{flight: target, time: when, reason: ReasonManualInsertion})
 	for _, e := range suffix {
+		if committedTMATarget(e) {
+			_, closed, _ := policy.blockingClosure(e.time)
+			valid, _, _ := placementWithStableOrder(policy, result, e.flight, e.time, false)
+			if !closed && valid && e.time.After(result[len(result)-1].time) {
+				result = append(result, e)
+				continue
+			}
+		}
 		lower = e.time
 		if e.flight.OperationalTETA.Add(-policy.EarlyTolerance).After(lower) {
 			lower = e.flight.OperationalTETA.Add(-policy.EarlyTolerance)

@@ -70,6 +70,7 @@ enum EventType {
   EVENT_AIRCRAFT_SELECTION = 59;
   EVENT_VACS_REQUEST = 60;
   EVENT_VACS_RESULT = 61;
+  EVENT_PRIVATE_MESSAGE_RESULT = 62;
 }
 
 // Every websocket frame contains exactly one event. Using a oneof makes the
@@ -150,6 +151,7 @@ message Envelope {
     AircraftSelectionEvent aircraft_selection = 59;
     VacsRequestEvent vacs_request = 60;
     VacsResultEvent vacs_result = 61;
+    PrivateMessageResultEvent private_message_result = 62;
   }
 }
 
@@ -160,6 +162,7 @@ message TokenEvent {
   // Random process identity, retained across websocket reconnects, never a CID.
   string instance_id = 4;
   bool vacs_relay = 5;
+  bool private_message_results = 6;
 }
 
 // A membership incarnation is never reused, including after rejoin. Environment
@@ -189,6 +192,24 @@ message ControlEvent {
   bool tuned_frequencies_known = 9;
   // Deployment eligibility is a declaration, intersected with backend policy.
   repeated string eligible_airports = 10;
+  // The controller list visible to EuroScope is the coverage roster.
+  // Sent before membership and refreshed from the SDK, never from session sync.
+  VisibleStaffing visible_staffing = 11;
+}
+
+message VisibleController {
+  string callsign = 1;
+  string primary_frequency = 2;
+  bool observer = 3;
+}
+
+message VisibleStaffing {
+  bool complete = 1;
+  // Monotonic per physical instance; resets are allowed on a new transport or
+  // exercise identity. Freshness uses server receipt time, not client UTC.
+  uint64 revision = 2;
+  repeated VisibleController controllers = 3;
+  int64 observation_age_ms = 4;
 }
 
 message MembershipRemovedEvent { string reason = 1; }
@@ -429,7 +450,19 @@ message CdmReadyEvent { string callsign = 1; }
 message PdcStateChangeEvent { string callsign = 1; string state = 2; string pdc_request_remarks = 3; }
 message IssuePdcClearanceEvent { string callsign = 1; string remarks = 2; }
 message PdcRevertToVoiceEvent { string callsign = 1; }
-message SendPrivateMessageEvent { string callsign = 1; string message = 2; }
+message SendPrivateMessageEvent {
+  string callsign = 1;
+  string message = 2;
+  // Absent for callers that do not request a submission result.
+  string request_id = 3;
+}
+message PrivateMessageResultEvent {
+  string request_id = 1;
+  string callsign = 2;
+  // Windows accepted the command input events. Delivery remains unconfirmed.
+  bool queued = 3;
+  string error = 4;
+}
 
 message AMANGainLossValue {
   string flight_id = 1;

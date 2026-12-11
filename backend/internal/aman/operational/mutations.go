@@ -478,13 +478,13 @@ func (s *Service) SetRate(auth aman.CommandContext, command aman.SetRateCommand)
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
-		for _, warning := range decision.Candidate.Warnings {
-			if warning.RunwayGroupID == command.RunwayGroupID && warning.Severity == sequence.SeverityConflict && warning.Code == sequence.WarningProtectedSameSTAR {
-				return sequence.CommandChange{}, &aman.DomainError{
-					Class: aman.ErrorInvalidTransition, Message: string(sequence.WarningProtectedSameSTAR) + ": protected slots prevent the requested runway-group rate",
-				}
-			}
+		audit := map[string]any{"runway_group_id": command.RunwayGroupID, "arrivals_per_hour": command.ArrivalsPerHour}
+		if !decision.Changed {
+			return commandChange(state, false, "set_rate", "", audit)
 		}
+		decision.Candidate.Entries = slices.DeleteFunc(decision.Candidate.Entries, func(entry sequence.CandidateEntry) bool {
+			return entry.RunwayGroupID != command.RunwayGroupID
+		})
 		state = s.applyDecision(state, decision)
 		for i := range state.RunwayGroups {
 			if state.RunwayGroups[i].ID == command.RunwayGroupID {
@@ -501,11 +501,8 @@ func (s *Service) SetRate(auth aman.CommandContext, command aman.SetRateCommand)
 			}
 		}
 		updateActiveRates(state.RunwayGroups, auth.ReceivedAt)
-		var promotions sequenceChanges
-		if decision.Changed {
-			promotions = s.resequence(&state, auth.ReceivedAt)
-		}
-		change, err := s.commandChange(state, decision.Changed, "set_rate", "", map[string]any{"runway_group_id": command.RunwayGroupID, "arrivals_per_hour": command.ArrivalsPerHour})
+		promotions := s.resequencePreservingTMA(&state, auth.ReceivedAt, command.RunwayGroupID)
+		change, err := s.commandChange(state, true, "set_rate", "", audit)
 		change.Audit = append(change.Audit, vacancyPromotionAuditEntries(promotions)...)
 		return change, err
 	}, nil
@@ -1254,7 +1251,7 @@ func (s *Service) applyConfirmedGoAround(state aman.AirportState, index int, aut
 	entry := flight.TMAEntry
 	flight.FeederETA, flight.DerivedFeederETA = nil, nil
 	expireActiveRouteFact(flight)
-	updatedPrediction := *flight.Prediction
+	updatedPrediction := flight.Prediction.WithoutRouteProjection()
 	aman.EndHoldingEpisode(flight, auth.ReceivedAt)
 	flight.SelectedHolding, flight.HoldingStack, flight.HoldingReleaseBasis = nil, nil, nil
 	updatedPrediction.HoldingFixETA, updatedPrediction.HoldingPlan, updatedPrediction.HoldingPlanBlockedBy = nil, nil, nil
@@ -1340,7 +1337,9 @@ func (s *Service) flightMutationWithAudit(action string, callsign aman.Callsign,
 		state.Flights[index] = updated
 		var promotions sequenceChanges
 		if changed {
-			invalidateHoldingRebuild(&state, callsign)
+			if action != "set_manual_feeder_eta" && action != "reset_manual_feeder_eta" {
+				invalidateHoldingRebuild(&state, callsign)
+			}
 			if manualETASlotPending(updated) && sequenceEligible(updated) {
 				input := s.sequenceInput(state)
 				candidate, err := sequence.Generate(input)

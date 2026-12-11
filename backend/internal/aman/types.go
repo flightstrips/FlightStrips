@@ -456,6 +456,25 @@ type Prediction struct {
 	// produced this raw prediction. It is deliberately persisted with the
 	// prediction, but is served only from the on-demand flight-detail API.
 	Calculation *PredictionCalculation
+	// RouteEstimate retains the accepted route and leg times for estimates
+	// made without the performance and wind model.
+	RouteEstimate []PredictionLeg
+	// RouteProjectionPending withholds the previous geometry while its
+	// prediction remains usable for timing after a route clearance changes.
+	RouteProjectionPending bool
+}
+
+// WithoutRouteProjection keeps the accepted timing while invalidating the
+// route presented to controllers. A fresh prediction supplies the next route.
+func (p Prediction) WithoutRouteProjection() Prediction {
+	p.RouteProjectionPending = true
+	p.RouteEstimate = nil
+	return p
+}
+
+func (f AMANFlight) HasCurrentPredictionRoute() bool {
+	return f.Prediction != nil && f.Prediction.Publishable && !f.Prediction.RouteProjectionPending &&
+		!f.RunwayChangePending && !f.ArrivalPathChanged
 }
 
 // FeederETASource records which policy owns the current feeder-fix timing.
@@ -1008,6 +1027,7 @@ type TMAEntryState struct {
 	LastContainment TMAContainment
 	LastObservedAt  time.Time
 	FreezeTriggered bool
+	HasBeenInside   bool
 }
 
 func (s TMAEntryState) Validate() error {
@@ -1061,6 +1081,8 @@ type AMANFlight struct {
 	HoldingStack              *HoldingStackState
 	HoldingEpisode            *HoldingEpisode
 	HoldingReleaseReservation *HoldingReleaseReservation
+	PendingHoldingLevel       *PendingHoldingLevel
+	HoldingStackReleaseOrder  *HoldingStackReleaseOrder
 	HoldingReleaseBasis       *HoldingReleaseBasis
 	ApproachRelease           *ApproachReleaseReservation
 	ApproachGuidance          *ApproachGuidancePlan
@@ -1324,6 +1346,11 @@ func (p Prediction) Validate() error {
 	}
 	if p.Calculation != nil {
 		if err := p.Calculation.Validate(); err != nil {
+			return err
+		}
+	}
+	for _, leg := range p.RouteEstimate {
+		if err := leg.Validate(); err != nil {
 			return err
 		}
 	}
@@ -1634,6 +1661,14 @@ func (f AMANFlight) Validate() error {
 	}
 	if r := f.HoldingReleaseReservation; r != nil && (r.CommandID == "" || r.EpisodeID == "" || r.HoldingID == "" || r.Level < 0 || r.Rank < 1) {
 		return invalid("invalid rebuilt holding release reservation")
+	}
+	if pending := f.PendingHoldingLevel; pending != nil {
+		if err := requireUTCTime("pending holding level change", pending.ChangedAt); err != nil {
+			return err
+		}
+	}
+	if order := f.HoldingStackReleaseOrder; order != nil && (order.EpisodeID == "" || order.Rank < 1) {
+		return invalid("invalid holding stack release order")
 	}
 	if f.HoldingStack != nil {
 		if !isTrimmedNonEmpty(f.HoldingStack.HoldingID) || f.HoldingStack.Confirmed && f.HoldingStack.ConsecutiveObservations == 0 {

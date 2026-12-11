@@ -1,5 +1,34 @@
 # Changelog
 
+## [3.14.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.13.0...backend/v3.14.0) (2026-12-09)
+
+
+### Features
+
+* **strip:** align RADIS board and dialogs with Figma ([#1175](https://github.com/flightstrips/FlightStrips/issues/1175)) ([6dd378f](https://github.com/flightstrips/FlightStrips/commit/6dd378f0de2289f749435e4b8b9f98f34f87bd3e))
+* **strip:** apply confirmed regional RADIS rules and sector definitions ([#1100](https://github.com/flightstrips/FlightStrips/issues/1100)) ([efaf5f4](https://github.com/flightstrips/FlightStrips/commit/efaf5f487f9a0d25eb2d35b876c1f917e785c6b2))
+
+
+### Bug Fixes
+
+* **session:** coalesce weather refreshes and verify airport isolation ([#1091](https://github.com/flightstrips/FlightStrips/issues/1091)) ([0fb5e06](https://github.com/flightstrips/FlightStrips/commit/0fb5e06958691e1bc5399527564af85de768733d))
+* **session:** configure regional airport eligibility and sector hints ([#1095](https://github.com/flightstrips/FlightStrips/issues/1095)) ([a066010](https://github.com/flightstrips/FlightStrips/commit/a066010161938f6b8d1e78ad92de201fd43ffa0f))
+
+## [3.13.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.12.2...backend/v3.13.0) (2026-12-07)
+
+
+### Features
+
+* **aman:** resequence holding stacks after altitude changes ([#1255](https://github.com/flightstrips/FlightStrips/issues/1255)) ([650744f](https://github.com/flightstrips/FlightStrips/commit/650744f791dd36b7f1792c918beaec879ffc7272))
+
+
+### Bug Fixes
+
+* **aman:** preserve committed terminal arrival targets ([#1254](https://github.com/flightstrips/FlightStrips/issues/1254)) ([b1b99e3](https://github.com/flightstrips/FlightStrips/commit/b1b99e3c713feb41375ddc975d0c8389eccdea09))
+* **aman:** recover dependent vacancy promotions ([#1253](https://github.com/flightstrips/FlightStrips/issues/1253)) ([1879a5b](https://github.com/flightstrips/FlightStrips/commit/1879a5b4e48319f5718e6f0622fd900733bf130a))
+* **aman:** resolve TESPT arrivals and keep TMA promotion active ([#1244](https://github.com/flightstrips/FlightStrips/issues/1244)) ([5f62703](https://github.com/flightstrips/FlightStrips/commit/5f62703ee36439a9fa0e6d1202fc77b2aa85ee79))
+* **aman:** show current projected routes in flight information ([#1256](https://github.com/flightstrips/FlightStrips/issues/1256)) ([3de6611](https://github.com/flightstrips/FlightStrips/commit/3de6611829805db4d0315333c3b6765522e7a499))
+
 ## [3.12.2](https://github.com/flightstrips/FlightStrips/compare/backend/v3.12.1...backend/v3.12.2) (2026-11-30)
 
 

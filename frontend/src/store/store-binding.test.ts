@@ -25,7 +25,7 @@ describe("selected-board read-only lifecycle", () => {
       s=>s.toggleMarked("SAS123",true),s=>s.setStartReq("SAS123",true),s=>s.setReleasePoint("SAS123","A"),
       s=>s.cdmReady("SAS123"),s=>s.cdmDeicePlatformUpdate("SAS123","P"),s=>s.clxUpdateTobt("SAS123","1200"),
       s=>s.clxOverrideValidation("SAS123","v"),s=>s.issuePdcClearance("SAS123",null),s=>s.revertToVoice("SAS123"),
-      s=>s.sendMessage("message",[]),s=>s.sendPrivateMessage("SAS123","message"),s=>s.sendFrequencyMessage("SAS123","message"),
+      s=>s.sendMessage("message",[]),s=>s.sendPrivateMessage("SAS123","message"),s=>s.submitPrivateMessage("EKDK_CTR","message"),s=>s.sendFrequencyMessage("SAS123","message"),
       s=>s.generateSquawk("SAS123"),s=>s.runwayClearance("SAS123"),s=>s.runwayConfirmation("SAS123"),s=>s.resetRunwayClearance("SAS123"),
       s=>s.updateRunwayStatus("04L-22R","CLOSED"),s=>s.missedApproach("SAS123"),s=>s.transferStrip("SAS123"),
       s=>s.assumeStrip("SAS123"),s=>s.forceAssumeStrip("SAS123"),s=>s.freeStrip("SAS123"),s=>s.cancelTransfer("SAS123"),
@@ -69,5 +69,24 @@ describe("selected-board read-only lifecycle", () => {
     expect(old.client.send).not.toHaveBeenCalled();
     expect(next.store.getState().strips.map(s=>s.callsign)).toEqual(["SAS123"]);
     next.store.dispose();
+  });
+  it("resolves private message requests only for matching results and never resends on reconnect", async () => {
+    vi.useFakeTimers();
+    const {store, client, handlers} = fixture();
+    const complete = handlers.get(EventType.FrontendPrivateMessageResult)!;
+    const message = "SAS123 EAT 2359Z AT OLPIB";
+    const outcome = store.getState().submitPrivateMessage("EKDK_CTR", message);
+    const [request] = client.send.mock.lastCall as unknown as [{request_id: string}];
+    expect(request).toMatchObject({type: "submit_private_message", callsign: "EKDK_CTR", message});
+    complete({request_id: request.request_id, callsign: "EKCH_APP", queued: true});
+    complete({request_id: request.request_id, callsign: "EKDK_CTR", queued: false, error: "Command input is busy"});
+    expect(await outcome).toEqual({queued: false, error: "Command input is busy"});
+
+    const interrupted = store.getState().submitPrivateMessage("EKDK_CTR", message);
+    store.suspendBoard();
+    expect(await interrupted).toMatchObject({queued: false, error: expect.stringContaining("Connection changed")});
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(client.send).toHaveBeenCalledTimes(2);
+    store.dispose();
   });
 });

@@ -146,7 +146,7 @@ export default function EstDeIceDialog({
             DE-ICE INDICATION
           </div>
           <div
-            className="flex items-center justify-center bg-white font-bold"
+            className="flex items-center justify-center overflow-hidden whitespace-nowrap bg-white font-bold"
             style={{
               height: scalePx(40),
               fontSize: scalePx(17),

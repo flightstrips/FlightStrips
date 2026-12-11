@@ -31,6 +31,7 @@ type pluginTransport struct {
 	evidence         es.ControlEvent
 	evidenceAt       time.Time
 	evidenceRevision uint64 // monotonic even when two reports share a clock tick
+	visibleRevision  uint64 // observation high-water mark for this identity/transport
 	pendingLegacy    string // retry failed admission, never an intentional removal
 }
 
@@ -159,7 +160,7 @@ func (c *Client) ApplyScopedMessage(ctx context.Context, scope *es.MembershipCon
 	if executionID != "" || origin != es.CommandOrigin_COMMAND_ORIGIN_UNSPECIFIED {
 		return shared.RejectAction("SDK result does not match an authorized execution")
 	}
-	if kind == "frequency_message_result" || kind == "vacs_result" {
+	if kind == "frequency_message_result" || kind == "private_message_result" || kind == "vacs_result" {
 		return shared.RejectAction("plugin result has no matching membership request")
 	}
 	if !controllerMembershipEvent(kind) {
@@ -206,6 +207,16 @@ func handleControlEvent(ctx context.Context, root *Client, message Message) (res
 	t.mu.Lock()
 	previous := t.evidence
 	pendingLegacy := t.pendingLegacy
+	if previous.Environment != event.Environment || previous.Callsign != event.Callsign || previous.Observer != event.Observer {
+		t.visibleRevision = 0
+	}
+	if report := event.VisibleStaffing; report != nil {
+		if report.Revision <= t.visibleRevision {
+			report.Complete = false
+		} else if report.Complete {
+			t.visibleRevision = report.Revision
+		}
+	}
 	t.evidence = *proto.Clone(&event).(*es.ControlEvent)
 	t.evidenceAt = time.Now().UTC()
 	t.evidenceRevision++
@@ -314,6 +325,7 @@ func (hub *Hub) JoinMembership(root *Client, airport string) (*Client, error) {
 	scope := &es.MembershipContext{InstanceId: t.instance, TransportGeneration: t.generation, MembershipId: fmt.Sprintf("%x", generation), SessionId: session, Airport: airport, Environment: event.Connection, Generation: generation}
 	member := &Client{transport: t, membership: scope, session: session, sessionName: event.Connection, send: make(chan events.OutgoingMessage, clientSendQueueSize), closed: make(chan struct{}), hub: hub, user: root.userSnapshot(), position: event.Position, callsign: event.Callsign, airport: airport, version: root.version, observer: event.Observer, localIP: event.LocalIp, definition: definition, workflow: workflow}
 	member.frequencyMessages.Store(root.frequencyMessages.Load())
+	member.privateMessageResults.Store(root.privateMessageResults.Load())
 	member.vacsRelay.Store(root.vacsRelay.Load())
 	t.members[scope.MembershipId] = member
 	hub.clientsMu.Lock()

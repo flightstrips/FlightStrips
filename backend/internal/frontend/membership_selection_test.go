@@ -96,6 +96,34 @@ type selectedFrequencyBinding struct {
 	unavailable bool
 }
 
+type selectedPrivateMessageBinding struct {
+	identityTestBinding
+	sent    es.SendPrivateMessageEvent
+	deliver func(fe.PrivateMessageResultEvent)
+}
+
+func (b *selectedPrivateMessageBinding) SendPrivateMessageWithResult(event es.SendPrivateMessageEvent, deliver func(fe.PrivateMessageResultEvent)) error {
+	b.sent = event
+	b.deliver = deliver
+	return nil
+}
+
+func TestPrivateMessageSubmissionReturnsPluginFailureToInitiatingFrontend(t *testing.T) {
+	client := startQueuedTestClient(&Client{session: 1, sessionName: "LIVE", airport: "EKCH"})
+	binding := &selectedPrivateMessageBinding{identityTestBinding: identityTestBinding{session: 1, cid: "123"}}
+	ctx, err := shared.WithHumanCommand(t.Context(), binding)
+	require.NoError(t, err)
+	request := fe.SubmitPrivateMessageEvent{RequestID: "browser-id", Callsign: "EKCH_A__TWR", Message: "SAS123 EAT 2359Z AT OLPIB"}
+	require.NoError(t, handleSubmitPrivateMessage(ctx, client, marshalMessage(t, request)))
+	require.Equal(t, request.RequestID, binding.sent.RequestId)
+	require.Equal(t, request.Callsign, binding.sent.Callsign)
+	require.Equal(t, request.Message, binding.sent.Message)
+	require.Empty(t, client.send, "queueing the plugin command is not confirmation")
+	result := fe.PrivateMessageResultEvent{RequestID: request.RequestID, Callsign: request.Callsign, Error: "Command input is busy"}
+	binding.deliver(result)
+	require.Equal(t, result, <-client.send)
+}
+
 func (b *selectedFrequencyBinding) FrequencyMessageSender(_ string, deliver func(fe.FrequencyMessageResultEvent)) func(es.SendFrequencyMessageEvent) bool {
 	if b.unavailable {
 		return nil

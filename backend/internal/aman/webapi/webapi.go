@@ -131,6 +131,7 @@ type flightDetail struct {
 	Flight             flightSummary       `json:"flight"`
 	Position           *position           `json:"position"`
 	Calculation        *calculation        `json:"calculation"`
+	RouteEstimate      *routeEstimate      `json:"route_estimate,omitempty"`
 	FiledRouteGeometry *filedRouteGeometry `json:"filed_route_geometry"`
 	TETABasis          *tetaBasis          `json:"teta_basis"`
 	SlotBasis          *slotBasis          `json:"slot_basis"`
@@ -189,6 +190,10 @@ type calculation struct {
 type filedRouteGeometry struct {
 	Legs    []routeLeg `json:"legs"`
 	Reasons []string   `json:"reasons"`
+}
+type routeEstimate struct {
+	DistanceToGoNM *float64   `json:"distance_to_go_nm"`
+	Legs           []routeLeg `json:"legs"`
 }
 type routeLeg struct {
 	ID             string  `json:"id"`
@@ -363,7 +368,16 @@ func (a *WebAPI) mapDetail(ctx context.Context, state aman.AirportState, flight 
 		result.Position = &position{Latitude: observation.Surveillance.LatitudeDegrees, Longitude: observation.Surveillance.LongitudeDegrees, AltitudeFeet: cloneInt(observation.Surveillance.AltitudeFeet), GroundspeedKnots: cloneFloat(observation.Surveillance.GroundspeedKnots), TrackTrueDegrees: cloneFloat(observation.Surveillance.TrackTrueDegrees), ObservedAt: observedAt}
 	}
 	if prediction := flight.Prediction; prediction != nil && prediction.Publishable {
-		result.Calculation = mapCalculation(prediction)
+		if flight.HasCurrentPredictionRoute() {
+			result.Calculation = mapCalculation(prediction)
+			if estimate := prediction.RouteEstimate; len(estimate) > 0 {
+				legs := make([]routeLeg, len(estimate))
+				for i, leg := range estimate {
+					legs[i] = routeLeg{ID: leg.ID, From: leg.From, To: leg.To, StartLatitude: leg.StartLatitude, StartLongitude: leg.StartLongitude, EndLatitude: leg.EndLatitude, EndLongitude: leg.EndLongitude}
+				}
+				result.RouteEstimate = &routeEstimate{DistanceToGoNM: cloneFloat(prediction.DistanceToGoNM), Legs: legs}
+			}
+		}
 		basis, mapErr := mapTETABasis(flight, *prediction)
 		if mapErr != nil {
 			return flightDetail{}, mapErr
@@ -409,7 +423,14 @@ func (a *WebAPI) holdingFix(flight aman.AMANFlight) *string {
 func (a *WebAPI) mapSTARRoute(flight aman.AMANFlight) []starWaypoint {
 	result := []starWaypoint{}
 	prediction := flight.Prediction
-	if prediction == nil || !prediction.Publishable || prediction.Calculation == nil || flight.SelectedRunwayGroup == nil || prediction.ConfigVersion != a.terminal.ConfigVersion {
+	if !flight.HasCurrentPredictionRoute() || flight.SelectedRunwayGroup == nil || prediction.ConfigVersion != a.terminal.ConfigVersion {
+		return result
+	}
+	legs := prediction.RouteEstimate
+	if prediction.Calculation != nil {
+		legs = prediction.Calculation.Legs
+	}
+	if len(legs) == 0 {
 		return result
 	}
 	canonical := func(fix navdata.FixID) navdata.FixID {
@@ -438,7 +459,7 @@ func (a *WebAPI) mapSTARRoute(flight aman.AMANFlight) []starWaypoint {
 		break
 	}
 	at := prediction.InputObservedAt
-	for _, leg := range prediction.Calculation.Legs {
+	for _, leg := range legs {
 		at = at.Add(leg.Duration)
 		if !fixes[leg.To] {
 			continue

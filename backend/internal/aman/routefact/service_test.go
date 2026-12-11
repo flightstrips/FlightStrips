@@ -65,9 +65,17 @@ func TestReportDirectToPersistsBackendOwnedFactAndPublishes(t *testing.T) {
 
 	// Clearing the direct-to is also a durable replacement, not a deletion of
 	// the audit fact.
+	projected := &aman.Prediction{
+		OperationalTETA: now.Add(15 * time.Minute), Publishable: true,
+		RouteEstimate: []aman.PredictionLeg{{To: "KEMAX"}},
+	}
+	repository.state.Flights[0].Prediction = projected
 	require.NoError(t, restarted.ReportDirectTo(context.Background(), 42, "EKCH", "SAS123", "EKCH_A_APP", nil, now))
 	require.Equal(t, aman.RouteFactCleared, repository.state.Flights[0].ActiveRouteFact.State)
 	require.Equal(t, "KEMAX", repository.state.Flights[0].ActiveRouteFact.Fix)
+	require.False(t, repository.state.Flights[0].HasCurrentPredictionRoute())
+	require.Equal(t, projected.OperationalTETA, repository.state.Flights[0].Prediction.OperationalTETA)
+	require.NotEmpty(t, projected.RouteEstimate)
 	require.Equal(t, 2, repository.commits)
 	require.Equal(t, 2, publisher.calls)
 	require.Equal(t, 2, reconciler.calls)

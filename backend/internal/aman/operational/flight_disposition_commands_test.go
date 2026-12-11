@@ -484,7 +484,7 @@ func TestDesequenceAuditsNewTMAAdjacencyAndCommitsRemainingOrder(t *testing.T) {
 }
 
 func TestMovePublishesExposedTMAWarningUntilSpacingClears(t *testing.T) {
-	for _, action := range []string{"move", "manual ETA", "grid placement", "runway closure", "active runway change"} {
+	for _, action := range []string{"move", "manual ETA", "grid placement", "runway closure", "active runway change", "runway selection", "resume"} {
 		t.Run(action, func(t *testing.T) {
 			now := time.Date(2026, 11, 30, 20, 52, 0, 0, time.UTC)
 			group := aman.RunwayGroupID("north")
@@ -494,11 +494,21 @@ func TestMovePublishesExposedTMAWarningUntilSpacingClears(t *testing.T) {
 			lead := dispositionTMAFlight("LEAD", group, leadAt, leadAt, 1, "J", aman.FreezeTMA, now)
 			middle := dispositionTMAFlight("MIDDLE", group, middleAt, middleAt, 2, "M", aman.FreezeNone, now)
 			middle.State = aman.StateStable
-			if action == "active runway change" {
+			switchRunway := action == "active runway change" || action == "runway selection"
+			if switchRunway || action == "resume" {
 				middle.State, middle.TMAEntry = aman.StateUnstable, nil
 			}
 			trail := dispositionTMAFlight("TRAIL", group, trailAt, trailAt, 3, "M", aman.FreezeTMA, now)
 			repository := dispositionRepository(now, group, lead, middle, trail)
+			resumeAt := trailAt.Add(3 * time.Minute)
+			if action == "resume" {
+				middle = dispositionTMAFlight("MIDDLE", group, trailAt.Add(4*time.Minute), middleAt, 2, "M", aman.FreezeNone, now)
+				middle.State, middle.TMAEntry = aman.StateUnstable, nil
+				resumed := dispositionTMAFlight("RESUME", group, resumeAt, resumeAt, 4, "M", aman.FreezeNone, now)
+				resumed.TMAEntry, resumed.Slot, resumed.Order = nil, nil, nil
+				resumed.SequenceDisposition = aman.SequenceDispositionDesequenced
+				repository = dispositionRepository(now, group, lead, middle, trail, resumed)
+			}
 			policy := &repository.state.RunwayGroups[0]
 			policy.Gaps, policy.SameSTARSpacing = nil, nil
 			policy.ActiveRatePerHour, policy.RateSchedule[0].ArrivalsPerHour = 40, 40
@@ -514,7 +524,7 @@ func TestMovePublishesExposedTMAWarningUntilSpacingClears(t *testing.T) {
 			service := &Service{deps: Dependencies{Terminal: terminal.Configuration{
 				Paths: []terminal.Path{{Feeder: "MONAK", RunwayGroup: group}},
 			}}}
-			if action == "active runway change" {
+			if switchRunway {
 				repository.state.RunwayGroups = append(repository.state.RunwayGroups, aman.RunwayGroupPolicy{
 					ID: alternate, ActiveRatePerHour: 40, RateEffectiveAt: &now,
 				})
@@ -550,6 +560,14 @@ func TestMovePublishesExposedTMAWarningUntilSpacingClears(t *testing.T) {
 				moved, err = actions.SetActiveRunwayGroups(t.Context(), auth, aman.SetActiveRunwayGroupsCommand{
 					Metadata: metadata, RunwayGroupIDs: []aman.RunwayGroupID{alternate},
 				})
+			case "runway selection":
+				moved, err = actions.SelectRunwayGroup(t.Context(), auth, aman.SelectRunwayGroupCommand{
+					Metadata: metadata, RunwayGroupID: alternate, EffectiveAt: now,
+				})
+			case "resume":
+				moved, err = actions.ResumeFlight(t.Context(), auth, aman.ResumeFlightCommand{
+					Metadata: metadata, Callsign: "RESUME",
+				})
 			}
 			require.NoError(t, err)
 			require.True(t, moved.Changed)
@@ -557,8 +575,10 @@ func TestMovePublishesExposedTMAWarningUntilSpacingClears(t *testing.T) {
 			published := publisher.states[0]
 			require.Equal(t, leadAt, published.Flights[0].Slot.Time)
 			require.Equal(t, trailAt, published.Flights[2].Slot.Time)
-			if action == "active runway change" {
+			if switchRunway {
 				require.Equal(t, alternate, published.Flights[1].Slot.RunwayGroupID)
+			} else if action == "resume" {
+				require.True(t, published.Flights[1].Slot.Time.After(trailAt))
 			} else {
 				require.Equal(t, placementAt, published.Flights[1].Slot.Time)
 			}

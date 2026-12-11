@@ -17,6 +17,8 @@ import {RADISSidRnavDialog} from "./RADISSidRnav";
 import {RADISNewFlightPlan} from "./RADISNewFlightPlan";
 import {RADISFlightList} from "./RADISFlightList";
 import {RADISStandDialog} from "./RADISServices";
+import {ArrStandDialog} from "@/components/strip/ArrStandDialog";
+import {RADIS_DRAWN_STAND_AIRPORTS} from "@/components/strip/standAssignmentLayouts";
 import {RADISTaxiMap} from "./RADISTaxiMap";
 import "./radis.css";
 import aircraftIcon from "./assets/aircraft.svg";
@@ -53,6 +55,7 @@ export default function RADISBoard() {
   const canCreate = !readOnly && !!definition?.actions.includes("strip.create-local");
   const headingIcons = <RADISHeadingIcons list={() => setFlightList(true)} create={canCreate ? () => setNewPlan(true) : undefined}/>;
   const [standCallsign, setStandCallsign] = useState<string | null>(null);
+  const [drawnStand, setDrawnStand] = useState<{callsign: string; revision?: StripRevision} | null>(null);
   const [taxiCallsign, setTaxiCallsign] = useState<string | null>(null);
   const airport = useWebSocketStore(s => s.airport);
   const [menu, setMenu] = useState<RADISEdit | null>(null);
@@ -91,7 +94,7 @@ export default function RADISBoard() {
     const strip = restoring ? strips.find(s => s.callsign === restoring) : undefined;
     if (strip && !strip.board_state?.removed_at) finishRestore(strip);
   }, [restoring, strips]);
-  const edit = (strip: FrontendStrip, field: RADISEdit["field"], title: string, value: string) => {if (field === "stand" && definition?.capabilities.stands) {setFpl(null); setStandCallsign(strip.callsign);} else if (field === "sid") setSidPicker({callsign: strip.callsign, revision: stripRevision(strip, definition) ?? undefined}); else setMenu({callsign: strip.callsign, field, title, value,revision:stripRevision(strip,definition)??undefined});};
+  const edit = (strip: FrontendStrip, field: RADISEdit["field"], title: string, value: string) => {if (field === "stand" && RADIS_DRAWN_STAND_AIRPORTS.has(airport)) {setFpl(null); setDrawnStand({callsign: strip.callsign, revision: stripRevision(strip, definition) ?? undefined});} else if (field === "stand" && definition?.capabilities.stands) {setFpl(null); setStandCallsign(strip.callsign);} else if (field === "sid") setSidPicker({callsign: strip.callsign, revision: stripRevision(strip, definition) ?? undefined}); else setMenu({callsign: strip.callsign, field, title, value,revision:stripRevision(strip,definition)??undefined});};
   const selected = strips.find(s => s.callsign === fpl?.callsign && !s.board_state?.removed_at);
   const taxiStrip = strips.find(s => s.callsign === taxiCallsign && !s.board_state?.removed_at);
   const sidPickerStrip = strips.find(s => s.callsign === sidPicker?.callsign && !s.board_state?.removed_at);
@@ -175,6 +178,18 @@ export default function RADISBoard() {
     </DndContext>
     <RADISEditDialog key={menu ? `${menu.callsign}:${menu.field}` : "closed"} menu={menu} setMenu={setMenu} submit={submit}/>
     {standCallsign && strips.find(s => s.callsign === standCallsign && !s.board_state?.removed_at) && <RADISStandDialog strip={strips.find(s => s.callsign === standCallsign)!} close={() => setStandCallsign(null)}/>}
+    {drawnStand && (() => {
+      const strip = strips.find(s => s.callsign === drawnStand.callsign && !s.board_state?.removed_at);
+      return strip && <ArrStandDialog
+        open
+        callsign={strip.callsign}
+        currentStand={strip.stand}
+        satAllowed={!!definition?.capabilities.stands && !!strip.has_fp}
+        textPilotAllowed={!!definition?.capabilities.text_pilot}
+        onLegacyAssign={stand => !readOnly && update(strip.callsign, {stand}, drawnStand.revision)}
+        onOpenChange={open => { if (!open) setDrawnStand(null); }}
+      />;
+    })()}
     {taxiStrip && <RADISTaxiMap key={taxiStrip.callsign} airport={airport} callsign={taxiStrip.callsign} value={taxiStrip.board_state?.annotations.taxi ?? ""} disabled={readOnly} choose={point => {annotate(taxiStrip.callsign, "taxi", point, false, stripRevision(taxiStrip, definition) ?? undefined); setTaxiCallsign(null);}} close={() => setTaxiCallsign(null)}/>}
     {flightList && <RADISFlightList close={() => setFlightList(false)} toPassive={toPassive}/>}
     <RADISNewFlightPlan open={newPlan && canCreate} close={() => setNewPlan(false)}/>

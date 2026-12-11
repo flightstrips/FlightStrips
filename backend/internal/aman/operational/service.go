@@ -768,6 +768,7 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 		next.ActiveRunwayGroups = []aman.RunwayGroupID{legacySelected}
 		reassignFlightsToGroup(&next, legacySelected)
 	}
+	var activationWarnings []sequence.Warning
 	if s.deps.Runways != nil && !hasRunwayGroupSelectionSchedule(next.RunwayGroups) {
 		selectedGroup, selectionChanged, selectionErr := s.selectSessionRunwayGroup(ctx, airport, next.RunwayGroups)
 		if selectionErr != nil {
@@ -780,7 +781,9 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 	} else {
 		selectedGroup, selectionChanged := selectedRunwayGroupAt(next.RunwayGroups, now)
 		if selectionChanged {
-			if selectionErr := s.activateRunwayGroup(&next, selectedGroup, now); selectionErr != nil {
+			var selectionErr error
+			activationWarnings, selectionErr = s.activateRunwayGroup(&next, selectedGroup)
+			if selectionErr != nil {
 				setRunwayGroupSelectionConflict(next.RunwayGroups, selectedGroup, selectionErr.Error())
 			}
 		} else {
@@ -893,6 +896,7 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 	repairIneligibleSequencingState(&next)
 
 	promotions := s.resequenceWithAcceptedReleases(&next, now, "")
+	promotions.ExposedTMASpacing = append(activationWarnings, promotions.ExposedTMASpacing...)
 	previousInput, currentInput := s.sequenceInput(current), s.sequenceInput(next)
 	previousSpacing := sequence.SpacingDiagnostics(previousInput)
 	currentSpacing := sequence.SpacingDiagnostics(currentInput)

@@ -1893,7 +1893,7 @@ func TestScheduledRunwaySelectionConflictRetainsPreviousStateAndReportsConflict(
 
 	selected, changed := selectedRunwayGroupAt(state.RunwayGroups, now)
 	require.True(t, changed)
-	err = service.activateRunwayGroup(&state, selected, now)
+	_, err = service.activateRunwayGroup(&state, selected)
 	require.Error(t, err)
 	setRunwayGroupSelectionConflict(state.RunwayGroups, selected, err.Error())
 

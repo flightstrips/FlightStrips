@@ -1790,6 +1790,9 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
           state.strips[stripIndex].next_controllers = data.next_owners;
           state.strips[stripIndex].previous_controllers = data.previous_owners;
           state.strips[stripIndex].next_display = data.next_display;
+          if (data.route_sectors !== undefined) {
+            state.strips[stripIndex].route_sectors = data.route_sectors;
+          }
         }
       })
     )

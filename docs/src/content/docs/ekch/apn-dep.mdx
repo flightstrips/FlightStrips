@@ -16,6 +16,8 @@ import { Aside } from '@astrojs/starlight/components';
 
 Strip behaviour matches [AA + AD](/ekch/aa-ad/) in general, but this scope has a smaller set of bays and some columns are locked.
 
+Strips whose ground route passes through **APRON ARR** or **APRON DEP** keep their normal colour here: yellow for arrivals, blue for departures. This depends only on the route, not on who staffs those positions. Strips whose route bypasses the apron, such as west-stand departures to runway 12, are shown grey.
+
 In **STARTUP** and **PUSH BACK**, strips do not display the next frequency below the callsign. SI ownership indicators and transfer actions are unchanged.
 
 Select an owned aircraft's callsign, then use **TW**, **TE**, **GW**, or **GE** in **TWY DEP** to change its next-controller SI target without starting a transfer. Click **SI** separately to initiate the handoff. The selection survives routing updates until ownership changes. The buttons retain their normal colors regardless of controller availability. If the target is offline, the existing SI value is unchanged; a blank SI stays blank.

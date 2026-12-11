@@ -45,6 +45,7 @@ type OwnersUpdateCall struct {
 	NextOwners     []string
 	PreviousOwners []string
 	NextDisplay    *internalModels.NextDisplay
+	RouteSectors   []string
 }
 
 // CoordinationTransferCall records arguments to SendCoordinationTransfer.
@@ -278,6 +279,18 @@ func (m *MockFrontendHub) SendCoordinationReject(session int32, callsign, positi
 
 func (m *MockFrontendHub) SendCoordinationFree(session int32, callsign string) {
 	m.CoordinationFrees = append(m.CoordinationFrees, CoordinationFreeCall{session, callsign})
+}
+
+func (m *MockFrontendHub) SendRouteOwnersUpdate(session int32, callsign string, owner string, nextOwners []string, previousOwners []string, nextDisplay *internalModels.NextDisplay, routeSectors []string) {
+	m.OwnersUpdates = append(m.OwnersUpdates, OwnersUpdateCall{
+		Session:        session,
+		Callsign:       callsign,
+		Owner:          owner,
+		NextOwners:     nextOwners,
+		PreviousOwners: previousOwners,
+		NextDisplay:    nextDisplay,
+		RouteSectors:   routeSectors,
+	})
 }
 
 func (m *MockFrontendHub) SendOwnersUpdate(session int32, callsign string, owner string, nextOwners []string, previousOwners []string, nextDisplay *internalModels.NextDisplay) {

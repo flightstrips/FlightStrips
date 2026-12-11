@@ -51,6 +51,7 @@ export function FinalArrStrip({
   owner,
   nextControllers,
   previousControllers,
+  routeSectors,
   nextDisplay,
   myPosition,
   selectable,
@@ -67,7 +68,7 @@ export function FinalArrStrip({
   const stripTransfers = useStripTransfers();
   const isTagRequest = !!stripTransfers[callsign]?.isTagRequest;
   const { isUnconcerned, isAssumed } = getStripOwnership(myPosition, owner, nextControllers, previousControllers);
-  const { bg, textWhite, callsignStyle } = useStripBg(runway, getStripBg(pdcStatus, arrival, bay), isTagRequest, isUnconcerned, pdcStatus, bay);
+  const { bg, textWhite, callsignStyle } = useStripBg(runway, getStripBg(pdcStatus, arrival, bay), isTagRequest, isUnconcerned, pdcStatus, bay, routeSectors);
   const runwayClearance = useWebSocketStore(s => s.runwayClearance);
   const runwayConfirmation = useWebSocketStore(s => s.runwayConfirmation);
   const resetRunwayClearance = useWebSocketStore(s => s.resetRunwayClearance);

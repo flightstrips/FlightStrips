@@ -63,6 +63,7 @@ export function ApnTaxiDepStrip({
   owner,
   nextControllers,
   previousControllers,
+  routeSectors,
   nextDisplay,
   myPosition,
   selectable,
@@ -87,7 +88,7 @@ export function ApnTaxiDepStrip({
   const stripTransfers = useStripTransfers();
   const isTagRequest = !!stripTransfers[callsign]?.isTagRequest;
   const { isUnconcerned } = getStripOwnership(myPosition, owner, nextControllers, previousControllers);
-  const { bg, textWhite, callsignStyle } = useStripBg(runway, getStripBg(pdcStatus, arrival, bay), isTagRequest, isUnconcerned, pdcStatus, bay);
+  const { bg, textWhite, callsignStyle } = useStripBg(runway, getStripBg(pdcStatus, arrival, bay), isTagRequest, isUnconcerned, pdcStatus, bay, routeSectors);
   const [showTaxiMap, setShowTaxiMap] = useState(false);
   const [fplOpen, setFplOpen] = useState(false);
   const { ctotBg, ctotColor, showCtot } = useCTOTColor(ctot ?? "");

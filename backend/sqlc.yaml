@@ -15,6 +15,11 @@ sql:
               pointer: false
               type: "string"
               slice: true
+          - column: "strips.route_sectors"
+            go_type:
+              pointer: false
+              type: "string"
+              slice: true
           - column: "strips.previous_owners"
             go_type:
               pointer: false

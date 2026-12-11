@@ -54,6 +54,8 @@ export interface StripProps {
   owner?: string;
   nextControllers?: string[];
   previousControllers?: string[];
+  /** Sectors of the computed ground route, e.g. ["SQ", "AD", "GW", "TW"]. */
+  routeSectors?: string[];
   nextDisplay?: NextDisplay;
   myPosition?: string;
   selectable?: boolean;

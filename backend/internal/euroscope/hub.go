@@ -781,7 +781,7 @@ func (hub *Hub) clearClientCid(client *Client) error {
 }
 
 func (hub *Hub) setMasterClient(client *Client) {
-	if client == nil {
+	if client == nil || !client.allowsMasterRole() {
 		return
 	}
 	defer hub.broadcastMasterInfo(client.session)
@@ -846,9 +846,8 @@ const (
 	defaultMasterPriority
 )
 
-// masterClientPriority is intentionally a small, temporary operational policy:
-// prefer FMP, then the listed EKDK control positions, then EKCH_A_TWR, while
-// retaining any non-observer as a last-resort master.
+// masterClientPriority ranks eligible candidates. EKCH prefers FMP, then the
+// listed EKDK control positions, then EKCH_A_TWR.
 func masterClientPriority(client *Client) int {
 	if client == nil {
 		return defaultMasterPriority
@@ -883,12 +882,12 @@ func masterClientPriority(client *Client) int {
 
 func preferredMasterClient(clients []*Client, session int32, current *Client) *Client {
 	best := current
-	if best != nil && (best.isClosed() || (best.membership != nil && !best.roleEligible.Load()) || best.session != session || best.identitySnapshot().observer) {
+	if !best.canBeMasterFor(session) {
 		best = nil
 	}
 
 	for _, candidate := range clients {
-		if candidate == nil || candidate.isClosed() || (candidate.membership != nil && !candidate.roleEligible.Load()) || candidate.session != session || candidate.identitySnapshot().observer {
+		if !candidate.canBeMasterFor(session) {
 			continue
 		}
 		if best == nil || (mayPreemptMaster(candidate) && masterClientPriority(candidate) < masterClientPriority(best)) {
@@ -917,7 +916,13 @@ func (hub *Hub) promoteMasterCandidate(candidate *Client, notifyCandidate bool) 
 	return hub.promoteMasterCandidateLocked(candidate, notifyCandidate)
 }
 func (hub *Hub) promoteMasterCandidateLocked(candidate *Client, notifyCandidate bool) bool {
-	if candidate.isClosed() || (candidate.membership != nil && !candidate.roleEligible.Load()) {
+	if !candidate.readyForMasterElection() {
+		return false
+	}
+	if !candidate.allowsMasterRole() {
+		if notifyCandidate && !candidate.identitySnapshot().observer {
+			candidate.Enqueue(euroscope.SessionInfoEvent{Role: euroscope.SessionInfoSlave})
+		}
 		return false
 	}
 	hub.masterMu.Lock()
@@ -933,7 +938,7 @@ func (hub *Hub) promoteMasterCandidateLocked(candidate *Client, notifyCandidate 
 		}
 		return true
 	}
-	if current != nil && !current.isClosed() && !current.identitySnapshot().observer && (!mayPreemptMaster(candidate) || masterClientPriority(candidate) >= masterClientPriority(current)) {
+	if current.canBeMasterFor(candidate.session) && (!mayPreemptMaster(candidate) || masterClientPriority(candidate) >= masterClientPriority(current)) {
 		hub.masterMu.Unlock()
 		if notifyCandidate {
 			candidate.Enqueue(euroscope.SessionInfoEvent{Role: euroscope.SessionInfoSlave})
@@ -1033,6 +1038,10 @@ func (hub *Hub) refreshMasterClientIfCurrent(client *Client) bool {
 	if hub.master[client.session] != client {
 		return false
 	}
+	if !client.allowsMasterRole() {
+		hub.clearMasterClientLocked(client.session)
+		return false
+	}
 	hub.setMasterClientLocked(client)
 	return true
 }
@@ -1054,7 +1063,7 @@ func (hub *Hub) replaceMasterIfCurrent(expected, replacement *Client) bool {
 		hub.masterMu.Unlock()
 		return false
 	}
-	if replacement == nil {
+	if replacement == nil || !replacement.allowsMasterRole() {
 		hub.clearMasterClientLocked(expected.session)
 		hub.masterMu.Unlock()
 		return true
@@ -1612,7 +1621,7 @@ func (hub *Hub) Run(ctx context.Context) {
 					root.Close()
 					hub.scheduleTransportRemoval(root)
 				}
-				client.Enqueue(euroscope.NewScopedMessage(client.wireContext(), euroscope.ControlEvent{}))
+				client.Enqueue(euroscope.NewScopedMessage(client.wireContext(), hub.transportWelcome()))
 				client.registrationComplete()
 				continue
 			}

@@ -5,6 +5,7 @@
 #include <format>
 
 #include "flightplan/TopSkyHold.h"
+#include "plugin/AirportResolution.h"
 
 namespace FlightStrips::TagItems {
     namespace {
@@ -45,9 +46,10 @@ namespace FlightStrips::TagItems {
     AMANGainLossHandler::AMANGainLossHandler(std::shared_ptr<aman::AMANGainLossStore> store,
                                              std::function<bool()> connected,
                                              std::function<std::string()> currentAirport,
-                                             std::function<std::string()> currentControllerCallsign)
+                                             std::function<std::string()> currentControllerCallsign,
+                                             CallsignAirportMap allowedCallsigns)
         : store_(std::move(store)), connected_(std::move(connected)), currentAirport_(std::move(currentAirport)),
-          currentControllerCallsign_(std::move(currentControllerCallsign)) {}
+          currentControllerCallsign_(std::move(currentControllerCallsign)), allowedCallsigns_(std::move(allowedCallsigns)) {}
 
     void AMANGainLossHandler::Handle(EuroScopePlugIn::CFlightPlan flightPlan, EuroScopePlugIn::CRadarTarget,
                                      int, int, char sItemString[16], int* pColorCode,
@@ -62,7 +64,7 @@ namespace FlightStrips::TagItems {
         const auto holding = flightplan::ParseTopSkyHoldAnnotation(annotation == nullptr ? "" : annotation).active;
         const auto currentAirport = currentAirport_ ? currentAirport_() : std::string{};
         const auto presentation = Resolve(
-            connected_ && connected_(), store_ ? store_->Snapshot() : nullptr, callsign, destination, currentAirport,
+            allowedCallsigns_, connected_ && connected_(), store_ ? store_->Snapshot() : nullptr, callsign, destination, currentAirport,
             holding, flightPlan.IsValid() && flightPlan.GetTrackingControllerIsMe(),
             currentControllerCallsign_ ? currentControllerCallsign_() : std::string{},
             std::chrono::system_clock::now(),
@@ -83,7 +85,8 @@ namespace FlightStrips::TagItems {
         return std::format("{}{:02}", prefix, minutes);
     }
 
-    auto AMANGainLossHandler::Resolve(const bool connected,
+    auto AMANGainLossHandler::Resolve(const CallsignAirportMap& allowedCallsigns,
+                                      const bool connected,
                                       const std::shared_ptr<const aman::GainLossSnapshot>& snapshot,
                                       const std::string& callsign, const std::string& destination,
                                       const std::string& currentAirport,
@@ -92,17 +95,19 @@ namespace FlightStrips::TagItems {
                                       const std::chrono::system_clock::time_point now,
                                       const int sectorEntryMinutes) -> AMANGainLossPresentation {
         const auto controllerCallsign = Normalize(currentControllerCallsign);
-        const auto isEsmmApproachOrCenter = controllerCallsign.starts_with("ESMM_") &&
-            (controllerCallsign.ends_with("_APP") || controllerCallsign.ends_with("_CTR"));
-        if (!controllerCallsign.starts_with("EKDK_") && !isEsmmApproachOrCenter) return {"", ActiveTagColor};
+        const auto normalizedAirport = Normalize(currentAirport);
+        if (controllerCallsign.empty() || normalizedAirport.empty() || Normalize(destination) != normalizedAirport) {
+            return {"", ActiveTagColor};
+        }
+        if (!MatchesAirportCallsignPatterns(controllerCallsign, normalizedAirport, allowedCallsigns)) {
+            return {"", ActiveTagColor};
+        }
         const auto isFmp = controllerCallsign.ends_with("_FMP");
         // EuroScope reports 0 inside our sectors, a positive time before entry,
         // and -1 when the aircraft will never enter. Only concerned aircraft
         // gain visibility before assumption; FMP retains its overview.
         if (!trackedByMe && sectorEntryMinutes < 0 && !isFmp) return {"", ActiveTagColor};
         const auto unavailable = AMANGainLossPresentation{"----", RetainedTagColor};
-        const auto normalizedAirport = Normalize(currentAirport);
-        if (normalizedAirport.empty() || Normalize(destination) != normalizedAirport) return {"", ActiveTagColor};
         if (!snapshot || !snapshot->authoritative ||
             (!snapshot->airport.empty() && Normalize(snapshot->airport) != normalizedAirport)) {
             return holding ? AMANGainLossPresentation{"", ActiveTagColor} : unavailable;

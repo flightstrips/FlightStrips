@@ -101,6 +101,38 @@ namespace FlightStrips::configuration {
         return callsignAirportMap;
     }
 
+    const CallsignAirportMap& AppConfig::GetMasterExcludedCallsignAirportMap() {
+        if (!masterExcludedCallsignAirportMap) {
+            masterExcludedCallsignAirportMap = ReadAirportCallsignLists("masterExcludedCallsignPrefixes");
+        }
+        return *masterExcludedCallsignAirportMap;
+    }
+
+    const CallsignAirportMap& AppConfig::GetAMANGainLossCallsigns() {
+        if (!amanGainLossCallsigns) {
+            amanGainLossCallsigns = ReadAirportCallsignLists("amanGainLossCallsigns");
+        }
+        return *amanGainLossCallsigns;
+    }
+
+    CallsignAirportMap AppConfig::ReadAirportCallsignLists(const char* setting) {
+        constexpr auto airportSectionPrefix = "airports.";
+        const auto prefixLength = std::strlen(airportSectionPrefix);
+        CallsignAirportMap result;
+        for (const auto [name, section] : ini) {
+            if (_strnicmp(name.data(), airportSectionPrefix, prefixLength) != 0) continue;
+
+            auto airport = std::string(name.substr(prefixLength));
+            touppercase(airport);
+            std::istringstream input(section[setting] | "");
+            for (std::string pattern; input >> pattern;) {
+                touppercase(pattern);
+                result[airport].push_back(std::move(pattern));
+            }
+        }
+        return result;
+    }
+
     std::vector<AirportFallbackPoint>& AppConfig::GetAirportFallbackPoints() {
         if (!airportFallbackPoints.empty()) { return airportFallbackPoints; }
 

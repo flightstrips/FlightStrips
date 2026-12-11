@@ -64,11 +64,12 @@ type AirportResponsibility struct {
 	Providers    []string     `yaml:"providers"`
 }
 type AirportMaster struct {
-	Priorities            []MasterPriority `yaml:"priorities"`
-	PreemptHigherPriority bool             `yaml:"preempt_higher_priority"`
-	EqualPriority         string           `yaml:"equal_priority"`
-	Fallback              string           `yaml:"fallback"`
-	ObserversEligible     bool             `yaml:"observers_eligible"`
+	Priorities               []MasterPriority `yaml:"priorities"`
+	PreemptHigherPriority    bool             `yaml:"preempt_higher_priority"`
+	EqualPriority            string           `yaml:"equal_priority"`
+	Fallback                 string           `yaml:"fallback"`
+	ObserversEligible        bool             `yaml:"observers_eligible"`
+	ExcludedCallsignPrefixes []string         `yaml:"excluded_callsign_prefixes,omitempty"`
 }
 type MasterPriority struct {
 	Position string `yaml:"position"`

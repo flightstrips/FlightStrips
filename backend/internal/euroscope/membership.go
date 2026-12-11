@@ -173,11 +173,28 @@ func (c *Client) ApplyScopedMessage(ctx context.Context, scope *es.MembershipCon
 
 var environmentName = regexp.MustCompile(`^(LIVE|SWEATBOX(?:_[A-Za-z0-9-]+)?|PLAYBACK_[A-Za-z0-9-]+)$`)
 
+func (hub *Hub) transportWelcome() es.ControlEvent {
+	var welcome es.ControlEvent
+	if hub.airports == nil {
+		return welcome
+	}
+	for _, airport := range hub.airports.Airports() {
+		definition, _ := hub.airports.Lookup(airport)
+		if prefixes := definition.MasterExcludedCallsignPrefixes(); len(prefixes) > 0 {
+			welcome.MasterElectionExclusions = append(welcome.MasterElectionExclusions, &es.MasterElectionExclusion{
+				Airport: airport, CallsignPrefixes: prefixes,
+			})
+		}
+	}
+	return welcome
+}
+
 func handleControlEvent(ctx context.Context, root *Client, message Message) (result error) {
 	var event es.ControlEvent
 	if err := message.ProtoUnmarshal(&event); err != nil {
 		return err
 	}
+	event.MasterElectionExclusions = nil
 	// Admission already canonicalizes session names. Keep control evidence in
 	// that same namespace for replacement attachment and simulation providers.
 	event.Environment = strings.ToUpper(event.Environment)

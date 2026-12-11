@@ -187,6 +187,24 @@ callsignPrefixes = essa
     EXPECT_DOUBLE_EQ(points[0].longitude, 12.6560);
 }
 
+TEST(AppConfigTest, ReadsAMANGainLossCallsignsByAirport) {
+    auto cfg = MakeConfigured(R"ini(
+[Airports.ekch]
+amanGainLossCallsigns = esms_app   ekdk_*
+[airports.essa]
+amanGainLossCallsigns = essa_app
+[airports.efhk]
+callsignPrefixes = efhk
+[other]
+amanGainLossCallsigns = *
+)ini");
+
+    const auto rules = cfg.GetAMANGainLossCallsigns();
+    ASSERT_EQ(rules.size(), 2u);
+    EXPECT_THAT(rules.at("EKCH"), testing::ElementsAre("ESMS_APP", "EKDK_*"));
+    EXPECT_THAT(rules.at("ESSA"), testing::ElementsAre("ESSA_APP"));
+}
+
 // ---------------------------------------------------------------------------
 // GetDeIceConfig — empty INI yields empty DeIceConfig
 // ---------------------------------------------------------------------------

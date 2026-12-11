@@ -8,7 +8,20 @@ The expanded panel always shows `Master: <callsign>` below the connection status
 
 ## AMAN tag visibility
 
-The **AMAN G/L** tag shows time-to-gain/time-to-lose guidance for EKDK controllers and ESMM APP/CTR positions when the aircraft is tracked by you or EuroScope predicts it will enter your active sectors. This includes unassumed aircraft and aircraft already inside your sectors. Unassumed aircraft that will never enter your sectors show neither guidance nor an unavailable placeholder. EKDK FMP retains its overview of untracked arrivals.
+The **AMAN G/L** tag shows time-to-gain/time-to-lose guidance to eligible controllers when they track the aircraft or EuroScope reports that it is inside or will enter their active sectors. EKDK FMP can also see guidance for untracked arrivals outside its active sectors.
+
+Set `amanGainLossCallsigns` under the airport's section in `flightstrips_config.ini`. The shipped EKCH setting includes EKDK controllers, ESMM APP/CTR positions, and `ESMS_APP`.
+
+```ini
+[airports.ekch]
+callsignPrefixes = ekch ekdk
+masterExcludedCallsignPrefixes = esmm_ esms_app
+amanGainLossCallsigns = EKDK_* ESMM_APP ESMM_CTR ESMM_*_APP ESMM_*_CTR ESMS_APP
+```
+
+`callsignPrefixes` associates controllers with the airport. `amanGainLossCallsigns` controls tag visibility. The tag list is case-insensitive, uses whitespace-separated entries, and allows one `*` per entry to match any number of characters. An empty or missing list disables the tag for that airport. Reload the plugin after editing the file. The loader installs the release's INI alongside the DLL during updates, so keep any local changes to reapply after an update.
+
+`masterExcludedCallsignPrefixes` requires server confirmation that matching callsigns are excluded from master election at that airport. This setting also enables automatic association for positions that match `amanGainLossCallsigns` there. Older backends omit the confirmation, so those positions join once the [EKCH backend master policy](../backend/config/airports/ekch.airport.yaml) is deployed and the plugin reconnects.
 
 The existing destination-airport, holding-release, and inside-TMA rules still apply.
 

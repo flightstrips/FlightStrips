@@ -1,7 +1,9 @@
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "configuration/AppConfig.h"
@@ -19,6 +21,13 @@ namespace FlightStrips {
 
     [[nodiscard]] std::string ResolveAirportFromCallsign(const std::string& callsign,
                                                          const CallsignAirportMap& airportMap);
+    [[nodiscard]] bool MatchesAirportCallsignPatterns(std::string_view normalizedCallsign, const std::string& airport,
+                                                      const CallsignAirportMap& airportPatterns);
+    [[nodiscard]] std::string ResolveCallsignAirportAssociation(
+        const std::string& callsign, const CallsignAirportMap& airportMap, const CallsignAirportMap& masterExcludedAirports,
+        const CallsignAirportMap& amanGainLossCallsigns, const std::function<bool(const std::string&)>& confirmsExclusion);
+    [[nodiscard]] bool CallsignRequiresMasterExclusion(const std::string& callsign, const std::string& airport,
+                                                       const CallsignAirportMap& masterExcludedAirports);
     [[nodiscard]] std::optional<std::string> ResolveAirportFromPosition(
         const EuroScopePlugIn::CPosition& controllerPosition,
         const std::vector<configuration::AirportFallbackPoint>& airports);

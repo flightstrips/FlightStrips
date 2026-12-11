@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.15.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.14.0...backend/v3.15.0) (2026-12-11)
+
+
+### Features
+
+* **aman:** send holding EAT to a controller callsign ([#1277](https://github.com/flightstrips/FlightStrips/issues/1277)) ([8b28594](https://github.com/flightstrips/FlightStrips/commit/8b28594d9ab3c1502a3dd549af93ed34cb8e5c14))
+
+
+### Bug Fixes
+
+* **websocket:** keep EuroScope heartbeats responsive under load ([#1287](https://github.com/flightstrips/FlightStrips/issues/1287)) ([84c99bc](https://github.com/flightstrips/FlightStrips/commit/84c99bc15c1fe042100be44878766c9ee311619b))
+
 ## [3.14.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.13.0...backend/v3.14.0) (2026-12-09)
 
 

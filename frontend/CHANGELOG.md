@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.15.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.14.0...frontend/v2.15.0) (2026-12-11)
+
+
+### Features
+
+* **aman:** send holding EAT to a controller callsign ([#1277](https://github.com/flightstrips/FlightStrips/issues/1277)) ([8b28594](https://github.com/flightstrips/FlightStrips/commit/8b28594d9ab3c1502a3dd549af93ed34cb8e5c14))
+
 ## [2.14.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.13.0...frontend/v2.14.0) (2026-12-09)
 
 

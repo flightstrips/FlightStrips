@@ -52,7 +52,7 @@ it("shrinks END/POB so endurance and persons on board both fit", () => {
     unmount();
     return result;
   };
-  expect(endPob("0430/144")).toEqual({text: "0430/144", size: "0.625em"});
+  expect(endPob("0430/144")).toEqual({text: "0430/144", size: "0.588em"});
   expect(endPob("/1")).toEqual({text: "/1", size: ""});
   state.readOnly = false;
 });

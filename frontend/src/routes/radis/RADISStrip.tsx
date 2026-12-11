@@ -30,7 +30,7 @@ function paperAltitude(feet: number, transitionAltitude: number) {
 
 // Time cells are sized for four digits. Longer values such as END/POB
 // "0430/144" shrink so the whole value stays readable instead of truncating.
-const FIT_CHARS = 5;
+const FIT_CHARS = 4.7;
 function fitFontSize(text: string) {
   return text.length > FIT_CHARS ? {fontSize: `${(FIT_CHARS / text.length).toFixed(3)}em`} : undefined;
 }

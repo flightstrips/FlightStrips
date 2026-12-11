@@ -8,6 +8,7 @@ import { getAircraftMapRestrictions, isRestrictedMapPoint } from "./aircraftMapR
 interface ApronTaxiMapDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onStripMoved?: () => void;
   callsign: string;
   noMove?: boolean;
   coordinationMode?: boolean;
@@ -27,6 +28,7 @@ const LWR_HOLD_POINTS = new Set(["B", "D", "F", "A", "K3", "K2", "K1", "V2", "V1
 export function ApronTaxiMapDialog({
   open,
   onOpenChange,
+  onStripMoved,
   callsign,
   noMove = false,
   coordinationMode = false,
@@ -57,7 +59,7 @@ export function ApronTaxiMapDialog({
       const splitOps = apronOnline || twrOnline;
       const soloTwr = isTwr && !apronOnline;
       const targetBay = noMove ? undefined : (preserveLowerBay || soloTwr || (splitOps && LWR_HOLD_POINTS.has(label))) ? Bay.TaxiLwr : Bay.Taxi;
-      openTextPilotMenu({ callsign, variant: strip?.destination === airport && strip?.origin !== airport ? "apron-in" : "apron-out", point: label, actions: textTaxiActions(callsign, label, targetBay, shouldAcknowledgeReleasePoint), onSubmitted: () => onOpenChange(false) });
+      openTextPilotMenu({ callsign, variant: strip?.destination === airport && strip?.origin !== airport ? "apron-in" : "apron-out", point: label, actions: textTaxiActions(callsign, label, targetBay, shouldAcknowledgeReleasePoint), onSubmitted: () => { onOpenChange(false); if (targetBay) onStripMoved?.(); } });
       return;
     }
     setReleasePoint(callsign, label);
@@ -72,6 +74,7 @@ export function ApronTaxiMapDialog({
         ? Bay.TaxiLwr
         : Bay.Taxi;
       move(callsign, targetBay);
+      onStripMoved?.();
     }
 
     if (shouldAcknowledgeReleasePoint) {

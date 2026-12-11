@@ -15,6 +15,8 @@ export interface TextPilotDraft {
   actions?: FrontendSendEvent[];
   onSubmitted?: () => void;
   initialSelected?: string[];
+  // A transfer target without an SI preset, offered next to the preset stations.
+  extraStation?: TextStation;
   initialText?: string;
   readbackKey?: string;
   transferAllowed?: () => boolean;
@@ -37,6 +39,7 @@ export interface FrequencyMessageResult {
 export interface Phrase { id: string; label: string; text: string; tone: "light" | "phrase" | "point"; disabled?: boolean; }
 const PUSH_APPROVAL = "Push and start approved,";
 const PUSH_QNH_MAX_AGE_MS = 60 * 60_000;
+export interface TextStation { name: string; frequency: string; }
 export const TEXT_STATIONS = [
   { name: "Kastrup Delivery", frequency: "119.905", sectors: ["DEL"] },
   { name: "Kastrup Apron", frequency: "121.905", sectors: ["SEQ"] },
@@ -51,6 +54,13 @@ export const TEXT_STATIONS = [
   { name: "Copenhagen APP", frequency: "119.805", sectors: [] },
   { name: "Copenhagen APP", frequency: "118.455", sectors: [] },
 ];
+// Names a transfer target that has no SI preset, such as an area controller covering departure.
+export function extraTextStation(frequency: string, controllers: FrontendController[]): TextStation | undefined {
+  if (TEXT_STATIONS.some(s => s.frequency === frequency)) return undefined;
+  const callsign = controllers.find(c => c.position === frequency)?.callsign.toUpperCase() ?? "";
+  const name = callsign.endsWith("_DEP") ? "Kastrup Departure" : callsign.endsWith("_APP") ? "Copenhagen APP" : "Copenhagen Control";
+  return { name, frequency };
+}
 export function stationController(frequency: string, controllers: FrontendController[]) {
   const sectors = TEXT_STATIONS.find(s => s.frequency === frequency)?.sectors ?? [];
   const active = controllers.filter(c => !c.observer && !c.callsign.toUpperCase().endsWith("_OBS"));
@@ -97,7 +107,7 @@ export function textPilotPhrases(draft: TextPilotDraft, strip: Pick<Strip, "runw
     phrase("startup", "START UP APPROVED.", "Start up approved."),
     phrase("hold", "HOLD POSITION!", "Hold position!"),
     phrase("remain", "REMAIN ON THIS FREQUENCY.", "Remain on this frequency."),
-    ...TEXT_STATIONS.map(s => phrase(`freq:${s.frequency}`, `${s.name.toUpperCase()}\n${s.frequency}`, `Contact ${s.name} on frequency ${s.frequency}.`, "point")),
+    ...[...TEXT_STATIONS, ...(draft.extraStation ? [draft.extraStation] : [])].map(s => phrase(`freq:${s.frequency}`, `${s.name.toUpperCase()}\n${s.frequency}`, `Contact ${s.name} on frequency ${s.frequency}.`, "point")),
   ];
   if (draft.variant === "runway") return [
     { ...phrase("wind", "[WIND]", surfaceWind(metar), "point"), disabled: !surfaceWind(metar) },

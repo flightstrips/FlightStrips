@@ -330,6 +330,10 @@ export interface WebSocketState {
   transferStrip: (callsign: string, toPosition?: string) => void;
   selectNextController: (callsign: string, sector: string) => void;
   startRequestAndTransfer: (callsign: string) => Promise<boolean>;
+  /** Checks validation, assumes the strip on EST if needed, and returns the start request transfer target. */
+  prepareStartRequestTransfer: (callsign: string) => Promise<string | null>;
+  /** Assumes the strip if this position does not own it, resolving once the backend confirms. */
+  assumeStripAndWait: (callsign: string) => Promise<boolean>;
   assumeStrip: (callsign: string) => void;
   forceAssumeStrip: (callsign: string) => void;
   pickupStrip: (callsign: string, bay: Bay) => void;
@@ -1024,15 +1028,15 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       });
       updateLocalStartReq(callsign, false);
     },
-    startRequestAndTransfer: async (callsign) => {
+    prepareStartRequestTransfer: async (callsign) => {
       const version = lifecycleVersion;
       if (!guardValidationAction(callsign, { type: "coordination_transfer_request" }) || !ensureWritable()) {
-        return false;
+        return null;
       }
 
       const strip = findStrip(callsign);
       if (!strip) {
-        return false;
+        return null;
       }
 
       let nextOwners = strip.next_controllers;
@@ -1040,14 +1044,21 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
         try {
           nextOwners = await forceAssumeAndGetRoute(callsign);
         } catch {
-          return false;
+          return null;
         }
       }
 
-      if (disposed || version !== lifecycleVersion || !ensureWritable()) return false;
+      if (disposed || version !== lifecycleVersion || !ensureWritable()) return null;
       const target = nextOwners[0];
       if (!target) {
         toast.error("Cannot transfer: no next controller.");
+        return null;
+      }
+      return target;
+    },
+    startRequestAndTransfer: async (callsign) => {
+      const target = await get().prepareStartRequestTransfer(callsign);
+      if (!target) {
         return false;
       }
 
@@ -1055,6 +1066,17 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
         return false;
       }
       return true;
+    },
+    assumeStripAndWait: async (callsign) => {
+      const strip = findStrip(callsign);
+      if (!strip || !ensureWritable()) return false;
+      if (strip.owner === get().position) return true;
+      try {
+        await forceAssumeAndGetRoute(callsign);
+        return true;
+      } catch {
+        return false;
+      }
     },
     assumeStrip: (callsign) => {
       const strip = findStrip(callsign);
@@ -1808,6 +1830,16 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       pending.reject(new Error("The strip was not assumed by this position."));
       return;
     }
+    // Callers open menus that check ownership right away, so apply the confirmed owner now.
+    store.setState(
+      produce((state: WebSocketState) => {
+        const strip = state.strips.find((candidate) => candidate.callsign === data.callsign);
+        if (strip) {
+          strip.owner = data.owner;
+          strip.next_controllers = data.next_owners;
+        }
+      })
+    );
     pending.resolve(data.next_owners);
   };
 

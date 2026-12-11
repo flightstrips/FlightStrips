@@ -346,15 +346,24 @@ func (hub *Hub) Send(session int32, cid string, message frontend.OutgoingMessage
 // dispatch, so the wait is worth a metric while the common unblocked path stays
 // a plain channel send.
 func (hub *Hub) publish(message internalMessage) {
+	hub.publishContext(context.Background(), message)
+}
+
+func (hub *Hub) publishContext(ctx context.Context, message internalMessage) {
 	select {
 	case hub.send <- message:
+		return
+	case <-ctx.Done():
 		return
 	default:
 	}
 
 	started := time.Now()
-	hub.send <- message
-	metrics.RecordHubPublishBlocked(context.Background(), hubSource, time.Since(started))
+	select {
+	case hub.send <- message:
+	case <-ctx.Done():
+	}
+	metrics.RecordHubPublishBlocked(ctx, hubSource, time.Since(started))
 }
 
 func (hub *Hub) GetServer() shared.Server {
@@ -1059,6 +1068,14 @@ func (hub *Hub) SendStripUpdate(session int32, callsign string) {
 }
 
 func (hub *Hub) SendStripUpdateContext(ctx context.Context, session int32, callsign string) {
+	hub.sendStripUpdate(ctx, session, callsign, hub.publish)
+}
+
+func (hub *Hub) SendAMANArrivalETAUpdate(ctx context.Context, session int32, callsign string) {
+	hub.sendStripUpdate(ctx, session, callsign, func(message internalMessage) { hub.publishContext(ctx, message) })
+}
+
+func (hub *Hub) sendStripUpdate(ctx context.Context, session int32, callsign string, publish func(internalMessage)) {
 	pendingDisconnect := false
 	if esHub := hub.server.GetEuroscopeHub(); esHub != nil {
 		if checker, ok := esHub.(pendingEuroscopeStripChecker); ok && checker.IsAircraftDisconnectPending(session, callsign) {
@@ -1128,7 +1145,7 @@ func (hub *Hub) SendStripUpdateContext(ctx context.Context, session int32, calls
 		Strip: model,
 	}
 
-	hub.Broadcast(session, event)
+	publish(internalMessage{session: session, message: event})
 }
 
 func (hub *Hub) makeClxValidationContext(session int32) clx.Context {

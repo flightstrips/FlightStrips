@@ -8,7 +8,6 @@ import (
 func (p *amanTransport) RemoveSession(session int32) {
 	prefix := fmt.Sprintf("%d/", session)
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	for key := range p.lastGainLossAuthority {
 		if strings.HasPrefix(key, prefix) {
 			delete(p.lastGainLossAuthority, key)
@@ -19,6 +18,7 @@ func (p *amanTransport) RemoveSession(session int32) {
 			delete(p.lastHoldingEAT, key)
 		}
 	}
+	p.mu.Unlock()
 	if p.arrivalETA != nil {
 		p.arrivalETA.forgetSession(session)
 	}

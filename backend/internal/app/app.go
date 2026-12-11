@@ -136,6 +136,7 @@ type App struct {
 	standAssignmentReadiness appconfig.StandAssignmentReadiness
 	standAirportReadiness    map[string]appconfig.StandAssignmentReadiness
 	amanRuntime              *aman.Runtime
+	amanArrivalETA           *amanArrivalETAProjection
 }
 
 func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
@@ -430,10 +431,15 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 		})
 	}
 
+	var amanArrivalETA *amanArrivalETAProjection
 	if defaultAMAN.transport != nil {
 		defaultAMAN.transport.setHubs(frontendHub, euroscopeHub)
 		if amanRuntime.Ownership().AMANArrivalETAWriter {
-			defaultAMAN.transport.setArrivalETAProjection(newAMANArrivalETAProjection(cfg.AMAN.Mode, stripRepo, frontendHub.SendStripUpdate))
+			amanArrivalETA = newAMANArrivalETAProjection(cfg.AMAN.Mode, stripRepo, satNow, frontendHub.SendAMANArrivalETAUpdate)
+			amanArrivalETA.authorityAllowed = func(ctx context.Context) bool {
+				return defaultAMAN.transport.currentTechnicalHealth(ctx).AuthorityAllowed
+			}
+			defaultAMAN.transport.arrivalETA = amanArrivalETA
 		}
 	}
 	stripValidationService, err := services.NewStripValidationService(services.StripValidationDependencies{
@@ -699,6 +705,7 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 		standAssignmentReadiness: standAssignmentReadiness,
 		standAirportReadiness:    standInputGraph.readiness,
 		amanRuntime:              amanRuntime,
+		amanArrivalETA:           amanArrivalETA,
 		handler: buildHandler(buildHandlerConfig{
 			weatherPoller: metarPoller,
 			amanRuntime:   amanRuntime,
@@ -1040,6 +1047,9 @@ func (a *App) Handler() http.Handler {
 
 func (a *App) StartWorkers(ctx context.Context) {
 	a.startWorkers.Do(func() {
+		if a.amanArrivalETA != nil {
+			a.amanArrivalETA.start(ctx)
+		}
 		for _, worker := range a.workers {
 			go worker(ctx)
 		}
@@ -1047,6 +1057,9 @@ func (a *App) StartWorkers(ctx context.Context) {
 }
 
 func (a *App) Close(context.Context) error {
+	if a.amanArrivalETA != nil {
+		a.amanArrivalETA.stop()
+	}
 	if a.closeDB && a.dbpool != nil {
 		a.dbpool.Close()
 	}

@@ -82,6 +82,7 @@ const (
 	CdmDataBatch           EventType = "cdm_data_batch"
 	CdmReady               EventType = "cdm_ready"
 	CdmDeicePlatformUpdate EventType = "cdm_deice_platform_update"
+	CdmOffBlock            EventType = "cdm_off_block"
 
 	ReleasePoint EventType = "release_point"
 
@@ -191,6 +192,8 @@ type Strip struct {
 	Tsat                      string                `json:"tsat"`
 	Ttot                      string                `json:"ttot,omitempty"`
 	Ctot                      string                `json:"ctot"`
+	TaxiMinutes               int                   `json:"taxi_minutes,omitempty"`
+	TaxiRunway                string                `json:"taxi_runway,omitempty"`
 	Aobt                      string                `json:"aobt,omitempty"`
 	Asat                      string                `json:"asat,omitempty"`
 	Asrt                      string                `json:"asrt,omitempty"`
@@ -891,6 +894,8 @@ type CdmDataEvent struct {
 	Tsat                      string                `json:"tsat"`
 	Ttot                      string                `json:"ttot,omitempty"`
 	Ctot                      string                `json:"ctot"`
+	TaxiMinutes               int                   `json:"taxi_minutes,omitempty"`
+	TaxiRunway                string                `json:"taxi_runway,omitempty"`
 	Aobt                      string                `json:"aobt,omitempty"`
 	Asat                      string                `json:"asat,omitempty"`
 	Asrt                      string                `json:"asrt,omitempty"`
@@ -928,6 +933,11 @@ func (c CdmDataBatchEvent) GetType() EventType {
 type CdmReadyEvent struct {
 	Callsign string `json:"callsign"`
 	Rea      bool   `json:"rea,omitempty"`
+}
+
+type CdmOffBlockEvent struct {
+	Callsign string `json:"callsign"`
+	OffBlock bool   `json:"off_block"`
 }
 
 type CdmDeicePlatformUpdateEvent struct {

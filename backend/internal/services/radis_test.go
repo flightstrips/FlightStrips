@@ -160,3 +160,125 @@ func TestRADISFeedFirstFlightAdmitsExistingPlanningIdentity(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "PASSIVE_TOP", current.Bay)
 }
+
+func TestRADISClearanceSyncsWithEuroScope(t *testing.T) {
+	pool, q := testdata.SetupTestDB(t)
+	ctx := t.Context()
+	registry := radisWorkflowFixtures(t)
+	repo := postgres.NewStripRepository(pool)
+	hub := &testutil.MockEuroscopeHub{}
+	s := NewStripService(repo, WithAirportWorkflows(registry), WithSessionReader(postgres.NewSessionRepository(pool)), WithStripEventPublisher(&productionWorkflowPublisher{}), WithControllerReader(postgres.NewControllerRepository(pool)), WithSectorOwnerRepository(postgres.NewSectorOwnerRepository(pool)), WithCoordinationStore(postgres.NewCoordinationRepository(pool)), WithEuroscopeCommander(hub))
+	require.NoError(t, q.InsertAirport(ctx, "EKBI"))
+	session, err := q.InsertSession(ctx, database.InsertSessionParams{Airport: "EKBI", Name: "LIVE"})
+	require.NoError(t, err)
+	require.NoError(t, s.SyncStrip(ctx, session, "MASTER", es.Strip{Callsign: "CLR1", Origin: "EKBI", Destination: "EKYT", HasFp: true, GroundState: es.GroundStateStartup, Position: &es.Position{Altitude: 100}}, "EKBI"))
+	bound, _ := registry.Lookup("EKBI")
+	read := func() *models.Strip {
+		v, err := repo.GetByCallsign(ctx, session, "CLR1")
+		require.NoError(t, err)
+		return v
+	}
+	revision := func() pkg.StripRevision {
+		v := read()
+		return pkg.StripRevision{StripID: v.ID, Version: v.Version, Definition: bound.Definition().Revision()}
+	}
+	binding := &testutil.MockCommandBinding{SessionID: session, CIDValue: "ONE"}
+	human, err := shared.WithHumanCommand(ctx, binding)
+	require.NoError(t, err)
+
+	// CLD stores the mark and the flag, and tells EuroScope.
+	require.NoError(t, s.AnnotateStrip(human, session, "CLR1", "ONE", "EKBI", "", revision(), airportworkflow.StripAnnotation{Field: "cld", Enabled: true}))
+	require.True(t, read().Cleared)
+	require.True(t, read().BoardState.Annotations.CLD)
+	require.Equal(t, []es.OutgoingMessage{es.ClearedFlagEvent{Callsign: "CLR1", Cleared: true}}, binding.Sent())
+
+	// EuroScope echoing the flag back changes nothing, not even the version.
+	before := read().Version
+	require.NoError(t, s.UpdateClearedFlag(ctx, session, "CLR1", true))
+	require.Equal(t, before, read().Version)
+
+	// Unticking the flag in EuroScope clears the mark; ticking it sets it again.
+	require.NoError(t, s.UpdateClearedFlag(ctx, session, "CLR1", false))
+	require.False(t, read().BoardState.Annotations.CLD)
+	require.NoError(t, s.UpdateClearedFlag(ctx, session, "CLR1", true))
+	require.True(t, read().BoardState.Annotations.CLD)
+
+	// The bin withdraws the clearance on the board and in EuroScope.
+	require.NoError(t, s.RemoveStripBoardEntry(human, session, "CLR1", "ONE", "EKBI", "", revision()))
+	removed := read()
+	require.NotNil(t, removed.BoardState.RemovedAt)
+	require.False(t, removed.Cleared)
+	require.False(t, removed.BoardState.Annotations.CLD)
+	sent := binding.Sent()
+	require.Len(t, sent, 2)
+	require.Equal(t, es.ClearedFlagEvent{Callsign: "CLR1", Cleared: false}, sent[1])
+}
+
+func TestRADISRunwayMarkClearsWhenLeavingRunway(t *testing.T) {
+	pool, q := testdata.SetupTestDB(t)
+	ctx := t.Context()
+	registry := radisWorkflowFixtures(t)
+	repo := postgres.NewStripRepository(pool)
+	s := NewStripService(repo, WithAirportWorkflows(registry), WithSessionReader(postgres.NewSessionRepository(pool)), WithStripEventPublisher(&productionWorkflowPublisher{}), WithControllerReader(postgres.NewControllerRepository(pool)), WithSectorOwnerRepository(postgres.NewSectorOwnerRepository(pool)), WithCoordinationStore(postgres.NewCoordinationRepository(pool)), WithEuroscopeCommander(&testutil.MockEuroscopeHub{}))
+	require.NoError(t, q.InsertAirport(ctx, "EKBI"))
+	session, err := q.InsertSession(ctx, database.InsertSessionParams{Airport: "EKBI", Name: "LIVE"})
+	require.NoError(t, err)
+	require.NoError(t, s.SyncStrip(ctx, session, "MASTER", es.Strip{Callsign: "RWY1", Origin: "EKBI", Destination: "EKYT", HasFp: true, GroundState: es.GroundStateTaxi, Position: &es.Position{Altitude: 100}}, "EKBI"))
+	bound, _ := registry.Lookup("EKBI")
+	read := func() *models.Strip {
+		v, err := repo.GetByCallsign(ctx, session, "RWY1")
+		require.NoError(t, err)
+		return v
+	}
+	human, err := shared.WithHumanCommand(ctx, &testutil.MockCommandBinding{SessionID: session, CIDValue: "ONE"})
+	require.NoError(t, err)
+	move := func(bay string) {
+		v := read()
+		require.NoError(t, s.MoveFrontendStrip(WithWorkflowRevision(human, WorkflowRevision{StripID: v.ID, Version: v.Version, Definition: bound.Definition().Revision()}), session, "RWY1", bay, "ONE", "EKBI", "TWR", false, false))
+	}
+	move("RUNWAY")
+	v := read()
+	require.NoError(t, s.AnnotateStrip(human, session, "RWY1", "ONE", "EKBI", "", pkg.StripRevision{StripID: v.ID, Version: v.Version, Definition: bound.Definition().Revision()}, airportworkflow.StripAnnotation{Field: "runway_mark", Value: "GREEN"}))
+	require.Equal(t, "GREEN", read().BoardState.Annotations.RunwayMark)
+	move("ACTIVE")
+	require.Equal(t, "ACTIVE", read().Bay)
+	require.Empty(t, read().BoardState.Annotations.RunwayMark)
+}
+
+func TestRADISOffBlockSetsAndUndoesPushInEuroScope(t *testing.T) {
+	pool, q := testdata.SetupTestDB(t)
+	ctx := t.Context()
+	registry := radisWorkflowFixtures(t)
+	repo := postgres.NewStripRepository(pool)
+	hub := &testutil.MockEuroscopeHub{}
+	s := NewStripService(repo, WithAirportWorkflows(registry), WithSessionReader(postgres.NewSessionRepository(pool)), WithStripEventPublisher(&productionWorkflowPublisher{}), WithControllerReader(postgres.NewControllerRepository(pool)), WithSectorOwnerRepository(postgres.NewSectorOwnerRepository(pool)), WithCoordinationStore(postgres.NewCoordinationRepository(pool)), WithEuroscopeCommander(hub))
+	require.NoError(t, q.InsertAirport(ctx, "EKBI"))
+	session, err := q.InsertSession(ctx, database.InsertSessionParams{Airport: "EKBI", Name: "LIVE"})
+	require.NoError(t, err)
+	require.NoError(t, s.SyncStrip(ctx, session, "MASTER", es.Strip{Callsign: "OBT1", Origin: "EKBI", Destination: "EKYT", HasFp: true, GroundState: es.GroundStateStartup, Position: &es.Position{Altitude: 100}}, "EKBI"))
+	read := func() *models.Strip {
+		v, err := repo.GetByCallsign(ctx, session, "OBT1")
+		require.NoError(t, err)
+		return v
+	}
+	bay := read().Bay
+	binding := &testutil.MockCommandBinding{SessionID: session, CIDValue: "ONE"}
+	human, err := shared.WithHumanCommand(ctx, binding)
+	require.NoError(t, err)
+
+	require.NoError(t, s.SetOffBlockGroundState(human, session, "OBT1", "ONE", "EKBI", true))
+	require.Equal(t, es.GroundStatePush, *read().State)
+	require.Equal(t, bay, read().Bay, "PUSH does not move the paper strip")
+	require.Equal(t, []es.OutgoingMessage{es.GroundStateEvent{Callsign: "OBT1", GroundState: es.GroundStatePush}}, binding.Sent())
+
+	// EuroScope echoing PUSH changes nothing.
+	before := read().Version
+	require.NoError(t, s.UpdateGroundState(ctx, session, "OBT1", es.GroundStatePush, "EKBI"))
+	require.Equal(t, before, read().Version)
+
+	// Undo restores the bay's ground state.
+	require.NoError(t, s.SetOffBlockGroundState(human, session, "OBT1", "ONE", "EKBI", false))
+	require.NotEqual(t, es.GroundStatePush, *read().State)
+	require.Len(t, binding.Sent(), 2)
+	require.Equal(t, bay, read().Bay)
+}

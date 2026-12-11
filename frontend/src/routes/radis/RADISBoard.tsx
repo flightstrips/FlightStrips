@@ -136,7 +136,7 @@ export default function RADISBoard() {
     else update(callsign, {[field]: ["altitude", "heading"].includes(field) ? Number(value) : value},menu.revision);
     setMenu(null);
   };
-  const renderBay = (bay: RADISBay) => {const list = byBay(bay); return <RADISBayPanel bay={bay} strips={list}>{list.map(strip => <RADISStrip key={strip.id ?? strip.callsign} strip={strip} open={(mode = "view") => setFpl({callsign: strip.callsign, mode})} edit={(field, title, value) => edit(strip, field, title, value)} taxi={() => setTaxiCallsign(strip.callsign)}/>)}</RADISBayPanel>;};
+  const renderBay = (bay: RADISBay) => {const list = byBay(bay); return <RADISBayPanel bay={bay} strips={list}>{list.map(strip => <RADISStrip key={strip.id ?? strip.callsign} strip={strip} open={(mode = "view") => setFpl({callsign: strip.callsign, mode})} edit={(field, title, value) => edit(strip, field, title, value)} taxi={() => setTaxiCallsign(strip.callsign)} bayCount={list.length}/>)}</RADISBayPanel>;};
   return <div className="radis-view" style={{"--radis-runway-height": `${runwayHeight}dvh`} as CSSProperties}>
     <DndContext
       sensors={sensors}

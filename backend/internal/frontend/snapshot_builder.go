@@ -183,7 +183,7 @@ func (b *SnapshotBuilder) build(ctx context.Context, request InitialSnapshotRequ
 	}
 	storedMessages := b.snapshotMessages(request.SessionID)
 	availableSids := b.loadAvailableSIDs(ctx, request.SessionID)
-	initialCFLByRunway := buildInitialCFLByRunway()
+	initialCFLByRunway := buildInitialCFLByRunway(b.airports, request.Airport)
 	departureMismatch, arrivalMismatch, localIP := b.loadClientRuntimeState(request)
 
 	event := frontendEvents.InitialEvent{
@@ -377,9 +377,15 @@ func airportTransitionAltitude(airports *config.AirportRegistry, airport string)
 	return config.GetTransitionAltitude()
 }
 
-func buildInitialCFLByRunway() map[string]int32 {
+// buildInitialCFLByRunway gives the session airport's own initial CFLs, so a
+// RADIS board such as EKBI is not handed the process-wide (EKCH) values.
+func buildInitialCFLByRunway(airports *config.AirportRegistry, airport string) map[string]int32 {
+	source := config.GetInitialCFLByRunway()
+	if definition, ok := airports.Lookup(airport); ok {
+		source = definition.Document().Geography.InitialCFLFT
+	}
 	initialCFLByRunway := make(map[string]int32)
-	for runway, cfl := range config.GetInitialCFLByRunway() {
+	for runway, cfl := range source {
 		initialCFLByRunway[runway] = int32(cfl)
 	}
 	return initialCFLByRunway

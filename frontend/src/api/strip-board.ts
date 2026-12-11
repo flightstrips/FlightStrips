@@ -5,6 +5,10 @@ export interface StripAnnotations {
   review_required?: boolean;
   notes: string; deicing: boolean; rea: string | null; ata: string | null;
   atd: string; endurance_pob: string; qnh: string; rnav: string; taxi: string; vfr: boolean;
+  /** Paper ATC-clearance mark: SID and RFL stay unwritten until it is set. */
+  cld?: boolean;
+  /** RUNWAY-bay check: GREEN when alone in the bay at the last click, RED otherwise. */
+  runway_mark?: "" | "GREEN" | "RED";
   /** VA or CA in the HDG box in place of a heading. */
   heading_mark?: string;
 }

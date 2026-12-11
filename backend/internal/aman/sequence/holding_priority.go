@@ -14,9 +14,7 @@ func prioritizeHeldAircraft(policy preparedPolicy, entries []allocatedEntry) []a
 	for i := 0; i+1 < len(entries); i++ {
 		incoming, held := entries[i], entries[i+1]
 		if !holdingExchangeEligible(incoming.flight) || !holdingExchangeEligible(held.flight) ||
-			held.flight.ActiveHoldingSince == nil || incoming.flight.ActiveHoldingSince != nil ||
-			incoming.flight.ArrivalQueueTime == nil ||
-			!held.flight.ActiveHoldingSince.Before(*incoming.flight.ArrivalQueueTime) ||
+			!occupiedHoldPrecedesInbound(held.flight.Flight, incoming.flight.Flight) ||
 			held.flight.PromotionNotBefore == nil || incoming.flight.PromotionNotBefore == nil {
 			continue
 		}
@@ -35,7 +33,7 @@ func prioritizeHeldAircraft(policy preparedPolicy, entries []allocatedEntry) []a
 			// Delaying the inbound also tightens its followers' release bounds.
 			// Check those reservations before accepting the exchange, including
 			// frozen followers that operational repair cannot move afterwards.
-			if index > i+1 && !policy.holdingPrecedes(incoming.flight.Flight, candidate.flight.Flight) {
+			if index > i+1 && !HoldingPrecedes(incoming.flight.Flight, candidate.flight.Flight) {
 				continue
 			}
 			others := slices.Delete(slices.Clone(remaining), index, index+1)

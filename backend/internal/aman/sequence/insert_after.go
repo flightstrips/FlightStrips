@@ -164,7 +164,7 @@ func InsertAfter(input Input, targetID, anchorID aman.Callsign, at time.Time) (D
 					e.flight.FreezeReason = aman.FreezeNone
 					e.flight.ManualOrder = nil
 				}
-				if policy.holdingPrecedes(e.flight.Flight, filler.flight.Flight) && !canFillHoldingGap(policy, baseline, e, filler.flight, candidate, -1) {
+				if HoldingPrecedes(e.flight.Flight, filler.flight.Flight) && !canFillHoldingGap(policy, baseline, e, filler.flight, candidate, -1) {
 					canPass = false
 					break
 				}

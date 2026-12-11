@@ -329,13 +329,13 @@ func canRetryVacancyPromotion(policy preparedPolicy, entries []queueEntry, calls
 	target := entries[index]
 	allocated := allocatedQueueEntries(entries)
 	if gapFill {
-		if !policy.AllowCrossFeederOvertake || !gapFillEligible(target.flight) || !isGridSlot(policy, candidate) {
+		if !gapFillEligible(target.flight) || !isGridSlot(policy, candidate) {
 			return false
 		}
 		// Check the proposed gap and the old slot in the latest validated
 		// layout, since a rejected move may have restored a boundary.
-		trailing := sort.Search(index, func(i int) bool { return !allocated[i].time.Before(candidate) })
-		if trailing == 0 || trailing == index || !candidate.Before(allocated[trailing].time) {
+		trailing := sort.Search(index+1, func(i int) bool { return !allocated[i].time.Before(candidate) })
+		if trailing == 0 || trailing < index && !policy.AllowCrossFeederOvertake || !candidate.Before(allocated[trailing].time) {
 			return false
 		}
 		lower, ok := gapFillLowerBound(policy, allocated, trailing-1, index, at)

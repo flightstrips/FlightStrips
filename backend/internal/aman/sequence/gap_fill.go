@@ -36,23 +36,20 @@ func canFillHoldingGap(policy preparedPolicy, entries []allocatedEntry, older al
 		trailing != nil && trailing.time.Sub(candidate) < requiredGap(policy, older.flight, trailing.flight, trailing.time)
 }
 
-// Fill unused capacity between arrivals, including vacancies left by removed
-// flights and same-STAR spacing. Prefer holding aircraft, then existing sequence
-// order. Inbound traffic stays behind the occupied holding queues.
+// Fill unused capacity between arrivals, including by advancing the next
+// aircraft in place. Prefer holding aircraft, then existing sequence order.
 func fillSequenceGaps(policy preparedPolicy, entries []allocatedEntry, at time.Time) []allocatedEntry {
-	if !policy.AllowCrossFeederOvertake {
-		return entries
-	}
 	entries = slices.Clone(entries)
 	moved := make(map[aman.Callsign]bool)
 	for len(moved) < len(entries) {
 		filled := false
 		for gap := 0; gap+1 < len(entries) && !filled; gap++ {
 			trailing := entries[gap+1]
-			// Inspect each vacant interval independently. Candidates can already
-			// be inside a wider same-STAR interval, or have no later same-STAR
-			// anchor at all after a flight leaves the sequence.
-			for _, index := range gapFillCandidateOrder(entries, gap+2) {
+			end := len(entries)
+			if !policy.AllowCrossFeederOvertake {
+				end = gap + 2
+			}
+			for _, index := range gapFillCandidateOrder(entries[:end], gap+1) {
 				target := entries[index]
 				flight := target.flight
 				if moved[flight.Callsign] || !gapFillEligible(flight) {
@@ -65,9 +62,6 @@ func fillSequenceGaps(policy preparedPolicy, entries []allocatedEntry, at time.T
 				remaining := slices.Delete(slices.Clone(entries), index, index+1)
 				candidate, ok := nextGridAtOrAfter(policy, lower)
 				for attempts := 0; ok && candidate.Before(trailing.time) && attempts <= len(remaining)+len(policy.Gaps)+len(policy.Closures)+len(policy.rates); attempts++ {
-					// Cross-stream committed order is relaxed only for this empty
-					// interval. Manual order, holding priority, gaps and spacing
-					// on both sides are still checked by normal placement.
 					valid, _, later := placementWithStableOrder(policy, remaining, flight, candidate, false)
 					if valid {
 						target.time = candidate
@@ -78,7 +72,7 @@ func fillSequenceGaps(policy preparedPolicy, entries []allocatedEntry, at time.T
 						filled = true
 						break
 					}
-					candidate, ok = nextGridAtOrAfter(policy, later)
+					candidate, ok = nextGridAtOrAfter(policy, policy.limitToNextRateChange(candidate, later))
 				}
 				if filled {
 					break
@@ -93,12 +87,23 @@ func fillSequenceGaps(policy preparedPolicy, entries []allocatedEntry, at time.T
 }
 
 func gapFillLowerBound(policy preparedPolicy, entries []allocatedEntry, gap, index int, at time.Time) (time.Time, bool) {
-	if index+1 < len(entries) && !adjacentValid(policy, entries[index-1], entries[index+1]) {
+	flight := entries[index].flight
+	usePhysical := flight.UsePhysicalTimeForGaps && flight.ReleaseRank == nil
+	if index == gap+1 && !usePhysical {
+		// In-order compaction at the operational ETA is handled separately.
+		return time.Time{}, false
+	}
+	if index > gap+1 && index+1 < len(entries) && !adjacentValid(policy, entries[index-1], entries[index+1]) {
 		// Moving this aircraft must leave valid wake and STAR spacing at its old slot.
 		return time.Time{}, false
 	}
-	flight := entries[index].flight
 	lower := promotionLowerBound(policy, flight, at)
+	if usePhysical {
+		lower = *flight.PromotionNotBefore
+		if !lower.After(at) {
+			lower = at.Add(time.Nanosecond)
+		}
+	}
 	if flight.SlotNotBefore != nil && flight.SlotNotBefore.After(lower) {
 		lower = *flight.SlotNotBefore
 	}
@@ -111,8 +116,13 @@ func gapFillLowerBound(policy preparedPolicy, entries []allocatedEntry, gap, ind
 		}
 	}
 	leading := entries[gap]
+	// A rate change can reduce the spacing inside this gap, but it cannot
+	// move the start of the search to the other side of the leading slot.
+	if !lower.After(leading.time) {
+		lower = leading.time.Add(time.Nanosecond)
+	}
 	if boundary := leading.time.Add(requiredGap(policy, leading.flight, flight, lower)); boundary.After(lower) {
-		lower = boundary
+		lower = policy.limitToNextRateChange(lower, boundary)
 	}
 	return lower, lower.Before(entries[gap+1].time)
 }

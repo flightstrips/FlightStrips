@@ -36,13 +36,14 @@ func (s *Service) RecomputeFlight(ctx context.Context, auth aman.CommandContext,
 		if observation.Missing || observation.SourceStatus != aman.DataFresh {
 			return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "AMAN flight observation is not current"}
 		}
-		updated, err := s.reconcileFlight(withPredictionRefresh(ctx), state, current, observation, auth.ReceivedAt)
+		state.Flights = slices.Clone(state.Flights)
+		s.captureLegacyApproachReleases(&state, auth.ReceivedAt)
+		updated, err := s.reconcileFlight(withPredictionRefresh(ctx), state, state.Flights[index], observation, auth.ReceivedAt)
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
-		state.Flights = append([]aman.AMANFlight(nil), state.Flights...)
 		state.Flights[index] = updated
-		promotions := s.resequence(&state, auth.ReceivedAt)
+		promotions := s.resequenceWithAcceptedReleases(&state, auth.ReceivedAt, "")
 		// A completed calculation is itself an authoritative state change even
 		// when policy retains the same TETA. This allocates and publishes the
 		// confirming revision that resolves the client's pending command.
@@ -485,7 +486,8 @@ func (s *Service) SetRate(auth aman.CommandContext, command aman.SetRateCommand)
 		decision.Candidate.Entries = slices.DeleteFunc(decision.Candidate.Entries, func(entry sequence.CandidateEntry) bool {
 			return entry.RunwayGroupID != command.RunwayGroupID
 		})
-		state = s.applyDecision(state, decision)
+		state = applySequenceDecision(state, decision)
+		state.RunwayGroups = slices.Clone(state.RunwayGroups)
 		for i := range state.RunwayGroups {
 			if state.RunwayGroups[i].ID == command.RunwayGroupID {
 				for _, policy := range decision.Input.Policies {
@@ -502,7 +504,7 @@ func (s *Service) SetRate(auth aman.CommandContext, command aman.SetRateCommand)
 		}
 		updateActiveRates(state.RunwayGroups, auth.ReceivedAt)
 		promotions := s.resequencePreservingTMA(&state, auth.ReceivedAt, command.RunwayGroupID)
-		change, err := s.commandChange(state, true, "set_rate", "", audit)
+		change, err := s.finalCommandChange(state, true, "set_rate", "", audit)
 		change.Audit = append(change.Audit, vacancyPromotionAuditEntries(promotions)...)
 		return change, err
 	}, nil
@@ -954,7 +956,7 @@ func (s *Service) reconcileActiveRunwayAssignments(state *aman.AirportState, act
 		if err != nil || result.HasConflicts() {
 			return nil, nil, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "active runway assignments could not produce a valid sequence"}
 		}
-		*state = s.applyDecision(*state, sequence.Decision{Input: working, Candidate: result, Changed: true})
+		*state = applySequenceDecision(*state, sequence.Decision{Input: working, Candidate: result, Changed: true})
 	}
 	sort.Slice(protectedIncompatible, func(i, j int) bool { return protectedIncompatible[i] < protectedIncompatible[j] })
 	sort.Slice(desequencedIncompatible, func(i, j int) bool { return desequencedIncompatible[i] < desequencedIncompatible[j] })
@@ -1308,12 +1310,12 @@ func (s *Service) sequenceMutation(action string, callsign aman.Callsign, at tim
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
-		state = s.applyDecision(state, decision)
+		state = applySequenceDecision(state, decision)
 		var promotions sequenceChanges
 		if decision.Changed {
 			promotions = s.resequence(&state, at)
 		}
-		change, err := s.commandChange(state, decision.Changed, action, callsign, nil)
+		change, err := s.finalCommandChange(state, decision.Changed, action, callsign, nil)
 		change.Audit = append(change.Audit, vacancyPromotionAuditEntries(promotions)...)
 		return change, err
 	}
@@ -1346,7 +1348,7 @@ func (s *Service) flightMutationWithAudit(action string, callsign aman.Callsign,
 				if err != nil || candidate.HasConflicts() {
 					return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "manual ETA cannot produce a legal atomic sequence"}
 				}
-				state = s.applyDecision(state, sequence.Decision{Input: input, Candidate: candidate, Changed: true})
+				state = applySequenceDecision(state, sequence.Decision{Input: input, Candidate: candidate, Changed: true})
 			}
 			promotions = s.resequence(&state, updated.UpdatedAt)
 		}
@@ -1358,10 +1360,16 @@ func (s *Service) flightMutationWithAudit(action string, callsign aman.Callsign,
 
 func (s *Service) commandChange(state aman.AirportState, changed bool, action string, callsign aman.Callsign, extra map[string]any) (sequence.CommandChange, error) {
 	if changed {
-		s.populateInsertionOptions(&state)
 		state.Flights = slices.Clone(state.Flights)
 		s.refreshGroundArrivalPlans(&state, state.GeneratedAt)
 		s.refreshHoldingPlans(&state)
+	}
+	return s.finalCommandChange(state, changed, action, callsign, extra)
+}
+
+func (s *Service) finalCommandChange(state aman.AirportState, changed bool, action string, callsign aman.Callsign, extra map[string]any) (sequence.CommandChange, error) {
+	if changed {
+		s.populateInsertionOptions(&state)
 	}
 	change, err := commandChange(state, changed, action, callsign, extra)
 	if err != nil || !changed {
@@ -1379,6 +1387,13 @@ func (s *Service) commandChange(state aman.AirportState, changed bool, action st
 }
 
 func (s *Service) applyDecision(state aman.AirportState, decision sequence.Decision) aman.AirportState {
+	state = applySequenceDecision(state, decision)
+	s.refreshHoldingPlans(&state)
+	return state
+}
+
+// Apply the slot decision while retaining published holding plans for the next refresh.
+func applySequenceDecision(state aman.AirportState, decision sequence.Decision) aman.AirportState {
 	state.Flights = append([]aman.AMANFlight(nil), state.Flights...)
 	inputFlights := make(map[aman.Callsign]sequence.Flight, len(decision.Input.Flights))
 	for _, flight := range decision.Input.Flights {
@@ -1411,7 +1426,6 @@ func (s *Service) applyDecision(state aman.AirportState, decision sequence.Decis
 		}
 	}
 	clearInvalidRunwayGapExceptions(&state)
-	s.refreshHoldingPlans(&state)
 	return state
 }
 

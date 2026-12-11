@@ -1,4 +1,4 @@
-import { isTextPilot, stationController, TEXT_STATIONS } from "@/lib/text-pilot";
+import { extraTextStation, isTextPilot, stationController, TEXT_STATIONS } from "@/lib/text-pilot";
 import { airborneHandoverLabel } from "@/lib/airborneHandover";
 import { isValidationBlocking } from "@/lib/validation-status";
 import { Bay } from "@/api/models";
@@ -126,17 +126,22 @@ export function SIBox({
       const readbackKey = `${ownCallsign}:${callsign}`;
       const seq = /SEQ|PLN/.test(layout);
       const del = layout === "CLX" || /CLR|DEL/.test(layout);
+      const displayFreq = nextDisplay?.frequency || nextPosition;
+      const isPreset = TEXT_STATIONS.some(s => s.frequency === displayFreq);
+      // Without a preset, contact the next controller directly: the displayed frequency can be one they
+      // merely cover, which is not a position a strip can be transferred to.
+      const nextFreq = isPreset ? displayFreq : nextPosition && stationController(nextPosition, controllers) ? nextPosition : undefined;
+      const extraStation = isAssumed && nextFreq ? extraTextStation(nextFreq, controllers) : undefined;
       if (seq && !readbacks[readbackKey]) initialSelected.push("readback");
       else {
         if (del && bay === Bay.Cleared) initialSelected.push("readback");
-        const nextFreq = nextDisplay?.frequency || nextControllers?.find(p => p !== myPosition);
-        if (isAssumed && nextFreq && TEXT_STATIONS.some(s => s.frequency === nextFreq)) initialSelected.push(`freq:${nextFreq}`);
+        if (isAssumed && nextFreq) initialSelected.push(`freq:${nextFreq}`);
         if (del && bay === Bay.Cleared && stationController("121.905", controllers)) {
           initialSelected.splice(initialSelected.findIndex(id => id.startsWith("freq:")) < 0 ? initialSelected.length : initialSelected.findIndex(id => id.startsWith("freq:")), 1);
           initialSelected.push("freq:121.905");
         }
       }
-      openTextPilotMenu({ callsign, variant: "si", initialSelected, readbackKey: seq ? readbackKey : undefined, startRequestTransfer: startRequestTransfer });
+      openTextPilotMenu({ callsign, variant: "si", initialSelected, extraStation, readbackKey: seq ? readbackKey : undefined, startRequestTransfer: startRequestTransfer });
       return;
     }
     if (isStand) return;

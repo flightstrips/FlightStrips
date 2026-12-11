@@ -239,6 +239,20 @@ describe("text-pilot SI entry points", () => {
     rerender(<SIBox {...props} />); fireEvent.click(container.firstElementChild!);
     expect(openTextPilotMenu).toHaveBeenLastCalledWith(expect.objectContaining({ initialSelected: ["freq:121.730"] }));
   });
+  it.each([undefined, { label: "F", frequency: "120.205" }])("selects a next controller without an SI preset (display %j)", nextDisplay => {
+    state.controllers = [{ callsign: "EKDK_B_CTR", position: "119.555", owned_sectors: [] }] as unknown as FrontendController[];
+    const { container } = render(<SIBox callsign="SAS123" owner="121.905" myPosition="121.905" nextControllers={["119.555"]} nextDisplay={nextDisplay} />);
+    fireEvent.click(container.firstElementChild!);
+    expect(openTextPilotMenu).toHaveBeenCalledWith(expect.objectContaining({
+      initialSelected: ["freq:119.555"], extraStation: { name: "Copenhagen Control", frequency: "119.555" },
+    }));
+  });
+  it("does not select a next controller without an SI preset that is offline", () => {
+    state.controllers = [];
+    const { container } = render(<SIBox callsign="SAS123" owner="121.905" myPosition="121.905" nextControllers={["119.555"]} />);
+    fireEvent.click(container.firstElementChild!);
+    expect(openTextPilotMenu).toHaveBeenCalledWith(expect.objectContaining({ initialSelected: [], extraStation: undefined }));
+  });
   it("preselects readback and covered apron in delivery's cleared bay", () => {
     state.layout = "CLX";
     state.controllers = [{ callsign: "EKCH_TWR", position: "118.105", owned_sectors: ["SEQ"] }] as FrontendController[];

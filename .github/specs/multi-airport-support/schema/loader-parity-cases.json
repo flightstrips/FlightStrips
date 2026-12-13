@@ -617,6 +617,51 @@
   {
     "base": "ekch",
     "environment": {},
+    "name": "unknown missed-approach fallback",
+    "operations": [
+      {
+        "op": "replace",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/0",
+        "value": "MISSING_APP"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/8"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/7"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/6"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/5"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/4"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/3"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/2"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/1"
+      }
+    ],
+    "valid": false
+  },
+  {
+    "base": "ekch",
+    "environment": {},
     "name": "missing default airborne route",
     "operations": [
       {

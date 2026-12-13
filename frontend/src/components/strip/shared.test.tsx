@@ -16,6 +16,7 @@ const storeState = vi.hoisted(() => ({
   selectStrip: vi.fn(),
   stripTransfers: {} as Record<string, { from: string; to: string; isTagRequest: boolean }>,
   runwayStatus: {} as Record<string, string>,
+  displayedLayout: "",
 }));
 
 vi.mock("@/store/store-hooks", () => ({
@@ -86,6 +87,27 @@ describe("tag request background blinking", () => {
     expect(result.current.bg).toBe(SELECTION_COLOR);
     act(() => vi.advanceTimersByTime(1000));
     expect(result.current.bg).toBe("normal");
+  });
+});
+
+describe("apron layout unconcerned colouring", () => {
+  afterEach(() => {
+    storeState.displayedLayout = "";
+  });
+
+  it.each([
+    { layout: "AD", route: ["SQ", "AD", "GW", "TW"], expected: "normal" },
+    { layout: "AD", route: ["TE", "GWA", "AA"], expected: "normal" },
+    // West stand to runway 12 bypasses the apron, whoever staffs SQ and AA.
+    { layout: "AD", route: ["SQ", "GW", "TW"], expected: COLOR_UNCONCERNED_BG },
+    { layout: "AD", route: [], expected: COLOR_UNCONCERNED_BG },
+    { layout: "AA", route: ["TE", "AA", "GWA", "GE"], expected: "normal" },
+    { layout: "AA", route: ["SQ", "GW", "TW"], expected: COLOR_UNCONCERNED_BG },
+    { layout: "TWTE", route: ["SQ", "AD", "GW", "TW"], expected: COLOR_UNCONCERNED_BG },
+  ])("on $layout with route $route resolves $expected", ({ layout, route, expected }) => {
+    storeState.displayedLayout = layout;
+    const { result } = renderHook(() => useStripBg(undefined, "normal", false, true, undefined, Bay.Stand, route));
+    expect(result.current.bg).toBe(expected);
   });
 });
 

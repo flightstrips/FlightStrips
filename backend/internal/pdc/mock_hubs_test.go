@@ -140,6 +140,10 @@ func (m *mockPdcFrontendHub) SendCoordinationFree(session int32, callsign string
 	m.Called(session, callsign)
 }
 
+func (m *mockPdcFrontendHub) SendRouteOwnersUpdate(session int32, callsign string, owner string, nextOwners []string, previousOwners []string, nextDisplay *internalModels.NextDisplay, routeSectors []string) {
+	m.Called(session, callsign, owner, nextOwners, previousOwners, nextDisplay, routeSectors)
+}
+
 func (m *mockPdcFrontendHub) SendOwnersUpdate(session int32, callsign string, owner string, nextOwners []string, previousOwners []string, nextDisplay *internalModels.NextDisplay) {
 	m.Called(session, callsign, owner, nextOwners, previousOwners, nextDisplay)
 }

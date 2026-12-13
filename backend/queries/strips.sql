@@ -350,6 +350,7 @@ WHERE callsign = sqlc.arg(callsign) AND session = sqlc.arg(session) AND version 
 -- name: SetRouteState :exec
 UPDATE strips
 SET next_owners = sqlc.arg(next_owners)::jsonb,
+    route_sectors = sqlc.arg(route_sectors)::jsonb,
     next_display_label = sqlc.narg(next_display_label),
     next_display_frequency = sqlc.narg(next_display_frequency)
 WHERE session = sqlc.arg(session) AND callsign = sqlc.arg(callsign);

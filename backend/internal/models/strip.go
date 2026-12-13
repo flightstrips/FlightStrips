@@ -84,6 +84,7 @@ type Strip struct {
 	NextOwners               []string
 	PreviousOwners           []string
 	NextDisplay              *NextDisplay
+	RouteSectors             []string
 	NextControllerSector     *string
 	ReleasePoint             *string
 	PdcState                 string

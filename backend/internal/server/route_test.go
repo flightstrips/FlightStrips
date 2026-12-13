@@ -244,7 +244,7 @@ func TestUpdateRouteForStrip_ArrivalOutsideSupportedRegionFallsBackToTowerOwner(
 		require.Equal(t, "SAS123", callsign)
 		return strip, nil
 	}
-	stripRepo.SetRouteStateFn = func(_ context.Context, session int32, callsign string, nextOwners []string, _ *models.NextDisplay) error {
+	stripRepo.SetRouteStateFn = func(_ context.Context, session int32, callsign string, nextOwners []string, _ *models.NextDisplay, _ []string) error {
 		require.Equal(t, int32(42), session)
 		require.Equal(t, "SAS123", callsign)
 		updatedNextOwners = append([]string(nil), nextOwners...)
@@ -423,7 +423,7 @@ func TestUpdateRouteForStrip_UsesCrossCoupledFrequencyFromOfficialTransceiverPay
 		return strip, nil
 	}
 	var persistedDisplay *models.NextDisplay
-	stripRepo.SetRouteStateFn = func(_ context.Context, _ int32, _ string, _ []string, display *models.NextDisplay) error {
+	stripRepo.SetRouteStateFn = func(_ context.Context, _ int32, _ string, _ []string, display *models.NextDisplay, _ []string) error {
 		persistedDisplay = cloneNextDisplay(display)
 		return nil
 	}
@@ -528,7 +528,7 @@ func TestUpdateRouteForStrip_ArrivalOutsideSupportedRegionUsesTowerAsRouteStart(
 		require.Equal(t, "NSZ3097", callsign)
 		return strip, nil
 	}
-	stripRepo.SetRouteStateFn = func(_ context.Context, session int32, callsign string, nextOwners []string, _ *models.NextDisplay) error {
+	stripRepo.SetRouteStateFn = func(_ context.Context, session int32, callsign string, nextOwners []string, _ *models.NextDisplay, _ []string) error {
 		require.Equal(t, int32(76), session)
 		require.Equal(t, "NSZ3097", callsign)
 		updatedNextOwners = append([]string(nil), nextOwners...)
@@ -606,7 +606,7 @@ func TestUpdateRouteForStrip_ArrivalUsesConfigDrivenCrossingSectorSplit(t *testi
 		require.Equal(t, "SAS789", callsign)
 		return strip, nil
 	}
-	stripRepo.SetRouteStateFn = func(_ context.Context, session int32, callsign string, nextOwners []string, _ *models.NextDisplay) error {
+	stripRepo.SetRouteStateFn = func(_ context.Context, session int32, callsign string, nextOwners []string, _ *models.NextDisplay, _ []string) error {
 		require.Equal(t, int32(91), session)
 		require.Equal(t, "SAS789", callsign)
 		updatedNextOwners = append([]string(nil), nextOwners...)
@@ -702,7 +702,7 @@ func TestUpdateRouteForStrip_ArrivalKeepsGWAOwnerWhenControllersAreSplit(t *test
 		require.Equal(t, "SAS790", callsign)
 		return strip, nil
 	}
-	stripRepo.SetRouteStateFn = func(_ context.Context, session int32, callsign string, nextOwners []string, _ *models.NextDisplay) error {
+	stripRepo.SetRouteStateFn = func(_ context.Context, session int32, callsign string, nextOwners []string, _ *models.NextDisplay, _ []string) error {
 		require.Equal(t, int32(92), session)
 		require.Equal(t, "SAS790", callsign)
 		updatedNextOwners = append([]string(nil), nextOwners...)
@@ -1119,7 +1119,7 @@ func TestUpdateRoutesForSession_RecalculatesEachStrip(t *testing.T) {
 		require.Equal(t, int32(42), session)
 		return strips, nil
 	}
-	stripRepo.SetRouteStateFn = func(_ context.Context, session int32, callsign string, nextOwners []string, _ *models.NextDisplay) error {
+	stripRepo.SetRouteStateFn = func(_ context.Context, session int32, callsign string, nextOwners []string, _ *models.NextDisplay, _ []string) error {
 		require.Equal(t, int32(42), session)
 		assert.Equal(t, []string{"EKCH_TWR"}, nextOwners)
 		updatedCallsigns = append(updatedCallsigns, callsign)
@@ -1179,7 +1179,7 @@ func TestUpdateRoutesForSession_DoesNotRetargetPendingCoordination(t *testing.T)
 	stripRepo.ListFn = func(_ context.Context, _ int32) ([]*models.Strip, error) {
 		return strips, nil
 	}
-	stripRepo.SetRouteStateFn = func(_ context.Context, _ int32, callsign string, _ []string, _ *models.NextDisplay) error {
+	stripRepo.SetRouteStateFn = func(_ context.Context, _ int32, callsign string, _ []string, _ *models.NextDisplay, _ []string) error {
 		updatedCallsigns = append(updatedCallsigns, callsign)
 		return nil
 	}
@@ -1331,7 +1331,7 @@ func TestComputeNextDisplayForStrip_ReconstructsMissingDisplayDuringPendingCoord
 	}
 	var persistedDisplay *models.NextDisplay
 	stripRepo := &testutil.MockStripRepository{
-		SetRouteStateFn: func(_ context.Context, session int32, callsign string, nextOwners []string, display *models.NextDisplay) error {
+		SetRouteStateFn: func(_ context.Context, session int32, callsign string, nextOwners []string, display *models.NextDisplay, _ []string) error {
 			require.Equal(t, int32(42), session)
 			require.Equal(t, strip.Callsign, callsign)
 			assert.Equal(t, strip.NextOwners, nextOwners)
@@ -1372,7 +1372,7 @@ func TestComputeNextDisplaysForStrips_ReconstructsMissingDisplayDuringPendingCoo
 	}
 	var persistedDisplay *models.NextDisplay
 	stripRepo := &testutil.MockStripRepository{
-		SetRouteStateFn: func(_ context.Context, _ int32, _ string, nextOwners []string, display *models.NextDisplay) error {
+		SetRouteStateFn: func(_ context.Context, _ int32, _ string, nextOwners []string, display *models.NextDisplay, _ []string) error {
 			assert.Equal(t, strip.NextOwners, nextOwners)
 			persistedDisplay = cloneNextDisplay(display)
 			return nil
@@ -1465,7 +1465,7 @@ func TestUpdateRoutesForSession_ReturnsFirstStripError(t *testing.T) {
 		require.Equal(t, int32(42), session)
 		return strips, nil
 	}
-	stripRepo.SetRouteStateFn = func(_ context.Context, session int32, callsign string, nextOwners []string, _ *models.NextDisplay) error {
+	stripRepo.SetRouteStateFn = func(_ context.Context, session int32, callsign string, nextOwners []string, _ *models.NextDisplay, _ []string) error {
 		require.Equal(t, int32(42), session)
 		assert.Equal(t, []string{"EKCH_TWR"}, nextOwners)
 		updatedCallsigns = append(updatedCallsigns, callsign)

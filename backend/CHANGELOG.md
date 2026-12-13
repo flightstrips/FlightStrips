@@ -1,5 +1,29 @@
 # Changelog
 
+## [3.15.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.14.0...backend/v3.15.0) (2026-12-13)
+
+
+### Features
+
+* **aman:** send holding EAT to a controller callsign ([#1277](https://github.com/flightstrips/FlightStrips/issues/1277)) ([8b28594](https://github.com/flightstrips/FlightStrips/commit/8b28594d9ab3c1502a3dd549af93ed34cb8e5c14))
+* **strip:** hide uncoordinated startup strips from apron while SEQ PLN is online ([#1271](https://github.com/flightstrips/FlightStrips/issues/1271)) ([2b44836](https://github.com/flightstrips/FlightStrips/commit/2b4483646671495a954e8bb243c980b5c2d47fe5))
+
+
+### Bug Fixes
+
+* **aman:** batch changed stand ETA projections ([#1280](https://github.com/flightstrips/FlightStrips/issues/1280)) ([18026ed](https://github.com/flightstrips/FlightStrips/commit/18026eda84c6ca9f1efbb0f5978e27eb1c1857ad))
+* **aman:** deliver EuroScope guidance without granting EKCH master eligibility ([#1296](https://github.com/flightstrips/FlightStrips/issues/1296)) ([5469a41](https://github.com/flightstrips/FlightStrips/commit/5469a415710361b075ab2a2066da7f5d99f6ed2d))
+* **aman:** give established holds priority over conflicting arrivals ([#1293](https://github.com/flightstrips/FlightStrips/issues/1293)) ([a0b8b31](https://github.com/flightstrips/FlightStrips/commit/a0b8b31ed72c93088a2e19c9c59e0ed2b3eaac38))
+* **aman:** improve climbing aircraft estimates and STAR interleaving ([#1292](https://github.com/flightstrips/FlightStrips/issues/1292)) ([9c4b83e](https://github.com/flightstrips/FlightStrips/commit/9c4b83e4c6064625cba757d74824440ac0ba7498))
+* **aman:** recover reachable runway gaps after manual changes ([#1294](https://github.com/flightstrips/FlightStrips/issues/1294)) ([c43b689](https://github.com/flightstrips/FlightStrips/commit/c43b689a885a7843b6ee6c387cb86b9c3a6c5776))
+* **aman:** recover saved controller updates and replan reduced arrival rates ([#1297](https://github.com/flightstrips/FlightStrips/issues/1297)) ([31d494d](https://github.com/flightstrips/FlightStrips/commit/31d494dd067164063aaf8618bd198a72c69bdf87))
+* **aman:** retain committed targets and publish spacing conflicts ([#1291](https://github.com/flightstrips/FlightStrips/issues/1291)) ([27de330](https://github.com/flightstrips/FlightStrips/commit/27de33032ff40f4689788476fea4d7088e44f272))
+* **aman:** run stand ETA projection off the command path ([#1279](https://github.com/flightstrips/FlightStrips/issues/1279)) ([e2449f6](https://github.com/flightstrips/FlightStrips/commit/e2449f6b2f505f2537f9a1b72af67f758d5fc434))
+* **aman:** settle EKCH holding order before approach reservations ([#1290](https://github.com/flightstrips/FlightStrips/issues/1290)) ([e1bc8ec](https://github.com/flightstrips/FlightStrips/commit/e1bc8ecfe9ffbdeb9492d6ce26268d9643b8706d))
+* **strip:** correct EKCH handoff routing ([#1299](https://github.com/flightstrips/FlightStrips/issues/1299)) ([c373773](https://github.com/flightstrips/FlightStrips/commit/c373773972d7ba79b206d753c2da2bddcc2a4e6a))
+* **strip:** keep apron-routed strips coloured on apron layouts ([#1274](https://github.com/flightstrips/FlightStrips/issues/1274)) ([8dc6493](https://github.com/flightstrips/FlightStrips/commit/8dc649343b4732f41897e3d2e5238fe9e1cdcfa7))
+* **websocket:** keep EuroScope heartbeats responsive under load ([#1287](https://github.com/flightstrips/FlightStrips/issues/1287)) ([84c99bc](https://github.com/flightstrips/FlightStrips/commit/84c99bc15c1fe042100be44878766c9ee311619b))
+
 ## [3.14.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.13.0...backend/v3.14.0) (2026-12-09)
 
 

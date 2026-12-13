@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.15.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.14.0...frontend/v2.15.0) (2026-12-13)
+
+
+### Features
+
+* **aman:** send holding EAT to a controller callsign ([#1277](https://github.com/flightstrips/FlightStrips/issues/1277)) ([8b28594](https://github.com/flightstrips/FlightStrips/commit/8b28594d9ab3c1502a3dd549af93ed34cb8e5c14))
+* **strip:** hide uncoordinated startup strips from apron while SEQ PLN is online ([#1271](https://github.com/flightstrips/FlightStrips/issues/1271)) ([2b44836](https://github.com/flightstrips/FlightStrips/commit/2b4483646671495a954e8bb243c980b5c2d47fe5))
+* **strip:** show LCL MINI strips in compact bay form and list LCL HIDE arrivals ([#1270](https://github.com/flightstrips/FlightStrips/issues/1270)) ([207996d](https://github.com/flightstrips/FlightStrips/commit/207996d5ecfc5ce144a814c412a1a40ed83f2998))
+
+
+### Bug Fixes
+
+* **aman:** hide unreliable predictions and keep retained slots visible ([#1295](https://github.com/flightstrips/FlightStrips/issues/1295)) ([c4a638e](https://github.com/flightstrips/FlightStrips/commit/c4a638e1599cb65a616da62747e8daed2de8c712))
+* **strip:** correct EKCH handoff routing ([#1299](https://github.com/flightstrips/FlightStrips/issues/1299)) ([c373773](https://github.com/flightstrips/FlightStrips/commit/c373773972d7ba79b206d753c2da2bddcc2a4e6a))
+* **strip:** keep apron-routed strips coloured on apron layouts ([#1274](https://github.com/flightstrips/FlightStrips/issues/1274)) ([8dc6493](https://github.com/flightstrips/FlightStrips/commit/8dc649343b4732f41897e3d2e5238fe9e1cdcfa7))
+
 ## [2.14.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.13.0...frontend/v2.14.0) (2026-12-09)
 
 

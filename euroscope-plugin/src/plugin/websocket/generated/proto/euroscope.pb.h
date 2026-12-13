@@ -193,6 +193,9 @@ extern IssuePdcClearanceEventDefaultTypeInternal _IssuePdcClearanceEvent_default
 class LoginEvent;
 struct LoginEventDefaultTypeInternal;
 extern LoginEventDefaultTypeInternal _LoginEvent_default_instance_;
+class MasterElectionExclusion;
+struct MasterElectionExclusionDefaultTypeInternal;
+extern MasterElectionExclusionDefaultTypeInternal _MasterElectionExclusion_default_instance_;
 class MasterInfoEvent;
 struct MasterInfoEventDefaultTypeInternal;
 extern MasterInfoEventDefaultTypeInternal _MasterInfoEvent_default_instance_;
@@ -643,7 +646,7 @@ class VacsRequestEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const VacsRequestEvent*>(
         &_VacsRequestEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 75;
+  static constexpr int kIndexInFileMessages = 76;
   friend void swap(VacsRequestEvent& a, VacsRequestEvent& b) { a.Swap(&b); }
   inline void Swap(VacsRequestEvent* other) {
     if (other == this) return;
@@ -853,7 +856,7 @@ class VacsPeer final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const VacsPeer*>(
         &_VacsPeer_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 76;
+  static constexpr int kIndexInFileMessages = 77;
   friend void swap(VacsPeer& a, VacsPeer& b) { a.Swap(&b); }
   inline void Swap(VacsPeer* other) {
     if (other == this) return;
@@ -1063,7 +1066,7 @@ class TrackingControllerChangedEvent final : public ::google::protobuf::MessageL
     return reinterpret_cast<const TrackingControllerChangedEvent*>(
         &_TrackingControllerChangedEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 35;
+  static constexpr int kIndexInFileMessages = 36;
   friend void swap(TrackingControllerChangedEvent& a, TrackingControllerChangedEvent& b) { a.Swap(&b); }
   inline void Swap(TrackingControllerChangedEvent* other) {
     if (other == this) return;
@@ -1465,7 +1468,7 @@ class StandEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const StandEvent*>(
         &_StandEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 48;
+  static constexpr int kIndexInFileMessages = 49;
   friend void swap(StandEvent& a, StandEvent& b) { a.Swap(&b); }
   inline void Swap(StandEvent* other) {
     if (other == this) return;
@@ -1639,7 +1642,7 @@ class SquawkEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const SquawkEvent*>(
         &_SquawkEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 37;
+  static constexpr int kIndexInFileMessages = 38;
   friend void swap(SquawkEvent& a, SquawkEvent& b) { a.Swap(&b); }
   inline void Swap(SquawkEvent* other) {
     if (other == this) return;
@@ -1813,7 +1816,7 @@ class SidEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const SidEvent*>(
         &_SidEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 31;
+  static constexpr int kIndexInFileMessages = 32;
   friend void swap(SidEvent& a, SidEvent& b) { a.Swap(&b); }
   inline void Swap(SidEvent* other) {
     if (other == this) return;
@@ -1987,7 +1990,7 @@ class SidEntry final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const SidEntry*>(
         &_SidEntry_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 9;
+  static constexpr int kIndexInFileMessages = 10;
   friend void swap(SidEntry& a, SidEntry& b) { a.Swap(&b); }
   inline void Swap(SidEntry* other) {
     if (other == this) return;
@@ -2161,7 +2164,7 @@ class SessionInfoEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const SessionInfoEvent*>(
         &_SessionInfoEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 24;
+  static constexpr int kIndexInFileMessages = 25;
   friend void swap(SessionInfoEvent& a, SessionInfoEvent& b) { a.Swap(&b); }
   inline void Swap(SessionInfoEvent* other) {
     if (other == this) return;
@@ -2317,7 +2320,7 @@ class SendPrivateMessageEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const SendPrivateMessageEvent*>(
         &_SendPrivateMessageEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 63;
+  static constexpr int kIndexInFileMessages = 64;
   friend void swap(SendPrivateMessageEvent& a, SendPrivateMessageEvent& b) { a.Swap(&b); }
   inline void Swap(SendPrivateMessageEvent* other) {
     if (other == this) return;
@@ -2509,7 +2512,7 @@ class SendFrequencyMessageEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const SendFrequencyMessageEvent*>(
         &_SendFrequencyMessageEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 71;
+  static constexpr int kIndexInFileMessages = 72;
   friend void swap(SendFrequencyMessageEvent& a, SendFrequencyMessageEvent& b) { a.Swap(&b); }
   inline void Swap(SendFrequencyMessageEvent* other) {
     if (other == this) return;
@@ -2731,7 +2734,7 @@ class RunwayMismatchAlertEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const RunwayMismatchAlertEvent*>(
         &_RunwayMismatchAlertEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 22;
+  static constexpr int kIndexInFileMessages = 23;
   friend void swap(RunwayMismatchAlertEvent& a, RunwayMismatchAlertEvent& b) { a.Swap(&b); }
   inline void Swap(RunwayMismatchAlertEvent* other) {
     if (other == this) return;
@@ -3007,7 +3010,7 @@ class Runway final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const Runway*>(
         &_Runway_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 8;
+  static constexpr int kIndexInFileMessages = 9;
   friend void swap(Runway& a, Runway& b) { a.Swap(&b); }
   inline void Swap(Runway* other) {
     if (other == this) return;
@@ -3187,7 +3190,7 @@ class RouteEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const RouteEvent*>(
         &_RouteEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 27;
+  static constexpr int kIndexInFileMessages = 28;
   friend void swap(RouteEvent& a, RouteEvent& b) { a.Swap(&b); }
   inline void Swap(RouteEvent* other) {
     if (other == this) return;
@@ -3361,7 +3364,7 @@ class RequestedAltitudeEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const RequestedAltitudeEvent*>(
         &_RequestedAltitudeEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 39;
+  static constexpr int kIndexInFileMessages = 40;
   friend void swap(RequestedAltitudeEvent& a, RequestedAltitudeEvent& b) { a.Swap(&b); }
   inline void Swap(RequestedAltitudeEvent* other) {
     if (other == this) return;
@@ -3529,7 +3532,7 @@ class RemarksEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const RemarksEvent*>(
         &_RemarksEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 28;
+  static constexpr int kIndexInFileMessages = 29;
   friend void swap(RemarksEvent& a, RemarksEvent& b) { a.Swap(&b); }
   inline void Swap(RemarksEvent* other) {
     if (other == this) return;
@@ -3703,7 +3706,7 @@ class PrivateMessageResultEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const PrivateMessageResultEvent*>(
         &_PrivateMessageResultEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 64;
+  static constexpr int kIndexInFileMessages = 65;
   friend void swap(PrivateMessageResultEvent& a, PrivateMessageResultEvent& b) { a.Swap(&b); }
   inline void Swap(PrivateMessageResultEvent* other) {
     if (other == this) return;
@@ -3907,7 +3910,7 @@ class Position final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const Position*>(
         &_Position_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 10;
+  static constexpr int kIndexInFileMessages = 11;
   friend void swap(Position& a, Position& b) { a.Swap(&b); }
   inline void Swap(Position* other) {
     if (other == this) return;
@@ -4081,7 +4084,7 @@ class PdcStateChangeEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const PdcStateChangeEvent*>(
         &_PdcStateChangeEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 60;
+  static constexpr int kIndexInFileMessages = 61;
   friend void swap(PdcStateChangeEvent& a, PdcStateChangeEvent& b) { a.Swap(&b); }
   inline void Swap(PdcStateChangeEvent* other) {
     if (other == this) return;
@@ -4273,7 +4276,7 @@ class PdcRevertToVoiceEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const PdcRevertToVoiceEvent*>(
         &_PdcRevertToVoiceEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 62;
+  static constexpr int kIndexInFileMessages = 63;
   friend void swap(PdcRevertToVoiceEvent& a, PdcRevertToVoiceEvent& b) { a.Swap(&b); }
   inline void Swap(PdcRevertToVoiceEvent* other) {
     if (other == this) return;
@@ -4429,7 +4432,7 @@ class MembershipRemovedEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const MembershipRemovedEvent*>(
         &_MembershipRemovedEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 6;
+  static constexpr int kIndexInFileMessages = 7;
   friend void swap(MembershipRemovedEvent& a, MembershipRemovedEvent& b) { a.Swap(&b); }
   inline void Swap(MembershipRemovedEvent* other) {
     if (other == this) return;
@@ -4843,7 +4846,7 @@ class MasterInfoEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const MasterInfoEvent*>(
         &_MasterInfoEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 73;
+  static constexpr int kIndexInFileMessages = 74;
   friend void swap(MasterInfoEvent& a, MasterInfoEvent& b) { a.Swap(&b); }
   inline void Swap(MasterInfoEvent* other) {
     if (other == this) return;
@@ -4953,6 +4956,192 @@ class MasterInfoEvent final : public ::google::protobuf::MessageLite
 };
 // -------------------------------------------------------------------
 
+class MasterElectionExclusion final : public ::google::protobuf::MessageLite
+/* @@protoc_insertion_point(class_definition:flightstrips.euroscope.v1.MasterElectionExclusion) */ {
+ public:
+  inline MasterElectionExclusion() : MasterElectionExclusion(nullptr) {}
+  ~MasterElectionExclusion() override;
+  template <typename = void>
+  explicit PROTOBUF_CONSTEXPR MasterElectionExclusion(
+      ::google::protobuf::internal::ConstantInitialized);
+
+  inline MasterElectionExclusion(const MasterElectionExclusion& from) : MasterElectionExclusion(nullptr, from) {}
+  inline MasterElectionExclusion(MasterElectionExclusion&& from) noexcept
+      : MasterElectionExclusion(nullptr, std::move(from)) {}
+  inline MasterElectionExclusion& operator=(const MasterElectionExclusion& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline MasterElectionExclusion& operator=(MasterElectionExclusion&& from) noexcept {
+    if (this == &from) return *this;
+    if (GetArena() == from.GetArena()
+#ifdef PROTOBUF_FORCE_COPY_IN_MOVE
+        && GetArena() != nullptr
+#endif  // !PROTOBUF_FORCE_COPY_IN_MOVE
+    ) {
+      InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const std::string& unknown_fields() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString);
+  }
+  inline std::string* mutable_unknown_fields()
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.mutable_unknown_fields<std::string>();
+  }
+
+  static const MasterElectionExclusion& default_instance() {
+    return *internal_default_instance();
+  }
+  static inline const MasterElectionExclusion* internal_default_instance() {
+    return reinterpret_cast<const MasterElectionExclusion*>(
+        &_MasterElectionExclusion_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages = 6;
+  friend void swap(MasterElectionExclusion& a, MasterElectionExclusion& b) { a.Swap(&b); }
+  inline void Swap(MasterElectionExclusion* other) {
+    if (other == this) return;
+#ifdef PROTOBUF_FORCE_COPY_IN_SWAP
+    if (GetArena() != nullptr && GetArena() == other->GetArena()) {
+#else   // PROTOBUF_FORCE_COPY_IN_SWAP
+    if (GetArena() == other->GetArena()) {
+#endif  // !PROTOBUF_FORCE_COPY_IN_SWAP
+      InternalSwap(other);
+    } else {
+      ::google::protobuf::internal::GenericSwap(this, other);
+    }
+  }
+  void UnsafeArenaSwap(MasterElectionExclusion* other) {
+    if (other == this) return;
+    ABSL_DCHECK(GetArena() == other->GetArena());
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  MasterElectionExclusion* New(::google::protobuf::Arena* arena = nullptr) const final {
+    return ::google::protobuf::MessageLite::DefaultConstruct<MasterElectionExclusion>(arena);
+  }
+  void CheckTypeAndMergeFrom(
+      const ::google::protobuf::MessageLite& from) final;
+  void CopyFrom(const MasterElectionExclusion& from);
+  void MergeFrom(const MasterElectionExclusion& from);
+  ABSL_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  ::size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::google::protobuf::internal::ParseContext* ctx) final;
+  ::uint8_t* _InternalSerialize(
+      ::uint8_t* target,
+      ::google::protobuf::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const { return _impl_._cached_size_.Get(); }
+
+  private:
+  void SharedCtor(::google::protobuf::Arena* arena);
+  void SharedDtor();
+  void InternalSwap(MasterElectionExclusion* other);
+ private:
+  friend class ::google::protobuf::internal::AnyMetadata;
+  static ::absl::string_view FullMessageName() { return "flightstrips.euroscope.v1.MasterElectionExclusion"; }
+
+ protected:
+  explicit MasterElectionExclusion(::google::protobuf::Arena* arena);
+  MasterElectionExclusion(::google::protobuf::Arena* arena, const MasterElectionExclusion& from);
+  MasterElectionExclusion(::google::protobuf::Arena* arena, MasterElectionExclusion&& from) noexcept
+      : MasterElectionExclusion(arena) {
+    *this = ::std::move(from);
+  }
+  const ::google::protobuf::MessageLite::ClassData* GetClassData()
+      const final;
+
+ public:
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+  enum : int {
+    kCallsignPrefixesFieldNumber = 2,
+    kAirportFieldNumber = 1,
+  };
+  // repeated string callsign_prefixes = 2;
+  int callsign_prefixes_size() const;
+  private:
+  int _internal_callsign_prefixes_size() const;
+
+  public:
+  void clear_callsign_prefixes() ;
+  const std::string& callsign_prefixes(int index) const;
+  std::string* mutable_callsign_prefixes(int index);
+  void set_callsign_prefixes(int index, const std::string& value);
+  void set_callsign_prefixes(int index, std::string&& value);
+  void set_callsign_prefixes(int index, const char* value);
+  void set_callsign_prefixes(int index, const char* value, std::size_t size);
+  void set_callsign_prefixes(int index, absl::string_view value);
+  std::string* add_callsign_prefixes();
+  void add_callsign_prefixes(const std::string& value);
+  void add_callsign_prefixes(std::string&& value);
+  void add_callsign_prefixes(const char* value);
+  void add_callsign_prefixes(const char* value, std::size_t size);
+  void add_callsign_prefixes(absl::string_view value);
+  const ::google::protobuf::RepeatedPtrField<std::string>& callsign_prefixes() const;
+  ::google::protobuf::RepeatedPtrField<std::string>* mutable_callsign_prefixes();
+
+  private:
+  const ::google::protobuf::RepeatedPtrField<std::string>& _internal_callsign_prefixes() const;
+  ::google::protobuf::RepeatedPtrField<std::string>* _internal_mutable_callsign_prefixes();
+
+  public:
+  // string airport = 1;
+  void clear_airport() ;
+  const std::string& airport() const;
+  template <typename Arg_ = const std::string&, typename... Args_>
+  void set_airport(Arg_&& arg, Args_... args);
+  std::string* mutable_airport();
+  PROTOBUF_NODISCARD std::string* release_airport();
+  void set_allocated_airport(std::string* value);
+
+  private:
+  const std::string& _internal_airport() const;
+  inline PROTOBUF_ALWAYS_INLINE void _internal_set_airport(
+      const std::string& value);
+  std::string* _internal_mutable_airport();
+
+  public:
+  // @@protoc_insertion_point(class_scope:flightstrips.euroscope.v1.MasterElectionExclusion)
+ private:
+  class _Internal;
+  friend class ::google::protobuf::internal::TcParser;
+  static const ::google::protobuf::internal::TcParseTable<
+      1, 2, 0,
+      82, 2>
+      _table_;
+  friend class ::google::protobuf::MessageLite;
+  friend class ::google::protobuf::Arena;
+  template <typename T>
+  friend class ::google::protobuf::Arena::InternalHelper;
+  using InternalArenaConstructable_ = void;
+  using DestructorSkippable_ = void;
+  struct Impl_ {
+    inline explicit constexpr Impl_(
+        ::google::protobuf::internal::ConstantInitialized) noexcept;
+    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                          ::google::protobuf::Arena* arena);
+    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                          ::google::protobuf::Arena* arena, const Impl_& from);
+    ::google::protobuf::RepeatedPtrField<std::string> callsign_prefixes_;
+    ::google::protobuf::internal::ArenaStringPtr airport_;
+    mutable ::google::protobuf::internal::CachedSize _cached_size_;
+    PROTOBUF_TSAN_DECLARE_MEMBER
+  };
+  union { Impl_ _impl_; };
+  friend struct ::TableStruct_proto_2feuroscope_2eproto;
+};
+// -------------------------------------------------------------------
+
 class LoginEvent final : public ::google::protobuf::MessageLite
 /* @@protoc_insertion_point(class_definition:flightstrips.euroscope.v1.LoginEvent) */ {
  public:
@@ -4999,7 +5188,7 @@ class LoginEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const LoginEvent*>(
         &_LoginEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 7;
+  static constexpr int kIndexInFileMessages = 8;
   friend void swap(LoginEvent& a, LoginEvent& b) { a.Swap(&b); }
   inline void Swap(LoginEvent* other) {
     if (other == this) return;
@@ -5251,7 +5440,7 @@ class IssuePdcClearanceEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const IssuePdcClearanceEvent*>(
         &_IssuePdcClearanceEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 61;
+  static constexpr int kIndexInFileMessages = 62;
   friend void swap(IssuePdcClearanceEvent& a, IssuePdcClearanceEvent& b) { a.Swap(&b); }
   inline void Swap(IssuePdcClearanceEvent* other) {
     if (other == this) return;
@@ -5425,7 +5614,7 @@ class HoldEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const HoldEvent*>(
         &_HoldEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 49;
+  static constexpr int kIndexInFileMessages = 50;
   friend void swap(HoldEvent& a, HoldEvent& b) { a.Swap(&b); }
   inline void Swap(HoldEvent* other) {
     if (other == this) return;
@@ -5635,7 +5824,7 @@ class HeadingEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const HeadingEvent*>(
         &_HeadingEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 44;
+  static constexpr int kIndexInFileMessages = 45;
   friend void swap(HeadingEvent& a, HeadingEvent& b) { a.Swap(&b); }
   inline void Swap(HeadingEvent* other) {
     if (other == this) return;
@@ -5803,7 +5992,7 @@ class GroundStateEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const GroundStateEvent*>(
         &_GroundStateEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 41;
+  static constexpr int kIndexInFileMessages = 42;
   friend void swap(GroundStateEvent& a, GroundStateEvent& b) { a.Swap(&b); }
   inline void Swap(GroundStateEvent* other) {
     if (other == this) return;
@@ -5977,7 +6166,7 @@ class GenerateSquawkEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const GenerateSquawkEvent*>(
         &_GenerateSquawkEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 25;
+  static constexpr int kIndexInFileMessages = 26;
   friend void swap(GenerateSquawkEvent& a, GenerateSquawkEvent& b) { a.Swap(&b); }
   inline void Swap(GenerateSquawkEvent* other) {
     if (other == this) return;
@@ -6133,7 +6322,7 @@ class FsScratchPadEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const FsScratchPadEvent*>(
         &_FsScratchPadEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 70;
+  static constexpr int kIndexInFileMessages = 71;
   friend void swap(FsScratchPadEvent& a, FsScratchPadEvent& b) { a.Swap(&b); }
   inline void Swap(FsScratchPadEvent* other) {
     if (other == this) return;
@@ -6307,7 +6496,7 @@ class FrequencyMessageResultEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const FrequencyMessageResultEvent*>(
         &_FrequencyMessageResultEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 72;
+  static constexpr int kIndexInFileMessages = 73;
   friend void swap(FrequencyMessageResultEvent& a, FrequencyMessageResultEvent& b) { a.Swap(&b); }
   inline void Swap(FrequencyMessageResultEvent* other) {
     if (other == this) return;
@@ -6523,7 +6712,7 @@ class EobtEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const EobtEvent*>(
         &_EobtEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 26;
+  static constexpr int kIndexInFileMessages = 27;
   friend void swap(EobtEvent& a, EobtEvent& b) { a.Swap(&b); }
   inline void Swap(EobtEvent* other) {
     if (other == this) return;
@@ -6697,7 +6886,7 @@ class EcfmpRestriction final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const EcfmpRestriction*>(
         &_EcfmpRestriction_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 16;
+  static constexpr int kIndexInFileMessages = 17;
   friend void swap(EcfmpRestriction& a, EcfmpRestriction& b) { a.Swap(&b); }
   inline void Swap(EcfmpRestriction* other) {
     if (other == this) return;
@@ -7009,7 +7198,7 @@ class DropTrackingEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const DropTrackingEvent*>(
         &_DropTrackingEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 52;
+  static constexpr int kIndexInFileMessages = 53;
   friend void swap(DropTrackingEvent& a, DropTrackingEvent& b) { a.Swap(&b); }
   inline void Swap(DropTrackingEvent* other) {
     if (other == this) return;
@@ -7165,7 +7354,7 @@ class CreateFPLEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const CreateFPLEvent*>(
         &_CreateFPLEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 23;
+  static constexpr int kIndexInFileMessages = 24;
   friend void swap(CreateFPLEvent& a, CreateFPLEvent& b) { a.Swap(&b); }
   inline void Swap(CreateFPLEvent* other) {
     if (other == this) return;
@@ -7579,7 +7768,7 @@ class CoordinationReceivedEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const CoordinationReceivedEvent*>(
         &_CoordinationReceivedEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 34;
+  static constexpr int kIndexInFileMessages = 35;
   friend void swap(CoordinationReceivedEvent& a, CoordinationReceivedEvent& b) { a.Swap(&b); }
   inline void Swap(CoordinationReceivedEvent* other) {
     if (other == this) return;
@@ -7771,7 +7960,7 @@ class CoordinationHandoverEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const CoordinationHandoverEvent*>(
         &_CoordinationHandoverEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 33;
+  static constexpr int kIndexInFileMessages = 34;
   friend void swap(CoordinationHandoverEvent& a, CoordinationHandoverEvent& b) { a.Swap(&b); }
   inline void Swap(CoordinationHandoverEvent* other) {
     if (other == this) return;
@@ -7945,7 +8134,7 @@ class ControllerOnlineEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const ControllerOnlineEvent*>(
         &_ControllerOnlineEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 46;
+  static constexpr int kIndexInFileMessages = 47;
   friend void swap(ControllerOnlineEvent& a, ControllerOnlineEvent& b) { a.Swap(&b); }
   inline void Swap(ControllerOnlineEvent* other) {
     if (other == this) return;
@@ -8119,7 +8308,7 @@ class ControllerOfflineEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const ControllerOfflineEvent*>(
         &_ControllerOfflineEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 47;
+  static constexpr int kIndexInFileMessages = 48;
   friend void swap(ControllerOfflineEvent& a, ControllerOfflineEvent& b) { a.Swap(&b); }
   inline void Swap(ControllerOfflineEvent* other) {
     if (other == this) return;
@@ -8275,7 +8464,7 @@ class Controller final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const Controller*>(
         &_Controller_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 11;
+  static constexpr int kIndexInFileMessages = 12;
   friend void swap(Controller& a, Controller& b) { a.Swap(&b); }
   inline void Swap(Controller* other) {
     if (other == this) return;
@@ -8449,7 +8638,7 @@ class CommunicationTypeEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const CommunicationTypeEvent*>(
         &_CommunicationTypeEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 40;
+  static constexpr int kIndexInFileMessages = 41;
   friend void swap(CommunicationTypeEvent& a, CommunicationTypeEvent& b) { a.Swap(&b); }
   inline void Swap(CommunicationTypeEvent* other) {
     if (other == this) return;
@@ -8623,7 +8812,7 @@ class ClearedFlagEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const ClearedFlagEvent*>(
         &_ClearedFlagEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 42;
+  static constexpr int kIndexInFileMessages = 43;
   friend void swap(ClearedFlagEvent& a, ClearedFlagEvent& b) { a.Swap(&b); }
   inline void Swap(ClearedFlagEvent* other) {
     if (other == this) return;
@@ -8791,7 +8980,7 @@ class ClearedAltitudeEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const ClearedAltitudeEvent*>(
         &_ClearedAltitudeEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 38;
+  static constexpr int kIndexInFileMessages = 39;
   friend void swap(ClearedAltitudeEvent& a, ClearedAltitudeEvent& b) { a.Swap(&b); }
   inline void Swap(ClearedAltitudeEvent* other) {
     if (other == this) return;
@@ -8959,7 +9148,7 @@ class CdmTsacUpdateEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const CdmTsacUpdateEvent*>(
         &_CdmTsacUpdateEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 55;
+  static constexpr int kIndexInFileMessages = 56;
   friend void swap(CdmTsacUpdateEvent& a, CdmTsacUpdateEvent& b) { a.Swap(&b); }
   inline void Swap(CdmTsacUpdateEvent* other) {
     if (other == this) return;
@@ -9133,7 +9322,7 @@ class CdmTobtUpdateEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const CdmTobtUpdateEvent*>(
         &_CdmTobtUpdateEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 53;
+  static constexpr int kIndexInFileMessages = 54;
   friend void swap(CdmTobtUpdateEvent& a, CdmTobtUpdateEvent& b) { a.Swap(&b); }
   inline void Swap(CdmTobtUpdateEvent* other) {
     if (other == this) return;
@@ -9307,7 +9496,7 @@ class CdmReadyEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const CdmReadyEvent*>(
         &_CdmReadyEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 59;
+  static constexpr int kIndexInFileMessages = 60;
   friend void swap(CdmReadyEvent& a, CdmReadyEvent& b) { a.Swap(&b); }
   inline void Swap(CdmReadyEvent* other) {
     if (other == this) return;
@@ -9463,7 +9652,7 @@ class CdmManualCtotEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const CdmManualCtotEvent*>(
         &_CdmManualCtotEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 57;
+  static constexpr int kIndexInFileMessages = 58;
   friend void swap(CdmManualCtotEvent& a, CdmManualCtotEvent& b) { a.Swap(&b); }
   inline void Swap(CdmManualCtotEvent* other) {
     if (other == this) return;
@@ -9637,7 +9826,7 @@ class CdmDeiceUpdateEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const CdmDeiceUpdateEvent*>(
         &_CdmDeiceUpdateEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 56;
+  static constexpr int kIndexInFileMessages = 57;
   friend void swap(CdmDeiceUpdateEvent& a, CdmDeiceUpdateEvent& b) { a.Swap(&b); }
   inline void Swap(CdmDeiceUpdateEvent* other) {
     if (other == this) return;
@@ -9811,7 +10000,7 @@ class CdmCtotRemoveEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const CdmCtotRemoveEvent*>(
         &_CdmCtotRemoveEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 58;
+  static constexpr int kIndexInFileMessages = 59;
   friend void swap(CdmCtotRemoveEvent& a, CdmCtotRemoveEvent& b) { a.Swap(&b); }
   inline void Swap(CdmCtotRemoveEvent* other) {
     if (other == this) return;
@@ -9967,7 +10156,7 @@ class CdmAsrtToggleEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const CdmAsrtToggleEvent*>(
         &_CdmAsrtToggleEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 54;
+  static constexpr int kIndexInFileMessages = 55;
   friend void swap(CdmAsrtToggleEvent& a, CdmAsrtToggleEvent& b) { a.Swap(&b); }
   inline void Swap(CdmAsrtToggleEvent* other) {
     if (other == this) return;
@@ -10141,7 +10330,7 @@ class AssumeOnlyEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AssumeOnlyEvent*>(
         &_AssumeOnlyEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 50;
+  static constexpr int kIndexInFileMessages = 51;
   friend void swap(AssumeOnlyEvent& a, AssumeOnlyEvent& b) { a.Swap(&b); }
   inline void Swap(AssumeOnlyEvent* other) {
     if (other == this) return;
@@ -10297,7 +10486,7 @@ class AssumeAndDropEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AssumeAndDropEvent*>(
         &_AssumeAndDropEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 51;
+  static constexpr int kIndexInFileMessages = 52;
   friend void swap(AssumeAndDropEvent& a, AssumeAndDropEvent& b) { a.Swap(&b); }
   inline void Swap(AssumeAndDropEvent* other) {
     if (other == this) return;
@@ -10453,7 +10642,7 @@ class AssignedSquawkEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AssignedSquawkEvent*>(
         &_AssignedSquawkEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 36;
+  static constexpr int kIndexInFileMessages = 37;
   friend void swap(AssignedSquawkEvent& a, AssignedSquawkEvent& b) { a.Swap(&b); }
   inline void Swap(AssignedSquawkEvent* other) {
     if (other == this) return;
@@ -10632,7 +10821,7 @@ class AssignedSpeed final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AssignedSpeed*>(
         &_AssignedSpeed_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 68;
+  static constexpr int kIndexInFileMessages = 69;
   friend void swap(AssignedSpeed& a, AssignedSpeed& b) { a.Swap(&b); }
   inline void Swap(AssignedSpeed* other) {
     if (other == this) return;
@@ -10807,7 +10996,7 @@ class AircraftSelectionEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AircraftSelectionEvent*>(
         &_AircraftSelectionEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 74;
+  static constexpr int kIndexInFileMessages = 75;
   friend void swap(AircraftSelectionEvent& a, AircraftSelectionEvent& b) { a.Swap(&b); }
   inline void Swap(AircraftSelectionEvent* other) {
     if (other == this) return;
@@ -10963,7 +11152,7 @@ class AircraftRunwayEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AircraftRunwayEvent*>(
         &_AircraftRunwayEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 32;
+  static constexpr int kIndexInFileMessages = 33;
   friend void swap(AircraftRunwayEvent& a, AircraftRunwayEvent& b) { a.Swap(&b); }
   inline void Swap(AircraftRunwayEvent* other) {
     if (other == this) return;
@@ -11137,7 +11326,7 @@ class AircraftPositionUpdateEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AircraftPositionUpdateEvent*>(
         &_AircraftPositionUpdateEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 43;
+  static constexpr int kIndexInFileMessages = 44;
   friend void swap(AircraftPositionUpdateEvent& a, AircraftPositionUpdateEvent& b) { a.Swap(&b); }
   inline void Swap(AircraftPositionUpdateEvent* other) {
     if (other == this) return;
@@ -11356,7 +11545,7 @@ class AircraftInfoRemarksEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AircraftInfoRemarksEvent*>(
         &_AircraftInfoRemarksEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 30;
+  static constexpr int kIndexInFileMessages = 31;
   friend void swap(AircraftInfoRemarksEvent& a, AircraftInfoRemarksEvent& b) { a.Swap(&b); }
   inline void Swap(AircraftInfoRemarksEvent* other) {
     if (other == this) return;
@@ -11548,7 +11737,7 @@ class AircraftInfoEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AircraftInfoEvent*>(
         &_AircraftInfoEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 29;
+  static constexpr int kIndexInFileMessages = 30;
   friend void swap(AircraftInfoEvent& a, AircraftInfoEvent& b) { a.Swap(&b); }
   inline void Swap(AircraftInfoEvent* other) {
     if (other == this) return;
@@ -11722,7 +11911,7 @@ class AircraftDisconnectEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AircraftDisconnectEvent*>(
         &_AircraftDisconnectEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 45;
+  static constexpr int kIndexInFileMessages = 46;
   friend void swap(AircraftDisconnectEvent& a, AircraftDisconnectEvent& b) { a.Swap(&b); }
   inline void Swap(AircraftDisconnectEvent* other) {
     if (other == this) return;
@@ -11878,7 +12067,7 @@ class AMANGainLossValue final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AMANGainLossValue*>(
         &_AMANGainLossValue_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 65;
+  static constexpr int kIndexInFileMessages = 66;
   friend void swap(AMANGainLossValue& a, AMANGainLossValue& b) { a.Swap(&b); }
   inline void Swap(AMANGainLossValue* other) {
     if (other == this) return;
@@ -12481,7 +12670,7 @@ class VacsState final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const VacsState*>(
         &_VacsState_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 77;
+  static constexpr int kIndexInFileMessages = 78;
   friend void swap(VacsState& a, VacsState& b) { a.Swap(&b); }
   inline void Swap(VacsState* other) {
     if (other == this) return;
@@ -12794,7 +12983,7 @@ class Strip final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const Strip*>(
         &_Strip_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 12;
+  static constexpr int kIndexInFileMessages = 13;
   friend void swap(Strip& a, Strip& b) { a.Swap(&b); }
   inline void Swap(Strip* other) {
     if (other == this) return;
@@ -13508,7 +13697,7 @@ class RunwayEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const RunwayEvent*>(
         &_RunwayEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 15;
+  static constexpr int kIndexInFileMessages = 16;
   friend void swap(RunwayEvent& a, RunwayEvent& b) { a.Swap(&b); }
   inline void Swap(RunwayEvent* other) {
     if (other == this) return;
@@ -13665,7 +13854,7 @@ class CdmUpdateEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const CdmUpdateEvent*>(
         &_CdmUpdateEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 17;
+  static constexpr int kIndexInFileMessages = 18;
   friend void swap(CdmUpdateEvent& a, CdmUpdateEvent& b) { a.Swap(&b); }
   inline void Swap(CdmUpdateEvent* other) {
     if (other == this) return;
@@ -14128,7 +14317,7 @@ class BackendSyncCdmData final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const BackendSyncCdmData*>(
         &_BackendSyncCdmData_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 19;
+  static constexpr int kIndexInFileMessages = 20;
   friend void swap(BackendSyncCdmData& a, BackendSyncCdmData& b) { a.Swap(&b); }
   inline void Swap(BackendSyncCdmData* other) {
     if (other == this) return;
@@ -14573,7 +14762,7 @@ class AMANRouteFactData final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AMANRouteFactData*>(
         &_AMANRouteFactData_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 67;
+  static constexpr int kIndexInFileMessages = 68;
   friend void swap(AMANRouteFactData& a, AMANRouteFactData& b) { a.Swap(&b); }
   inline void Swap(AMANRouteFactData* other) {
     if (other == this) return;
@@ -14802,7 +14991,7 @@ class AMANGainLossEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AMANGainLossEvent*>(
         &_AMANGainLossEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 66;
+  static constexpr int kIndexInFileMessages = 67;
   friend void swap(AMANGainLossEvent& a, AMANGainLossEvent& b) { a.Swap(&b); }
   inline void Swap(AMANGainLossEvent* other) {
     if (other == this) return;
@@ -15031,7 +15220,7 @@ class VacsResultEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const VacsResultEvent*>(
         &_VacsResultEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 78;
+  static constexpr int kIndexInFileMessages = 79;
   friend void swap(VacsResultEvent& a, VacsResultEvent& b) { a.Swap(&b); }
   inline void Swap(VacsResultEvent* other) {
     if (other == this) return;
@@ -15223,7 +15412,7 @@ class SyncEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const SyncEvent*>(
         &_SyncEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 14;
+  static constexpr int kIndexInFileMessages = 15;
   friend void swap(SyncEvent& a, SyncEvent& b) { a.Swap(&b); }
   inline void Swap(SyncEvent* other) {
     if (other == this) return;
@@ -15437,7 +15626,7 @@ class StripUpdateEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const StripUpdateEvent*>(
         &_StripUpdateEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 13;
+  static constexpr int kIndexInFileMessages = 14;
   friend void swap(StripUpdateEvent& a, StripUpdateEvent& b) { a.Swap(&b); }
   inline void Swap(StripUpdateEvent* other) {
     if (other == this) return;
@@ -15657,6 +15846,7 @@ class ControlEvent final : public ::google::protobuf::MessageLite
   enum : int {
     kTunedFrequenciesFieldNumber = 4,
     kEligibleAirportsFieldNumber = 10,
+    kMasterElectionExclusionsFieldNumber = 12,
     kEnvironmentFieldNumber = 1,
     kCallsignFieldNumber = 2,
     kPrimaryFrequencyFieldNumber = 3,
@@ -15723,6 +15913,23 @@ class ControlEvent final : public ::google::protobuf::MessageLite
   ::google::protobuf::RepeatedPtrField<std::string>* _internal_mutable_eligible_airports();
 
   public:
+  // repeated .flightstrips.euroscope.v1.MasterElectionExclusion master_election_exclusions = 12;
+  int master_election_exclusions_size() const;
+  private:
+  int _internal_master_election_exclusions_size() const;
+
+  public:
+  void clear_master_election_exclusions() ;
+  ::flightstrips::euroscope::v1::MasterElectionExclusion* mutable_master_election_exclusions(int index);
+  ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::MasterElectionExclusion>* mutable_master_election_exclusions();
+
+  private:
+  const ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::MasterElectionExclusion>& _internal_master_election_exclusions() const;
+  ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::MasterElectionExclusion>* _internal_mutable_master_election_exclusions();
+  public:
+  const ::flightstrips::euroscope::v1::MasterElectionExclusion& master_election_exclusions(int index) const;
+  ::flightstrips::euroscope::v1::MasterElectionExclusion* add_master_election_exclusions();
+  const ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::MasterElectionExclusion>& master_election_exclusions() const;
   // string environment = 1;
   void clear_environment() ;
   const std::string& environment() const;
@@ -15853,7 +16060,7 @@ class ControlEvent final : public ::google::protobuf::MessageLite
   class _Internal;
   friend class ::google::protobuf::internal::TcParser;
   static const ::google::protobuf::internal::TcParseTable<
-      4, 11, 1,
+      4, 12, 2,
       149, 2>
       _table_;
   friend class ::google::protobuf::MessageLite;
@@ -15873,6 +16080,7 @@ class ControlEvent final : public ::google::protobuf::MessageLite
     mutable ::google::protobuf::internal::CachedSize _cached_size_;
     ::google::protobuf::RepeatedPtrField<std::string> tuned_frequencies_;
     ::google::protobuf::RepeatedPtrField<std::string> eligible_airports_;
+    ::google::protobuf::RepeatedPtrField< ::flightstrips::euroscope::v1::MasterElectionExclusion > master_election_exclusions_;
     ::google::protobuf::internal::ArenaStringPtr environment_;
     ::google::protobuf::internal::ArenaStringPtr callsign_;
     ::google::protobuf::internal::ArenaStringPtr primary_frequency_;
@@ -15935,7 +16143,7 @@ class CdmUpdateBatchEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const CdmUpdateBatchEvent*>(
         &_CdmUpdateBatchEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 18;
+  static constexpr int kIndexInFileMessages = 19;
   friend void swap(CdmUpdateBatchEvent& a, CdmUpdateBatchEvent& b) { a.Swap(&b); }
   inline void Swap(CdmUpdateBatchEvent* other) {
     if (other == this) return;
@@ -16092,7 +16300,7 @@ class BackendSyncStrip final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const BackendSyncStrip*>(
         &_BackendSyncStrip_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 20;
+  static constexpr int kIndexInFileMessages = 21;
   friend void swap(BackendSyncStrip& a, BackendSyncStrip& b) { a.Swap(&b); }
   inline void Swap(BackendSyncStrip* other) {
     if (other == this) return;
@@ -16440,7 +16648,7 @@ class AMANRouteFactEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AMANRouteFactEvent*>(
         &_AMANRouteFactEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 69;
+  static constexpr int kIndexInFileMessages = 70;
   friend void swap(AMANRouteFactEvent& a, AMANRouteFactEvent& b) { a.Swap(&b); }
   inline void Swap(AMANRouteFactEvent* other) {
     if (other == this) return;
@@ -16608,7 +16816,7 @@ class BackendSyncEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const BackendSyncEvent*>(
         &_BackendSyncEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 21;
+  static constexpr int kIndexInFileMessages = 22;
   friend void swap(BackendSyncEvent& a, BackendSyncEvent& b) { a.Swap(&b); }
   inline void Swap(BackendSyncEvent* other) {
     if (other == this) return;
@@ -24465,6 +24673,55 @@ inline void ControlEvent::set_allocated_visible_staffing(::flightstrips::eurosco
   // @@protoc_insertion_point(field_set_allocated:flightstrips.euroscope.v1.ControlEvent.visible_staffing)
 }
 
+// repeated .flightstrips.euroscope.v1.MasterElectionExclusion master_election_exclusions = 12;
+inline int ControlEvent::_internal_master_election_exclusions_size() const {
+  return _internal_master_election_exclusions().size();
+}
+inline int ControlEvent::master_election_exclusions_size() const {
+  return _internal_master_election_exclusions_size();
+}
+inline void ControlEvent::clear_master_election_exclusions() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.master_election_exclusions_.Clear();
+}
+inline ::flightstrips::euroscope::v1::MasterElectionExclusion* ControlEvent::mutable_master_election_exclusions(int index)
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_mutable:flightstrips.euroscope.v1.ControlEvent.master_election_exclusions)
+  return _internal_mutable_master_election_exclusions()->Mutable(index);
+}
+inline ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::MasterElectionExclusion>* ControlEvent::mutable_master_election_exclusions()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_mutable_list:flightstrips.euroscope.v1.ControlEvent.master_election_exclusions)
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  return _internal_mutable_master_election_exclusions();
+}
+inline const ::flightstrips::euroscope::v1::MasterElectionExclusion& ControlEvent::master_election_exclusions(int index) const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:flightstrips.euroscope.v1.ControlEvent.master_election_exclusions)
+  return _internal_master_election_exclusions().Get(index);
+}
+inline ::flightstrips::euroscope::v1::MasterElectionExclusion* ControlEvent::add_master_election_exclusions() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  ::flightstrips::euroscope::v1::MasterElectionExclusion* _add = _internal_mutable_master_election_exclusions()->Add();
+  // @@protoc_insertion_point(field_add:flightstrips.euroscope.v1.ControlEvent.master_election_exclusions)
+  return _add;
+}
+inline const ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::MasterElectionExclusion>& ControlEvent::master_election_exclusions() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_list:flightstrips.euroscope.v1.ControlEvent.master_election_exclusions)
+  return _internal_master_election_exclusions();
+}
+inline const ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::MasterElectionExclusion>&
+ControlEvent::_internal_master_election_exclusions() const {
+  PROTOBUF_TSAN_READ(&_impl_._tsan_detect_race);
+  return _impl_.master_election_exclusions_;
+}
+inline ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::MasterElectionExclusion>*
+ControlEvent::_internal_mutable_master_election_exclusions() {
+  PROTOBUF_TSAN_READ(&_impl_._tsan_detect_race);
+  return &_impl_.master_election_exclusions_;
+}
+
 // -------------------------------------------------------------------
 
 // VisibleController
@@ -24708,6 +24965,162 @@ inline ::int64_t VisibleStaffing::_internal_observation_age_ms() const {
 inline void VisibleStaffing::_internal_set_observation_age_ms(::int64_t value) {
   PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
   _impl_.observation_age_ms_ = value;
+}
+
+// -------------------------------------------------------------------
+
+// MasterElectionExclusion
+
+// string airport = 1;
+inline void MasterElectionExclusion::clear_airport() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.airport_.ClearToEmpty();
+}
+inline const std::string& MasterElectionExclusion::airport() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:flightstrips.euroscope.v1.MasterElectionExclusion.airport)
+  return _internal_airport();
+}
+template <typename Arg_, typename... Args_>
+inline PROTOBUF_ALWAYS_INLINE void MasterElectionExclusion::set_airport(Arg_&& arg,
+                                                     Args_... args) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.airport_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:flightstrips.euroscope.v1.MasterElectionExclusion.airport)
+}
+inline std::string* MasterElectionExclusion::mutable_airport() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  std::string* _s = _internal_mutable_airport();
+  // @@protoc_insertion_point(field_mutable:flightstrips.euroscope.v1.MasterElectionExclusion.airport)
+  return _s;
+}
+inline const std::string& MasterElectionExclusion::_internal_airport() const {
+  PROTOBUF_TSAN_READ(&_impl_._tsan_detect_race);
+  return _impl_.airport_.Get();
+}
+inline void MasterElectionExclusion::_internal_set_airport(const std::string& value) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.airport_.Set(value, GetArena());
+}
+inline std::string* MasterElectionExclusion::_internal_mutable_airport() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  return _impl_.airport_.Mutable( GetArena());
+}
+inline std::string* MasterElectionExclusion::release_airport() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  // @@protoc_insertion_point(field_release:flightstrips.euroscope.v1.MasterElectionExclusion.airport)
+  return _impl_.airport_.Release();
+}
+inline void MasterElectionExclusion::set_allocated_airport(std::string* value) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.airport_.SetAllocated(value, GetArena());
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+        if (_impl_.airport_.IsDefault()) {
+          _impl_.airport_.Set("", GetArena());
+        }
+  #endif  // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  // @@protoc_insertion_point(field_set_allocated:flightstrips.euroscope.v1.MasterElectionExclusion.airport)
+}
+
+// repeated string callsign_prefixes = 2;
+inline int MasterElectionExclusion::_internal_callsign_prefixes_size() const {
+  return _internal_callsign_prefixes().size();
+}
+inline int MasterElectionExclusion::callsign_prefixes_size() const {
+  return _internal_callsign_prefixes_size();
+}
+inline void MasterElectionExclusion::clear_callsign_prefixes() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.callsign_prefixes_.Clear();
+}
+inline std::string* MasterElectionExclusion::add_callsign_prefixes()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  std::string* _s = _internal_mutable_callsign_prefixes()->Add();
+  // @@protoc_insertion_point(field_add_mutable:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+  return _s;
+}
+inline const std::string& MasterElectionExclusion::callsign_prefixes(int index) const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+  return _internal_callsign_prefixes().Get(index);
+}
+inline std::string* MasterElectionExclusion::mutable_callsign_prefixes(int index)
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_mutable:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+  return _internal_mutable_callsign_prefixes()->Mutable(index);
+}
+inline void MasterElectionExclusion::set_callsign_prefixes(int index, const std::string& value) {
+  _internal_mutable_callsign_prefixes()->Mutable(index)->assign(value);
+  // @@protoc_insertion_point(field_set:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+}
+inline void MasterElectionExclusion::set_callsign_prefixes(int index, std::string&& value) {
+  _internal_mutable_callsign_prefixes()->Mutable(index)->assign(std::move(value));
+  // @@protoc_insertion_point(field_set:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+}
+inline void MasterElectionExclusion::set_callsign_prefixes(int index, const char* value) {
+  ABSL_DCHECK(value != nullptr);
+  _internal_mutable_callsign_prefixes()->Mutable(index)->assign(value);
+  // @@protoc_insertion_point(field_set_char:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+}
+inline void MasterElectionExclusion::set_callsign_prefixes(int index, const char* value,
+                              std::size_t size) {
+  _internal_mutable_callsign_prefixes()->Mutable(index)->assign(
+      reinterpret_cast<const char*>(value), size);
+  // @@protoc_insertion_point(field_set_pointer:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+}
+inline void MasterElectionExclusion::set_callsign_prefixes(int index, absl::string_view value) {
+  _internal_mutable_callsign_prefixes()->Mutable(index)->assign(
+      value.data(), value.size());
+  // @@protoc_insertion_point(field_set_string_piece:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+}
+inline void MasterElectionExclusion::add_callsign_prefixes(const std::string& value) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _internal_mutable_callsign_prefixes()->Add()->assign(value);
+  // @@protoc_insertion_point(field_add:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+}
+inline void MasterElectionExclusion::add_callsign_prefixes(std::string&& value) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _internal_mutable_callsign_prefixes()->Add(std::move(value));
+  // @@protoc_insertion_point(field_add:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+}
+inline void MasterElectionExclusion::add_callsign_prefixes(const char* value) {
+  ABSL_DCHECK(value != nullptr);
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _internal_mutable_callsign_prefixes()->Add()->assign(value);
+  // @@protoc_insertion_point(field_add_char:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+}
+inline void MasterElectionExclusion::add_callsign_prefixes(const char* value, std::size_t size) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _internal_mutable_callsign_prefixes()->Add()->assign(
+      reinterpret_cast<const char*>(value), size);
+  // @@protoc_insertion_point(field_add_pointer:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+}
+inline void MasterElectionExclusion::add_callsign_prefixes(absl::string_view value) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _internal_mutable_callsign_prefixes()->Add()->assign(value.data(),
+                                                     value.size());
+  // @@protoc_insertion_point(field_add_string_piece:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+}
+inline const ::google::protobuf::RepeatedPtrField<std::string>&
+MasterElectionExclusion::callsign_prefixes() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_list:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+  return _internal_callsign_prefixes();
+}
+inline ::google::protobuf::RepeatedPtrField<std::string>*
+MasterElectionExclusion::mutable_callsign_prefixes() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_mutable_list:flightstrips.euroscope.v1.MasterElectionExclusion.callsign_prefixes)
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  return _internal_mutable_callsign_prefixes();
+}
+inline const ::google::protobuf::RepeatedPtrField<std::string>&
+MasterElectionExclusion::_internal_callsign_prefixes() const {
+  PROTOBUF_TSAN_READ(&_impl_._tsan_detect_race);
+  return _impl_.callsign_prefixes_;
+}
+inline ::google::protobuf::RepeatedPtrField<std::string>*
+MasterElectionExclusion::_internal_mutable_callsign_prefixes() {
+  PROTOBUF_TSAN_READ(&_impl_._tsan_detect_race);
+  return &_impl_.callsign_prefixes_;
 }
 
 // -------------------------------------------------------------------

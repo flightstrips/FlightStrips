@@ -41,6 +41,8 @@ public:
     [[nodiscard]] int GetFrequencyMessageKey();
     [[nodiscard]] std::string GetLogLevel();
     [[nodiscard]] CallsignAirportMap& GetCallsignAirportMap();
+    [[nodiscard]] const CallsignAirportMap& GetMasterExcludedCallsignAirportMap();
+    [[nodiscard]] const CallsignAirportMap& GetAMANGainLossCallsigns();
     [[nodiscard]] std::vector<std::string> GetEligibleAirports();
     [[nodiscard]] std::vector<AirportFallbackPoint>& GetAirportFallbackPoints();
     [[nodiscard]] DeIceConfig& GetDeIceConfig();
@@ -50,6 +52,9 @@ public:
     [[nodiscard]] bool GetDisconnectOnOutOfRange();
 private:
     CallsignAirportMap callsignAirportMap = {};
+    std::optional<CallsignAirportMap> masterExcludedCallsignAirportMap;
+    std::optional<CallsignAirportMap> amanGainLossCallsigns;
+    CallsignAirportMap ReadAirportCallsignLists(const char* setting);
     std::vector<AirportFallbackPoint> airportFallbackPoints = {};
     DeIceConfig deIceConfig;
 

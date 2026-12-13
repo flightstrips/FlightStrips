@@ -968,6 +968,58 @@ TEST_F(WebSocketServiceReconnectTest, ReconnectFencesOldMembershipCallbacksUntil
     EXPECT_EQ(sent[0].token().token(), "fresh-token");
 }
 
+TEST_F(WebSocketServiceReconnectTest, ProtectedAirportRequiresMatchingExclusionOnEachConnection) {
+    SetShouldConnect();
+    state.callsign = "esms_app";
+    state.relevant_airport_requires_master_exclusion = true;
+    ON_CALL(*mockImpl, GetStatus()).WillByDefault(Return(WEBSOCKET_STATUS_CONNECTED));
+
+    std::vector<std::string> reportedAirports;
+    ON_CALL(*mockImpl, Send(_)).WillByDefault(Invoke([&](const std::string& bytes) {
+        protobuf::wire::Envelope event;
+        ASSERT_TRUE(event.ParseFromString(bytes));
+        if (event.has_control()) reportedAirports.push_back(event.control().relevant_airport());
+    }));
+
+    const auto welcome = [&](uint64_t generation, const std::string& airport, const std::string& prefix) {
+        protobuf::wire::Envelope event;
+        *event.mutable_context() = svc->CaptureContext();
+        event.mutable_context()->set_transport_generation(generation);
+        auto* control = event.mutable_control();
+        if (!airport.empty()) {
+            auto* exclusion = control->add_master_election_exclusions();
+            exclusion->set_airport(airport);
+            exclusion->add_callsign_prefixes(prefix);
+        }
+        svc->ProcessServerMessage(event.SerializeAsString());
+    };
+
+    svc->SimulateConnected(*mockImpl);
+    welcome(1, "", ""); // Old backend.
+    svc->OnTimer(1);
+    EXPECT_THAT(reportedAirports, testing::ElementsAre(""));
+
+    svc->SimulateConnected(*mockImpl);
+    welcome(2, "ESSA", "ESMS_APP");
+    svc->OnTimer(2);
+    EXPECT_THAT(reportedAirports, testing::ElementsAre("", ""));
+
+    svc->SimulateConnected(*mockImpl);
+    welcome(3, "EKCH", "ESMM_");
+    svc->OnTimer(3);
+    EXPECT_THAT(reportedAirports, testing::ElementsAre("", "", ""));
+
+    svc->SimulateConnected(*mockImpl);
+    welcome(4, "EKCH", "ESMS_APP");
+    svc->OnTimer(4);
+    EXPECT_THAT(reportedAirports, testing::ElementsAre("", "", "", "", "EKCH"));
+
+    svc->SimulateConnected(*mockImpl);
+    welcome(5, "", "");
+    svc->OnTimer(5);
+    EXPECT_THAT(reportedAirports, testing::ElementsAre("", "", "", "", "EKCH", ""));
+}
+
 TEST_F(WebSocketServiceReconnectTest, SdkTimerPreservesPendingInitializationUntilPhysicalOpenCompletes) {
     SetShouldConnect();
     ON_CALL(*mockImpl, GetStatus()).WillByDefault(Return(WEBSOCKET_STATUS_CONNECTING));

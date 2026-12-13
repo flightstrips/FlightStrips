@@ -109,7 +109,8 @@ namespace FlightStrips {
                 if (!plugin) return std::string{};
                 const auto controller = plugin->ControllerMyself();
                 return controller.IsValid() ? std::string(controller.GetCallsign()) : std::string{};
-            });
+            },
+            this->container->appConfig->GetAMANGainLossCallsigns());
         this->container->tagItemHandlers->RegisterHandler(
             this->container->amanGainLossHandler, TAG_ITEM_AMAN_GAIN_LOSS);
         const auto weakVacsService = std::weak_ptr<vacs::VacsService>(this->container->vacsService);

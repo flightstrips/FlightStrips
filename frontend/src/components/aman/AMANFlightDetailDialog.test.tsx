@@ -122,8 +122,8 @@ describe("AMAN flight detail dialog integration", () => {
     expect(dialog).toHaveTextContent("Wake categoryM");
 
     fireEvent.keyDown(document, {key: "Escape"});
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
-    expect(opener).toHaveFocus();
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(dialog).not.toBeInTheDocument();
   });
 
   it("maps operational flight data into the Figma flight-information strip", async () => {

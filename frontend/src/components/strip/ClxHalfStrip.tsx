@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { TextPilotIndicator } from "./TextPilotIndicator";
+import { DepartureAwareFlightPlanDialog } from "./DepartureAwareFlightPlanDialog";
 import { SEMI_BOLD_STROKE } from "./shared";
 import type { StripProps } from "./types";
 import { getStripBg } from "./types";
@@ -35,13 +37,22 @@ export function ClxHalfStrip({
   const stripFrameColor = bay === Bay.Push || bay === Bay.Taxi
     ? LIGHT_GRAY_STRIP_FRAME
     : getStripFrameColor(arrival ?? false);
+  // A planned departure shown as a mini strip can still be cleared from any scope.
+  const canClear = bay === Bay.NotCleared && !arrival;
+  const [clearanceOpen, setClearanceOpen] = useState(false);
 
   return (
-    <div style={{
-      height: "2.36dvh",
-      width: fullWidth ? "100%" : "80%",
-      ...getFramedStripStyle(false, stripFrameColor),
-     }}>
+    <>
+    <div
+      data-testid="clx-half-strip"
+      style={{
+        height: "2.36dvh",
+        width: fullWidth ? "100%" : "80%",
+        cursor: canClear ? "pointer" : undefined,
+        ...getFramedStripStyle(false, stripFrameColor),
+      }}
+      onClick={canClear ? (e) => { e.stopPropagation(); setClearanceOpen(true); } : undefined}
+    >
 
       <div className={`flex ${textWhite ? "text-white" : "text-black"}`} style={{ height: "100%", overflow: "hidden", backgroundColor: bg }}>
 
@@ -115,6 +126,10 @@ export function ClxHalfStrip({
 
       </div>
     </div>
+    {canClear && (
+      <DepartureAwareFlightPlanDialog callsign={callsign} open={clearanceOpen} onOpenChange={setClearanceOpen} />
+    )}
+    </>
   )
 
 

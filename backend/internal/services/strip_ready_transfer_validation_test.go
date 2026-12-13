@@ -13,7 +13,7 @@ import (
 func TestSetReadyTransferValidationPublishesOwnerScopedOverride(t *testing.T) {
 	const session int32 = 779
 	const callsign = "SAS779"
-	owner := "EKCH_B_GND"
+	owner := "EKCH_SP_GND"
 	tsat := "1207"
 	var persisted *models.ValidationStatus
 	strip := &models.Strip{
@@ -38,7 +38,7 @@ func TestSetReadyTransferValidationPublishesOwnerScopedOverride(t *testing.T) {
 		publisher:       &testutil.MockFrontendHub{},
 	}
 
-	require.NoError(t, service.SetReadyTransferValidation(context.Background(), session, callsign, "EKCH_DEL"))
+	require.NoError(t, service.SetReadyTransferValidation(context.Background(), session, callsign, "EKCH_CL_DEL"))
 	require.NotNil(t, persisted)
 	require.Equal(t, models.ValidationIssueTypeReadyTransferTsat, persisted.IssueType)
 	require.Equal(t, owner, persisted.OwningPosition)

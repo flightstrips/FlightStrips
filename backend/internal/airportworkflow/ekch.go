@@ -28,7 +28,7 @@ func EKCHDescriptor() Descriptor {
 			return nil, nil, fmt.Errorf("ekch/v1 requires typed EKCH settings")
 		}
 		h := ekch{definition: d, airport: d.Airport(), geography: shared.BayGeography{Latitude: doc.Geography.Latitude, Longitude: doc.Geography.Longitude, ElevationFT: int64(doc.Geography.ElevationFT), RelevantDistanceNM: settings.RelevantDistanceNM}, airborneAGL: settings.AirborneAltitudeAGLFT}
-		for _, name := range []string{"EKCH_B_GND", "EKCH_DEL"} {
+		for _, name := range []string{"EKCH_SP_GND", "EKCH_CL_DEL"} {
 			for _, p := range doc.Positions {
 				if p.Name == name {
 					h.sequenceFrequencies = append(h.sequenceFrequencies, vatsim.NormalizeFrequency(p.Frequency))

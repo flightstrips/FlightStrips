@@ -1,13 +1,13 @@
 ---
 title: APRON ARR
-description: Kastrup Apron Arrival — bays and strip types when A-GND works with B/C-GND online.
+description: Kastrup Apron Arrival — bays and strip types when AA_GND works with SP_GND/AD_GND online.
 sidebar:
   order: 4
 ---
 
 ![Kastrup Apron Arrival](../../../assets/ekch/apn-arr.jpg)
 
-**Apron Arrival** is the scope used by **A_GND** when **B_GND** and/or **C_GND** is online: arrival apron is split from departure, but strip behaviour matches the combined [AA + AD](/ekch/aa-ad/) layout.
+**Apron Arrival** is the scope used by **AA_GND** when **SP_GND** and/or **AD_GND** is online: arrival apron is split from departure, but strip behaviour matches the combined [AA + AD](/ekch/aa-ad/) layout.
 
 Strips sit in **bays** that are **ACTIVE** or **LOCKED**. Traffic you do not own is handled with **REQ** where the bay allows; fully locked strip types cannot be requested.
 
@@ -46,4 +46,4 @@ For clearance and PDC, see [CLR DEL](/ekch/clr-del/) and [Pre-departure clearanc
 ## Related
 
 - [AA + AD](/ekch/aa-ad/) — combined apron arrival + departure
-- [Apron Departure](/ekch/apn-dep/) — B/C_GND when apron is split the other way
+- [Apron Departure](/ekch/apn-dep/) — SP_GND/AD_GND when apron is split the other way

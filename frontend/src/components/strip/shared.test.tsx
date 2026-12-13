@@ -28,7 +28,7 @@ vi.mock("@/store/store-hooks", () => ({
       owned_sectors: ["TE"],
     },
     {
-      callsign: "EKCH_B_GND",
+      callsign: "EKCH_SP_GND",
       position: "121.905",
       identifier: "SQ",
       section: "GND",

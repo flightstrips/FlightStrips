@@ -1098,6 +1098,8 @@ func (c *ActionService) SyncAsatForGroundState(ctx context.Context, session int3
 	return nil
 }
 
+// RecordAobtForTransfer records that a START REQ transfer gave startup, along with
+// the AOBT unless an earlier pushback already recorded one.
 func (c *ActionService) RecordAobtForTransfer(ctx context.Context, session int32, callsign string) error {
 	strip, data, err := c.loadCdmActionTarget(ctx, session, callsign)
 	if err != nil || data == nil {
@@ -1108,12 +1110,20 @@ func (c *ActionService) RecordAobtForTransfer(ctx context.Context, session int32
 		return err
 	}
 	if helpers.ValueOrDefault(data.Aobt) != "" {
+		if !data.StartupGiven {
+			updated := data.Clone()
+			updated.StartupGiven = true
+			if err := c.service.persistCdmUpdate(ctx, session, callsign, snapshotCdm(data), updated); err != nil {
+				return err
+			}
+		}
 		c.pushAobtAsync(ctx, session, callsign, helpers.ValueOrDefault(data.Aobt))
 		return nil
 	}
 	now := time.Now().UTC().Format("1504")
 	updated := data.Clone()
 	updated.Aobt = &now
+	updated.StartupGiven = true
 	updated.AobtViffPending = c.service.client.isValid && c.service.usesViffSession(session)
 	if updated.AobtViffPending {
 		updated.AobtViffAuthority, err = c.rememberDeferredAuthority(ctx, session, strip, "AOBT", now, "")

@@ -12,7 +12,7 @@
   "FrontendPort": 8080,
   "BackendPort": 8090,
   "DatabasePort": 55432,
-  "Callsign": "EKCH_A_GND",
+  "Callsign": "EKCH_AA_GND",
   "Facility": 3,
   "DefaultScenario": "ekch-twr-22",
   "Scenarios": {

@@ -126,7 +126,7 @@ func TestFrontendStripUpdateService_RunwayChangePersistsSelectedRunway(t *testin
 	err := service.UpdateStrip(ctx, FrontendStripUpdateRequest{
 		Session:  session,
 		Cid:      "123456",
-		Position: "EKCH_DEL",
+		Position: "EKCH_CL_DEL",
 		Event: frontendEvents.UpdateStripDataEvent{
 			Callsign: callsign,
 			Runway:   &selectedRunway,
@@ -173,7 +173,7 @@ func TestFrontendStripUpdateService_EobtChangeTriggersCdmRecalculation(t *testin
 		handleEobtUpdateFn: func(_ context.Context, gotSession int32, gotCallsign string, eobt string, sourcePosition string, sourceRole string) error {
 			assert.Equal(t, session, gotSession)
 			assert.Equal(t, callsign, gotCallsign)
-			assert.Equal(t, "EKCH_DEL", sourcePosition)
+			assert.Equal(t, "EKCH_CL_DEL", sourcePosition)
 			assert.Equal(t, "ATC", sourceRole)
 			handledEobt = eobt
 			return nil
@@ -196,7 +196,7 @@ func TestFrontendStripUpdateService_EobtChangeTriggersCdmRecalculation(t *testin
 	err := service.UpdateStrip(ctx, FrontendStripUpdateRequest{
 		Session:  session,
 		Cid:      "123456",
-		Position: "EKCH_DEL",
+		Position: "EKCH_CL_DEL",
 		Event: frontendEvents.UpdateStripDataEvent{
 			Callsign: callsign,
 			Eobt:     &updatedEobt,
@@ -219,7 +219,7 @@ func TestFrontendStripUpdateService_OwnerCanUpdateRemarksAndAircraftInfo(t *test
 	ctx := context.Background()
 	const session = int32(7)
 	const callsign = "SAS123"
-	const owner = "EKCH_DEL"
+	const owner = "EKCH_CL_DEL"
 	currentRemarks := "REG/OYABC PBN/A1"
 	currentAircraftInfo := "B738/M-SDE2FGHIWY/LB1"
 	updatedRemarks := "REG/OYABC PBN/A1B1C1D1S1S2"
@@ -303,7 +303,7 @@ func TestFrontendStripUpdateService_NonOwnerCannotUpdateRemarksOrAircraftInfo(t 
 	err := service.UpdateStrip(ctx, FrontendStripUpdateRequest{
 		Session:  session,
 		Cid:      "123456",
-		Position: "EKCH_DEL",
+		Position: "EKCH_CL_DEL",
 		Event: frontendEvents.UpdateStripDataEvent{
 			Callsign: callsign,
 			Remarks:  &updatedRemarks,
@@ -363,7 +363,7 @@ func TestFrontendStripUpdateService_RunwayChangeReevaluatesDepartureValidation(t
 	err := service.UpdateStrip(ctx, FrontendStripUpdateRequest{
 		Session:  session,
 		Cid:      "123456",
-		Position: "EKCH_A_GND",
+		Position: "EKCH_AA_GND",
 		Event: frontendEvents.UpdateStripDataEvent{
 			Callsign: callsign,
 			Runway:   &selectedRunway,
@@ -381,7 +381,7 @@ func TestFrontendStripUpdateService_SidChangeReevaluatesPdcInvalidValidationUsin
 	const callsign = "SAS123"
 	currentSid := "MIKRO"
 	selectedSid := "BETUD"
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 
 	var markedField string
 	var reevaluatedSid *string
@@ -462,7 +462,7 @@ func TestFrontendStripUpdateService_StandChangeTriggersUpdateStand(t *testing.T)
 	ctx := context.Background()
 	const session = int32(11)
 	const callsign = "SAS123"
-	const owner = "EKCH_A_GND"
+	const owner = "EKCH_AA_GND"
 	currentStand := ""
 	selectedStand := "B12"
 
@@ -559,7 +559,7 @@ func TestFrontendStripUpdateService_ValueMatchedRunwayAltitudeAndHeadingAreNoOps
 	err := service.UpdateStrip(ctx, FrontendStripUpdateRequest{
 		Session:  session,
 		Cid:      "123456",
-		Position: "EKCH_DEL",
+		Position: "EKCH_CL_DEL",
 		Event: frontendEvents.UpdateStripDataEvent{
 			Callsign: callsign,
 			Runway:   &sameRunway,
@@ -609,7 +609,7 @@ func TestFrontendStripUpdateService_NilStoredAltitudeAndHeadingStillForwardExpli
 	err := service.UpdateStrip(ctx, FrontendStripUpdateRequest{
 		Session:  session,
 		Cid:      "123456",
-		Position: "EKCH_DEL",
+		Position: "EKCH_CL_DEL",
 		Event: frontendEvents.UpdateStripDataEvent{
 			Callsign: callsign,
 			Altitude: &zero,

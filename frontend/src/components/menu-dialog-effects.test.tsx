@@ -7,9 +7,9 @@ import { MENU_BUTTON_BEVEL, MENU_INPUT_BEVEL } from "./ui/menuControlStyle";
 const actions = vi.hoisted(() => ({
   createTacticalStrip: vi.fn(),
   sendMessage: vi.fn(),
-  controllers: [{ callsign: "EKCH_A_GND", position: "121.630", identifier: "AA", section: "GND", owned_sectors: ["AA"] }],
+  controllers: [{ callsign: "EKCH_AA_GND", position: "121.630", identifier: "AA", section: "GND", owned_sectors: ["AA"] }],
   position: "119.905",
-  callsign: "EKCH_DEL",
+  callsign: "EKCH_CL_DEL",
 }));
 
 vi.mock("@/store/store-hooks", () => ({

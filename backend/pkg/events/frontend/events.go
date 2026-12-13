@@ -192,6 +192,7 @@ type Strip struct {
 	Ttot                      string                `json:"ttot,omitempty"`
 	Ctot                      string                `json:"ctot"`
 	Aobt                      string                `json:"aobt,omitempty"`
+	StartupGiven              bool                  `json:"startup_given"`
 	Asat                      string                `json:"asat,omitempty"`
 	Asrt                      string                `json:"asrt,omitempty"`
 	Tsac                      string                `json:"tsac,omitempty"`
@@ -599,6 +600,9 @@ type MoveEvent struct {
 	Clearance        bool                     `json:"clearance,omitempty"`
 	ConfirmedRemoval bool                     `json:"confirmed_removal,omitempty"`
 	ManualPlacement  bool                     `json:"manual_placement,omitempty"`
+	// AssumeOnClear makes a clearing position the owner instead of the
+	// configured clearance handover target, so the strip stays in its STARTUP bay.
+	AssumeOnClear bool `json:"assume_on_clear,omitempty"`
 	// Ordered makes the strip land immediately after InsertAfter (nil = top of bay) in the target bay.
 	Ordered     bool      `json:"ordered,omitempty"`
 	InsertAfter *StripRef `json:"insert_after,omitempty"`
@@ -892,6 +896,7 @@ type CdmDataEvent struct {
 	Ttot                      string                `json:"ttot,omitempty"`
 	Ctot                      string                `json:"ctot"`
 	Aobt                      string                `json:"aobt,omitempty"`
+	StartupGiven              bool                  `json:"startup_given"`
 	Asat                      string                `json:"asat,omitempty"`
 	Asrt                      string                `json:"asrt,omitempty"`
 	Tsac                      string                `json:"tsac,omitempty"`
@@ -1037,6 +1042,9 @@ type IssuePdcClearanceRequest struct {
 	Type     EventType `json:"type"`
 	Callsign string    `json:"callsign"`
 	Remarks  string    `json:"remarks"`
+	// AssumeOnClear makes the issuing position the owner once the pilot acknowledges,
+	// instead of the configured clearance handover target.
+	AssumeOnClear bool `json:"assume_on_clear,omitempty"`
 }
 
 type RevertToVoiceRequest struct {

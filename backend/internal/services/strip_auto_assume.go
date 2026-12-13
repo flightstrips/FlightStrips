@@ -38,7 +38,8 @@ func (s *StripService) AutoAssumeUnownedClearedStripByCid(ctx context.Context, s
 }
 
 func (s *StripService) autoAssumeForClearedStrip(ctx context.Context, session int32, callsign string, actingPosition string, onlyIfUnowned bool) error {
-	if s.sectorOwnerRepo == nil && s.clearedOwnerResolver == nil {
+	keepForActingPosition := actingPosition != "" && shared.AssumesOnClear(ctx)
+	if s.sectorOwnerRepo == nil && s.clearedOwnerResolver == nil && !keepForActingPosition {
 		return nil
 	}
 
@@ -59,9 +60,12 @@ func (s *StripService) autoAssumeForClearedStrip(ctx context.Context, session in
 		return nil
 	}
 
-	targetPosition, resolved, err := s.resolveClearedStripOwner(ctx, session, strip)
-	if err != nil {
-		return err
+	targetPosition, resolved := actingPosition, true
+	if !keepForActingPosition {
+		targetPosition, resolved, err = s.resolveClearedStripOwner(ctx, session, strip)
+		if err != nil {
+			return err
+		}
 	}
 	if !resolved {
 		slog.DebugContext(ctx, "No clearance handover target sensed for auto-assume", slog.String("callsign", callsign))

@@ -204,7 +204,7 @@ func TestUnclearStrip_MovesToNotClearedBay(t *testing.T) {
 					Version:        int32(2),
 					Owner:          &owner,
 					NextOwners:     []string{"EKCH_TWR"},
-					PreviousOwners: []string{"EKCH_DEL"},
+					PreviousOwners: []string{"EKCH_CL_DEL"},
 				}, nil
 			}
 			return &models.Strip{
@@ -962,7 +962,7 @@ func TestUpdateGroundState_TaxiGndOnline_MovesToTaxi(t *testing.T) {
 	controllerRepo := &testutil.MockControllerRepository{
 		ListBySessionFn: func(_ context.Context, _ int32) ([]*models.Controller, error) {
 			return []*models.Controller{
-				{Position: "121.630"}, // EKCH_A_GND (GND section)
+				{Position: "121.630"}, // EKCH_AA_GND (GND section)
 			}, nil
 		},
 	}
@@ -1221,7 +1221,7 @@ func TestUpdateClearedFlagForMove_UnownedStripTracksClearingPositionInPreviousOw
 	const session = int32(1)
 	const callsign = "SAS011"
 	const cid = "111222"
-	const deliveryPosition = "EKCH_DEL"
+	const deliveryPosition = "EKCH_CL_DEL"
 	const sqPosition = "GND_N"
 
 	strip := &models.Strip{
@@ -1378,7 +1378,7 @@ func TestUpdateClearedFlagForMove_ToNotCleared_ClearsOwner(t *testing.T) {
 					Version:        int32(4),
 					Owner:          &owner,
 					NextOwners:     []string{"EKCH_TWR"},
-					PreviousOwners: []string{"EKCH_DEL"},
+					PreviousOwners: []string{"EKCH_CL_DEL"},
 				}, nil
 			}
 			if getByCallsignCalls == 2 {

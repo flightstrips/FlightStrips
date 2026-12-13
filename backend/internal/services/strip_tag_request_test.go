@@ -259,7 +259,7 @@ func TestAcceptTagRequest_DisplacedOwnerRemovedFromPrevious(t *testing.T) {
 		Callsign:       "SAS123",
 		Owner:          &owner,
 		NextOwners:     []string{},
-		PreviousOwners: []string{"EKCH_DEL", "EKCH_A_TWR"},
+		PreviousOwners: []string{"EKCH_CL_DEL", "EKCH_A_TWR"},
 		Version:        1,
 	}
 
@@ -297,7 +297,7 @@ func TestAcceptTagRequest_DisplacedOwnerRemovedFromPrevious(t *testing.T) {
 
 	err := svc.AcceptTagRequest(context.Background(), 1, "SAS123", "EKCH_A_TWR")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"EKCH_DEL"}, savedPrevious, "old owner must be removed from previous controllers")
+	assert.Equal(t, []string{"EKCH_CL_DEL"}, savedPrevious, "old owner must be removed from previous controllers")
 }
 
 // TestAcceptTagRequest_RouteRecalculated verifies that UpdateRouteForStrip is called after
@@ -368,17 +368,17 @@ func TestAcceptTagRequest_NextOwnersFilteredFromPrevious(t *testing.T) {
 		Callsign:       "SAS123",
 		Owner:          &owner,
 		NextOwners:     []string{},
-		PreviousOwners: []string{"EKCH_DEL", "EKCH_CTR"},
+		PreviousOwners: []string{"EKCH_CL_DEL", "EKCH_CTR"},
 		Version:        1,
 	}
 
-	// After route recalculation EKCH_DEL ends up back in NextOwners.
+	// After route recalculation EKCH_CL_DEL ends up back in NextOwners.
 	recalculatedStrip := &models.Strip{
 		ID:             1,
 		Callsign:       "SAS123",
 		Owner:          &owner,
-		NextOwners:     []string{"EKCH_DEL"},
-		PreviousOwners: []string{"EKCH_DEL", "EKCH_CTR"},
+		NextOwners:     []string{"EKCH_CL_DEL"},
+		PreviousOwners: []string{"EKCH_CL_DEL", "EKCH_CTR"},
 		Version:        1,
 	}
 
@@ -429,12 +429,12 @@ func TestAcceptTagRequest_NextOwnersFilteredFromPrevious(t *testing.T) {
 	err := svc.AcceptTagRequest(context.Background(), 1, "SAS123", "EKCH_A_TWR")
 	require.NoError(t, err)
 
-	// EKCH_DEL is in NextOwners → must be removed from PreviousOwners.
+	// EKCH_CL_DEL is in NextOwners → must be removed from PreviousOwners.
 	// EKCH_CTR stays. EKCH_A_TWR (old owner) was already filtered out earlier.
 	assert.Equal(t, []string{"EKCH_CTR"}, savedPrevious)
 
 	require.Len(t, hub.OwnersUpdates, 1)
-	assert.Equal(t, []string{"EKCH_DEL"}, hub.OwnersUpdates[0].NextOwners)
+	assert.Equal(t, []string{"EKCH_CL_DEL"}, hub.OwnersUpdates[0].NextOwners)
 	assert.Equal(t, []string{"EKCH_CTR"}, hub.OwnersUpdates[0].PreviousOwners)
 }
 
@@ -547,7 +547,7 @@ func TestAcceptTagRequest_RequesterInNextList_OwnerAppendedToPrevious(t *testing
 		Callsign:       "SAS123",
 		Owner:          &owner,
 		NextOwners:     []string{"EKCH_D_TWR", "EKCH_APP"},
-		PreviousOwners: []string{"EKCH_DEL"},
+		PreviousOwners: []string{"EKCH_CL_DEL"},
 		Version:        1,
 	}
 
@@ -579,7 +579,7 @@ func TestAcceptTagRequest_RequesterInNextList_OwnerAppendedToPrevious(t *testing
 	err := svc.AcceptTagRequest(context.Background(), 1, "SAS123", "EKCH_A_TWR")
 	require.NoError(t, err)
 	// Existing previous owners preserved + displaced owner appended.
-	assert.Equal(t, []string{"EKCH_DEL", "EKCH_A_TWR"}, savedPreviousOwners,
+	assert.Equal(t, []string{"EKCH_CL_DEL", "EKCH_A_TWR"}, savedPreviousOwners,
 		"displaced owner must be appended when requester was in next list")
 }
 
@@ -593,7 +593,7 @@ func TestAcceptTagRequest_RequesterNotInNextList_OwnerNotAppendedToPrevious(t *t
 		Callsign:       "SAS123",
 		Owner:          &owner,
 		NextOwners:     []string{"EKCH_APP"}, // EKCH_D_TWR not in list
-		PreviousOwners: []string{"EKCH_DEL", "EKCH_A_TWR"},
+		PreviousOwners: []string{"EKCH_CL_DEL", "EKCH_A_TWR"},
 		Version:        1,
 	}
 
@@ -625,6 +625,6 @@ func TestAcceptTagRequest_RequesterNotInNextList_OwnerNotAppendedToPrevious(t *t
 	err := svc.AcceptTagRequest(context.Background(), 1, "SAS123", "EKCH_A_TWR")
 	require.NoError(t, err)
 	// Displaced owner removed; not re-appended for an out-of-band tag grab.
-	assert.Equal(t, []string{"EKCH_DEL"}, savedPreviousOwners,
+	assert.Equal(t, []string{"EKCH_CL_DEL"}, savedPreviousOwners,
 		"displaced owner must not be appended when requester was not in next list")
 }

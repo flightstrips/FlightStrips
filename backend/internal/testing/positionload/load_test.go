@@ -249,14 +249,14 @@ func TestPositionLoad(t *testing.T) {
 	require.NoError(t, client.Connect(ctx))
 	defer client.Close()
 	client.ReadMessages(ctx, func(int, []byte) {})
-	require.NoError(t, client.JoinMembership(ctx, &es.LoginEvent{Airport: "EKCH", Connection: "LIVE", Position: "121.630", Callsign: "EKCH_A_GND", Range: 200}))
+	require.NoError(t, client.JoinMembership(ctx, &es.LoginEvent{Airport: "EKCH", Connection: "LIVE", Position: "121.630", Callsign: "EKCH_AA_GND", Range: 200}))
 	var session database.Session
 	require.Eventually(t, func() bool {
 		session, err = server.Queries.GetSession(ctx, database.GetSessionParams{Airport: "EKCH", Name: "LIVE"})
 		return err == nil
 	}, 5*time.Second, 10*time.Millisecond)
 	// Complete the real operational login/sync before seeding aircraft.
-	require.NoError(t, client.SendProtobuf(&es.SyncEvent{Controllers: []*es.Controller{{Callsign: "EKCH_A_GND", Position: "121.630"}}}, es.Sync))
+	require.NoError(t, client.SendProtobuf(&es.SyncEvent{Controllers: []*es.Controller{{Callsign: "EKCH_AA_GND", Position: "121.630"}}}, es.Sync))
 	controllers := postgres.NewControllerRepository(server.DBPool)
 	require.Eventually(t, func() bool {
 		controller, err := controllers.GetByCid(ctx, "TEST_CID")

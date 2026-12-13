@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Bay, type ClxValidationFault } from "@/api/models";
+import { Bay, type ClxValidationFault, type EcfmpRestriction } from "@/api/models";
 import FlightPlanDialog from "./FlightPlanDialog";
 
 const state = vi.hoisted(() => ({
@@ -14,10 +14,13 @@ const state = vi.hoisted(() => ({
     requested_altitude: 34000,
     phase: "",
     clx_validation: { faults: [] as ClxValidationFault[] },
+    ecfmp_restrictions: [] as EcfmpRestriction[],
   },
   cdmReady: vi.fn(),
   clxUpdateTobt: vi.fn(),
   updateStrip: vi.fn(),
+  issuePdcClearance: vi.fn(),
+  move: vi.fn(),
 }));
 
 vi.mock("@/store/store-hooks", () => ({
@@ -38,7 +41,10 @@ vi.mock("@/components/strip/SidRnavDialog", () => ({
     open ? <button type="button" onClick={() => onSelectSid("LANGO2C")}>Select SID</button> : null,
 }));
 vi.mock("@/components/strip/RunwayDialog", () => ({ RunwayDialog: () => null }));
-vi.mock("@/components/MandatoryRouteDialog", () => ({ MandatoryRouteDialog: () => null }));
+vi.mock("@/components/MandatoryRouteDialog", () => ({
+  MandatoryRouteDialog: ({ open, onConfirm }: { open: boolean; onConfirm: () => void }) =>
+    open ? <button type="button" onClick={onConfirm}>Send mandatory route</button> : null,
+}));
 vi.mock("@/components/ManualPdcBypassDialog", () => ({ ManualPdcBypassDialog: () => null }));
 vi.mock("@/components/est/EstDeIceDialog", () => ({ default: () => null }));
 
@@ -50,6 +56,8 @@ beforeEach(() => {
   state.strip.heading = 0;
   state.strip.phase = "";
   state.strip.clx_validation.faults = [];
+  state.strip.ecfmp_restrictions = [];
+  state.strip.pdc_state = "NONE";
   state.strip.owner = state.position;
   state.strip.route = "DCT LANGO";
   state.strip.destination = "ENGM";
@@ -189,5 +197,18 @@ describe("ATCC Malmo approval warning", () => {
     const remarks = screen.getByLabelText("INTERNAL remarks") as HTMLTextAreaElement;
     expect(remarks.value).not.toContain("ATCC Malmo");
     expect(remarks.style.backgroundColor).toBe("");
+  });
+});
+
+describe("mandatory route with a pending PDC", () => {
+  it.each([true, false])("sends the ownership choice with the PDC (assumeOnClear %s)", (assumeOnClear) => {
+    state.strip.pdc_state = "REQUESTED";
+    state.strip.ecfmp_restrictions = [{ type: "mandatory_route", routes: ["LANGO DCT"] } as EcfmpRestriction];
+    render(<FlightPlanDialog callsign="SAS123" open pdcAction="manual" assumeOnClear={assumeOnClear} />);
+    fireEvent.click(screen.getByRole("button", { name: "CLD" }));
+    fireEvent.click(screen.getByText("Send mandatory route"));
+
+    expect(state.issuePdcClearance).toHaveBeenCalledExactlyOnceWith("SAS123", null, assumeOnClear);
+    expect(state.move).not.toHaveBeenCalled();
   });
 });

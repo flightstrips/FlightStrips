@@ -21,7 +21,7 @@ func TestAirportMasterByICAO_UsesSharedBaseURLCache(t *testing.T) {
 		assert.Equal(t, "/airport", r.URL.Path)
 		airportCalls.Add(1)
 		require.NoError(t, json.NewEncoder(w).Encode([]AirportMaster{
-			{ICAO: "EKCH", Position: "EKCH_B_GND"},
+			{ICAO: "EKCH", Position: "EKCH_SP_GND"},
 		}))
 	}))
 	defer server.Close()
@@ -37,12 +37,12 @@ func TestAirportMasterByICAO_UsesSharedBaseURLCache(t *testing.T) {
 	first, err := client.AirportMasterByICAO(ctx, "EKCH")
 	require.NoError(t, err)
 	require.NotNil(t, first)
-	assert.Equal(t, "EKCH_B_GND", first.Position)
+	assert.Equal(t, "EKCH_SP_GND", first.Position)
 
 	second, err := client.AirportMasterByICAO(ctx, "ekch")
 	require.NoError(t, err)
 	require.NotNil(t, second)
-	assert.Equal(t, "EKCH_B_GND", second.Position)
+	assert.Equal(t, "EKCH_SP_GND", second.Position)
 
 	assert.Equal(t, int32(1), airportCalls.Load(), "expected /airport to be fetched once due to cache")
 }

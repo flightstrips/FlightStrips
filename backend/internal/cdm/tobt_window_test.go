@@ -334,7 +334,7 @@ func TestPrepareTobtUpdateClearsManualCtotWhenDeicingMakesItUnachievable(t *test
 	}})
 
 	_, _, updated, _, changed, recalculate, err := service.actionService.prepareTobtUpdate(
-		context.Background(), 7, "SASDEICE", "1006", "EKCH_DEL", "ATC", time.Now().UTC(),
+		context.Background(), 7, "SASDEICE", "1006", "EKCH_CL_DEL", "ATC", time.Now().UTC(),
 	)
 	if err != nil {
 		t.Fatalf("prepareTobtUpdate returned error: %v", err)

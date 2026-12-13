@@ -304,7 +304,8 @@ export interface WebSocketState {
   clearStandActionRejection: () => void;
 
   // actions
-  move: (callsign: string, bay: Bay, clearance?: boolean, confirmedRemoval?: boolean, insertAfter?: StripRef | null, manualPlacement?: boolean) => void;
+  /** assumeOnClear: a clearance makes this position the owner, so the strip lands in its own STARTUP bay. */
+  move: (callsign: string, bay: Bay, clearance?: boolean, confirmedRemoval?: boolean, insertAfter?: StripRef | null, manualPlacement?: boolean, assumeOnClear?: boolean) => void;
   moveToControlzone: (callsign: string) => void;
   generateSquawk: (callsign: string) => boolean;
   updateOrder: (callsign: string, insertAfter: StripRef | null) => void;
@@ -325,7 +326,7 @@ export interface WebSocketState {
  updateBoardStrip:(callsign:string,fields:StripFieldEdit,expected?:StripRevision)=>boolean;
   setReleasePoint: (callsign: string, releasePoint: string) => void;
   setStartReq: (callsign: string, startReq: boolean) => void;
-  issuePdcClearance: (callsign: string, remarks: string | null) => void;
+  issuePdcClearance: (callsign: string, remarks: string | null, assumeOnClear?: boolean) => void;
   revertToVoice: (callsign: string) => void;
   transferStrip: (callsign: string, toPosition?: string) => void;
   selectNextController: (callsign: string, sector: string) => void;
@@ -689,20 +690,21 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
     closeStripContextMenu: () => set({ contextMenu: null }),
     openValidationDialog,
     closeValidationDialog: () => set({ validationDialogCallsign: null }),
-    move: (callsign, bay, clearance = false, confirmedRemoval = false, insertAfter, manualPlacement = false) => set((state) => {
+    move: (callsign, bay, clearance = false, confirmedRemoval = false, insertAfter, manualPlacement = false, assumeOnClear = false) => set((state) => {
+          const assumeOnClearField = clearance && assumeOnClear ? { assume_on_clear: true } : {};
           const transfer = state.stripTransfers[callsign];
           if (transfer && !transfer.isTagRequest) return state;
           if (clearance && isTextPilot(state.strips.find(s => s.callsign === callsign))) {
-            void get().sendFrequencyMessage(callsign, "", [{ type: ActionType.FrontendMove, callsign, bay, clearance: true }], true).then(result => {
+            void get().sendFrequencyMessage(callsign, "", [{ type: ActionType.FrontendMove, callsign, bay, clearance: true, ...assumeOnClearField }], true).then(result => {
               if (result.cancelled || disposed) return;
               if (!result.submitted) {
                 toast.error(result.error ?? "Clearance text was not submitted");
-                get().openTextPilotMenu({ callsign, variant: "clearance", actions: result.applied_actions ? [] : [{ type: ActionType.FrontendMove, callsign, bay, clearance: true }] });
+                get().openTextPilotMenu({ callsign, variant: "clearance", actions: result.applied_actions ? [] : [{ type: ActionType.FrontendMove, callsign, bay, clearance: true, ...assumeOnClearField }] });
               }
             });
             return state;
           }
-          if (!sendGuardedStripEvent(callsign, { type: "move" }, {type: ActionType.FrontendMove, callsign, bay, clearance, confirmed_removal: confirmedRemoval, ...(manualPlacement ? { manual_placement: true } : {}), ...(insertAfter !== undefined ? { ordered: true, insert_after: insertAfter } : {})})) {
+          if (!sendGuardedStripEvent(callsign, { type: "move" }, {type: ActionType.FrontendMove, callsign, bay, clearance, confirmed_removal: confirmedRemoval, ...assumeOnClearField, ...(manualPlacement ? { manual_placement: true } : {}), ...(insertAfter !== undefined ? { ordered: true, insert_after: insertAfter } : {})})) {
             return state;
           }
 
@@ -959,8 +961,8 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       }
       updateLocalStartReq(callsign, startReq);
     },
-    issuePdcClearance: (callsign, remarks) => {
-      if (!sendIfWritable({type: ActionType.FrontendIssuePdcClearanceRequest, callsign, remarks})) {
+    issuePdcClearance: (callsign, remarks, assumeOnClear = false) => {
+      if (!sendIfWritable({type: ActionType.FrontendIssuePdcClearanceRequest, callsign, remarks, ...(assumeOnClear ? { assume_on_clear: true } : {})})) {
         return;
       }
 
@@ -1885,6 +1887,7 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       state.strips[stripIndex].tobt_set_by = data.tobt_set_by ?? ""
       if (data.ttot !== undefined) state.strips[stripIndex].ttot = normalizeCdmTime(data.ttot)
       if (data.aobt !== undefined) state.strips[stripIndex].aobt = normalizeCdmTime(data.aobt)
+      if (data.startup_given !== undefined) state.strips[stripIndex].startup_given = data.startup_given
       if (data.asat !== undefined) state.strips[stripIndex].asat = normalizeCdmTime(data.asat)
       if (data.asrt !== undefined) state.strips[stripIndex].asrt = normalizeCdmTime(data.asrt)
       if (data.tsac !== undefined) state.strips[stripIndex].tsac = normalizeCdmTime(data.tsac)

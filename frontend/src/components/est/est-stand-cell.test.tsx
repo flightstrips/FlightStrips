@@ -76,6 +76,36 @@ describe("EstStandMenu", () => {
   });
 });
 
+describe("EstStandMenu READY colour", () => {
+  it.each([
+    ["is orange while TSAT is ahead of its window", false, "#DD6A12"],
+    ["is green once START REQ+TRF gave startup", true, "#00FF26"],
+  ])("%s", (_name, startupGiven, colour) => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 6, 14, 12, 0, 0) });
+    try {
+      render(<EstStandMenu
+        open
+        anchor={{ top: 10, left: 10, right: 100, bottom: 100 }}
+        strip={makeStrip({ bay: Bay.Cleared, start_req: true, tobt: "1300", tsat: "1300", startup_given: startupGiven })}
+        departureTransferred={false}
+        onClose={() => {}}
+        onStartTransfer={() => {}}
+        startTransferDisabled={false}
+        onStartRequest={() => {}}
+        onPush={() => {}}
+        onTaxi={() => {}}
+        onOpenDeIce={() => {}}
+        onOpenFlightPlan={() => {}}
+        onToggleMarked={() => {}}
+        onOpenStandStatus={() => {}}
+      />);
+      expect(screen.getByText("READY")).toHaveStyle({ backgroundColor: colour });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("EstStandCell", () => {
   it("shows a planned arrival on vacant grey without treating it as an occupant", () => {
     const onClick = vi.fn();
@@ -179,6 +209,27 @@ describe("EstStandCell", () => {
 
     expect(screen.getByRole("button")).toHaveStyle({
       boxShadow: "inset 2px 2px 2px rgba(0, 0, 0, 0.25), inset 0 0 0 2px #dc2626",
+    });
+  });
+
+  it("keeps the ready outline green once START REQ+TRF gave startup, even past TSAT", () => {
+    render(
+      <EstStandCell
+        stand={stand}
+        strip={makeStrip({ bay: Bay.Cleared, start_req: true, tobt: "1300", tsat: "1300", startup_given: true })}
+        blocked={false}
+        selected={false}
+        actionActive={false}
+        blinking={false}
+        startReqActive
+        ctotImproved={false}
+        nowMs={Date.UTC(2026, 6, 14, 14, 21, 0)}
+        onClick={() => {}}
+      />,
+    );
+
+    expect(screen.getByRole("button")).toHaveStyle({
+      boxShadow: "inset 2px 2px 2px rgba(0, 0, 0, 0.25), inset 0 0 0 2px #00FF26",
     });
   });
 

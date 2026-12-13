@@ -245,6 +245,8 @@ interface FlightPlanDialogProps {
   children?: React.ReactNode;
   mode?: "clearance" | "view";
   pdcAction?: "default" | "manual";
+  /** Clearing makes this position the owner, so the strip lands in its own STARTUP bay. */
+  assumeOnClear?: boolean;
 }
 
 export default function FlightPlanDialog({
@@ -254,13 +256,15 @@ export default function FlightPlanDialog({
   children,
   mode = "clearance",
   pdcAction = "default",
+  assumeOnClear = false,
 }: FlightPlanDialogProps) {
   const isViewMode = mode === "view";
   const usesManualPdcBypass = pdcAction === "manual";
   const strip = useStrip(callsign);
   const initialCflByRunway = useInitialCflByRunway();
   const transitionAltitude = useTransitionAltitude();
-  const moveAction = useWebSocketStore((state) => state.move);
+  const move = useWebSocketStore((state) => state.move);
+  const clearStrip = (stripCallsign: string) => move(stripCallsign, Bay.Cleared, true, false, undefined, false, assumeOnClear);
   const generateSquawk = useWebSocketStore((state) => state.generateSquawk);
   const clearPdc = useWebSocketStore((state) => state.issuePdcClearance);
   const revertToVoice = useWebSocketStore((state) => state.revertToVoice);
@@ -373,7 +377,7 @@ export default function FlightPlanDialog({
   const performManualClearance = () => {
     if (!strip) return;
 
-    moveAction(strip.callsign, Bay.Cleared, true);
+    clearStrip(strip.callsign);
     setManualPdcBypassDialogOpen(false);
     setDialogOpen(false);
   };
@@ -929,9 +933,9 @@ export default function FlightPlanDialog({
                         return;
                       }
                       if (strip.pdc_state === "REQUESTED" || strip.pdc_state === "REQUESTED_WITH_FAULTS") {
-                        clearPdc(strip.callsign, null);
+                        clearPdc(strip.callsign, null, assumeOnClear);
                       } else {
-                        moveAction(strip.callsign, Bay.Cleared, true);
+                        clearStrip(strip.callsign);
                       }
 
                       setDialogOpen(false);
@@ -995,7 +999,7 @@ export default function FlightPlanDialog({
           pdcRequested={isPdcRequest}
           onConfirm={() => {
             if (isPdcRequest) {
-              clearPdc(strip.callsign, null);
+              clearPdc(strip.callsign, null, assumeOnClear);
             } else {
               if (mandatoryRouteSidMismatch) {
                 updateStrip(callsign, { sid: mandatoryRouteSid, heading: 0 });
@@ -1006,13 +1010,13 @@ export default function FlightPlanDialog({
               if (mandatoryRouteToClear) {
                 sendPrivateMessage(callsign, `MANDATORY ROUTE: ${mandatoryRouteToClear}`);
               }
-              moveAction(strip.callsign, Bay.Cleared, true);
+              clearStrip(strip.callsign);
             }
             setMandatoryRouteDialogOpen(false);
             setDialogOpen(false);
           }}
           onCancel={() => {
-            moveAction(strip.callsign, Bay.Cleared, true);
+            clearStrip(strip.callsign);
             setMandatoryRouteDialogOpen(false);
             setDialogOpen(false);
           }}

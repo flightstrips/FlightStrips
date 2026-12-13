@@ -36,6 +36,8 @@ type SetRateCommand struct {
 	RunwayGroupID   aman.RunwayGroupID
 	ArrivalsPerHour uint32
 	EffectiveAt     time.Time
+	// Earliest reachable landing time for each confirmed, unreleased holder.
+	HoldingSlotNotBefore map[aman.Callsign]time.Time
 }
 
 type ApplyGoAroundCommand struct {

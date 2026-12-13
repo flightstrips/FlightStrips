@@ -24,10 +24,11 @@ type Planner interface {
 }
 
 type Dependencies struct {
-	Repository Repository
-	Publisher  sequence.FullStatePublisher
-	Planner    Planner
-	Now        func() time.Time
+	Repository        Repository
+	Publisher         sequence.FullStatePublisher
+	Planner           Planner
+	ReconcileSavedCFL func(context.Context, string)
+	Now               func() time.Time
 }
 
 type Service struct{ deps Dependencies }
@@ -123,29 +124,12 @@ func (s *Service) observeAirportClearances(ctx context.Context, airport string, 
 			}
 			normalized := NormalizeStripFact(fact)
 			flight := &state.Flights[index]
-			current := flight.HoldingClearance
-			if !shouldApplyClearance(current, normalized, fact.DedicatedClearedAltitude) || normalized.ConflictsWithNewerCFL(flight.LatestObservation) {
+			applied, planChanged := ApplyStripFact(flight, normalized, fact.DedicatedClearedAltitude, acceptedAt)
+			if !applied {
 				continue
 			}
-			if sameClearance(current, normalized) {
-				// Keep the revision of a reaffirmed CFL without changing the
-				// holding observation or running the planner again.
-				reaffirmed := *current
-				// The confirmation time only moves forward: an older-stamped
-				// reaffirmation must not reopen the time fallback for unversioned facts.
-				if fact.ObservedAt.After(reaffirmed.ArrivalClearedAltitudeAt) {
-					reaffirmed.ArrivalClearedAltitudeAt = fact.ObservedAt
-				}
-				if normalized.StripRevision.Known() {
-					reaffirmed.StripRevision = normalized.StripRevision
-					reaffirmed.PreviousStripRevision = aman.StripRevision{}
-				}
-				flight.HoldingClearance = &reaffirmed
-			} else {
-				if holdingPlanChanged(current, normalized) && !slices.Contains(replan, fact.Callsign) {
-					replan = append(replan, fact.Callsign)
-				}
-				flight.ReplaceHoldingClearanceAt(normalized, acceptedAt)
+			if planChanged && !slices.Contains(replan, fact.Callsign) {
+				replan = append(replan, fact.Callsign)
 			}
 			changed = true
 			if fact.ObservedAt.After(state.GeneratedAt) {
@@ -168,8 +152,39 @@ func (s *Service) observeAirportClearances(ctx context.Context, airport string, 
 		if !errors.As(err, &domainErr) || domainErr.Class != aman.ErrorRevisionConflict {
 			return err
 		}
+		if s.deps.ReconcileSavedCFL != nil && aman.SessionID(ctx) > 0 &&
+			len(facts) == 1 && facts[0].DedicatedClearedAltitude && facts[0].StripRevision.Known() {
+			// The strip already saved this level. The worker reloads its latest
+			// value, including any later clearance, before trying another plan.
+			s.deps.ReconcileSavedCFL(ctx, airport)
+			return nil
+		}
 	}
 	return &aman.DomainError{Class: aman.ErrorRevisionConflict, Message: "AMAN holding clearance conflicted with concurrent updates"}
+}
+
+// ApplyStripFact accepts only a newer strip clearance and reports whether its
+// holding plan needs recalculation.
+func ApplyStripFact(flight *aman.AMANFlight, next *aman.HoldingClearance, dedicatedCFL bool, acceptedAt time.Time) (applied, planChanged bool) {
+	current := flight.HoldingClearance
+	if !shouldApplyClearance(current, next, dedicatedCFL) || next.ConflictsWithNewerCFL(flight.LatestObservation) {
+		return false, false
+	}
+	if !sameClearance(current, next) {
+		flight.ReplaceHoldingClearanceAt(next, acceptedAt)
+		return true, holdingPlanChanged(current, next)
+	}
+	// Preserve the holding observation when only its strip version advanced.
+	reaffirmed := *current
+	if next.ObservedAt.After(reaffirmed.ArrivalClearedAltitudeAt) {
+		reaffirmed.ArrivalClearedAltitudeAt = next.ObservedAt
+	}
+	if next.StripRevision.Known() {
+		reaffirmed.StripRevision = next.StripRevision
+		reaffirmed.PreviousStripRevision = aman.StripRevision{}
+	}
+	flight.HoldingClearance = &reaffirmed
+	return true, false
 }
 
 func advanceRevision(state *aman.AirportState) {

@@ -499,36 +499,26 @@ func (s *Service) SetHoldingEATWriteback(auth aman.CommandContext, command aman.
 
 func (s *Service) SetRate(auth aman.CommandContext, command aman.SetRateCommand) (sequence.CommandMutation, error) {
 	return func(state aman.AirportState) (sequence.CommandChange, error) {
-		input := s.sequenceInput(state)
-		decision, err := sequence.ApplyRate(input, sequence.SetRateCommand{Metadata: command.Metadata, RunwayGroupID: command.RunwayGroupID, ArrivalsPerHour: command.ArrivalsPerHour, EffectiveAt: command.EffectiveAt})
+		state.Flights = slices.Clone(state.Flights)
+		s.captureLegacyApproachReleases(&state, auth.ReceivedAt)
+		decision, err := sequence.ApplyRate(s.sequenceInput(state), sequence.SetRateCommand{
+			Metadata: command.Metadata, RunwayGroupID: command.RunwayGroupID, ArrivalsPerHour: command.ArrivalsPerHour,
+			EffectiveAt: command.EffectiveAt, HoldingSlotNotBefore: holdingRateBounds(state, command.RunwayGroupID, auth.ReceivedAt),
+		})
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
-		audit := map[string]any{"runway_group_id": command.RunwayGroupID, "arrivals_per_hour": command.ArrivalsPerHour}
+		audit := map[string]any{"runway_group_id": command.RunwayGroupID, "arrivals_per_hour": command.ArrivalsPerHour, "effective_at": command.EffectiveAt}
 		if !decision.Changed {
 			return commandChange(state, false, "set_rate", "", audit)
 		}
-		decision.Candidate.Entries = slices.DeleteFunc(decision.Candidate.Entries, func(entry sequence.CandidateEntry) bool {
-			return entry.RunwayGroupID != command.RunwayGroupID
-		})
-		state = applySequenceDecision(state, decision)
-		state.RunwayGroups = slices.Clone(state.RunwayGroups)
-		for i := range state.RunwayGroups {
-			if state.RunwayGroups[i].ID == command.RunwayGroupID {
-				for _, policy := range decision.Input.Policies {
-					if policy.RunwayGroupID != command.RunwayGroupID {
-						continue
-					}
-					state.RunwayGroups[i].RateSchedule = make([]aman.RunwayGroupRatePoint, len(policy.Rates))
-					for rateIndex, rate := range policy.Rates {
-						state.RunwayGroups[i].RateSchedule[rateIndex] = aman.RunwayGroupRatePoint{EffectiveAt: rate.EffectiveAt, ArrivalsPerHour: rate.ArrivalsPerHour}
-					}
-					break
-				}
-			}
+		state = applyRateDecision(state, command.RunwayGroupID, decision, auth.ReceivedAt)
+		if decision.RateReplanDeferred != "" {
+			audit["replan_deferred"] = decision.RateReplanDeferred
+			// The coordinator clears old queue offers with the rate revision.
+			return commandChange(state, true, "set_rate", "", audit)
 		}
-		updateActiveRates(state.RunwayGroups, auth.ReceivedAt)
-		promotions := s.resequencePreservingTMA(&state, auth.ReceivedAt, command.RunwayGroupID)
+		promotions := s.resequenceWithAcceptedReleases(&state, auth.ReceivedAt, command.RunwayGroupID)
 		change, err := s.finalCommandChange(state, true, "set_rate", "", audit)
 		change.Audit = append(change.Audit, vacancyPromotionAuditEntries(promotions)...)
 		return change, err

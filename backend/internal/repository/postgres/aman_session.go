@@ -15,6 +15,24 @@ type amanSessionQuerier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
+// Dedicated CFL events save the strip before updating AMAN. A revision
+// conflict in AMAN therefore leaves a recoverable, session-scoped fact here.
+func (r *amanRepository) LoadDedicatedClearedAltitudes(ctx context.Context, airport string) ([]aman.HoldingClearanceFact, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT callsign, origin, destination, hold, hold_type, hold_eat, cleared_altitude, id, dedicated_cfl_version
+		FROM strips
+		WHERE session=$1 AND destination=$2 AND dedicated_cfl_version > 0`, aman.SessionID(ctx), airport)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (aman.HoldingClearanceFact, error) {
+		var fact aman.HoldingClearanceFact
+		err := row.Scan(&fact.Callsign, &fact.Origin, &fact.Destination, &fact.Hold, &fact.HoldType,
+			&fact.HoldEAT, &fact.ClearedAltitude, &fact.StripRevision.ID, &fact.StripRevision.Version)
+		return fact, err
+	})
+}
+
 func loadAMANSessionState(ctx context.Context, db amanSessionQuerier, airport string) (aman.AirportState, error) {
 	var raw []byte
 	err := db.QueryRow(ctx, `SELECT payload FROM aman_session_states WHERE session_id=$1 AND airport=$2`, aman.SessionID(ctx), airport).Scan(&raw)

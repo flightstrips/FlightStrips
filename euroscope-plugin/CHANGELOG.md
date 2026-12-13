@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.8.0](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.7.4...plugin/v2.8.0) (2026-12-13)
+
+
+### Features
+
+* **aman:** send holding EAT to a controller callsign ([#1277](https://github.com/flightstrips/FlightStrips/issues/1277)) ([8b28594](https://github.com/flightstrips/FlightStrips/commit/8b28594d9ab3c1502a3dd549af93ed34cb8e5c14))
+
+
+### Bug Fixes
+
+* **aman:** deliver EuroScope guidance without granting EKCH master eligibility ([#1296](https://github.com/flightstrips/FlightStrips/issues/1296)) ([5469a41](https://github.com/flightstrips/FlightStrips/commit/5469a415710361b075ab2a2066da7f5d99f6ed2d))
+
 ## [2.7.4](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.7.3...plugin/v2.7.4) (2026-12-09)
 
 

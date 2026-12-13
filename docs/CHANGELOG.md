@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.13.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.12.1...docs/v1.13.0) (2026-12-13)
+
+
+### Features
+
+* **strip:** hide uncoordinated startup strips from apron while SEQ PLN is online ([#1271](https://github.com/flightstrips/FlightStrips/issues/1271)) ([2b44836](https://github.com/flightstrips/FlightStrips/commit/2b4483646671495a954e8bb243c980b5c2d47fe5))
+
+
+### Bug Fixes
+
+* **strip:** keep apron-routed strips coloured on apron layouts ([#1274](https://github.com/flightstrips/FlightStrips/issues/1274)) ([8dc6493](https://github.com/flightstrips/FlightStrips/commit/8dc649343b4732f41897e3d2e5238fe9e1cdcfa7))
+
 ## [1.12.1](https://github.com/flightstrips/FlightStrips/compare/docs/v1.12.0...docs/v1.12.1) (2026-12-09)
 
 

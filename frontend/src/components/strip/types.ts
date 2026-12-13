@@ -73,6 +73,8 @@ export interface StripProps {
   validationStatus?: import("@/api/models").ValidationStatus;
   ecfmp_restrictions?: import("@/api/models").EcfmpRestriction[];
   requested_altitude?: number;
+  /** Current position altitude in feet, used for the controlzone GROUND/AIRBORNE status. */
+  positionAltitude?: number;
 }
 
 export const TWY_DEP_STRIP_WIDTH = "95%";

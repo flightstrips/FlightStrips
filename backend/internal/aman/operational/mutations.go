@@ -72,7 +72,7 @@ func (s *Service) MoveFlight(_ aman.CommandContext, command aman.MoveFlightComma
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
-		return s.commandChange(s.applyDecision(state, decision), decision.Changed, "move_flight", command.Callsign, nil)
+		return s.movedSequenceChange(s.applyDecision(state, decision), decision, nil, "move_flight", command.Callsign, nil)
 	}, nil
 }
 
@@ -143,13 +143,14 @@ func (s *Service) PlaceFlightAtTime(auth aman.CommandContext, command aman.Place
 		target.ManualOrder, target.RunwayGapException, target.UpdatedAt = nil, nil, auth.ReceivedAt
 		target.ManualPosition = nil
 		invalidateHoldingRebuild(&candidate, command.Callsign)
-		input = s.sequenceInput(candidate)
-		sequence.ForgetManualPosition(&input, command.Callsign)
-		result, err := sequence.Generate(input)
-		if err != nil || result.HasConflicts() {
+		working := s.sequenceInput(candidate)
+		sequence.ForgetManualPosition(&working, command.Callsign)
+		result, err := sequence.GenerateWithCommittedSpacing(working, input)
+		if err != nil || !result.CanCommit() {
 			return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "requested opportunity cannot produce a legal atomic sequence"}
 		}
-		candidate = s.applyDecision(candidate, sequence.Decision{Input: input, Candidate: result, Changed: true})
+		decision := sequence.Decision{Input: working, Candidate: result, Changed: true}
+		candidate = s.applyDecision(candidate, decision)
 		placed := &candidate.Flights[index]
 		if placed.Slot == nil || !placed.Slot.Time.Equal(command.SlotTime) || placed.Slot.RunwayGroupID != command.RunwayGroupID {
 			return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "requested opportunity was not retained by sequencing"}
@@ -163,7 +164,7 @@ func (s *Service) PlaceFlightAtTime(auth aman.CommandContext, command aman.Place
 				Opportunity: command.SlotTime, CommandID: command.Metadata.CommandID,
 			}
 		}
-		return s.commandChange(candidate, true, "place_flight_at_time", command.Callsign, map[string]any{
+		return s.movedSequenceChange(candidate, decision, nil, "place_flight_at_time", command.Callsign, map[string]any{
 			"airport": auth.Airport, "actor": auth.Actor, "role": auth.Role, "received_at": auth.ReceivedAt,
 			"prior_slot": priorSlot, "new_slot": placed.Slot, "allow_gap": command.AllowGap, "overridden_gap_id": gapID,
 		})
@@ -216,11 +217,12 @@ func (s *Service) ChangeRunway(auth aman.CommandContext, command aman.ChangeRunw
 		target.UpdatedAt = auth.ReceivedAt
 		invalidateHoldingRebuild(&candidate, command.Callsign)
 		input := s.sequenceInput(candidate)
-		result, err := sequence.Generate(input)
-		if err != nil || result.HasConflicts() {
+		result, err := sequence.GenerateWithCommittedSpacing(input, s.sequenceInput(state))
+		if err != nil || !result.CanCommit() {
 			return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "requested runway change cannot produce a legal atomic sequence"}
 		}
-		candidate = s.applyDecision(candidate, sequence.Decision{Input: input, Candidate: result, Changed: true})
+		decision := sequence.Decision{Input: input, Candidate: result, Changed: true}
+		candidate = s.applyDecision(candidate, decision)
 		displaced := make([]map[string]any, 0)
 		for i, before := range state.Flights {
 			after := candidate.Flights[i]
@@ -233,7 +235,7 @@ func (s *Service) ChangeRunway(auth aman.CommandContext, command aman.ChangeRunw
 		if beforeGroup != nil {
 			beforeID = *beforeGroup
 		}
-		return s.commandChange(candidate, true, "change_runway", command.Callsign, map[string]any{
+		return s.movedSequenceChange(candidate, decision, nil, "change_runway", command.Callsign, map[string]any{
 			"airport": auth.Airport, "actor": auth.Actor, "role": auth.Role, "received_at": auth.ReceivedAt,
 			"before_runway_group_id": beforeID, "after_runway_group_id": command.RunwayGroupID, "displacements": displaced,
 		})
@@ -378,12 +380,32 @@ func (s *Service) ResumeFlight(auth aman.CommandContext, command aman.ResumeFlig
 			input.Flights[i].CurrentSlot, input.Flights[i].ManualOrder = nil, nil
 			input.Flights[i].ProtectCurrentSlot = false
 		}
+		sequence.PreserveTMASlots(&input, "")
 		result, err := sequence.Generate(input)
-		if err != nil || result.HasConflicts() {
-			return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "resume could not produce a complete legal sequence"}
+		if err != nil {
+			return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition,
+				Message: fmt.Sprintf("Could not add %s back to the sequence (%s)", command.Callsign, err)}
+		}
+		if result.HasConflicts() {
+			retained, err := sequence.CommittedSpacingAllowance(s.sequenceInput(state))
+			if err != nil {
+				return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition,
+					Message: fmt.Sprintf("Could not verify the current sequence before adding %s (%s)", command.Callsign, err)}
+			}
+			for _, warning := range result.Warnings {
+				if !retained.Blocks(warning) {
+					continue
+				}
+				message := fmt.Sprintf("The protected slot for %s on %s blocks restoring %s", warning.Callsign, warning.RunwayGroupID, command.Callsign)
+				if warning.RelatedCallsign != nil {
+					message = fmt.Sprintf("Spacing between %s and %s on %s blocks restoring %s", *warning.RelatedCallsign, warning.Callsign, warning.RunwayGroupID, command.Callsign)
+				}
+				return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: message}
+			}
 		}
 		if !slices.ContainsFunc(result.Entries, func(entry sequence.CandidateEntry) bool { return entry.Callsign == command.Callsign }) {
-			return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "resume could not produce a complete legal sequence"}
+			return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition,
+				Message: fmt.Sprintf("No eligible landing slot for %s on %s", command.Callsign, *before.SelectedRunwayGroup)}
 		}
 		candidate = s.applyDecision(candidate, sequence.Decision{Input: input, Candidate: result, Changed: true})
 		after := &candidate.Flights[index]
@@ -396,7 +418,10 @@ func (s *Service) ResumeFlight(auth aman.CommandContext, command aman.ResumeFlig
 			order := *after.Order
 			after.ManualOrder = &order
 		}
-		return s.dispositionChange(candidate, true, "resume_flight", auth, auditBefore, *after)
+		exposed := recordSpacingWarnings(&candidate, result.Warnings, nil)
+		change, err := s.dispositionChange(candidate, true, "resume_flight", auth, auditBefore, *after)
+		change.Audit = append(change.Audit, vacancyPromotionAuditEntries(sequenceChanges{ExposedTMASpacing: exposed})...)
+		return change, err
 	}, nil
 }
 
@@ -545,16 +570,21 @@ func (s *Service) SelectRunwayGroup(auth aman.CommandContext, command aman.Selec
 			}
 		}
 		selected, selectionChanged := selectedRunwayGroupAt(state.RunwayGroups, auth.ReceivedAt)
+		var exposed []sequence.Warning
 		if selectionChanged {
-			if err := s.activateRunwayGroup(&state, selected, auth.ReceivedAt); err != nil {
+			var err error
+			exposed, err = s.activateRunwayGroup(&state, selected)
+			if err != nil {
 				return sequence.CommandChange{}, err
 			}
 		} else {
 			clearRunwayGroupSelectionConflicts(state.RunwayGroups)
 		}
-		return s.commandChange(state, scheduleChanged || selectionChanged, "select_runway_group", "", map[string]any{
+		change, err := s.commandChange(state, scheduleChanged || selectionChanged, "select_runway_group", "", map[string]any{
 			"runway_group_id": command.RunwayGroupID, "effective_at": command.EffectiveAt, "protected_callsigns": protected,
 		})
+		change.Audit = append(change.Audit, vacancyPromotionAuditEntries(sequenceChanges{ExposedTMASpacing: exposed})...)
+		return change, err
 	}, nil
 }
 
@@ -591,18 +621,20 @@ func (s *Service) SetActiveRunwayGroups(auth aman.CommandContext, command aman.S
 			state.RunwayGroups[i].SelectionConflict = nil
 		}
 		beforeFlights := append([]aman.AMANFlight(nil), state.Flights...)
-		protectedIncompatible, desequencedIncompatible, err := s.reconcileActiveRunwayAssignments(&state, ordered, auth.ReceivedAt)
+		protectedIncompatible, desequencedIncompatible, exposed, err := s.reconcileActiveRunwayAssignments(&state, ordered, auth.ReceivedAt)
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
 		changed := !reflect.DeepEqual(beforeActive, state.ActiveRunwayGroups) ||
 			!reflect.DeepEqual(beforeGroups, state.RunwayGroups) || !reflect.DeepEqual(beforeFlights, state.Flights)
-		return s.commandChange(state, changed, "set_active_runway_groups", "", map[string]any{
+		change, err := s.commandChange(state, changed, "set_active_runway_groups", "", map[string]any{
 			"runway_group_ids": ordered, "airport": auth.Airport, "actor": auth.Actor,
 			"role": auth.Role, "received_at": auth.ReceivedAt,
 			"protected_incompatible_callsigns":   protectedIncompatible,
 			"desequenced_incompatible_callsigns": desequencedIncompatible,
 		})
+		change.Audit = append(change.Audit, vacancyPromotionAuditEntries(sequenceChanges{ExposedTMASpacing: exposed})...)
+		return change, err
 	}, nil
 }
 
@@ -694,6 +726,8 @@ func (s *Service) displaceFlightsFromRunwayGap(state *aman.AirportState, groupID
 	}
 
 	input := s.sequenceInput(*state)
+	committed := input
+	input.Flights = slices.Clone(input.Flights)
 	earlyTolerance := time.Duration(0)
 	for _, policy := range input.Policies {
 		if policy.RunwayGroupID == groupID {
@@ -748,8 +782,8 @@ func (s *Service) displaceFlightsFromRunwayGap(state *aman.AirportState, groupID
 		return nil, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "runway GAP contains a flight that is not eligible for a complete sequence"}
 	}
 
-	result, err := sequence.Generate(input)
-	if err != nil || result.HasConflicts() {
+	result, err := sequence.GenerateWithCommittedSpacing(input, committed)
+	if err != nil || !result.CanCommit() {
 		return nil, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "runway GAP cannot produce a legal atomic sequence"}
 	}
 	for _, entry := range result.Entries {
@@ -871,7 +905,7 @@ func gapIntervalAudit(start, end time.Time) map[string]time.Time {
 	return map[string]time.Time{"start": start, "end": end}
 }
 
-func (s *Service) reconcileActiveRunwayAssignments(state *aman.AirportState, active []aman.RunwayGroupID, at time.Time) ([]aman.Callsign, []aman.Callsign, error) {
+func (s *Service) reconcileActiveRunwayAssignments(state *aman.AirportState, active []aman.RunwayGroupID, at time.Time) ([]aman.Callsign, []aman.Callsign, []sequence.Warning, error) {
 	state.Flights = append([]aman.AMANFlight(nil), state.Flights...)
 	input := s.sequenceInput(*state)
 	working := input
@@ -928,8 +962,8 @@ func (s *Service) reconcileActiveRunwayAssignments(state *aman.AirportState, act
 			candidate.ManualPosition = nil
 			trial := working
 			trial.Flights = append(append([]sequence.Flight(nil), working.Flights...), candidate)
-			result, err := sequence.Generate(trial)
-			if err != nil || result.HasConflicts() {
+			result, err := sequence.GenerateWithCommittedSpacing(trial, input)
+			if err != nil || !result.CanCommit() {
 				continue
 			}
 			for _, entry := range result.Entries {
@@ -951,16 +985,18 @@ func (s *Service) reconcileActiveRunwayAssignments(state *aman.AirportState, act
 		working.Flights = append(working.Flights, flight)
 	}
 
+	var exposed []sequence.Warning
 	if len(working.Flights) > 0 {
-		result, err := sequence.Generate(working)
-		if err != nil || result.HasConflicts() {
-			return nil, nil, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "active runway assignments could not produce a valid sequence"}
+		result, err := sequence.GenerateWithCommittedSpacing(working, input)
+		if err != nil || !result.CanCommit() {
+			return nil, nil, nil, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "active runway assignments could not produce a valid sequence"}
 		}
 		*state = applySequenceDecision(*state, sequence.Decision{Input: working, Candidate: result, Changed: true})
+		exposed = recordSpacingWarnings(state, result.Warnings, nil)
 	}
 	sort.Slice(protectedIncompatible, func(i, j int) bool { return protectedIncompatible[i] < protectedIncompatible[j] })
 	sort.Slice(desequencedIncompatible, func(i, j int) bool { return desequencedIncompatible[i] < desequencedIncompatible[j] })
-	return protectedIncompatible, desequencedIncompatible, nil
+	return protectedIncompatible, desequencedIncompatible, exposed, nil
 }
 
 func (s *Service) runwayAssignmentCompatible(flight aman.AMANFlight, group aman.RunwayGroupID) bool {
@@ -1017,7 +1053,7 @@ func selectedRunwayGroupAt(groups []aman.RunwayGroupPolicy, now time.Time) (aman
 	return updateSelectedRunwayGroup(working, now)
 }
 
-func (s *Service) activateRunwayGroup(state *aman.AirportState, selected aman.RunwayGroupID, now time.Time) error {
+func (s *Service) activateRunwayGroup(state *aman.AirportState, selected aman.RunwayGroupID) ([]sequence.Warning, error) {
 	candidate := *state
 	candidate.Flights = append([]aman.AMANFlight(nil), state.Flights...)
 	candidate.RunwayGroups = append([]aman.RunwayGroupPolicy(nil), state.RunwayGroups...)
@@ -1028,23 +1064,29 @@ func (s *Service) activateRunwayGroup(state *aman.AirportState, selected aman.Ru
 	candidate.ActiveRunwayGroups = []aman.RunwayGroupID{selected}
 	reassignFlightsToGroup(&candidate, selected)
 	input := s.sequenceInput(candidate)
+	var exposed []sequence.Warning
 	if len(input.Flights) > 0 && len(input.Policies) > 0 {
 		generated, err := sequence.Generate(input)
 		if err != nil {
-			return &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "runway selection could not produce a valid sequence"}
+			return nil, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "runway selection could not produce a valid sequence"}
+		}
+		var retained sequence.RetainedSpacing
+		if generated.HasConflicts() {
+			retained, _ = sequence.CommittedSpacingAllowance(s.sequenceInput(*state))
 		}
 		for _, warning := range generated.Warnings {
-			if warning.RunwayGroupID == selected && warning.Severity == sequence.SeverityConflict {
-				return &aman.DomainError{
+			if warning.RunwayGroupID == selected && retained.Blocks(warning) {
+				return nil, &aman.DomainError{
 					Class:   aman.ErrorInvalidTransition,
 					Message: fmt.Sprintf("%s: protected flight %q conflicts with the requested runway selection", warning.Code, warning.Callsign),
 				}
 			}
 		}
 		candidate = s.applyDecision(candidate, sequence.Decision{Input: input, Candidate: generated, Changed: true})
+		exposed = recordSpacingWarnings(&candidate, generated.Warnings, nil)
 	}
 	*state = candidate
-	return nil
+	return exposed, nil
 }
 
 func setRunwayGroupSelectionConflict(groups []aman.RunwayGroupPolicy, selected aman.RunwayGroupID, message string) {
@@ -1335,27 +1377,48 @@ func (s *Service) flightMutationWithAudit(action string, callsign aman.Callsign,
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
+		originalState := state
 		state.Flights = append([]aman.AMANFlight(nil), state.Flights...)
 		state.Flights[index] = updated
 		var promotions sequenceChanges
 		if changed {
+			var exposed []sequence.Warning
 			if action != "set_manual_feeder_eta" && action != "reset_manual_feeder_eta" {
 				invalidateHoldingRebuild(&state, callsign)
 			}
 			if manualETASlotPending(updated) && sequenceEligible(updated) {
 				input := s.sequenceInput(state)
-				candidate, err := sequence.Generate(input)
-				if err != nil || candidate.HasConflicts() {
+				candidate, err := sequence.GenerateWithCommittedSpacing(input, s.sequenceInput(originalState))
+				if err != nil || !candidate.CanCommit() {
 					return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "manual ETA cannot produce a legal atomic sequence"}
 				}
 				state = applySequenceDecision(state, sequence.Decision{Input: input, Candidate: candidate, Changed: true})
+				// Record the accepted allocation before resequencing uses its
+				// new slot order to determine which TMA pairs were exposed.
+				exposed = recordSpacingWarnings(&state, candidate.Warnings, nil)
 			}
 			promotions = s.resequence(&state, updated.UpdatedAt)
+			promotions.ExposedTMASpacing = append(exposed, promotions.ExposedTMASpacing...)
 		}
 		change, err := s.commandChange(state, changed, action, callsign, extra)
 		change.Audit = append(change.Audit, vacancyPromotionAuditEntries(promotions)...)
 		return change, err
 	}
+}
+
+func (s *Service) movedSequenceChange(state aman.AirportState, decision sequence.Decision, runways map[aman.RunwayGroupID]bool, action string, callsign aman.Callsign, extra map[string]any) (sequence.CommandChange, error) {
+	var exposed []sequence.Warning
+	if decision.Changed {
+		exposed = recordSpacingWarnings(&state, decision.Candidate.Warnings, runways)
+	}
+	change, err := s.commandChange(state, decision.Changed, action, callsign, extra)
+	change.Audit = append(change.Audit, vacancyPromotionAuditEntries(sequenceChanges{ExposedTMASpacing: exposed})...)
+	return change, err
+}
+
+func recordSpacingWarnings(state *aman.AirportState, warnings []sequence.Warning, runways map[aman.RunwayGroupID]bool) []sequence.Warning {
+	state.RunwayGroups = slices.Clone(state.RunwayGroups)
+	return setProtectedSpacingWarnings(state.RunwayGroups, warnings, runways)
 }
 
 func (s *Service) commandChange(state aman.AirportState, changed bool, action string, callsign aman.Callsign, extra map[string]any) (sequence.CommandChange, error) {

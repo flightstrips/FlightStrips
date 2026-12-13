@@ -142,7 +142,7 @@ func (o *EuroScopePositionObserver) ObserveEuroScopePosition(ctx context.Context
 	o.previous[positionKey] = current
 	o.mu.Unlock()
 	altitudeFeet := int(altitude)
-	aircraftType, wakeCategory := euroScopeAircraft(strip.AircraftType)
+	aircraftType, wakeCategory := euroScopeAircraft(strip.AircraftType, strip.AircraftCategory)
 	observation := aman.FlightObservation{
 		Callsign: callsign,
 		Origin:   origin, Destination: destination,
@@ -182,21 +182,25 @@ func optionalStripString(value *string) *string {
 
 // EuroScope supplies ICAO item 9 with equipment, e.g. A320/M-SDE3/LB1.
 // Keep the type and explicit wake category separate for performance and spacing.
-func euroScopeAircraft(value *string) (*string, *string) {
+func euroScopeAircraft(value, category *string) (*string, *string) {
+	wake := euroScopeWakeCategory(strings.ToUpper(stripStringValue(category)))
 	text := strings.ToUpper(stripStringValue(value))
 	if text == "" {
-		return nil, nil
+		return nil, wake
 	}
 	aircraft, equipment, found := strings.Cut(text, "/")
-	if !found || equipment == "" {
-		return &aircraft, nil
+	if wake == nil && found && equipment != "" {
+		wake = euroScopeWakeCategory(equipment[:1])
 	}
-	wake := equipment[:1]
+	return &aircraft, wake
+}
+
+func euroScopeWakeCategory(wake string) *string {
 	switch wake {
 	case "L", "M", "H", "J":
-		return &aircraft, &wake
+		return &wake
 	default:
-		return &aircraft, nil
+		return nil
 	}
 }
 

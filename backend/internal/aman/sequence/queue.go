@@ -780,10 +780,18 @@ func queueEntries(revision aman.SequenceRevision, flights []preparedFlight) ([]q
 		}
 		return entries[i].flight.Callsign < entries[j].flight.Callsign
 	})
-	for index := range entries {
-		if index > 0 && (entries[index].slot.Sequence == entries[index-1].slot.Sequence || !entries[index].slot.Time.After(entries[index-1].slot.Time)) {
-			return nil, fmt.Errorf("runway group %q has duplicate or unordered committed slots", entries[index].slot.RunwayGroupID)
+	tied := false
+	for index := 1; index < len(entries); index++ {
+		current, previous := entries[index].slot, entries[index-1].slot
+		if current.Sequence == previous.Sequence || current.Time.Before(previous.Time) {
+			return nil, fmt.Errorf("runway group %q has duplicate or unordered committed slots", current.RunwayGroupID)
 		}
+		tied = tied || current.Time.Equal(previous.Time)
+	}
+	if tied {
+		// The committed slots remain valid state, but this runway cannot offer
+		// an unambiguous earlier opportunity while two slots share a time.
+		return nil, nil
 	}
 	return entries, nil
 }

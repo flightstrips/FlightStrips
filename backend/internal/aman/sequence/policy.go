@@ -44,9 +44,6 @@ func ApplyMove(input Input, command MoveFlightCommand) (Decision, error) {
 	if err != nil {
 		return Decision{}, err
 	}
-	if current.HasConflicts() {
-		return Decision{}, invalidTransition("move cannot start from a conflicting protected sequence")
-	}
 	order := groupOrder(current, command.RunwayGroupID)
 	from, anchorAt := slices.Index(order, command.Callsign), slices.Index(order, *anchorID)
 	if from < 0 || anchorAt < 0 {
@@ -74,11 +71,11 @@ func ApplyMove(input Input, command MoveFlightCommand) (Decision, error) {
 	}
 	working.Flights[targetIndex].ManualOrder = intPointer(slices.Index(order, command.Callsign) + 1)
 
-	candidate, err := Generate(working)
+	candidate, err := GenerateWithCommittedSpacing(working, input)
 	if err != nil {
 		return Decision{}, invalidTransition("move cannot satisfy rate and WTC policy: " + err.Error())
 	}
-	if candidate.HasConflicts() {
+	if !candidate.CanCommit() {
 		return Decision{}, invalidTransition("move would conflict with a protected slot")
 	}
 	wantOrder := groupOrder(candidate, command.RunwayGroupID)
@@ -203,8 +200,8 @@ func ApplyRate(input Input, command SetRateCommand) (Decision, error) {
 		return Decision{}, err
 	}
 	policy, flights := policies[command.RunwayGroupID], groups[command.RunwayGroupID]
-	if err := respaceFrozenSlots(&working, policy, flights, time.Time{}, func(f Flight, slot *aman.Slot) bool {
-		return !f.inTerminalArea() && !slot.Time.Before(command.EffectiveAt)
+	if err := respaceProtectedSlots(&working, policy, flights, time.Time{}, func(f Flight, slot *aman.Slot) bool {
+		return f.FreezeReason != aman.FreezeNone && !f.inTerminalArea() && !slot.Time.Before(command.EffectiveAt)
 	}); err != nil {
 		return Decision{}, err
 	}
@@ -295,10 +292,9 @@ func (f Flight) inTerminalArea() bool {
 	return f.FreezeReason == aman.FreezeTMA
 }
 
-// RepairExitedTMASlots retries only spacing conflicts involving an exited,
-// still-frozen target. The caller must validate the regenerated sequence
-// before committing any of the new captures.
-func RepairExitedTMASlots(input Input, warnings []Warning, now time.Time) (Input, map[aman.Callsign]*aman.Slot) {
+// RepairProtectedSpacing retimes eligible automatic targets outside the TMA
+// and frozen targets that exited the TMA. The caller validates the result.
+func RepairProtectedSpacing(input Input, warnings []Warning, now time.Time, automatic map[aman.Callsign]bool) (Input, map[aman.Callsign]*aman.Slot) {
 	conflicted := make(map[aman.Callsign]bool)
 	for _, warning := range warnings {
 		if warning.Severity == SeverityConflict && warning.RelatedCallsign != nil &&
@@ -308,11 +304,12 @@ func RepairExitedTMASlots(input Input, warnings []Warning, now time.Time) (Input
 		}
 	}
 	canMove := func(f Flight, _ *aman.Slot) bool {
-		return f.ExitedTMA && !f.inTerminalArea() && conflicted[f.Callsign]
+		return conflicted[f.Callsign] && !f.inTerminalArea() &&
+			(f.ExitedTMA && f.FreezeReason != aman.FreezeNone || automatic[f.Callsign] && f.FreezeReason != aman.FreezeManual)
 	}
 	groupsToRepair := make(map[aman.RunwayGroupID]bool)
 	for _, f := range input.Flights {
-		if f.FreezeReason != aman.FreezeNone && f.CapturedSlot != nil && canMove(f, f.CapturedSlot) {
+		if slot := protectedReservation(f); slot != nil && canMove(f, slot) {
 			groupsToRepair[f.RunwayGroupID] = true
 		}
 	}
@@ -329,21 +326,21 @@ func RepairExitedTMASlots(input Input, warnings []Warning, now time.Time) (Input
 		if !groupsToRepair[group] {
 			continue
 		}
-		if err := respaceFrozenSlots(&working, policies[group], groups[group], now, canMove); err != nil {
+		if err := respaceProtectedSlots(&working, policies[group], groups[group], now, canMove); err != nil {
 			return input, nil
 		}
 	}
 	repairs := make(map[aman.Callsign]*aman.Slot)
 	for i, f := range working.Flights {
-		original := input.Flights[i].CapturedSlot
-		if f.CapturedSlot != nil && original != nil && !f.CapturedSlot.Time.Equal(original.Time) {
-			repairs[f.Callsign] = f.CapturedSlot
+		slot, original := protectedReservation(f), protectedReservation(input.Flights[i])
+		if slot != nil && original != nil && !slot.Time.Equal(original.Time) {
+			repairs[f.Callsign] = slot
 		}
 	}
 	return working, repairs
 }
 
-func respaceFrozenSlots(input *Input, policy preparedPolicy, flights []preparedFlight, now time.Time, canMove func(Flight, *aman.Slot) bool) error {
+func respaceProtectedSlots(input *Input, policy preparedPolicy, flights []preparedFlight, now time.Time, canMove func(Flight, *aman.Slot) bool) error {
 	var fixed, movable []allocatedEntry
 	for _, flight := range flights {
 		slot := protectedReservation(flight.Flight)
@@ -351,7 +348,7 @@ func respaceFrozenSlots(input *Input, policy preparedPolicy, flights []preparedF
 			continue
 		}
 		entry := allocatedEntry{flight: flight, time: slot.Time, reason: protectedReason(flight)}
-		if flight.FreezeReason == aman.FreezeNone || !canMove(flight.Flight, slot) {
+		if !canMove(flight.Flight, slot) {
 			fixed = append(fixed, entry)
 		} else {
 			movable = append(movable, entry)
@@ -380,8 +377,8 @@ func respaceFrozenSlots(input *Input, policy preparedPolicy, flights []preparedF
 			moving.OperationalTETA, moving.SlotNotBefore = earliest, &earliest
 			at, err := findCandidate(policy, fixed, moving)
 			if err != nil && !now.IsZero() && moving.stableOrder != nil {
-				// A retained TMA target takes priority over an exited arrival's
-				// automatic Stable order. Controller and STAR order still apply.
+				// Allow an automatic target to move across old Stable reservations.
+				// Controller and STAR order still apply.
 				moving.stableOrder = nil
 				at, err = findCandidate(policy, fixed, moving)
 			}
@@ -389,7 +386,8 @@ func respaceFrozenSlots(input *Input, policy preparedPolicy, flights []preparedF
 				return invalidTransition(err.Error())
 			}
 			entry.time = at
-			input.Flights[flightIndex(input.Flights, entry.flight.Callsign)].CapturedSlot.Time = entry.time
+			target := &input.Flights[flightIndex(input.Flights, entry.flight.Callsign)]
+			protectedReservation(*target).Time = entry.time
 		}
 		previous = entry.time
 		fixed = append(fixed, entry)

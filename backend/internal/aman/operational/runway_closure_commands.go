@@ -35,7 +35,7 @@ func (s *Service) CreateRunwayClosure(auth aman.CommandContext, command aman.Cre
 		}
 		group.Closures = append(group.Closures, closure)
 		sort.Slice(group.Closures, func(i, j int) bool { return closureLess(group.Closures[i], group.Closures[j]) })
-		displacements, err := s.displaceFlightsFromRunwayClosure(&state, command.Interval.RunwayGroupID, closure, auth.ReceivedAt)
+		displacements, exposed, err := s.displaceFlightsFromRunwayClosure(&state, command.Interval.RunwayGroupID, closure, auth.ReceivedAt)
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
@@ -65,6 +65,7 @@ func (s *Service) CreateRunwayClosure(auth aman.CommandContext, command aman.Cre
 			}
 			change.Audit = append(change.Audit, sequence.AuditEntry{Category: "aman.runway_closure_displacement", Payload: payload})
 		}
+		change.Audit = append(change.Audit, vacancyPromotionAuditEntries(sequenceChanges{ExposedTMASpacing: exposed})...)
 		return change, err
 	}, nil
 }
@@ -77,7 +78,7 @@ type closureDisplacement struct {
 	Reason           string
 }
 
-func (s *Service) displaceFlightsFromRunwayClosure(state *aman.AirportState, groupID aman.RunwayGroupID, closure aman.RunwayClosure, at time.Time) ([]closureDisplacement, error) {
+func (s *Service) displaceFlightsFromRunwayClosure(state *aman.AirportState, groupID aman.RunwayGroupID, closure aman.RunwayClosure, at time.Time) ([]closureDisplacement, []sequence.Warning, error) {
 	input := s.sequenceInput(*state)
 	affected := make(map[aman.Callsign]closureDisplacement)
 	for _, flight := range state.Flights {
@@ -90,7 +91,7 @@ func (s *Service) displaceFlightsFromRunwayClosure(state *aman.AirportState, gro
 			ProtectionReason: gapProtectionReason(flight)}
 	}
 	if len(affected) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	ordered := make([]aman.Callsign, 0, len(affected))
 	for id := range affected {
@@ -113,7 +114,7 @@ func (s *Service) displaceFlightsFromRunwayClosure(state *aman.AirportState, gro
 		}
 	}
 	if len(byID) < len(affected) {
-		return nil, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "runway closure contains a flight that is not eligible for a complete sequence"}
+		return nil, nil, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "runway closure contains a flight that is not eligible for a complete sequence"}
 	}
 	state.Flights = append([]aman.AMANFlight(nil), state.Flights...)
 	for _, id := range ordered {
@@ -123,14 +124,14 @@ func (s *Service) displaceFlightsFromRunwayClosure(state *aman.AirportState, gro
 		candidate.CapturedSlot, candidate.CurrentSlot, candidate.ManualOrder, candidate.ProtectCurrentSlot = nil, nil, nil, false
 		candidate.ManualPosition = nil
 		selected := groupID
-		entry, ok := closureCandidate(working, candidate, groupID)
+		entry, ok := closureCandidate(working, input, candidate, groupID)
 		if !ok {
 			for _, alternate := range state.ActiveRunwayGroups {
 				index := flightIndex(state.Flights, id)
 				if alternate == groupID || index < 0 || !s.runwayAssignmentCompatible(state.Flights[index], alternate) {
 					continue
 				}
-				alternateEntry, available := closureCandidate(working, candidate, alternate)
+				alternateEntry, available := closureCandidate(working, input, candidate, alternate)
 				if available && (!ok || alternateEntry.Time.Before(entry.Time) || (alternateEntry.Time.Equal(entry.Time) && alternate < selected)) {
 					selected, entry, ok = alternate, alternateEntry, true
 				}
@@ -154,9 +155,9 @@ func (s *Service) displaceFlightsFromRunwayClosure(state *aman.AirportState, gro
 		displacement.New, displacement.Reason = &newOpportunity, "closure_displacement"
 		affected[id] = displacement
 	}
-	result, err := sequence.Generate(working)
-	if err != nil || result.HasConflicts() {
-		return nil, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "runway closure cannot produce a legal atomic sequence"}
+	result, err := sequence.GenerateWithCommittedSpacing(working, input)
+	if err != nil || !result.CanCommit() {
+		return nil, nil, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "runway closure cannot produce a legal atomic sequence"}
 	}
 	*state = s.applyDecision(*state, sequence.Decision{Input: working, Candidate: result, Changed: true})
 	for _, id := range ordered {
@@ -179,15 +180,15 @@ func (s *Service) displaceFlightsFromRunwayClosure(state *aman.AirportState, gro
 	for index, id := range ordered {
 		resultAudit[index] = affected[id]
 	}
-	return resultAudit, nil
+	return resultAudit, recordSpacingWarnings(state, result.Warnings, nil), nil
 }
 
-func closureCandidate(input sequence.Input, flight sequence.Flight, groupID aman.RunwayGroupID) (sequence.CandidateEntry, bool) {
+func closureCandidate(input, committed sequence.Input, flight sequence.Flight, groupID aman.RunwayGroupID) (sequence.CandidateEntry, bool) {
 	flight.RunwayGroupID = groupID
 	trial := input
 	trial.Flights = append(append([]sequence.Flight(nil), input.Flights...), flight)
-	result, err := sequence.Generate(trial)
-	if err != nil || result.HasConflicts() {
+	result, err := sequence.GenerateWithCommittedSpacing(trial, committed)
+	if err != nil || !result.CanCommit() {
 		return sequence.CandidateEntry{}, false
 	}
 	for _, entry := range result.Entries {

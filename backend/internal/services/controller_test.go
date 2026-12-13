@@ -507,7 +507,7 @@ func TestControllerOffline_NotFound_SendsOfflineEvent(t *testing.T) {
 func TestUpsertController_CreatesIfNotExists(t *testing.T) {
 	ctx := context.Background()
 	const session = int32(1)
-	const callsign = "EKCH_DEL"
+	const callsign = "EKCH_CL_DEL"
 	const position = "121.600"
 
 	var created bool
@@ -532,7 +532,7 @@ func TestUpsertController_CreatesIfNotExists(t *testing.T) {
 func TestUpsertController_UpdatesExisting(t *testing.T) {
 	ctx := context.Background()
 	const session = int32(1)
-	const callsign = "EKCH_DEL"
+	const callsign = "EKCH_CL_DEL"
 	const newPosition = "121.750"
 
 	existingController := &models.Controller{Callsign: callsign, Session: session, Position: "121.600"}
@@ -559,7 +559,7 @@ func TestUpsertController_UpdatesExisting(t *testing.T) {
 func TestUpsertController_SamePosition_IsNoOp(t *testing.T) {
 	ctx := context.Background()
 	const session = int32(1)
-	const callsign = "EKCH_DEL"
+	const callsign = "EKCH_CL_DEL"
 	const position = "121.600"
 
 	ctrlRepo := &testutil.MockControllerRepository{

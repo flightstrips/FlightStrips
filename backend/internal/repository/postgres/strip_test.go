@@ -153,7 +153,7 @@ func TestStripToModel_MapsEmbeddedManualAndValidationFields(t *testing.T) {
 	validationStatus := &models.ValidationStatus{
 		IssueType:      "PDC INVALID",
 		Message:        "Missing runway",
-		OwningPosition: "EKCH_DEL",
+		OwningPosition: "EKCH_CL_DEL",
 		Active:         true,
 		ActivationKey:  "abc-123",
 	}

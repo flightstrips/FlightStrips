@@ -149,8 +149,39 @@ TEST(ProtoCodecTest, SerializesTokenAsOneofEnvelope) {
     EXPECT_EQ(envelope.token().token(), "access-token");
     EXPECT_EQ(envelope.token().version(), "2.4.0");
     EXPECT_TRUE(envelope.token().frequency_messages());
+    EXPECT_TRUE(envelope.token().private_message_results());
     EXPECT_TRUE(envelope.token().vacs_relay());
     EXPECT_EQ(protobuf::GetEventType(envelope), EVENT_TOKEN);
+}
+
+TEST(ProtoCodecTest, CorrelatesPrivateMessageQueueResults) {
+    protobuf::wire::SendPrivateMessageEvent request;
+    request.set_request_id("submission-id");
+    request.set_callsign("EKDK_CTR");
+    request.set_message("SAS123 EAT 2359Z AT OLPIB");
+    SendPrivateMessageEvent event;
+    protobuf::Decode(request, event);
+    EXPECT_EQ(event.request_id, "submission-id");
+    EXPECT_EQ(event.callsign, "EKDK_CTR");
+    EXPECT_EQ(event.message, "SAS123 EAT 2359Z AT OLPIB");
+
+    PrivateMessageResultEvent result;
+    result.request_id = event.request_id;
+    result.callsign = event.callsign;
+    result.error = "Command input is busy";
+    protobuf::wire::Envelope envelope;
+    ASSERT_TRUE(protobuf::ParseEnvelope(protobuf::Serialize(result), envelope));
+    ASSERT_TRUE(envelope.has_private_message_result());
+    EXPECT_EQ(envelope.private_message_result().request_id(), "submission-id");
+    EXPECT_EQ(envelope.private_message_result().callsign(), "EKDK_CTR");
+    EXPECT_FALSE(envelope.private_message_result().queued());
+    EXPECT_EQ(envelope.private_message_result().error(), "Command input is busy");
+
+    result.error.clear();
+    result.queued = true;
+    ASSERT_TRUE(protobuf::ParseEnvelope(protobuf::Serialize(result), envelope));
+    EXPECT_TRUE(envelope.private_message_result().queued());
+    EXPECT_TRUE(envelope.private_message_result().error().empty());
 }
 
 TEST(ProtoCodecTest, SerializesReportedMotionAndPositionAge) {

@@ -126,7 +126,7 @@ func TestHandleReadyRequest_UsesReadyFlow(t *testing.T) {
 	setTestCdmFrontend(service, frontendHub)
 	setTestCdmEuroscope(service, euroscopeHub)
 	markSessionLive(service, sessionID)
-	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_DEL", "ATC")
+	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_CL_DEL", "ATC")
 	require.NoError(t, err)
 
 	require.NotNil(t, persisted)
@@ -192,12 +192,12 @@ func TestHandleReadyRequest_RetriesReaBeforeExportAndClearsPending(t *testing.T)
 	)
 	markSessionLive(service, sessionID)
 
-	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_DEL", "ATC")
+	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_CL_DEL", "ATC")
 	require.Error(t, err)
 	assert.True(t, stored.ReadySyncPending)
 	require.Equal(t, []string{"REA/1"}, requests)
 
-	require.NoError(t, service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_DEL", "ATC"))
+	require.NoError(t, service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_CL_DEL", "ATC"))
 	require.Len(t, requests, 3)
 	assert.Equal(t, "REA/1", requests[1])
 	assert.True(t, strings.HasPrefix(requests[2], "OBT/"))
@@ -249,7 +249,7 @@ func TestHandleReadyRequest_DoesNotRequireAtcEobtUpdate(t *testing.T) {
 	setTestCdmEuroscope(service, euroscopeHub)
 	markSessionNonLive(service, sessionID)
 
-	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_DEL", "ATC")
+	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_CL_DEL", "ATC")
 	require.NoError(t, err)
 
 	require.NotNil(t, persisted)
@@ -332,7 +332,7 @@ func TestHandleReadyRequest_WithoutValidClient_StillRecalculatesLocally(t *testi
 	service.SetConfigProvider(configStore)
 	service.SetSequenceService(sequenceService)
 
-	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_DEL", "ATC")
+	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_CL_DEL", "ATC")
 	require.NoError(t, err)
 
 	require.Eventually(t, func() bool {
@@ -387,14 +387,14 @@ func TestHandleTobtUpdate_PersistsAuthoritativeOverride(t *testing.T) {
 	service.client.isValid = false
 	setTestCdmFrontend(service, frontendHub)
 
-	err := service.HandleTobtUpdate(context.Background(), sessionID, callsign, updatedTobt, "EKCH_B_GND", "master")
+	err := service.HandleTobtUpdate(context.Background(), sessionID, callsign, updatedTobt, "EKCH_SP_GND", "master")
 	require.NoError(t, err)
 
 	require.NotNil(t, persisted)
 	require.NotNil(t, persisted.Tobt)
 	assert.Equal(t, updatedTobt, *persisted.Tobt)
 	require.NotNil(t, persisted.TobtSetBy)
-	assert.Equal(t, "EKCH_B_GND", *persisted.TobtSetBy)
+	assert.Equal(t, "EKCH_SP_GND", *persisted.TobtSetBy)
 	require.NotNil(t, persisted.TobtConfirmedBy)
 	assert.Equal(t, models.TobtConfirmedByATC, *persisted.TobtConfirmedBy)
 	assert.True(t, persisted.TobtManuallyConfirmed)
@@ -471,7 +471,7 @@ func TestHandleTobtUpdate_EarlierValueRequestsImprovement(t *testing.T) {
 	service.client.isValid = false
 	setTestCdmFrontend(service, frontendHub)
 
-	err := service.HandleTobtUpdate(context.Background(), sessionID, callsign, pastTobt, "EKCH_B_GND", "master")
+	err := service.HandleTobtUpdate(context.Background(), sessionID, callsign, pastTobt, "EKCH_SP_GND", "master")
 	require.NoError(t, err)
 
 	require.NotNil(t, persisted)
@@ -524,7 +524,7 @@ func TestHandleEobtUpdate_SyncsLaterFutureTobtAndMarksRecalculation(t *testing.T
 	service.client.isValid = false
 	setTestCdmFrontend(service, frontendHub)
 
-	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, futureEobt, "EKCH_DEL", "ATC")
+	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, futureEobt, "EKCH_CL_DEL", "ATC")
 	require.NoError(t, err)
 
 	require.NotNil(t, persisted)
@@ -578,7 +578,7 @@ func TestHandleEobtUpdate_EarlierFutureValueStillSyncsTobtAndMarksRecalculation(
 	service.client.isValid = false
 	setTestCdmFrontend(service, frontendHub)
 
-	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, earlierFutureEobt, "EKCH_DEL", "ATC")
+	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, earlierFutureEobt, "EKCH_CL_DEL", "ATC")
 	require.NoError(t, err)
 
 	require.NotNil(t, persisted)
@@ -630,7 +630,7 @@ func TestHandleEobtUpdate_PastValueDoesNotSyncTobtOrMarkRecalculation(t *testing
 	service.client.isValid = false
 	setTestCdmFrontend(service, frontendHub)
 
-	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, pastEobt, "EKCH_DEL", "ATC")
+	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, pastEobt, "EKCH_CL_DEL", "ATC")
 	require.NoError(t, err)
 
 	require.NotNil(t, persisted)
@@ -682,7 +682,7 @@ func TestHandleEobtUpdate_ExpiredTsatMarksRecalculationAndStillSyncsTobt(t *test
 	service.client.isValid = false
 	setTestCdmFrontend(service, frontendHub)
 
-	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, earlierFutureEobt, "EKCH_DEL", "ATC")
+	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, earlierFutureEobt, "EKCH_CL_DEL", "ATC")
 	require.NoError(t, err)
 
 	require.NotNil(t, persisted)
@@ -753,7 +753,7 @@ func TestHandleEobtUpdate_MasterSession_ClampsFarFutureValueSyncsBackAndMarksRea
 	setTestCdmEuroscope(service, euroscopeHub)
 	markSessionNonLive(service, sessionID)
 
-	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, rawFutureEobt, "EKCH_DEL", "ATC")
+	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, rawFutureEobt, "EKCH_CL_DEL", "ATC")
 	require.NoError(t, err)
 
 	require.NotNil(t, persisted)
@@ -822,7 +822,7 @@ func TestPrepareEuroscopeEobtSync_ClearsLegacyAutoConfirmationButPreservesManual
 	expectedClamped := truncateCDMClockValue(addMinutes(timeToClock(now), masterEobtClampTarget))
 	atc := models.TobtConfirmedByATC
 	pilot := models.TobtConfirmedByPilot
-	setBy := "EKCH_DEL"
+	setBy := "EKCH_CL_DEL"
 
 	service := newTestCdmService(newTestClientWithAirportMasters(nil), &testutil.MockStripRepository{}, &testutil.MockSessionRepository{}, &testutil.MockControllerRepository{})
 
@@ -916,7 +916,7 @@ func TestHandleEobtUpdate_MasterSession_ClampsEmptyValueToNowPlus30(t *testing.T
 	service.client.isValid = false
 	setTestCdmEuroscope(service, euroscopeHub)
 
-	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, "", "EKCH_DEL", "ATC")
+	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, "", "EKCH_CL_DEL", "ATC")
 	require.NoError(t, err)
 
 	require.NotNil(t, persisted)
@@ -1008,7 +1008,7 @@ func TestHandleEobtUpdate_DoesNotOverwriteConfirmedTobt(t *testing.T) {
 			service.client.isValid = false
 			setTestCdmFrontend(service, frontendHub)
 
-			err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, futureEobt, "EKCH_DEL", "ATC")
+			err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, futureEobt, "EKCH_CL_DEL", "ATC")
 			require.NoError(t, err)
 
 			require.NotNil(t, persisted)
@@ -1033,7 +1033,7 @@ func TestHandleEobtUpdate_LegacyAutoSyncedTobtContinuesFollowingEobt(t *testing.
 	currentTobt := currentEobt
 	nextEobt := time.Now().UTC().Add(15 * time.Minute).Format("1504")
 	confirmedBy := models.TobtConfirmedByATC
-	setBy := "EKCH_DEL"
+	setBy := "EKCH_CL_DEL"
 
 	var persisted *models.CdmData
 	stripRepo := &testutil.MockStripRepository{
@@ -1065,7 +1065,7 @@ func TestHandleEobtUpdate_LegacyAutoSyncedTobtContinuesFollowingEobt(t *testing.
 	service.client.isValid = false
 	setTestCdmFrontend(service, frontendHub)
 
-	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, nextEobt, "EKCH_DEL", "ATC")
+	err := service.HandleEobtUpdate(context.Background(), sessionID, callsign, nextEobt, "EKCH_CL_DEL", "ATC")
 	require.NoError(t, err)
 
 	require.NotNil(t, persisted)
@@ -1115,12 +1115,12 @@ func TestHandleTobtUpdate_SameValueConvertsAutoSyncedTobtToManualConfirmation(t 
 	service.client.isValid = false
 	setTestCdmFrontend(service, frontendHub)
 
-	err := service.HandleTobtUpdate(context.Background(), sessionID, callsign, currentTobt, "EKCH_B_GND", "master")
+	err := service.HandleTobtUpdate(context.Background(), sessionID, callsign, currentTobt, "EKCH_SP_GND", "master")
 	require.NoError(t, err)
 
 	require.NotNil(t, persisted)
 	assert.Equal(t, currentTobt, valueOrEmpty(persisted.Tobt))
-	assert.Equal(t, "EKCH_B_GND", valueOrEmpty(persisted.TobtSetBy))
+	assert.Equal(t, "EKCH_SP_GND", valueOrEmpty(persisted.TobtSetBy))
 	assert.Equal(t, models.TobtConfirmedByATC, valueOrEmpty(persisted.TobtConfirmedBy))
 	assert.True(t, persisted.TobtManuallyConfirmed)
 	assert.False(t, persisted.TobtAutoSynced)
@@ -1192,7 +1192,7 @@ func TestHandleClxTobtUpdate_BroadcastsFinalCalculatedCdmData(t *testing.T) {
 	service.SetConfigProvider(configStore)
 	service.SetSequenceService(sequenceService)
 
-	err := service.HandleClxTobtUpdate(context.Background(), sessionID, callsign, tobt, "EKCH_B_GND", "ATC")
+	err := service.HandleClxTobtUpdate(context.Background(), sessionID, callsign, tobt, "EKCH_SP_GND", "ATC")
 	require.NoError(t, err)
 
 	assert.Equal(t, tobt, *stored.Tobt)
@@ -1262,7 +1262,7 @@ func TestHandleClxTobtUpdate_BroadcastsOtherFlightsMovedByRecalculation(t *testi
 	service.SetConfigProvider(configStore)
 	service.SetSequenceService(sequenceService)
 
-	if err := service.HandleClxTobtUpdate(context.Background(), sessionID, editedCallsign, editedTobt, "EKCH_B_GND", "ATC"); err != nil {
+	if err := service.HandleClxTobtUpdate(context.Background(), sessionID, editedCallsign, editedTobt, "EKCH_SP_GND", "ATC"); err != nil {
 		t.Fatalf("HandleClxTobtUpdate returned error: %v", err)
 	}
 	if len(frontendHub.CdmUpdates) != 2 {
@@ -1566,7 +1566,7 @@ func TestHandleReadyRequest_WithoutValidClient_PersistsReadyWhenNoTobtChangeNeed
 	setTestCdmFrontend(service, frontendHub)
 
 	beforeNow := time.Now().UTC().Format("1504")
-	require.NoError(t, service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_DEL", "ATC"))
+	require.NoError(t, service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_CL_DEL", "ATC"))
 	afterNow := time.Now().UTC().Format("1504")
 
 	require.NotNil(t, persisted)
@@ -1616,7 +1616,7 @@ func TestHandleReadyRequest_UpdatesFutureTobtToNow(t *testing.T) {
 	markSessionLive(service, sessionID)
 
 	beforeNow := time.Now().UTC().Format("1504")
-	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_DEL", "ATC")
+	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_CL_DEL", "ATC")
 	afterNow := time.Now().UTC().Format("1504")
 	require.NoError(t, err)
 
@@ -1626,7 +1626,7 @@ func TestHandleReadyRequest_UpdatesFutureTobtToNow(t *testing.T) {
 	require.NotNil(t, persisted.Status)
 	assert.Equal(t, "REA", *persisted.Status)
 	require.NotNil(t, persisted.TobtSetBy)
-	assert.Equal(t, "EKCH_DEL", *persisted.TobtSetBy)
+	assert.Equal(t, "EKCH_CL_DEL", *persisted.TobtSetBy)
 	require.NotNil(t, persisted.TobtConfirmedBy)
 	assert.Equal(t, models.TobtConfirmedByATC, *persisted.TobtConfirmedBy)
 	assert.True(t, persisted.TobtManuallyConfirmed)
@@ -1665,7 +1665,7 @@ func TestHandleReadyRequest_PreservesTobtWithinTsatWindow(t *testing.T) {
 	setTestCdmFrontend(service, &testutil.MockFrontendHub{})
 
 	beforeNow := time.Now().UTC().Format("1504")
-	require.NoError(t, service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_DEL", "ATC"))
+	require.NoError(t, service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_CL_DEL", "ATC"))
 	afterNow := time.Now().UTC().Format("1504")
 	require.NotNil(t, persisted)
 	require.NotNil(t, persisted.Tobt)
@@ -1719,7 +1719,7 @@ func TestHandleReadyRequest_UpdatesPastTobtToNowWithActiveTsat(t *testing.T) {
 	markSessionLive(service, sessionID)
 
 	beforeNow := time.Now().UTC().Format("1504")
-	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_DEL", "ATC")
+	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_CL_DEL", "ATC")
 	afterNow := time.Now().UTC().Format("1504")
 	require.NoError(t, err)
 
@@ -1814,7 +1814,7 @@ func TestHandleReadyRequest_AdoptsEarlierCandidate(t *testing.T) {
 	markSessionLive(service, sessionID)
 
 	beforeNow := time.Now().UTC().Format("1504")
-	require.NoError(t, service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_DEL", "ATC"))
+	require.NoError(t, service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_CL_DEL", "ATC"))
 	afterNow := time.Now().UTC().Format("1504")
 
 	require.NotNil(t, stored.Tobt)
@@ -1936,7 +1936,7 @@ func TestHandleReadyRequest_MasterSessionUsesNextFreeGapWithoutMovingExistingFli
 	service.SetConfigProvider(configStore)
 	service.SetSequenceService(sequenceService)
 
-	require.NoError(t, service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_DEL", "ATC"))
+	require.NoError(t, service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_CL_DEL", "ATC"))
 	afterNow = time.Now().UTC().Format("150405")
 	require.Eventually(t, func() bool {
 		return !loadStored(callsign).NeedsLocalRecalculation()
@@ -2031,7 +2031,7 @@ func TestHandleReadyRequest_UpdatesTobtToNowWhenTsatExpiredOrPhaseInvalid(t *tes
 			markSessionLive(service, sessionID)
 
 			beforeNow := time.Now().UTC().Format("1504")
-			err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_DEL", "ATC")
+			err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_CL_DEL", "ATC")
 			afterNow := time.Now().UTC().Format("1504")
 			require.NoError(t, err)
 
@@ -2125,7 +2125,7 @@ func TestHandleReadyRequest_PhaseInvalidEventuallyProducesNewTsat(t *testing.T) 
 	markSessionLive(service, sessionID)
 	service.debouncer = newRecalcDebouncer(time.Millisecond)
 
-	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_DEL", "ATC")
+	err := service.HandleReadyRequest(context.Background(), sessionID, callsign, "EKCH_CL_DEL", "ATC")
 	require.NoError(t, err)
 
 	require.Eventually(t, func() bool {
@@ -2160,7 +2160,7 @@ func TestPrepareTobtUpdate_SameValueMarksRecalculationWhenTsatExpired(t *testing
 		},
 	}, &testutil.MockSessionRepository{}, &testutil.MockControllerRepository{})
 
-	strip, _, updated, previousTobt, changed, shouldTriggerRecalculate, err := service.prepareTobtUpdate(context.Background(), sessionID, callsign, currentTobt, "EKCH_DEL", now)
+	strip, _, updated, previousTobt, changed, shouldTriggerRecalculate, err := service.prepareTobtUpdate(context.Background(), sessionID, callsign, currentTobt, "EKCH_CL_DEL", now)
 	require.NoError(t, err)
 	require.NotNil(t, strip)
 	require.NotNil(t, updated)

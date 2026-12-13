@@ -162,6 +162,43 @@ export const useIsTwr = () =>
     controllerOwnsTowerSectors(state.controllers.find((c) => c.position === state.position))
   );
 
+// SEQ PLN is worked from 121.905 or 119.905.
+const SEQ_PLN_FREQUENCIES = ['121.905', '119.905'];
+
+const normalizeFrequency = (frequency: string) => {
+  const value = Number(frequency);
+  return Number.isFinite(value) ? value.toFixed(3) : frequency.trim();
+};
+
+export const hasSeqPlnOnline = (
+  controllers: FrontendController[],
+  ownPosition: string,
+  ownCallsign: string,
+) =>
+  controllers.some(
+    (c) =>
+      isOtherOperationalController(c, ownPosition, ownCallsign) &&
+      normalizeFrequency(ownPosition) !== normalizeFrequency(c.position) &&
+      SEQ_PLN_FREQUENCIES.includes(normalizeFrequency(c.position))
+  );
+
+/** True when another controller is online on a SEQ PLN frequency (121.905 or 119.905). */
+export const useSeqPlnOnline = () =>
+  useWebSocketStore((state) => hasSeqPlnOnline(state.controllers, state.position, state.callsign));
+
+// Layouts with a STARTUP bay. APRON ARR and TE + TW have none (TE + TW only offers a popup).
+const STARTUP_BAY_LAYOUTS = new Set(["CLX", "SEQPLN", "AAAD", "AD", "GEGW", "TWRGND"]);
+
+export const hasStartupBay = (configuredLayout: string, displayedLayout: string) =>
+  STARTUP_BAY_LAYOUTS.has(configuredLayout || displayedLayout);
+
+/**
+ * True when the own position has a STARTUP bay to keep a cleared strip in. Uses the layout
+ * configured for the position, so browsing another scope does not change who owns a clearance.
+ */
+export const useHasStartupBay = () =>
+  useWebSocketStore((state) => hasStartupBay(state.layout, state.displayedLayout));
+
 export const useIsClrDel = () =>
   useWebSocketStore((state) =>
     state.controllers.find((c) => c.position === state.position)?.section === "DEL"

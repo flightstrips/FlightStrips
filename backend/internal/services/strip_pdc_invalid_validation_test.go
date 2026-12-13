@@ -36,7 +36,7 @@ func newPdcInvalidValidationFixture(stripRepo *testutil.MockStripRepository, dep
 func TestReevaluatePdcInvalidValidation_ActivatesForDeliveryOwnerWithRelevantFaults(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	sid := "BETUD"
 	runway := "22L"
 	var persisted *models.ValidationStatus
@@ -167,7 +167,7 @@ func TestSetPdcAutoIssueFailureValidation_UsesExistingDclFlow(t *testing.T) {
 func TestReevaluatePdcInvalidValidation_ActivatesInNotClearedBay(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	runway := "22L"
 	var persisted *models.ValidationStatus
 
@@ -198,7 +198,7 @@ func TestReevaluatePdcInvalidValidation_ActivatesInNotClearedBay(t *testing.T) {
 func TestReevaluatePdcInvalidValidation_DoesNotActivateInClearedBay(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	runway := "22L"
 	setCalled := false
 
@@ -226,7 +226,7 @@ func TestReevaluatePdcInvalidValidation_DoesNotActivateInClearedBay(t *testing.T
 func TestReevaluatePdcInvalidValidation_ClearsWhenFaultsNoLongerExist(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	runway := "22R"
 	sid := "VEMBO2E"
 	assignedSquawk := "2401"
@@ -314,7 +314,7 @@ func TestReevaluatePdcInvalidValidationForStrip_RestoresLowerPriorityValidation(
 func TestReevaluatePdcRequestValidationsForStrip_ClearsInvalidAfterLeavingStartupBay(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	cleared := false
 
 	repo := &testutil.MockStripRepository{
@@ -350,7 +350,7 @@ func TestReevaluatePdcRequestValidationsForStrip_ClearsInvalidAfterLeavingStartu
 func TestReevaluatePdcInvalidValidation_RemainsActiveForNonDeliveryOwner(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_A_GND"
+	owner := "EKCH_AA_GND"
 	runway := "22L"
 	var persisted *models.ValidationStatus
 
@@ -365,7 +365,7 @@ func TestReevaluatePdcInvalidValidation_RemainsActiveForNonDeliveryOwner(t *test
 				ValidationStatus: &models.ValidationStatus{
 					IssueType:      pdcInvalidValidationIssueType,
 					Message:        "old",
-					OwningPosition: "EKCH_DEL",
+					OwningPosition: "EKCH_CL_DEL",
 					Active:         true,
 					ActivationKey:  "old-key",
 					CustomAction:   pdcInvalidValidationAction(),
@@ -390,7 +390,7 @@ func TestReevaluatePdcInvalidValidation_ReactivatesOnOwnerChange(t *testing.T) {
 	t.Parallel()
 
 	oldOwner := "119.905"
-	newOwner := "EKCH_DEL"
+	newOwner := "EKCH_CL_DEL"
 	runway := "22L"
 	currentMessage := pdcInvalidValidationMessage([]pdc.FlightPlanValidationFault{{
 		Kind:    pdc.FlightPlanValidationFaultKindRunway,

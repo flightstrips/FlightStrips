@@ -15,7 +15,7 @@ import (
 func TestReevaluatePdcCustomValidation_ActivatesForDeliveryOwnerWithRemarks(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	remarks := "REQ VOICE CONFIRMATION"
 	var persisted *models.ValidationStatus
 
@@ -85,7 +85,7 @@ func TestReevaluatePdcCustomValidation_ActivatesWithoutOwner(t *testing.T) {
 func TestReevaluatePdcCustomValidation_ActivatesInNotClearedBay(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	remarks := "REQ VOICE CONFIRMATION"
 	var persisted *models.ValidationStatus
 
@@ -116,7 +116,7 @@ func TestReevaluatePdcCustomValidation_ActivatesInNotClearedBay(t *testing.T) {
 func TestReevaluatePdcCustomValidation_DoesNotActivateInClearedBay(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	remarks := "REQ VOICE CONFIRMATION"
 	setCalled := false
 
@@ -144,7 +144,7 @@ func TestReevaluatePdcCustomValidation_DoesNotActivateInClearedBay(t *testing.T)
 func TestReevaluatePdcCustomValidation_ClearsWhenRemarksRemoved(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	cleared := false
 
 	repo := &testutil.MockStripRepository{
@@ -178,7 +178,7 @@ func TestReevaluatePdcCustomValidation_ClearsWhenRemarksRemoved(t *testing.T) {
 func TestReevaluatePdcRequestValidationsForStrip_ClearsCustomWhenStateNoLongerRequested(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	cleared := false
 
 	repo := &testutil.MockStripRepository{
@@ -216,7 +216,7 @@ func TestReevaluatePdcRequestValidationsForStrip_ClearsCustomWhenStateNoLongerRe
 func TestReevaluatePdcRequestValidationsForStrip_ClearsCustomAfterLeavingStartupBay(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	remarks := "REQ VOICE CONFIRMATION"
 	cleared := false
 
@@ -257,7 +257,7 @@ func TestReevaluatePdcRequestValidationsForStrip_ClearsCustomAfterLeavingStartup
 func TestReevaluatePdcRequestValidationsForStrip_TransitionsFromInvalidToCustom(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	remarks := "NEEDS MANUAL REVIEW"
 	var persisted *models.ValidationStatus
 	cleared := false
@@ -344,7 +344,7 @@ func TestReevaluatePdcRequestValidationsForStrip_RestoresLowerPriorityValidation
 func TestReevaluatePdcRequestValidationsForStrip_TransitionsFromCustomToInvalid(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	remarks := "MANUAL"
 	runway := "22L"
 	var persisted *models.ValidationStatus

@@ -1,5 +1,5 @@
 import {useMemo} from "react";
-import {useActiveMessages, useTacticalStrips, useWebSocketStore} from "@/store/store-hooks.ts";
+import {useActiveMessages, useSeqPlnOnline, useTacticalStrips, useWebSocketStore} from "@/store/store-hooks.ts";
 import {Bay, type FrontendStrip, type TacticalStrip, type AnyStrip, isFlight} from "@/api/models.ts";
 
 export type { AnyStrip };
@@ -59,6 +59,38 @@ export const useClearedStrips = () => {
   return useMemo(
     () => selectStripsForBay(strips, tacticalStrips, Bay.Cleared),
     [strips, tacticalStrips]
+  );
+}
+
+type StripTransfers = Record<string, { from: string; to: string; isTagRequest: boolean }>;
+
+/**
+ * Apron STARTUP shows every cleared strip, except while SEQ PLN is online:
+ * then a flight stays hidden until apron owns it or it is being transferred to apron.
+ */
+export const selectApronStartupStrips = (
+  cleared: AnyStrip[],
+  seqPlnOnline: boolean,
+  position: string,
+  transfers: StripTransfers,
+): AnyStrip[] => {
+  if (!seqPlnOnline) return cleared;
+  return cleared.filter((strip) => {
+    if (!isFlight(strip)) return true;
+    if (strip.owner === position) return true;
+    const transfer = transfers[strip.callsign];
+    return !!transfer && !transfer.isTagRequest && transfer.to === position;
+  });
+};
+
+export const useApronStartupStrips = () => {
+  const cleared = useClearedStrips();
+  const seqPlnOnline = useSeqPlnOnline();
+  const position = useWebSocketStore(state => state.position);
+  const transfers = useWebSocketStore(state => state.stripTransfers);
+  return useMemo(
+    () => selectApronStartupStrips(cleared, seqPlnOnline, position, transfers),
+    [cleared, seqPlnOnline, position, transfers]
   );
 }
 

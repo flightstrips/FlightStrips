@@ -109,7 +109,7 @@ export default function BayComponent() {
                 </div>
                 <div className="h-[calc(50%-6rem)] w-full bg-bay-panel">
                     <Message>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nam tincidunt vitae enim eget porttitor. Suspendisse ultrices ullamcorper tortor, vitae condimentum lacus convallis at. </Message>
-                    <Message><b>FLIGHTSTRIPS</b> has deteced that EKCH_DEL has logged off. You are in change of Delivery!</Message>
+                    <Message><b>FLIGHTSTRIPS</b> has deteced that EKCH_CL_DEL has logged off. You are in change of Delivery!</Message>
                     <Message>VFR Request LOW PASS rwy 12</Message>
                 </div>
             </div>

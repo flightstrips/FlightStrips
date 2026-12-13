@@ -96,24 +96,24 @@ func (r *navigationCache) PutRoute(ctx context.Context, value navdata.RouteCandi
 	query, _ := json.Marshal(value.Query)
 	payload, _ := json.Marshal(value.Geometry)
 	provenance, _ := json.Marshal(value.Geometry.Provenance)
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	_, err = tx.Exec(ctx, `INSERT INTO aman_nav_route_cache (cache_key,semantic_key,resolver_version,schema_version,route_digest,provenance,created_at,query,payload) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (cache_key) DO NOTHING`, key, semantic, value.ResolverVersion, value.SchemaVersion, value.Geometry.Digest, provenance, value.CreatedAt, query, payload)
-	if err != nil {
-		return "", err
-	}
 	var digest string
-	if err := tx.QueryRow(ctx, `SELECT route_digest FROM aman_nav_route_cache WHERE cache_key = $1`, key).Scan(&digest); err != nil {
+	const readDigest = `SELECT route_digest FROM aman_nav_route_cache WHERE cache_key = $1`
+	err = r.pool.QueryRow(ctx, `WITH existing AS MATERIALIZED (`+readDigest+`), inserted AS (
+		INSERT INTO aman_nav_route_cache (cache_key,semantic_key,resolver_version,schema_version,route_digest,provenance,created_at,query,payload)
+		SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9 WHERE NOT EXISTS (SELECT 1 FROM existing)
+		ON CONFLICT (cache_key) DO NOTHING RETURNING route_digest
+	)
+	SELECT route_digest FROM existing UNION ALL SELECT route_digest FROM inserted`,
+		key, semantic, value.ResolverVersion, value.SchemaVersion, value.Geometry.Digest, provenance, value.CreatedAt, query, payload).Scan(&digest)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// A concurrent insert can win outside this statement's snapshot.
+		err = r.pool.QueryRow(ctx, readDigest, key).Scan(&digest)
+	}
+	if err != nil {
 		return "", err
 	}
 	if digest != value.Geometry.Digest {
 		return "", cacheCorrupt("route cache key resolves to a different canonical digest")
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return "", err
 	}
 	return key, nil
 }
@@ -244,7 +244,8 @@ func (r *navigationCache) ActiveGeometrySnapshot(ctx context.Context, airport na
 }
 
 func (r *navigationCache) Route(ctx context.Context, key navdata.RouteKey) (navdata.RouteGeometry, error) {
-	if scope := r.geometryReadScope(ctx, ""); scope != nil {
+	scope := r.geometryReadScope(ctx, "")
+	if scope != nil {
 		if route, ok, err := scope.route(key); ok {
 			return route, err
 		}
@@ -275,6 +276,11 @@ func (r *navigationCache) Route(ctx context.Context, key navdata.RouteKey) (navd
 	got, _ := candidate.PersistenceKey()
 	if got != key {
 		return navdata.RouteGeometry{}, cacheCorrupt("stored route cache key mismatch")
+	}
+	if scope != nil {
+		scope.mu.Lock()
+		scope.decoded[key] = candidate.Geometry
+		scope.mu.Unlock()
 	}
 	return candidate.Geometry, nil
 }

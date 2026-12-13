@@ -632,9 +632,9 @@ func TestResolveClearedStripOwnerUsesOperationalRadioState(t *testing.T) {
 		},
 	})
 	for _, test := range []struct{ name, callsign, stand, want string }{
-		{"delivery coverage overrides inherited SQ", "EKCH_DEL", "A12", "119.905"},
+		{"delivery coverage overrides inherited SQ", "EKCH_CL_DEL", "A12", "119.905"},
 		{"observer is not planner coverage", "EKCH_OBS", "A12", "121.730"},
-		{"unknown stand leaves ownership unresolved", "EKCH_DEL", "Z999", ""},
+		{"unknown stand leaves ownership unresolved", "EKCH_CL_DEL", "Z999", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := &Server{workflows: testWorkflows,controllerRepo: &testutil.MockControllerRepository{

@@ -16,14 +16,16 @@ type PdcWebData struct {
 }
 
 type PdcData struct {
-	State           string      `json:"state,omitempty"`
-	RequestChannel  *string     `json:"requestChannel,omitempty"`
-	RequestRemarks  *string     `json:"requestRemarks,omitempty"`
-	RequestedAt     *time.Time  `json:"requestedAt,omitempty"`
-	MessageSequence *int32      `json:"messageSequence,omitempty"`
-	MessageSent     *time.Time  `json:"messageSent,omitempty"`
-	IssuedByCid     *string     `json:"issuedByCid,omitempty"`
-	Web             *PdcWebData `json:"web,omitempty"`
+	State           string     `json:"state,omitempty"`
+	RequestChannel  *string    `json:"requestChannel,omitempty"`
+	RequestRemarks  *string    `json:"requestRemarks,omitempty"`
+	RequestedAt     *time.Time `json:"requestedAt,omitempty"`
+	MessageSequence *int32     `json:"messageSequence,omitempty"`
+	MessageSent     *time.Time `json:"messageSent,omitempty"`
+	IssuedByCid     *string    `json:"issuedByCid,omitempty"`
+	// AssumeOnClear keeps the strip with the issuing controller when the pilot acknowledges.
+	AssumeOnClear bool        `json:"assumeOnClear,omitempty"`
+	Web           *PdcWebData `json:"web,omitempty"`
 }
 
 func (d *PdcData) Normalize() *PdcData {

@@ -16,6 +16,9 @@ vi.mock("@/store/localHiddenStrips", () => ({
 }));
 
 vi.mock("./HalfStrip", () => ({ HalfStrip: () => <div data-testid="half-strip" /> }));
+vi.mock("./LocalMiniStrip", () => ({
+  LocalMiniStrip: ({ status }: { status?: string }) => <div data-testid="local-mini-strip" data-status={status} />,
+}));
 
 describe("Strip local hiding", () => {
   beforeEach(() => {
@@ -35,7 +38,7 @@ describe("Strip local hiding", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("keeps locally hidden departures available as half strips", () => {
+  it("renders locally minimised departures as a compact strip for their status", () => {
     const departure = {
       callsign: "DEP123",
       origin: "EKCH",
@@ -45,6 +48,6 @@ describe("Strip local hiding", () => {
 
     render(<Strip strip={departure} status="PUSH" />);
 
-    expect(screen.getByTestId("half-strip")).toBeInTheDocument();
+    expect(screen.getByTestId("local-mini-strip")).toHaveAttribute("data-status", "PUSH");
   });
 });

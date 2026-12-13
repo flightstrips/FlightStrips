@@ -33,6 +33,8 @@ export interface StripProps {
   tobt?: string;
   tobtSetBy?: string;
   tsat?: string;
+  /** Startup was given by a START REQ transfer. */
+  startupGiven?: boolean;
   ctot?: string;
   phase?: string;
   deicePlatform?: string;
@@ -75,6 +77,8 @@ export interface StripProps {
   validationStatus?: import("@/api/models").ValidationStatus;
   ecfmp_restrictions?: import("@/api/models").EcfmpRestriction[];
   requested_altitude?: number;
+  /** Current position altitude in feet, used for the controlzone GROUND/AIRBORNE status. */
+  positionAltitude?: number;
 }
 
 export const TWY_DEP_STRIP_WIDTH = "95%";

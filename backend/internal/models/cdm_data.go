@@ -78,8 +78,11 @@ type CdmData struct {
 	Ctot                  *string `json:"ctot,omitempty"`
 	CtotSource            *string `json:"ctotSource,omitempty"`
 	// Retain network provenance after cancellation so a CDM echo cannot restore the slot.
-	LastViffAtfcmCtot         string             `json:"lastViffAtfcmCtot,omitempty"`
-	Aobt                      *string            `json:"aobt,omitempty"`
+	LastViffAtfcmCtot string  `json:"lastViffAtfcmCtot,omitempty"`
+	Aobt              *string `json:"aobt,omitempty"`
+	// StartupGiven is set when startup was given by a START REQ transfer. A pushback also
+	// records AOBT, so AOBT alone does not tell whether startup was given.
+	StartupGiven              bool               `json:"startupGiven,omitempty"`
 	AobtViffPending           bool               `json:"aobtViffPending,omitempty"`
 	Atot                      *string            `json:"atot,omitempty"`
 	AtotViffPending           bool               `json:"atotViffPending,omitempty"`

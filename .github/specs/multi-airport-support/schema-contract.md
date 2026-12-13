@@ -56,8 +56,9 @@ and view descriptors are registered only in tests.
 | `coverage.matching` | Primary-frequency matching, tuned-frequency participation, callsign fallback, and registered normalization/provider-selection strategy. v1 uses the existing VATSIM normalization and coverage algorithm. |
 | `coverage.responsibilities` | Rules with stable IDs, logical name/optional key, optional display/region/runway/direction constraints, name priority, and ordered providers. Variant rules may share a logical responsibility but cannot share a rule ID. |
 | `coverage.airborne_fallback` | Ordered configured positions providing the existing airborne fallback. |
+| `routing.missed_approach_fallback` | Optional ordered alternatives keyed by the primary approach position. An omitted entry uses `coverage.airborne_fallback`. |
 | `coverage.membership` | Either `legacy-single-airport/v1`, preserving today's association while migrating EKCH, or `remaining-responsibilities/v1` with a nonnegative `relinquish_grace_seconds`. The latter supports the agreed automatic leave/rejoin policy. The legacy label preserves EKCH association semantics; it does not require support for an old client protocol. |
-| `master` | Ordered position/matching rules, higher-priority preemption flag, equal-priority policy, fallback policy, and an explicit false observer-eligibility value. |
+| `master` | Ordered position/matching rules, higher-priority preemption flag, equal-priority policy, fallback policy, and an explicit false observer-eligibility value. Optional `excluded_callsign_prefixes` disqualifies matching callsigns from master election, including fallback. |
 | `ownership` | Independent strip mode (`none`/`route`) and sector mode (`none`/`coverage`), plus eligible callsign prefixes. Coverage does not require ownership to exist. |
 | `routing` | Stable-ID ground routes, airborne SID families/default, and runway-to-position missed-approach mapping. Ground routes retain the current typed runway/stand selectors, path, active-runway conditions, and owner overrides. |
 | `view` | A coded view ID, existing position/staffing/runway layout variants, airborne fallback layout, and message-area recipients. The ordered layout list keeps the existing last-matching-variant semantics. |
@@ -184,6 +185,7 @@ settings and are not compared byte-for-byte.
 | `airborne_fallback_layout`, `layouts`, `message_areas` | Corresponding `view` fields |
 | `routes` | `routing.ground`, with added stable IDs; all selectors, paths, active conditions, and overrides retained |
 | `airborne_routes`, `missed_approach_handover` | `routing.airborne`, `routing.missed_approach` |
+| `missed_approach_fallback` | `routing.missed_approach_fallback` |
 | `airborne_altitude_agl` | `workflow.settings.airborne_altitude_agl_ft` |
 | `cdm` | `services.cdm.config` unchanged |
 | `pdc_validation` | `services.pdc.validation` unchanged |

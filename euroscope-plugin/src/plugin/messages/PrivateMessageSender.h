@@ -15,9 +15,7 @@ namespace FlightStrips::messages {
         static std::string SendFrequencyMessage(EuroScopePlugIn::CPlugIn& plugin, const std::string& callsign, const std::string& message, int frequencyKey, const std::string& primaryFrequency, PendingFrequencySubmission& submission);
         static std::array<INPUT, 2> NumpadMultiplyInputs();
         static std::optional<std::string> PollFrequencySubmission(const PendingFrequencySubmission& submission, ULONGLONG now = GetTickCount64());
-        static void SendPrivateMessage(const std::string& callsign, const std::string& message);
-
-    private:
-        static bool SendCommandViaMessageInput(const std::string& command);
+        // An empty error means the Enter messages were queued for EuroScope.
+        static std::string QueuePrivateMessage(const std::string& callsign, const std::string& message);
     };
 }

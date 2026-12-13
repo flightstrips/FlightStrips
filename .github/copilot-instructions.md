@@ -118,7 +118,7 @@ Master is determined by a **priority list based on primary frequency** (not call
 1. EKCH_A_TWR (118.105)
 2. EKCH_D_TWR
 3. EKCH_C_TWR
-4. EKCH_A_GND
+4. EKCH_AA_GND
 ...and so on
 
 ### Flight Plan Updates

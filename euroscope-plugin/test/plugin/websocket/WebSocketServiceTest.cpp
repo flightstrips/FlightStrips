@@ -968,6 +968,58 @@ TEST_F(WebSocketServiceReconnectTest, ReconnectFencesOldMembershipCallbacksUntil
     EXPECT_EQ(sent[0].token().token(), "fresh-token");
 }
 
+TEST_F(WebSocketServiceReconnectTest, ProtectedAirportRequiresMatchingExclusionOnEachConnection) {
+    SetShouldConnect();
+    state.callsign = "esms_app";
+    state.relevant_airport_requires_master_exclusion = true;
+    ON_CALL(*mockImpl, GetStatus()).WillByDefault(Return(WEBSOCKET_STATUS_CONNECTED));
+
+    std::vector<std::string> reportedAirports;
+    ON_CALL(*mockImpl, Send(_)).WillByDefault(Invoke([&](const std::string& bytes) {
+        protobuf::wire::Envelope event;
+        ASSERT_TRUE(event.ParseFromString(bytes));
+        if (event.has_control()) reportedAirports.push_back(event.control().relevant_airport());
+    }));
+
+    const auto welcome = [&](uint64_t generation, const std::string& airport, const std::string& prefix) {
+        protobuf::wire::Envelope event;
+        *event.mutable_context() = svc->CaptureContext();
+        event.mutable_context()->set_transport_generation(generation);
+        auto* control = event.mutable_control();
+        if (!airport.empty()) {
+            auto* exclusion = control->add_master_election_exclusions();
+            exclusion->set_airport(airport);
+            exclusion->add_callsign_prefixes(prefix);
+        }
+        svc->ProcessServerMessage(event.SerializeAsString());
+    };
+
+    svc->SimulateConnected(*mockImpl);
+    welcome(1, "", ""); // Old backend.
+    svc->OnTimer(1);
+    EXPECT_THAT(reportedAirports, testing::ElementsAre(""));
+
+    svc->SimulateConnected(*mockImpl);
+    welcome(2, "ESSA", "ESMS_APP");
+    svc->OnTimer(2);
+    EXPECT_THAT(reportedAirports, testing::ElementsAre("", ""));
+
+    svc->SimulateConnected(*mockImpl);
+    welcome(3, "EKCH", "ESMM_");
+    svc->OnTimer(3);
+    EXPECT_THAT(reportedAirports, testing::ElementsAre("", "", ""));
+
+    svc->SimulateConnected(*mockImpl);
+    welcome(4, "EKCH", "ESMS_APP");
+    svc->OnTimer(4);
+    EXPECT_THAT(reportedAirports, testing::ElementsAre("", "", "", "", "EKCH"));
+
+    svc->SimulateConnected(*mockImpl);
+    welcome(5, "", "");
+    svc->OnTimer(5);
+    EXPECT_THAT(reportedAirports, testing::ElementsAre("", "", "", "", "EKCH", ""));
+}
+
 TEST_F(WebSocketServiceReconnectTest, SdkTimerPreservesPendingInitializationUntilPhysicalOpenCompletes) {
     SetShouldConnect();
     ON_CALL(*mockImpl, GetStatus()).WillByDefault(Return(WEBSOCKET_STATUS_CONNECTING));
@@ -1152,6 +1204,56 @@ TEST_F(WebSocketServiceReconnectTest, OnConnected_DirectConnection_UsesSelectedS
     EXPECT_EQ(sent[0].token().version(), PLUGIN_VERSION);
     EXPECT_TRUE(sent[1].has_control());
     EXPECT_EQ(sent[1].control().environment(), "SWEATBOX");
+}
+
+TEST_F(WebSocketServiceReconnectTest, NonLiveControlAcquiresVisibleRosterBeforeMembershipAndResamplesChanges) {
+    state.connection_type = CONNECTION_TYPE_SWEATBOX;
+    state.callsign = "EKDK_CTR";
+    state.primary_frequency = "136.555";
+    state.relevant_airport = "EKCH";
+    ON_CALL(*mockAuth, GetAuthenticationState()).WillByDefault(Return(AUTHENTICATED));
+    std::vector<VisibleController> controllers{{"EKDK_CTR", "136.555", false}};
+    ON_CALL(*mockPlugin, GetVisibleControllers()).WillByDefault(Invoke([&] { return std::optional{controllers}; }));
+    std::vector<protobuf::wire::ControlEvent> reports;
+    EXPECT_CALL(*mockImpl, Send(_)).WillRepeatedly(Invoke([&](const std::string& bytes) {
+        protobuf::wire::Envelope envelope; ASSERT_TRUE(envelope.ParseFromString(bytes));
+        if (envelope.has_control()) reports.push_back(envelope.control());
+    }));
+    svc->SimulateConnected(*mockImpl);
+    ASSERT_EQ(reports.size(), 1u);
+    ASSERT_TRUE(reports[0].has_visible_staffing());
+    EXPECT_TRUE(reports[0].visible_staffing().complete());
+    EXPECT_GT(reports[0].visible_staffing().revision(), 0u);
+    EXPECT_EQ(reports[0].visible_staffing().observation_age_ms(), 0);
+    EXPECT_EQ(reports[0].visible_staffing().controllers(0).callsign(), "EKDK_CTR");
+    EXPECT_FALSE(reports[0].tuned_frequencies_known());
+    ON_CALL(*mockImpl, GetStatus()).WillByDefault(Return(WEBSOCKET_STATUS_CONNECTED));
+    controllers.push_back({"EKBI_APP", "127.580", false});
+    svc->OnTimer(1);
+    ASSERT_EQ(reports.size(), 2u);
+    EXPECT_EQ(reports.back().visible_staffing().controllers_size(), 2);
+    controllers.pop_back();
+    svc->OnTimer(2);
+    ASSERT_EQ(reports.size(), 3u);
+    EXPECT_GT(reports.back().visible_staffing().revision(), reports[0].visible_staffing().revision());
+    EXPECT_EQ(reports.back().visible_staffing().controllers_size(), 1);
+    // Reconnecting retains no cached peers from the previous connection.
+    controllers.push_back({"EKBI_TWR", "119.005", false});
+    svc->SimulateConnected(*mockImpl);
+    ASSERT_EQ(reports.size(), 4u);
+    EXPECT_EQ(reports.back().visible_staffing().controllers(1).callsign(), "EKBI_TWR");
+}
+
+TEST_F(WebSocketServiceReconnectTest, LiveControlAcquiresVisibleRosterBeforeMembership) {
+    state.connection_type = CONNECTION_TYPE_DIRECT;
+    state.callsign = "EKDK_CTR";
+    state.primary_frequency = "136.555";
+    EXPECT_CALL(*mockPlugin, GetVisibleControllers()).WillOnce(Return(std::optional{std::vector<VisibleController>{{"EKDK_CTR", "136.555", false}}}));
+    EXPECT_CALL(*mockImpl, Send(_)).WillRepeatedly(Invoke([](const std::string& bytes) {
+        protobuf::wire::Envelope envelope; ASSERT_TRUE(envelope.ParseFromString(bytes));
+        if (envelope.has_control()) EXPECT_TRUE(envelope.control().has_visible_staffing());
+    }));
+    svc->SimulateConnected(*mockImpl);
 }
 
 TEST_F(WebSocketServiceReconnectTest, OnConnected_PlaybackConnection_OverridesManualPreferenceInLoginEvent) {

@@ -6,9 +6,9 @@ describe("isEstDepartureTransferActive", () => {
   it("recognizes the active START REQ transfer to APRON", () => {
     expect(
       isEstDepartureTransferActive(
-        { from: "EKCH_DEL", to: "EKCH_A_GND", isTagRequest: false },
-        "EKCH_DEL",
-        "EKCH_A_GND",
+        { from: "EKCH_CL_DEL", to: "EKCH_AA_GND", isTagRequest: false },
+        "EKCH_CL_DEL",
+        "EKCH_AA_GND",
       ),
     ).toBe(true);
   });
@@ -16,9 +16,9 @@ describe("isEstDepartureTransferActive", () => {
   it("does not treat a tag request as a START REQ transfer", () => {
     expect(
       isEstDepartureTransferActive(
-        { from: "EKCH_DEL", to: "EKCH_A_GND", isTagRequest: true },
-        "EKCH_DEL",
-        "EKCH_A_GND",
+        { from: "EKCH_CL_DEL", to: "EKCH_AA_GND", isTagRequest: true },
+        "EKCH_CL_DEL",
+        "EKCH_AA_GND",
       ),
     ).toBe(false);
   });
@@ -26,16 +26,16 @@ describe("isEstDepartureTransferActive", () => {
   it("rejects transfers from another position or to another target", () => {
     expect(
       isEstDepartureTransferActive(
-        { from: "EKCH_B_GND", to: "EKCH_A_GND", isTagRequest: false },
-        "EKCH_DEL",
-        "EKCH_A_GND",
+        { from: "EKCH_SP_GND", to: "EKCH_AA_GND", isTagRequest: false },
+        "EKCH_CL_DEL",
+        "EKCH_AA_GND",
       ),
     ).toBe(false);
     expect(
       isEstDepartureTransferActive(
-        { from: "EKCH_DEL", to: "EKCH_TWR", isTagRequest: false },
-        "EKCH_DEL",
-        "EKCH_A_GND",
+        { from: "EKCH_CL_DEL", to: "EKCH_TWR", isTagRequest: false },
+        "EKCH_CL_DEL",
+        "EKCH_AA_GND",
       ),
     ).toBe(false);
   });

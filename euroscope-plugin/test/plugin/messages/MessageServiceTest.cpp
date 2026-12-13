@@ -190,6 +190,42 @@ TEST(MessageServiceEventsTest, DropTrackingEventSerializesExpectedShape) {
 
 #include "messages/PrivateMessageSender.h"
 
+TEST(PrivateMessageQueueTest, ReportsQueueingWithoutWaitingForTheNextCommand) {
+    using FlightStrips::messages::PrivateMessageSender;
+    struct alignas(DWORD) {
+        DLGTEMPLATE dialog;
+        WORD menu = 0;
+        WORD windowClass = 0;
+        WORD title = 0;
+    } dialogTemplate{{WS_POPUP, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, 0, 0, 0, 100, 25}};
+    const auto instance = GetModuleHandleA(nullptr);
+    const auto window = CreateDialogIndirectParamA(instance, &dialogTemplate.dialog, nullptr, nullptr, 0);
+    ASSERT_NE(window, nullptr);
+    SetWindowTextA(window, "EuroScope command input fixture");
+    SetWindowPos(window, nullptr, -32000, -32000, 0, 0, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE | SWP_SHOWWINDOW);
+    const auto input = CreateWindowA("EDIT", "", WS_CHILD, 0, 0, 40, 20, window,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(1003)), instance, nullptr);
+    if (!input) {
+        DestroyWindow(window);
+        FAIL() << "Could not create the command input fixture";
+    }
+
+    EXPECT_TRUE(PrivateMessageSender::QueuePrivateMessage("EKDK_CTR", "SAS123 EAT 2359Z AT OLPIB").empty());
+    char command[128]{};
+    GetWindowTextA(input, command, sizeof(command));
+    EXPECT_STREQ(command, ".msg EKDK_CTR SAS123 EAT 2359Z AT OLPIB");
+    MSG queuedKey{};
+    EXPECT_TRUE(PeekMessageA(&queuedKey, input, WM_CHAR, WM_CHAR, PM_REMOVE));
+    EXPECT_EQ(queuedKey.wParam, static_cast<WPARAM>('\r'));
+    EXPECT_NE(PrivateMessageSender::QueuePrivateMessage("SAS123", "MOVE TO A1").find("busy"), std::string::npos);
+
+    SetWindowTextA(input, "");
+    EXPECT_TRUE(PrivateMessageSender::QueuePrivateMessage("SAS123", "MOVE TO A1").empty());
+    GetWindowTextA(input, command, sizeof(command));
+    EXPECT_STREQ(command, ".msg SAS123 MOVE TO A1");
+    DestroyWindow(window);
+}
+
 TEST(FrequencyKeyTest, NativeInputUsesOnlyNumpadMultiplyScanCode) {
     const auto keys = FlightStrips::messages::PrivateMessageSender::NumpadMultiplyInputs();
     ASSERT_EQ(keys.size(), 2u);

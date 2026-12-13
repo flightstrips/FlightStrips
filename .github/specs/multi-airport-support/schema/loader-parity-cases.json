@@ -87,7 +87,7 @@
         "path": "/positions/-",
         "value": {
           "frequency": "119.905",
-          "name": "EKCH_DEL",
+          "name": "EKCH_CL_DEL",
           "section": "DEL"
         }
       }
@@ -108,10 +108,10 @@
           "name": "DEL",
           "name_priority": 10,
           "providers": [
-            "EKCH_DEL",
-            "EKCH_A_GND",
-            "EKCH_B_GND",
-            "EKCH_C_GND",
+            "EKCH_CL_DEL",
+            "EKCH_AA_GND",
+            "EKCH_SP_GND",
+            "EKCH_AD_GND",
             "EKCH_GW_TWR",
             "EKCH_GE_TWR",
             "EKCH_D_TWR",
@@ -610,6 +610,51 @@
         "op": "replace",
         "path": "/routing/missed_approach/22L",
         "value": "MISSING_TWR"
+      }
+    ],
+    "valid": false
+  },
+  {
+    "base": "ekch",
+    "environment": {},
+    "name": "unknown missed-approach fallback",
+    "operations": [
+      {
+        "op": "replace",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/0",
+        "value": "MISSING_APP"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/8"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/7"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/6"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/5"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/4"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/3"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/2"
+      },
+      {
+        "op": "remove",
+        "path": "/routing/missed_approach_fallback/EKCH_O_APP/1"
       }
     ],
     "valid": false
@@ -2288,18 +2333,6 @@
       {
         "op": "remove",
         "path": "/services/stand_assignment/airline_assignment"
-      }
-    ],
-    "valid": false
-  },
-  {
-    "base": "ekch",
-    "environment": {},
-    "name": "ekch missing /services/stand_assignment/scenery",
-    "operations": [
-      {
-        "op": "remove",
-        "path": "/services/stand_assignment/scenery"
       }
     ],
     "valid": false
@@ -4604,6 +4637,18 @@
             "TWR"
           ]
         }
+      }
+    ],
+    "valid": true
+  },
+  {
+    "base": "ekch",
+    "environment": {},
+    "name": "stand assignment does not require GSX scenery",
+    "operations": [
+      {
+        "op": "remove",
+        "path": "/services/stand_assignment/scenery"
       }
     ],
     "valid": true

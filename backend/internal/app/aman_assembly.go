@@ -363,7 +363,7 @@ func (p *amanTransport) PublishAMANState(ctx context.Context, state aman.Airport
 		}
 	}
 	health := p.currentTechnicalHealth(ctx)
-	p.projectArrivalETAs(ctx, state, health)
+	p.enqueueArrivalETAs(state, health)
 	// Both projections must use the same manifest, without loading all geometry
 	// twice. Keep the cache scoped to this publication so activation stays fresh.
 	geometry := sync.OnceValues(func() (navdata.ActiveGeometrySnapshot, error) {
@@ -418,7 +418,8 @@ func (p *amanTransport) PublishAMANAuthority(ctx context.Context, state aman.Air
 	p.mu.RUnlock()
 	// Unchanged sequencing state still carries fresh predictions, and a strip
 	// created after the last mutation needs its ETA backfilled.
-	p.projectArrivalETAs(ctx, state, p.currentTechnicalHealth(ctx))
+	health := p.currentTechnicalHealth(ctx)
+	p.enqueueArrivalETAs(state, health)
 	if frontendHub != nil {
 		// Reproject time-dependent views and health even when no sequencing
 		// mutation occurred. This also repairs a previously missed snapshot.
@@ -427,7 +428,7 @@ func (p *amanTransport) PublishAMANAuthority(ctx context.Context, state aman.Air
 		if p.now != nil {
 			view.GeneratedAt = p.now().UTC()
 		}
-		event, err := p.newStateEvent(ctx, view, p.currentTechnicalHealth(ctx))
+		event, err := p.newStateEvent(ctx, view, health)
 		if err != nil {
 			return err
 		}
@@ -495,7 +496,7 @@ func assembleOperationalAMANWithDefinition(config aman.RuntimeConfig, source *na
 		}
 	}
 	service, err := operational.New(operational.Dependencies{
-		Repository: amanRepository, Materializer: source, Geometry: source.Geometry, Wind: openmeteo.New(openmeteo.Config{Now: now, Cache: postgres.NewAMANWeatherCache(pool)}),
+		Repository: amanRepository, ClearedAltitudes: amanRepository, Materializer: source, Geometry: source.Geometry, Wind: openmeteo.New(openmeteo.Config{Now: now, Cache: postgres.NewAMANWeatherCache(pool)}),
 		Runways: sessionArrivalRunwaySource{sessions: postgres.NewSessionRepository(pool)}, Sessions: sessionArrivalRunwaySource{sessions: postgres.NewSessionRepository(pool)}, AircraftEngines: aircraftEngines,
 		Terminal: terminalConfig, TMAVolumePath: boundary,
 		Airports: config.EnabledAirports, Mode: config.Mode, SourceMode: config.SourceMode, Publisher: transport, Now: now,
@@ -515,7 +516,9 @@ func assembleOperationalAMANWithDefinition(config aman.RuntimeConfig, source *na
 	if err != nil {
 		return operationalAMANAssembly{}, fmt.Errorf("initialize AMAN action service: %w", err)
 	}
-	holdingClearances, err := holdingclearance.New(holdingclearance.Dependencies{Repository: amanRepository, Publisher: transport, Planner: service})
+	holdingClearances, err := holdingclearance.New(holdingclearance.Dependencies{
+		Repository: amanRepository, Publisher: transport, Planner: service, ReconcileSavedCFL: service.RequestSessionReconciliation,
+	})
 	if err != nil {
 		return operationalAMANAssembly{}, fmt.Errorf("initialize AMAN holding clearances: %w", err)
 	}

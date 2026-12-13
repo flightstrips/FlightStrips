@@ -12,26 +12,26 @@ import (
 func TestMatchesControllers_NoMutation(t *testing.T) {
 	// matchesControllers must not mutate the required slice between calls.
 	online := []*Position{
-		{Name: "EKCH_B_GND", Frequency: "B_FREQ", Section: "GND"},
+		{Name: "EKCH_SP_GND", Frequency: "B_FREQ", Section: "GND"},
 	}
-	variant := []string{"EKCH_A_GND", "EKCH_B_GND"}
+	variant := []string{"EKCH_AA_GND", "EKCH_SP_GND"}
 
 	// First call — should match (both B is online)
 	matchesControllers(online, variant, false)
 
 	// Second call on same slice — must still see both entries (no corruption from first call).
-	assert.Equal(t, []string{"EKCH_A_GND", "EKCH_B_GND"}, variant, "required slice must not be mutated")
+	assert.Equal(t, []string{"EKCH_AA_GND", "EKCH_SP_GND"}, variant, "required slice must not be mutated")
 }
 
 func TestMatchesControllers_OfflineAll(t *testing.T) {
 	// offline=true: all required positions must be absent from controllers.
 	controllers := []*Position{
-		{Name: "EKCH_A_GND", Frequency: "A_FREQ", Section: "GND"},
+		{Name: "EKCH_AA_GND", Frequency: "A_FREQ", Section: "GND"},
 	}
 	// A is online — so "A is offline" condition fails.
-	assert.False(t, matchesControllers(controllers, []string{"EKCH_A_GND"}, true))
+	assert.False(t, matchesControllers(controllers, []string{"EKCH_AA_GND"}, true))
 	// B is not in controllers, so "B is offline" is satisfied.
-	assert.True(t, matchesControllers(controllers, []string{"EKCH_B_GND"}, true))
+	assert.True(t, matchesControllers(controllers, []string{"EKCH_SP_GND"}, true))
 }
 
 func TestMatchesControllers_EmptyRequired(t *testing.T) {
@@ -43,11 +43,11 @@ func TestMatchesControllers_EmptyRequired(t *testing.T) {
 func TestGetLayoutsByFrequency_UsesConfiguredFrequencyRole(t *testing.T) {
 	t.Cleanup(SetPositionsForTest([]Position{
 		{Name: "EKCH_A_TWR", Frequency: "118.105", Section: "TWR"},
-		{Name: "EKCH_B_GND", Frequency: "121.905", Section: "GND"},
+		{Name: "EKCH_SP_GND", Frequency: "121.905", Section: "GND"},
 	}))
 	t.Cleanup(SetLayoutsForTest(map[string][]LayoutVariant{
 		"EKCH_A_TWR": {{Layout: "TWTE"}},
-		"EKCH_B_GND": {{Layout: "SEQPLN"}},
+		"EKCH_SP_GND": {{Layout: "SEQPLN"}},
 	}))
 
 	layouts := GetLayoutsByFrequency([]*Position{
@@ -67,25 +67,25 @@ func makePos(name, freq, section string) *Position {
 // ekchApronLayouts mirrors the relevant subset of the EKCH layouts config used in apron tests.
 func ekchApronLayouts() map[string][]LayoutVariant {
 	return map[string][]LayoutVariant{
-		"EKCH_DEL": {
+		"EKCH_CL_DEL": {
 			{Online: []string{}, Offline: []string{}, Layout: "SEQPLN"},
-			{Online: []string{"EKCH_A_GND", "EKCH_B_GND", "EKCH_C_GND"}, Offline: []string{}, Layout: "CLX"},
+			{Online: []string{"EKCH_AA_GND", "EKCH_SP_GND", "EKCH_AD_GND"}, Offline: []string{}, Layout: "CLX"},
 		},
-		"EKCH_A_GND": {
-			{Online: []string{"EKCH_B_GND", "EKCH_C_GND"}, Offline: []string{}, Layout: "AA"},
-			{Online: []string{"EKCH_B_GND"}, Offline: []string{"EKCH_C_GND"}, Layout: "AA"},
-			{Online: []string{}, Offline: []string{"EKCH_B_GND", "EKCH_C_GND"}, Layout: "AAAD"},
+		"EKCH_AA_GND": {
+			{Online: []string{"EKCH_SP_GND", "EKCH_AD_GND"}, Offline: []string{}, Layout: "AA"},
+			{Online: []string{"EKCH_SP_GND"}, Offline: []string{"EKCH_AD_GND"}, Layout: "AA"},
+			{Online: []string{}, Offline: []string{"EKCH_SP_GND", "EKCH_AD_GND"}, Layout: "AAAD"},
 		},
-		"EKCH_B_GND": {
-			{Online: []string{"EKCH_C_GND"}, Offline: []string{}, Layout: "SEQPLN"},
-			{Online: []string{"EKCH_A_GND"}, Offline: []string{"EKCH_C_GND"}, Layout: "AD"},
-			{Online: []string{}, Offline: []string{"EKCH_A_GND", "EKCH_C_GND"}, Layout: "AAAD"},
+		"EKCH_SP_GND": {
+			{Online: []string{"EKCH_AD_GND"}, Offline: []string{}, Layout: "SEQPLN"},
+			{Online: []string{"EKCH_AA_GND"}, Offline: []string{"EKCH_AD_GND"}, Layout: "AD"},
+			{Online: []string{}, Offline: []string{"EKCH_AA_GND", "EKCH_AD_GND"}, Layout: "AAAD"},
 		},
-		"EKCH_C_GND": {
-			{Online: []string{"EKCH_A_GND", "EKCH_B_GND"}, Offline: []string{}, Layout: "AD"},
-			{Online: []string{"EKCH_B_GND"}, Offline: []string{"EKCH_A_GND"}, Layout: "AD"},
-			{Online: []string{"EKCH_A_GND"}, Offline: []string{"EKCH_B_GND"}, Layout: "AD"},
-			{Online: []string{}, Offline: []string{"EKCH_A_GND", "EKCH_B_GND"}, Layout: "AAAD"},
+		"EKCH_AD_GND": {
+			{Online: []string{"EKCH_AA_GND", "EKCH_SP_GND"}, Offline: []string{}, Layout: "AD"},
+			{Online: []string{"EKCH_SP_GND"}, Offline: []string{"EKCH_AA_GND"}, Layout: "AD"},
+			{Online: []string{"EKCH_AA_GND"}, Offline: []string{"EKCH_SP_GND"}, Layout: "AD"},
+			{Online: []string{}, Offline: []string{"EKCH_AA_GND", "EKCH_SP_GND"}, Layout: "AAAD"},
 		},
 	}
 }
@@ -100,52 +100,52 @@ func setupApronLayouts(t *testing.T) {
 
 func TestGetLayouts_SingleApronA_GetsAAD(t *testing.T) {
 	setupApronLayouts(t)
-	// Only EKCH_A_GND online — should get AAAD.
+	// Only EKCH_AA_GND online — should get AAAD.
 	controllers := []*Position{
-		makePos("EKCH_A_GND", "121.630", "GND"),
+		makePos("EKCH_AA_GND", "121.630", "GND"),
 	}
 	active := []string{"04R", "04L"}
 	result := GetLayouts(controllers, active)
-	require.NotNil(t, result["121.630"], "EKCH_A_GND should have a layout")
+	require.NotNil(t, result["121.630"], "EKCH_AA_GND should have a layout")
 	assert.Equal(t, "AAAD", *result["121.630"])
 }
 
 func TestGetLayouts_SingleApronB_GetsAAD(t *testing.T) {
 	setupApronLayouts(t)
-	// Only EKCH_B_GND online — should get AAAD.
+	// Only EKCH_SP_GND online — should get AAAD.
 	controllers := []*Position{
-		makePos("EKCH_B_GND", "121.905", "GND"),
+		makePos("EKCH_SP_GND", "121.905", "GND"),
 	}
 	active := []string{"04R", "04L"}
 	result := GetLayouts(controllers, active)
-	require.NotNil(t, result["121.905"], "EKCH_B_GND should have a layout")
+	require.NotNil(t, result["121.905"], "EKCH_SP_GND should have a layout")
 	assert.Equal(t, "AAAD", *result["121.905"])
 }
 
 func TestGetLayouts_SingleApronC_GetsAAD(t *testing.T) {
 	setupApronLayouts(t)
-	// Only EKCH_C_GND online — should get AAAD.
+	// Only EKCH_AD_GND online — should get AAAD.
 	controllers := []*Position{
-		makePos("EKCH_C_GND", "121.730", "GND"),
+		makePos("EKCH_AD_GND", "121.730", "GND"),
 	}
 	active := []string{"04R", "04L"}
 	result := GetLayouts(controllers, active)
-	require.NotNil(t, result["121.730"], "EKCH_C_GND should have a layout")
+	require.NotNil(t, result["121.730"], "EKCH_AD_GND should have a layout")
 	assert.Equal(t, "AAAD", *result["121.730"])
 }
 
 func TestGetLayouts_ApronAandB_SplitViews(t *testing.T) {
 	setupApronLayouts(t)
-	// EKCH_A_GND + EKCH_B_GND online → AA and AD split.
+	// EKCH_AA_GND + EKCH_SP_GND online → AA and AD split.
 	controllers := []*Position{
-		makePos("EKCH_A_GND", "121.630", "GND"),
-		makePos("EKCH_B_GND", "121.905", "GND"),
+		makePos("EKCH_AA_GND", "121.630", "GND"),
+		makePos("EKCH_SP_GND", "121.905", "GND"),
 	}
 	active := []string{"04R", "04L"}
 	result := GetLayouts(controllers, active)
-	require.NotNil(t, result["121.630"], "EKCH_A_GND should have a layout")
+	require.NotNil(t, result["121.630"], "EKCH_AA_GND should have a layout")
 	assert.Equal(t, "AA", *result["121.630"])
-	require.NotNil(t, result["121.905"], "EKCH_B_GND should have a layout")
+	require.NotNil(t, result["121.905"], "EKCH_SP_GND should have a layout")
 	assert.Equal(t, "AD", *result["121.905"])
 }
 
@@ -153,9 +153,9 @@ func TestGetLayouts_AllThreeAprons_SplitViews(t *testing.T) {
 	setupApronLayouts(t)
 	// All three apron controllers online.
 	controllers := []*Position{
-		makePos("EKCH_A_GND", "121.630", "GND"),
-		makePos("EKCH_B_GND", "121.905", "GND"),
-		makePos("EKCH_C_GND", "121.730", "GND"),
+		makePos("EKCH_AA_GND", "121.630", "GND"),
+		makePos("EKCH_SP_GND", "121.905", "GND"),
+		makePos("EKCH_AD_GND", "121.730", "GND"),
 	}
 	active := []string{"04R", "04L"}
 	result := GetLayouts(controllers, active)
@@ -177,26 +177,26 @@ func TestGetLayouts_SequencePlanningCoverage(t *testing.T) {
 		{
 			name: "B ground gets sequence planning with C ground while A ground is offline",
 			positions: []*Position{
-				makePos("EKCH_B_GND", "121.905", "GND"),
-				makePos("EKCH_C_GND", "121.730", "GND"),
+				makePos("EKCH_SP_GND", "121.905", "GND"),
+				makePos("EKCH_AD_GND", "121.730", "GND"),
 			},
 			expected: map[string]string{"121.905": "SEQPLN", "121.730": "AD"},
 		},
 		{
 			name: "delivery before all apron positions are primed",
 			positions: []*Position{
-				makePos("EKCH_DEL", "119.905", "DEL"),
-				makePos("EKCH_B_GND", "121.905", "GND"),
+				makePos("EKCH_CL_DEL", "119.905", "DEL"),
+				makePos("EKCH_SP_GND", "121.905", "GND"),
 			},
 			expected: map[string]string{"119.905": "SEQPLN"},
 		},
 		{
 			name: "delivery after all apron positions are primed",
 			positions: []*Position{
-				makePos("EKCH_DEL", "119.905", "DEL"),
-				makePos("EKCH_A_GND", "121.630", "GND"),
-				makePos("EKCH_B_GND", "121.905", "GND"),
-				makePos("EKCH_C_GND", "121.730", "GND"),
+				makePos("EKCH_CL_DEL", "119.905", "DEL"),
+				makePos("EKCH_AA_GND", "121.630", "GND"),
+				makePos("EKCH_SP_GND", "121.905", "GND"),
+				makePos("EKCH_AD_GND", "121.730", "GND"),
 			},
 			expected: map[string]string{"119.905": "CLX"},
 		},
@@ -215,7 +215,7 @@ func TestGetLayouts_NoMutationAcrossCalls(t *testing.T) {
 	setupApronLayouts(t)
 	// Calling GetLayouts multiple times must produce consistent results.
 	controllers := []*Position{
-		makePos("EKCH_A_GND", "121.630", "GND"),
+		makePos("EKCH_AA_GND", "121.630", "GND"),
 	}
 	active := []string{"04R", "04L"}
 
@@ -279,7 +279,7 @@ func TestGetLayouts_SingleTowerA_WithGroundOnlineKeepsTwte(t *testing.T) {
 
 	controllers := []*Position{
 		makePos("EKCH_A_TWR", "118.105", "TWR"),
-		makePos("EKCH_A_GND", "121.630", "GND"),
+		makePos("EKCH_AA_GND", "121.630", "GND"),
 	}
 
 	result := GetLayouts(controllers, []string{"22L", "22R"})
@@ -304,7 +304,7 @@ func TestGetLayouts_SingleTopdown_WithGroundOnlineKeepsTwte(t *testing.T) {
 
 	controllers := []*Position{
 		makePos("EKCH_GW_TWR", "118.580", "TWR"),
-		makePos("EKCH_A_GND", "121.630", "GND"),
+		makePos("EKCH_AA_GND", "121.630", "GND"),
 	}
 
 	result := GetLayouts(controllers, []string{"22L", "22R"})
@@ -353,7 +353,7 @@ func TestGetLayouts_AirborneOwner_WithGroundOnlineKeepsTwte(t *testing.T) {
 
 	controllers := []*Position{
 		makePos("EKCH_W_APP", "119.805", "APP"),
-		makePos("EKCH_A_GND", "121.630", "GND"),
+		makePos("EKCH_AA_GND", "121.630", "GND"),
 	}
 
 	result := GetLayouts(controllers, []string{"22L", "22R"})

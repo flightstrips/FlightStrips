@@ -19,6 +19,7 @@ func BuildFrontendCdmDataEvent(callsign string, data *models.CdmData) frontendEv
 		Ttot:                      truncateFrontendClockValue(valueOrEmpty(data.EffectiveTtot())),
 		Ctot:                      truncateFrontendClockValue(valueOrEmpty(data.EffectiveCtot())),
 		Aobt:                      truncateFrontendClockValue(valueOrEmpty(data.EffectiveAobt())),
+		StartupGiven:              data.StartupGiven,
 		Asat:                      truncateFrontendClockValue(valueOrEmpty(data.EffectiveAsat())),
 		Asrt:                      truncateFrontendClockValue(valueOrEmpty(data.Asrt)),
 		Tsac:                      truncateFrontendClockValue(valueOrEmpty(data.Tsac)),

@@ -7,11 +7,11 @@ const state = vi.hoisted(() => ({
   createTacticalStrip: vi.fn(),
   assignRunway: vi.fn(),
   controllers: [
-    { callsign: "EKCH_A_GND", position: "121.630", identifier: "AA", section: "GND", owned_sectors: ["AA", "AD"] },
+    { callsign: "EKCH_AA_GND", position: "121.630", identifier: "AA", section: "GND", owned_sectors: ["AA", "AD"] },
     { callsign: "EKCH_A_TWR", position: "118.105", identifier: "TW", section: "TWR", owned_sectors: ["TW", "TE", "GWA"] },
   ],
   position: "119.905",
-  callsign: "EKCH_DEL",
+  callsign: "EKCH_CL_DEL",
 }));
 vi.mock("@/store/store-hooks", () => ({
   useWebSocketStore: (selector: (value: typeof state) => unknown) => selector(state),

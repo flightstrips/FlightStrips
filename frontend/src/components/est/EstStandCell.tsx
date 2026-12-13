@@ -89,6 +89,7 @@ export default function EstStandCell({
   const isClearedDeparture = isDeparture && strip.bay === Bay.Cleared;
   const hideDepartureCdm = departureTransferActive || departureTransferred;
   const isReady = isDeparture && !!strip?.start_req && !hideDepartureCdm;
+  const startupGiven = !!strip?.startup_given;
   const isPushing = strip?.bay === Bay.Push;
   const isArrival = strip?.bay === Bay.Stand;
 
@@ -119,7 +120,7 @@ export default function EstStandCell({
   }
 
   const { tobtBg: tobtBarColor, tsatBg: tsatBarColor } = strip && isDeparture
-    ? computeCDMColors(strip.tsat, strip.tobt, nowMs, strip.bay as Bay, strip.phase)
+    ? computeCDMColors(strip.tsat, strip.tobt, nowMs, strip.bay as Bay, strip.phase, startupGiven)
     : { tobtBg: "", tsatBg: "" };
   const ctotColors = strip ? computeCTOTColors(strip.ctot, nowMs) : null;
 
@@ -142,7 +143,8 @@ export default function EstStandCell({
   const showCtotText = ctotLabel !== "";
   const boxShadows: string[] = ["inset 2px 2px 2px rgba(0, 0, 0, 0.25)"];
   if (showReady) {
-    const tsatWithinWindow = isTsatWithinStartRequestWindow(strip?.tsat ?? "", nowMs);
+    // START REQ+TRF gives startup and freezes the TSAT, so the window no longer applies.
+    const tsatWithinWindow = startupGiven || isTsatWithinStartRequestWindow(strip?.tsat ?? "", nowMs);
     boxShadows.push(`inset 0 0 0 2px ${tsatWithinWindow ? CDM_GREEN : CDM_RED}`);
   }
   if (showMark) {

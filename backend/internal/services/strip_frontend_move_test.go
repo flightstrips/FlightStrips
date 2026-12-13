@@ -253,7 +253,7 @@ func TestMoveFrontendStrip_ToClearedBayUsesSingleBayWrite(t *testing.T) {
 		Destination: "ESSA",
 	})
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS123", shared.BAY_CLEARED, "1234567", "EKCH", "EKCH_DEL", true, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS123", shared.BAY_CLEARED, "1234567", "EKCH", "EKCH_CL_DEL", true, false)
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{shared.BAY_NOT_CLEARED}, fixture.updateClearedBays)
@@ -300,7 +300,7 @@ func TestMoveFrontendStrip_GenericMoveCannotLeaveNotClearedBay(t *testing.T) {
 				Destination: "ESSA",
 			})
 
-			err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS134", targetBay, "1234567", "EKCH", "EKCH_DEL", false, false)
+			err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS134", targetBay, "1234567", "EKCH", "EKCH_CL_DEL", false, false)
 			require.ErrorContains(t, err, "non-cleared strips cannot be moved out")
 			assert.Empty(t, fixture.updateBayTargets)
 		})
@@ -315,13 +315,13 @@ func TestMoveFrontendStrip_NonClearedStripCanBeArchived(t *testing.T) {
 		Destination: "ESSA",
 	})
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS136", shared.BAY_HIDDEN, "1234567", "EKCH", "EKCH_DEL", false, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS136", shared.BAY_HIDDEN, "1234567", "EKCH", "EKCH_CL_DEL", false, false)
 	require.NoError(t, err)
 	assert.Equal(t, []string{shared.BAY_HIDDEN}, fixture.updateBayTargets)
 }
 
 func TestMoveFrontendStrip_ConfirmedEstRemovalCanArchiveAnotherControllersLockedStrip(t *testing.T) {
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	fixture := newFrontendMoveFixture(&internalModels.Strip{
 		Callsign:    "SAS137",
 		Bay:         shared.BAY_NOT_CLEARED,
@@ -334,13 +334,13 @@ func TestMoveFrontendStrip_ConfirmedEstRemovalCanArchiveAnotherControllersLocked
 		},
 	})
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS137", shared.BAY_HIDDEN, "1234567", "EKCH", "EKCH_A_GND", false, true)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS137", shared.BAY_HIDDEN, "1234567", "EKCH", "EKCH_AA_GND", false, true)
 	require.NoError(t, err)
 	assert.Equal(t, []string{shared.BAY_HIDDEN}, fixture.updateBayTargets)
 }
 
 func TestMoveFrontendStrip_OrdinaryHiddenMoveCannotArchiveLockedStrip(t *testing.T) {
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	fixture := newFrontendMoveFixture(&internalModels.Strip{
 		Callsign:    "SAS138",
 		Bay:         shared.BAY_NOT_CLEARED,
@@ -353,13 +353,13 @@ func TestMoveFrontendStrip_OrdinaryHiddenMoveCannotArchiveLockedStrip(t *testing
 		},
 	})
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS138", shared.BAY_HIDDEN, "1234567", "EKCH", "EKCH_A_GND", false, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS138", shared.BAY_HIDDEN, "1234567", "EKCH", "EKCH_AA_GND", false, false)
 	require.ErrorContains(t, err, "locked by an active validation")
 	assert.Empty(t, fixture.updateBayTargets)
 }
 
 func TestMoveFrontendStrip_OrdinaryHiddenMoveCannotArchiveAnotherControllersStrip(t *testing.T) {
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	fixture := newFrontendMoveFixture(&internalModels.Strip{
 		Callsign:    "SAS138A",
 		Bay:         shared.BAY_NOT_CLEARED,
@@ -368,7 +368,7 @@ func TestMoveFrontendStrip_OrdinaryHiddenMoveCannotArchiveAnotherControllersStri
 		Owner:       &owner,
 	})
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS138A", shared.BAY_HIDDEN, "1234567", "EKCH", "EKCH_A_GND", false, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS138A", shared.BAY_HIDDEN, "1234567", "EKCH", "EKCH_AA_GND", false, false)
 	require.ErrorContains(t, err, "not authorized")
 	assert.Empty(t, fixture.updateBayTargets)
 }
@@ -381,7 +381,7 @@ func TestMoveFrontendStrip_ConfirmedRemovalRejectsOtherTargets(t *testing.T) {
 		Destination: "ESSA",
 	})
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS139", shared.BAY_PUSH, "1234567", "EKCH", "EKCH_DEL", false, true)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS139", shared.BAY_PUSH, "1234567", "EKCH", "EKCH_CL_DEL", false, true)
 	require.ErrorContains(t, err, "confirmed removal must target the hidden bay")
 	assert.Empty(t, fixture.updateBayTargets)
 }
@@ -394,7 +394,7 @@ func TestMoveFrontendStrip_ClearanceMoveMustTargetClearedBay(t *testing.T) {
 		Destination: "ESSA",
 	})
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS135", shared.BAY_PUSH, "1234567", "EKCH", "EKCH_DEL", true, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS135", shared.BAY_PUSH, "1234567", "EKCH", "EKCH_CL_DEL", true, false)
 	require.ErrorContains(t, err, "clearance moves must target the cleared bay")
 	assert.Empty(t, fixture.updateBayTargets)
 }
@@ -432,10 +432,10 @@ func TestMoveFrontendStrip_ToNotClearedBayClearsOwnerStateWithoutExtraBayWrite(t
 		Origin:         "EKCH",
 		Destination:    "ESSA",
 		Cleared:        true,
-		PreviousOwners: []string{"EKCH_DEL"},
+		PreviousOwners: []string{"EKCH_CL_DEL"},
 	})
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS124", shared.BAY_NOT_CLEARED, "1234567", "EKCH", "EKCH_DEL", false, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS124", shared.BAY_NOT_CLEARED, "1234567", "EKCH", "EKCH_CL_DEL", false, false)
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{shared.BAY_CLEARED}, fixture.updateClearedBays)
@@ -458,7 +458,7 @@ func TestMoveFrontendStrip_ToGeneralBayUsesSingleBayWrite(t *testing.T) {
 	cdmService := &spyStripCdmService{}
 	fixture.svc.SetCdmService(cdmService)
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS125", shared.BAY_PUSH, "1234567", "EKCH", "EKCH_DEL", false, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS125", shared.BAY_PUSH, "1234567", "EKCH", "EKCH_CL_DEL", false, false)
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{shared.BAY_STAND}, fixture.updateGroundBays)
@@ -489,7 +489,7 @@ func TestMoveFrontendStrip_AsatSyncFailureDoesNotRejectCompletedMove(t *testing.
 	}
 	fixture.svc.SetCdmService(cdmService)
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS132", shared.BAY_PUSH, "1234567", "EKCH", "EKCH_DEL", false, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS132", shared.BAY_PUSH, "1234567", "EKCH", "EKCH_CL_DEL", false, false)
 	require.NoError(t, err)
 
 	assert.Equal(t, shared.BAY_PUSH, fixture.strip.Bay)
@@ -563,7 +563,7 @@ func TestMoveFrontendStrip_LowerTaxiStaysLowerForNonManualMove(t *testing.T) {
 		Callsign: "SAS127D", Origin: "EKCH", Destination: "EGLL", Bay: shared.BAY_TAXI_LWR, State: &taxiState, Sequence: &sequence,
 	})
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS127D", shared.BAY_TAXI, "1234567", "EKCH", "EKCH_A_GND", false, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS127D", shared.BAY_TAXI, "1234567", "EKCH", "EKCH_AA_GND", false, false)
 	require.NoError(t, err)
 	assert.Empty(t, fixture.updateBayTargets)
 	assert.Equal(t, shared.BAY_TAXI_LWR, fixture.strip.Bay)
@@ -579,7 +579,7 @@ func TestMoveFrontendStrip_ManualPlacementCanMoveLowerTaxiToUpper(t *testing.T) 
 	})
 	ctx := WithManualStripPlacement(fixture.ctx, true)
 
-	err := fixture.svc.MoveFrontendStrip(ctx, 1, "SAS127E", shared.BAY_TAXI, "1234567", "EKCH", "EKCH_A_GND", false, false)
+	err := fixture.svc.MoveFrontendStrip(ctx, 1, "SAS127E", shared.BAY_TAXI, "1234567", "EKCH", "EKCH_AA_GND", false, false)
 	require.NoError(t, err)
 	assert.Equal(t, []string{shared.BAY_TAXI}, fixture.updateBayTargets)
 }
@@ -620,11 +620,11 @@ func TestMoveFrontendStrip_CoordinationTransferExceptionAllowsMove(t *testing.T)
 	})
 	fixture.svc.SetCoordinationRepo(&testutil.MockCoordinationRepository{
 		GetByStripCallsignFn: func(_ context.Context, _ int32, _ string) (*internalModels.Coordination, error) {
-			return &internalModels.Coordination{ToPosition: "EKCH_A_GND"}, nil
+			return &internalModels.Coordination{ToPosition: "EKCH_AA_GND"}, nil
 		},
 	})
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS129", shared.BAY_TAXI_TWR, "1234567", "EKCH", "EKCH_A_GND", false, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS129", shared.BAY_TAXI_TWR, "1234567", "EKCH", "EKCH_AA_GND", false, false)
 	require.NoError(t, err)
 	assert.Equal(t, []string{shared.BAY_TAXI_TWR}, fixture.updateBayTargets)
 }
@@ -646,7 +646,7 @@ func TestMoveFrontendStrip_OwnershipRejectionDoesNotHideRepositoryFailure(t *tes
 			fixture.svc.SetCoordinationRepo(&testutil.MockCoordinationRepository{
 				GetByStripCallsignFn: func(context.Context, int32, string) (*internalModels.Coordination, error) { return nil, tc.err },
 			})
-			err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS129", shared.BAY_TAXI_TWR, "1234567", "EKCH", "EKCH_A_GND", false, false)
+			err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS129", shared.BAY_TAXI_TWR, "1234567", "EKCH", "EKCH_AA_GND", false, false)
 			require.Error(t, err)
 			var rejection *shared.ActionRejection
 			assert.Equal(t, tc.expectedRejection, errors.As(err, &rejection))
@@ -668,7 +668,7 @@ func TestMoveFrontendStrip_ToDeiceAcknowledgesPlatform(t *testing.T) {
 	cdmService := &spyStripCdmService{}
 	fixture.svc.SetCdmService(cdmService)
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS129D", shared.BAY_TAXI_TWR, "1234567", "EKCH", "EKCH_A_GND", false, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS129D", shared.BAY_TAXI_TWR, "1234567", "EKCH", "EKCH_AA_GND", false, false)
 
 	require.NoError(t, err)
 	assert.True(t, cdmService.deiceAcknowledged)
@@ -683,7 +683,7 @@ func TestMoveFrontendStrip_AlreadyInDeiceAcknowledgesPlatform(t *testing.T) {
 	cdmService := &spyStripCdmService{}
 	fixture.svc.SetCdmService(cdmService)
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS129E", shared.BAY_TAXI_TWR, "1234567", "EKCH", "EKCH_A_GND", false, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS129E", shared.BAY_TAXI_TWR, "1234567", "EKCH", "EKCH_AA_GND", false, false)
 
 	require.NoError(t, err)
 	assert.True(t, cdmService.deiceAcknowledged)
@@ -700,7 +700,7 @@ func TestMoveFrontendStrip_ToClearedWithActivePdcConfirmsVoiceClearance(t *testi
 		PdcState:    "REQUESTED",
 	})
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS130", shared.BAY_CLEARED, "1234567", "EKCH", "EKCH_DEL", true, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS130", shared.BAY_CLEARED, "1234567", "EKCH", "EKCH_CL_DEL", true, false)
 	require.NoError(t, err)
 	require.Len(t, fixture.pdcSpy.confirmCalls, 1)
 	assert.Equal(t, "SAS130", fixture.pdcSpy.confirmCalls[0].callsign)
@@ -720,7 +720,7 @@ func TestMoveFrontendStrip_StandValidationDoesNotBlockVoiceClearance(t *testing.
 		},
 	})
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS133", shared.BAY_CLEARED, "1234567", "EKCH", "EKCH_DEL", true, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS133", shared.BAY_CLEARED, "1234567", "EKCH", "EKCH_CL_DEL", true, false)
 	require.NoError(t, err)
 	require.Len(t, fixture.pdcSpy.confirmCalls, 1)
 	assert.Equal(t, "SAS133", fixture.pdcSpy.confirmCalls[0].callsign)
@@ -739,7 +739,7 @@ func TestMoveFrontendStrip_RevertsClearedMoveWhenVoiceConfirmationFails(t *testi
 	})
 	fixture.pdcSpy.err = assert.AnError
 
-	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS131", shared.BAY_CLEARED, "1234567", "EKCH", "EKCH_DEL", true, false)
+	err := fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS131", shared.BAY_CLEARED, "1234567", "EKCH", "EKCH_CL_DEL", true, false)
 	require.ErrorIs(t, err, assert.AnError)
 	assert.Equal(t, []bool{true, false}, fixture.updateClearedFlags)
 	assert.Equal(t, []string{shared.BAY_NOT_CLEARED, shared.BAY_NOT_CLEARED}, fixture.updateClearedBays)

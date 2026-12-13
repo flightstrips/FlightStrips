@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Strip, type HalfStripVariant } from "@/components/strip/Strip.tsx";
 import type { FrontendStrip } from "@/api/models.ts";
 import { ValidationStatusDialog } from "@/components/strip/ValidationStatusDialog";
@@ -111,6 +111,11 @@ interface StripListPopupProps<T extends FrontendStrip> {
   myPosition: string;
   rowHalfStripVariant?: HalfStripVariant;
   allowClearanceFromPlannedDepartures?: boolean;
+  /**
+   * The row action only changes this controller's view (e.g. unhiding): it is not blocked by
+   * an active validation and does not change the selected strip.
+   */
+  localOnlyRowAction?: boolean;
 }
 
 export function StripListPopup<T extends FrontendStrip>({
@@ -122,6 +127,7 @@ export function StripListPopup<T extends FrontendStrip>({
   myPosition,
   rowHalfStripVariant = "LOCKED-ARR",
   allowClearanceFromPlannedDepartures = false,
+  localOnlyRowAction = false,
 }: StripListPopupProps<T>) {
   const selectStrip = useWebSocketStore((state) => state.selectStrip);
   const listRef = useRef<HTMLDivElement>(null);
@@ -154,13 +160,13 @@ export function StripListPopup<T extends FrontendStrip>({
   };
 
   const handleRowClick = (strip: T) => {
-    if (isValidationBlockingForPosition(strip.validation_status, myPosition, strip.owner)) {
+    if (!localOnlyRowAction && isValidationBlockingForPosition(strip.validation_status, myPosition, strip.owner)) {
       setValidationDialogCallsign(strip.callsign);
       setValidationDialogOpen(true);
       return;
     }
 
-    selectStrip(strip.callsign);
+    if (!localOnlyRowAction) selectStrip(strip.callsign);
     onRowClick(strip);
   };
 
@@ -255,9 +261,21 @@ export function StripListPopup<T extends FrontendStrip>({
               {sortedStrips.map(strip => (
                 <div
                   key={strip.callsign}
-                  className="cursor-pointer shrink-0"
+                  className="cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-black"
                   style={{ background: COLOR_POPUP_BG, height: "2.36dvh", overflow: "hidden", flexShrink: 0 }}
                   onClick={() => handleRowClick(strip)}
+                  // Rows whose strip content is inert act as one button, so they can be picked from the keyboard.
+                  {...(allowClearanceFromPlannedDepartures ? {} : {
+                    role: "button",
+                    tabIndex: 0,
+                    "aria-label": strip.callsign,
+                    onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleRowClick(strip);
+                      }
+                    },
+                  })}
                 >
                   <div style={{ height: "100%", pointerEvents: allowClearanceFromPlannedDepartures ? "auto" : "none" }}>
                     <Strip
@@ -270,6 +288,7 @@ export function StripListPopup<T extends FrontendStrip>({
                       fullWidth={true}
                       onStripMoved={handleDismiss}
                       clearanceFromPlannedBay={allowClearanceFromPlannedDepartures}
+                      ignoreLocalHidden
                     />
                   </div>
                 </div>

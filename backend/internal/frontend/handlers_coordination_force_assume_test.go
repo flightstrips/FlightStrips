@@ -78,7 +78,7 @@ func TestHandleCoordinationForceAssumeRequest_ReturnsRecalculatedRoute(t *testin
 			return &models.Strip{
 				Callsign:   callsign,
 				Owner:      ptr(position),
-				NextOwners: []string{"EKCH_B_GND"},
+				NextOwners: []string{"EKCH_SP_GND"},
 			}, nil
 		},
 	}
@@ -100,7 +100,7 @@ func TestHandleCoordinationForceAssumeRequest_ReturnsRecalculatedRoute(t *testin
 	assert.Equal(t, callsign, forceAssumeResult.Callsign)
 	assert.Equal(t, requestID, forceAssumeResult.RequestID)
 	assert.Equal(t, position, forceAssumeResult.Owner)
-	assert.Equal(t, []string{"EKCH_B_GND"}, forceAssumeResult.NextOwners)
+	assert.Equal(t, []string{"EKCH_SP_GND"}, forceAssumeResult.NextOwners)
 }
 
 func TestHandleCoordinationAssumeRequest_DelegatesAssumption(t *testing.T) {

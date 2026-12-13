@@ -58,6 +58,7 @@
 #define EVENT_ISSUE_PDC_CLEARANCE_NAME "issue_pdc_clearance"
 #define EVENT_PDC_REVERT_TO_VOICE_NAME "pdc_revert_to_voice"
 #define EVENT_SEND_PRIVATE_MESSAGE_NAME "send_private_message"
+#define EVENT_PRIVATE_MESSAGE_RESULT_NAME "private_message_result"
 #define EVENT_SEND_FREQUENCY_MESSAGE_NAME "send_frequency_message"
 #define EVENT_FREQUENCY_MESSAGE_RESULT_NAME "frequency_message_result"
 #define EVENT_FS_SCRATCH_PAD_NAME "fs_scratch_pad"
@@ -125,6 +126,7 @@ enum EventType {
     EVENT_FREQUENCY_MESSAGE_RESULT,
     EVENT_MASTER_INFO,
     EVENT_AIRCRAFT_SELECTION = 59,
+    EVENT_PRIVATE_MESSAGE_RESULT = 62,
 };
 
 NLOHMANN_JSON_SERIALIZE_ENUM(EventType, {
@@ -182,6 +184,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(EventType, {
                                  {EVENT_SEND_PRIVATE_MESSAGE, EVENT_SEND_PRIVATE_MESSAGE_NAME},
                                  {EVENT_SEND_FREQUENCY_MESSAGE, EVENT_SEND_FREQUENCY_MESSAGE_NAME},
                                  {EVENT_FREQUENCY_MESSAGE_RESULT, EVENT_FREQUENCY_MESSAGE_RESULT_NAME},
+                                 {EVENT_PRIVATE_MESSAGE_RESULT, EVENT_PRIVATE_MESSAGE_RESULT_NAME},
                              {EVENT_HOLD, EVENT_HOLD_NAME},
                              {EVENT_AMAN_GAIN_LOSS, EVENT_AMAN_GAIN_LOSS_NAME},
                              {EVENT_AMAN_ROUTE_FACT, EVENT_AMAN_ROUTE_FACT_NAME},
@@ -1187,14 +1190,20 @@ struct PdcRevertToVoiceEvent final : Event {
 struct SendPrivateMessageEvent final : Event {
     std::string callsign;
     std::string message;
+    std::string request_id;
 
     SendPrivateMessageEvent() = default;
     SendPrivateMessageEvent(std::string callsign, std::string message)
         : Event(EVENT_SEND_PRIVATE_MESSAGE), callsign(std::move(callsign)), message(std::move(message)) {}
 
-    NLOHMANN_DEFINE_TYPE_INTRUSIVE(SendPrivateMessageEvent, callsign, message, type);
+    NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(SendPrivateMessageEvent, callsign, message, request_id, type);
 };
 
+struct PrivateMessageResultEvent final : Event {
+    std::string request_id, callsign, error;
+    bool queued = false;
+    PrivateMessageResultEvent() : Event(EVENT_PRIVATE_MESSAGE_RESULT) {}
+};
 
 struct SendFrequencyMessageEvent final : Event {
     std::string request_id, callsign, message, primary_frequency;

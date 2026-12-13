@@ -78,9 +78,9 @@ export default function PdcGuidePage() {
       position: "121.725",
       identifier: "DEL",
       airport: "EKCH",
-      callsign: "EKCH_DEL",
+      callsign: "EKCH_CL_DEL",
       controllers: [
-        { callsign: "EKCH_DEL", position: "121.725", identifier: "DEL", section: "DEL", owned_sectors: ["DEL"] },
+        { callsign: "EKCH_CL_DEL", position: "121.725", identifier: "DEL", section: "DEL", owned_sectors: ["DEL"] },
       ],
       strips: shot === "validation" ? [validationFlight] : [baseFlight],
       runwaySetup: { departure: ["22R"], arrival: ["22L"], runway_status: {} },

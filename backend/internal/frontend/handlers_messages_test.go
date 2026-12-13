@@ -98,16 +98,16 @@ func TestMessageRecipientsUseCurrentSectorCoverage(t *testing.T) {
 				return client
 			}
 			sender := newClient("1", "121.830", "EKCH_GE_TWR", 42, false)
-			planner := newClient("2", tc.planner, "EKCH_DEL", 42, false)
+			planner := newClient("2", tc.planner, "EKCH_CL_DEL", 42, false)
 			observer := newClient("3", tc.planner, "EKCH_OBS", 42, false)
-			readOnly := newClient("4", tc.planner, "EKCH_DEL", 42, true)
-			otherSession := newClient("5", tc.planner, "EKCH_DEL", 43, false)
+			readOnly := newClient("4", tc.planner, "EKCH_CL_DEL", 42, true)
+			otherSession := newClient("5", tc.planner, "EKCH_CL_DEL", 43, false)
 			var apron, direct *Client
 			if tc.withApron {
-				apron = newClient("6", "121.630", "EKCH_A_GND", 42, false)
+				apron = newClient("6", "121.630", "EKCH_AA_GND", 42, false)
 			}
 			if tc.direct != "" {
-				direct = newClient("7", tc.direct, "EKCH_B_GND", 42, false)
+				direct = newClient("7", tc.direct, "EKCH_SP_GND", 42, false)
 			}
 			event := frontendEvents.MessageReceivedEvent{Text: "TEST", Recipients: []string{tc.area}}
 			hub.dispatchMessage(42, event, sender.GetCid())

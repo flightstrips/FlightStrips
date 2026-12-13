@@ -9,7 +9,7 @@ import {
 const status = (issueType: string, active = true): ValidationStatus => ({
   issue_type: issueType,
   message: "test",
-  owning_position: "EKCH_DEL",
+  owning_position: "EKCH_CL_DEL",
   active,
   activation_key: "key",
 });
@@ -18,8 +18,8 @@ describe("validation status blocking", () => {
   it("keeps stand assignment advisories active without locking the strip", () => {
     const advisory = status("STAND ASSIGNMENT");
 
-    expect(isValidationActiveForPosition(advisory, "EKCH_DEL")).toBe(true);
-    expect(isValidationBlockingForPosition(advisory, "EKCH_DEL")).toBe(false);
+    expect(isValidationActiveForPosition(advisory, "EKCH_CL_DEL")).toBe(true);
+    expect(isValidationBlockingForPosition(advisory, "EKCH_CL_DEL")).toBe(false);
     expect(isValidationActionAllowed(advisory, { type: "move" })).toBe(true);
     expect(isValidationActionAllowed(advisory, { type: "coordination_transfer_request" })).toBe(true);
     expect(isValidationActionAllowed(advisory, {
@@ -31,7 +31,7 @@ describe("validation status blocking", () => {
   it("continues to lock active operational validations", () => {
     const validation = status("WRONG SQUAWK");
 
-    expect(isValidationBlockingForPosition(validation, "EKCH_DEL")).toBe(true);
+    expect(isValidationBlockingForPosition(validation, "EKCH_CL_DEL")).toBe(true);
     expect(isValidationActionAllowed(validation, { type: "move" })).toBe(false);
   });
 

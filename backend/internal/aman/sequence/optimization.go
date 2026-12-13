@@ -16,6 +16,7 @@ func optimizeMovableOrder(policy preparedPolicy, protected []allocatedEntry, ord
 	ordered = slices.Clone(ordered)
 	bestDelay := sequenceDelay(best)
 	trials := 0
+adjacent:
 	for pass := 0; pass < 2; pass++ {
 		changed := false
 		for i := 0; i+1 < len(ordered); i++ {
@@ -24,7 +25,7 @@ func optimizeMovableOrder(policy preparedPolicy, protected []allocatedEntry, ord
 				continue
 			}
 			if trials == 32 {
-				return best
+				break adjacent
 			}
 			trials++
 			ordered[i], ordered[i+1] = right, left
@@ -45,6 +46,62 @@ func optimizeMovableOrder(policy preparedPolicy, protected []allocatedEntry, ord
 			}
 		}
 		if !changed {
+			break
+		}
+	}
+	return optimizeSTARInterleaving(policy, protected, ordered, best, bestDelay)
+}
+
+// An adjacent trial can leave the sequence unchanged even when trying the
+// other STAR two or more places earlier would use an otherwise empty interval.
+func optimizeSTARInterleaving(policy preparedPolicy, protected []allocatedEntry, ordered []preparedFlight, best []allocatedEntry, bestDelay time.Duration) []allocatedEntry {
+	if !policy.AllowCrossFeederOvertake {
+		return best
+	}
+	const (
+		lookAhead  = 6
+		trialLimit = 12
+	)
+	trials := 0
+	for gap := 1; gap < len(best) && trials < trialLimit; gap++ {
+		leading, trailing := best[gap-1], best[gap]
+		if !automaticOrderEligible(trailing.flight) || sameSTARGap(policy, leading.flight, trailing.flight, trailing.time) == 0 {
+			continue
+		}
+		insertion := slices.IndexFunc(ordered, func(f preparedFlight) bool { return f.Callsign == trailing.flight.Callsign })
+		if insertion < 0 {
+			continue
+		}
+		for i := gap + 1; i < min(len(best), gap+1+lookAhead) && trials < trialLimit; i++ {
+			filler := best[i].flight
+			if !automaticOrderEligible(filler) || filler.State != trailing.flight.State || filler.STARFamily == "" || filler.STARFamily == trailing.flight.STARFamily {
+				continue
+			}
+			original := slices.IndexFunc(ordered, func(f preparedFlight) bool { return f.Callsign == filler.Callsign })
+			if original <= insertion+1 {
+				continue
+			}
+			trial := slices.Clone(ordered)
+			copy(trial[insertion+1:original+1], ordered[insertion:original])
+			trial[insertion] = ordered[original]
+			trials++
+			candidate, err := allocateMovableFlights(policy, protected, trial)
+			if err != nil {
+				continue
+			}
+			delay := sequenceDelay(candidate)
+			if delay >= bestDelay {
+				continue
+			}
+			leadIndex := slices.IndexFunc(candidate, func(e allocatedEntry) bool { return e.flight.Callsign == leading.flight.Callsign })
+			fillIndex := slices.IndexFunc(candidate, func(e allocatedEntry) bool { return e.flight.Callsign == filler.Callsign })
+			trailIndex := slices.IndexFunc(candidate, func(e allocatedEntry) bool { return e.flight.Callsign == trailing.flight.Callsign })
+			if fillIndex <= leadIndex || fillIndex >= trailIndex || !retainsSTAROrder(best, candidate) || !retainsOrderBoundaries(best, candidate) {
+				continue
+			}
+			noteOperation(&trial[insertion], "automatic_order_optimization")
+			noteOperation(&candidate[fillIndex].flight, "automatic_order_optimization")
+			ordered, best, bestDelay = trial, candidate, delay
 			break
 		}
 	}
@@ -132,13 +189,13 @@ func tryEarlierStableSTARSlot(policy preparedPolicy, entries []allocatedEntry, p
 			break
 		}
 		back := &entries[earlier]
-		if back.time.Before(earliest) || !stableExchangeMayReverse(policy, &back.flight, &front.flight) {
+		if back.time.Before(earliest) || !stableExchangeMayReverse(&back.flight, &front.flight) {
 			break
 		}
 		// Each preceding slot would cross these same intervening aircraft.
 		// Check each relationship once for this search.
 		for k := checked - 1; k > earlier; k-- {
-			if !stableExchangeMayReverse(policy, &entries[k].flight, &front.flight) {
+			if !stableExchangeMayReverse(&entries[k].flight, &front.flight) {
 				return -1, trials
 			}
 		}
@@ -163,7 +220,7 @@ func tryStableSTARExchange(policy preparedPolicy, entries []allocatedEntry, i, j
 	}
 	for k := i + 1; k < j; k++ {
 		// The search already checked the advancing aircraft's crossings.
-		if !stableExchangeMayReverse(policy, &left.flight, &entries[k].flight) {
+		if !stableExchangeMayReverse(&left.flight, &entries[k].flight) {
 			return false
 		}
 	}
@@ -192,7 +249,7 @@ func stableExchangeHoldingValid(policy preparedPolicy, entries []allocatedEntry,
 	if delayed.ReleaseRank != nil {
 		for index := range entries {
 			entry := &entries[index]
-			if policy.holdingPrecedes(delayed.Flight, entry.flight.Flight) &&
+			if HoldingPrecedes(delayed.Flight, entry.flight.Flight) &&
 				entry.time.Before(holdingPlacementNotBefore(policy, entries, &entry.flight, entry.time, index)) {
 				return false
 			}
@@ -202,14 +259,14 @@ func stableExchangeHoldingValid(policy preparedPolicy, entries []allocatedEntry,
 }
 
 func stableExchangePreservesHoldingGaps(policy preparedPolicy, entries []allocatedEntry, i, j int, left, right *allocatedEntry) bool {
-	if !policy.AllowCrossFeederOvertake || policy.allowInboundGapFill {
+	if !policy.AllowCrossFeederOvertake {
 		return true
 	}
 	for index := range entries {
 		if index == i || index == j {
 			continue
 		}
-		// An unchanged inbound can use a gap when an older hold cannot fit
+		// An unchanged holding aircraft can use a gap when an older hold cannot fit
 		// between its neighbors. The check skips the inbound and its later
 		// holding reservation, so the trailing neighbor can be two slots away.
 		if (index < i-2 || index > i+1) && (index < j-2 || index > j+1) {
@@ -233,8 +290,8 @@ func stableExchangePreservesHoldingGaps(policy preparedPolicy, entries []allocat
 	return true
 }
 
-func stableExchangeMayReverse(policy preparedPolicy, leading, trailing *preparedFlight) bool {
-	if positionPrecedes(*leading, *trailing) || policy.holdingPrecedes(leading.Flight, trailing.Flight) {
+func stableExchangeMayReverse(leading, trailing *preparedFlight) bool {
+	if positionPrecedes(*leading, *trailing) || HoldingPrecedes(leading.Flight, trailing.Flight) {
 		return false
 	}
 	if !sameSelectedSTAR(leading, trailing) {

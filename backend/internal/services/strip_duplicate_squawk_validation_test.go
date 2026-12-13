@@ -15,7 +15,7 @@ import (
 func TestReevaluateDuplicateSquawkValidation_ActivatesForGroundOwnerInDepartureFlow(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_A_GND"
+	owner := "EKCH_AA_GND"
 	targetCode := "4231"
 	var persisted *models.ValidationStatus
 
@@ -59,7 +59,7 @@ func TestReevaluateDuplicateSquawkValidation_ActivatesForGroundOwnerInDepartureF
 func TestAcceptCoordinationValidatesCommittedOwnerFromRequestCaches(t *testing.T) {
 	for _, cache := range []string{"sync", "message", "publication", "combined"} {
 		t.Run(cache, func(t *testing.T) {
-			oldOwner, newOwner, squawk, sector := "EKCH_A_GND", "EKCH_B_GND", "4231", "OLD"
+			oldOwner, newOwner, squawk, sector := "EKCH_AA_GND", "EKCH_SP_GND", "4231", "OLD"
 			original := &models.Strip{ID: 70, Session: 1, Callsign: "SAS123", Owner: &oldOwner, Version: 2,
 				Bay: shared.BAY_TAXI, AssignedSquawk: &squawk, NextControllerSector: &sector,
 				NextDisplay: &models.NextDisplay{Label: "OLD", Frequency: "121.730"}}
@@ -135,7 +135,7 @@ func TestAcceptCoordinationValidatesCommittedOwnerFromRequestCaches(t *testing.T
 func TestReevaluateDuplicateSquawkValidation_ClearsForNonApplicableOwner(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_DEL"
+	owner := "EKCH_CL_DEL"
 	targetCode := "4231"
 	cleared := false
 
@@ -176,7 +176,7 @@ func TestReevaluateDuplicateSquawkValidation_ClearsForNonApplicableOwner(t *test
 func TestReevaluateDuplicateSquawkValidation_PreservesAcknowledgedStateForSameOwner(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_A_GND"
+	owner := "EKCH_AA_GND"
 	targetCode := "4231"
 	current := &models.ValidationStatus{
 		IssueType:      duplicateSquawkValidationIssueType,
@@ -212,7 +212,7 @@ func TestReevaluateDuplicateSquawkValidation_PreservesAcknowledgedStateForSameOw
 func TestReevaluateDuplicateSquawkValidation_ReactivatesOnOwnerChange(t *testing.T) {
 	t.Parallel()
 
-	oldOwner := "EKCH_A_GND"
+	oldOwner := "EKCH_AA_GND"
 	newOwner := "EKCH_A_TWR"
 	targetCode := "4231"
 	current := &models.ValidationStatus{
@@ -258,7 +258,7 @@ func TestReevaluateDuplicateSquawkValidation_ReactivatesOnOwnerChange(t *testing
 func TestReevaluateDuplicateSquawkValidation_ClearsWhenDuplicateDisappears(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_A_GND"
+	owner := "EKCH_AA_GND"
 	targetCode := "4231"
 	cleared := false
 
@@ -302,7 +302,7 @@ func TestReevaluateDuplicateSquawkValidation_ClearsWhenDuplicateDisappears(t *te
 func TestReevaluateDepartureValidation_RestoresPdcAfterDuplicateClears(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_A_GND"
+	owner := "EKCH_AA_GND"
 	assigned := "4231"
 	runway := "22L"
 	strip := &models.Strip{
@@ -344,7 +344,7 @@ func TestReevaluateDepartureValidation_RestoresPdcAfterDuplicateClears(t *testin
 func TestReevaluateDuplicateSquawkValidationsForSession_UpdatesOtherAffectedStrips(t *testing.T) {
 	t.Parallel()
 
-	owner := "EKCH_A_GND"
+	owner := "EKCH_AA_GND"
 	targetCode := "4231"
 	changed := make(map[string]bool)
 

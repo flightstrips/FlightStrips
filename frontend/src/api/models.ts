@@ -10,6 +10,7 @@ export enum EventType {
   FrontendMasterInfo = "master_info",
   FrontendInitial = "initial",
   FrontendFrequencyMessageResult = "frequency_message_result",
+  FrontendPrivateMessageResult = "private_message_result",
   FrontendGoAround = "go_around",
   FrontendStripUpdate = "strip_update",
   FrontendControllerOnline = "controller_online",
@@ -76,6 +77,7 @@ export enum ActionType {
   FrontendSendMessage = "send_message",
   FrontendAcknowledgeMessage = "acknowledge_message",
   FrontendSendPrivateMessage = "send_private_message",
+  FrontendSubmitPrivateMessage = "submit_private_message",
   FrontendCdmReady = "cdm_ready",
   FrontendReleasePoint = "release_point",
   FrontendStartReq = "start_req",
@@ -209,6 +211,8 @@ export interface FrontendStrip {
   ttot?: string;
   ctot: string;
   aobt?: string;
+  /** Startup was given by a START REQ transfer, so the TSAT is frozen. */
+  startup_given?: boolean;
   asat?: string;
   asrt?: string;
   tsac?: string;
@@ -597,6 +601,8 @@ export interface FrontendCdmDataEvent {
   ttot?: string;
   ctot: string;
   aobt?: string;
+  /** Startup was given by a START REQ transfer, so the TSAT is frozen. */
+  startup_given?: boolean;
   asat?: string;
   asrt?: string;
   tsac?: string;
@@ -933,6 +939,8 @@ export interface FrontendMoveEvent {
   clearance?: boolean;
   confirmed_removal?: boolean;
   manual_placement?: boolean;
+  /** A clearance makes the sending position the owner instead of the configured handover target. */
+  assume_on_clear?: boolean;
   ordered?: boolean;
   insert_after?: StripRef | null;
 }
@@ -978,10 +986,20 @@ export interface FrontendAcknowledgeMessageEvent {
   id: number;
 }
 
-export interface FrontendSendPrivateMessageEvent {
-  type: ActionType.FrontendSendPrivateMessage;
+export type FrontendSendPrivateMessageEvent = {
   callsign: string;
   message: string;
+} & ({type: ActionType.FrontendSendPrivateMessage} | {type: ActionType.FrontendSubmitPrivateMessage; request_id: string});
+
+export interface PrivateMessageSubmissionResult {
+  queued: boolean;
+  error?: string;
+}
+
+export interface FrontendPrivateMessageResultEvent extends PrivateMessageSubmissionResult {
+  type: EventType.FrontendPrivateMessageResult;
+  request_id: string;
+  callsign: string;
 }
 
 export interface FrontendCdmReadyEvent {
@@ -1006,6 +1024,8 @@ export interface FrontendIssuePdcClearanceRequest {
   type: ActionType.FrontendIssuePdcClearanceRequest;
   callsign: string;
   remarks: string | null;
+  /** The issuing position keeps the strip once the pilot acknowledges. */
+  assume_on_clear?: boolean;
 }
 
 export interface FrontendRevertToVoiceRequest {

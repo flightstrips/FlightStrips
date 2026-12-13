@@ -80,7 +80,7 @@ func TestClearanceTobtAlignsEobtAfterPersistenceIncludingConfirmedEstimates(t *t
 			hub := &testutil.MockEuroscopeHub{
 				GetMasterCallsignFn: func(int32) string {
 					assert.True(t, persisted, "EOBT must be sent after persistence")
-					return "EKCH_DEL"
+					return "EKCH_CL_DEL"
 				},
 			}
 			controllers := &testutil.MockControllerRepository{
@@ -205,6 +205,32 @@ func TestPushbackCtotReadIgnoresViffTsat(t *testing.T) {
 	assert.Equal(t, "1240", ctot)
 }
 
+func TestOnlyStartReqTransferGivesStartup(t *testing.T) {
+	var data atomic.Pointer[models.CdmData]
+	data.Store(&models.CdmData{})
+	repo := &testutil.MockStripRepository{
+		GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
+			return &models.Strip{Callsign: "SAS779", Origin: "EKCH"}, nil
+		},
+		GetCdmDataForCallsignFn: func(context.Context, int32, string) (*models.CdmData, error) { return data.Load().Clone(), nil },
+		SetCdmDataFn: func(_ context.Context, _ int32, _ string, updated *models.CdmData) (int64, error) {
+			data.Store(updated.Clone())
+			return 1, nil
+		},
+	}
+	service := newTestCdmService(NewClient(), repo, milestoneTestSessions(), &testutil.MockControllerRepository{})
+	setTestCdmFrontend(service, &testutil.MockFrontendHub{})
+
+	require.NoError(t, service.SyncAsatForGroundState(context.Background(), 779, "SAS779", "PUSH"))
+	require.NotNil(t, data.Load().Aobt)
+	assert.False(t, data.Load().StartupGiven, "an ordinary pushback records AOBT without giving startup")
+
+	first := *data.Load().Aobt
+	require.NoError(t, service.RecordAobtForTransfer(context.Background(), 779, "SAS779"))
+	assert.True(t, data.Load().StartupGiven)
+	assert.Equal(t, first, *data.Load().Aobt, "a later START REQ transfer keeps the recorded AOBT")
+}
+
 func TestTransferAobtIsNotReplacedAtPushback(t *testing.T) {
 	requests := make(chan string, 2)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -229,6 +255,7 @@ func TestTransferAobtIsNotReplacedAtPushback(t *testing.T) {
 	markSessionLive(service, 779)
 	require.NoError(t, service.RecordAobtForTransfer(context.Background(), 779, "SAS779"))
 	first := *data.Load().Aobt
+	assert.True(t, data.Load().StartupGiven)
 	require.NoError(t, service.SyncAsatForGroundState(context.Background(), 779, "SAS779", "PUSH"))
 	assert.Equal(t, first, *data.Load().Aobt)
 	select {
@@ -795,7 +822,7 @@ func TestTobtUpdatesSupersedeRetainedExpiredTsat(t *testing.T) {
 			if automatic {
 				applyAutoSyncedTobtUpdate(data, "1145")
 			} else {
-				applyConfirmedTobtUpdate(data, "1145", "EKCH_DEL", "ATC")
+				applyConfirmedTobtUpdate(data, "1145", "EKCH_CL_DEL", "ATC")
 				applyTobtRecalculationPolicy(data, "1145")
 			}
 			assert.Nil(t, data.ExpiredTsat)

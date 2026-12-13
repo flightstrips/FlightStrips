@@ -26,6 +26,8 @@ type commandExecution struct {
 	deliver     func(front.FrequencyMessageResultEvent)
 	deliverVacs func(front.VacsResultEvent)
 	expected    []byte
+
+	deliverPrivate func(front.PrivateMessageResultEvent)
 }
 
 type executionResultKey struct{}
@@ -104,6 +106,16 @@ func (c *Client) registerExecution(event es.OutgoingMessage, origin es.CommandOr
 }
 
 func (c *Client) validateExecutionEcho(kind string, payload []byte, origin es.CommandOrigin, id string) bool {
+	if kind == "private_message_result" {
+		var event es.PrivateMessageResultEvent
+		if proto.Unmarshal(payload, &event) != nil {
+			return false
+		}
+		c.executionMu.Lock()
+		defer c.executionMu.Unlock()
+		_, ok := c.privateMessageExecution(&event)
+		return ok
+	}
 	if kind == "vacs_result" {
 		var event es.VacsResultEvent
 		if proto.Unmarshal(payload, &event) != nil {

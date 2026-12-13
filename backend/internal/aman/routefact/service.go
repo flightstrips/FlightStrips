@@ -56,14 +56,15 @@ type ClearanceCorrelator interface {
 }
 
 type Dependencies struct {
-	Repository Repository
-	Strips     StripReader
-	Geometry   GeometryReader
-	Publisher  sequence.FullStatePublisher
-	Reconciler Reconciler
-	Now        func() time.Time
-	NewID      func() string
-	Correlator ClearanceCorrelator
+	Repository            Repository
+	Strips                StripReader
+	Geometry              GeometryReader
+	Publisher             sequence.FullStatePublisher
+	Reconciler            Reconciler
+	RequestReconciliation func(context.Context, string)
+	Now                   func() time.Time
+	NewID                 func() string
+	Correlator            ClearanceCorrelator
 }
 
 type Service struct{ deps Dependencies }
@@ -143,11 +144,15 @@ func (s *Service) ReportDirectTo(ctx context.Context, session int32, airport, ca
 		if flightIndex < 0 {
 			return domain(aman.ErrorNotFound, "active AMAN flight was not found")
 		}
-		// Each attempt gets a fresh view. Keep it through publication and the
-		// synchronous replan, so every flight uses the same manifest revision.
+		// Each attempt gets a fresh manifest view. The worker loads the
+		// other flights' routes when it takes the scheduled replan.
 		if geometry, ok := s.deps.Geometry.(navdata.GeometryReadScoper); ok {
-			keys := make([]navdata.RouteKey, 0, len(state.Flights))
-			for _, flight := range state.Flights {
+			flights := state.Flights
+			if s.deps.RequestReconciliation != nil {
+				flights = flights[flightIndex : flightIndex+1]
+			}
+			keys := make([]navdata.RouteKey, 0, len(flights))
+			for _, flight := range flights {
 				if flight.ActiveRouteKey != nil {
 					keys = append(keys, navdata.RouteKey(*flight.ActiveRouteKey))
 				}
@@ -307,7 +312,11 @@ func (s *Service) ReportDirectTo(ctx context.Context, session int32, airport, ca
 			return err
 		}
 		publishCtx := context.WithoutCancel(attemptCtx)
-		if fix != nil && s.deps.Correlator != nil {
+		if s.deps.RequestReconciliation != nil {
+			// Publish the accepted controller fact before waking the worker.
+			// The worker will also see it if immediate publication fails.
+			defer s.deps.RequestReconciliation(ctx, report.Airport)
+		} else if fix != nil && s.deps.Correlator != nil {
 			fact := state.Flights[flightIndex].ActiveRouteFact
 			publishCtx = coordinationrequest.WithAggregateClearance(publishCtx, coordinationrequest.ClearanceFact{Airport: report.Airport,
 				Callsign: coordinationrequest.Callsign(state.Flights[flightIndex].Callsign), FactID: fact.ID, Kind: coordinationrequest.KindRouteDirect,
@@ -316,13 +325,12 @@ func (s *Service) ReportDirectTo(ctx context.Context, session int32, airport, ca
 		if err := s.deps.Publisher.PublishAMANState(publishCtx, committed.State); err != nil {
 			return err
 		}
-		// The operational engine reloads the committed aggregate, resolves the
-		// direct leg from cached canonical geometry, and preserves frozen
-		// operational TETA/slot policy while updating raw drift.
-		if scoped, ok := s.deps.Reconciler.(interface{ ReconcileSession(context.Context, string) }); ok {
-			scoped.ReconcileSession(publishCtx, report.Airport)
-		} else {
-			s.deps.Reconciler.Reconcile(publishCtx)
+		if s.deps.RequestReconciliation == nil {
+			if scoped, ok := s.deps.Reconciler.(interface{ ReconcileSession(context.Context, string) }); ok {
+				scoped.ReconcileSession(publishCtx, report.Airport)
+			} else {
+				s.deps.Reconciler.Reconcile(publishCtx)
+			}
 		}
 		if fix != nil && s.deps.Correlator != nil {
 			return s.correlateDirect(publishCtx, report.Airport, state.Flights[flightIndex].Callsign, state.Flights[flightIndex].ActiveRouteFact.ID, *fix, report.ControllerCallsign, report.ObservedAt)

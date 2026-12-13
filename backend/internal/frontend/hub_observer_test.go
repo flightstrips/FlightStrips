@@ -189,7 +189,7 @@ func TestAssociateSessionSyncedClients_ReleasesEveryWaitingControllerInSession(t
 					assert.Equal(t, int32(42), session)
 					return []*internalModels.Controller{
 						{Cid: &firstCID, Session: 42, Position: "118.105", Callsign: "EKCH_A_TWR"},
-						{Cid: &secondCID, Session: 42, Position: "121.730", Callsign: "EKCH_C_GND"},
+						{Cid: &secondCID, Session: 42, Position: "121.730", Callsign: "EKCH_AD_GND"},
 					}, nil
 				},
 			},
@@ -216,7 +216,7 @@ func TestAssociateSessionSyncedClients_ReleasesEveryWaitingControllerInSession(t
 	assert.Equal(t, int32(42), first.session)
 	assert.Equal(t, "EKCH_A_TWR", first.callsign)
 	assert.Equal(t, int32(42), second.session)
-	assert.Equal(t, "EKCH_C_GND", second.callsign)
+	assert.Equal(t, "EKCH_AD_GND", second.callsign)
 	assert.Equal(t, WaitingForEuroscopeConnectionSessionId, otherSession.session)
 	assert.Equal(t, int32(42), alreadyReady.session)
 }
@@ -343,7 +343,7 @@ func TestCidDisconnect_ClearsAllMatchingClients(t *testing.T) {
 		sessionName: "LIVE",
 		position:    "121.730",
 		airport:     "EKCH",
-		callsign:    "EKCH_A_GND",
+		callsign:    "EKCH_AA_GND",
 		user:        shared.NewAuthenticatedUser("1234567", 0, nil),
 	})
 	other := startQueuedTestClient(&Client{
@@ -352,7 +352,7 @@ func TestCidDisconnect_ClearsAllMatchingClients(t *testing.T) {
 		sessionName: "LIVE",
 		position:    "121.855",
 		airport:     "EKCH",
-		callsign:    "EKCH_DEL",
+		callsign:    "EKCH_CL_DEL",
 		user:        shared.NewAuthenticatedUser("7654321", 0, nil),
 	})
 

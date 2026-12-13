@@ -2,6 +2,7 @@ package operational
 
 import (
 	"FlightStrips/internal/aman"
+	"FlightStrips/internal/aman/navdata"
 	"FlightStrips/internal/aman/terminal"
 	euroscopeEvents "FlightStrips/pkg/events/euroscope"
 	frontendEvents "FlightStrips/pkg/events/frontend"
@@ -56,6 +57,43 @@ func TestApproachReleaseIntegrationPreservesSlotsAndPhysicalTransit(t *testing.T
 	require.NoError(t, json.Unmarshal(raw, &restored))
 	svc.refreshHoldingPlans(&restored)
 	require.Equal(t, state, restored)
+}
+
+func TestResequenceCapturesInitialFeederTimingFromFinalApproachRelease(t *testing.T) {
+	for _, preserveTMA := range []bool{false, true} {
+		t.Run(fmt.Sprintf("preserve TMA=%t", preserveTMA), func(t *testing.T) {
+			svc, state, at := approachFixture(t)
+			state.Flights = state.Flights[:1]
+			flight := &state.Flights[0]
+			flight.Slot.Time = at.Add(18 * time.Minute)
+			slot := flight.Slot.Time
+			state.RunwayGroups[0].RateEffectiveAt = &slot
+			require.Nil(t, flight.InitialTiming)
+			config := &svc.deps.Terminal
+			config.ConfigVersion = flight.Prediction.ConfigVersion
+			config.Paths = []terminal.Path{{
+				STARFamily: navdata.STARFamilyID(*flight.SelectedSTARFamily), FeederFix: navdata.FixID(*flight.SelectedFeederFix),
+				SelectedHolding: navdata.HoldingID(*flight.SelectedHolding), RunwayGroup: *flight.SelectedRunwayGroup,
+				HoldingToFeederSeconds: int64Pointer(120),
+			}}
+
+			if preserveTMA {
+				svc.resequencePreservingTMA(&state, at, *flight.SelectedRunwayGroup)
+			} else {
+				svc.resequence(&state, at)
+			}
+
+			flight = &state.Flights[0]
+			require.Equal(t, slot, flight.Slot.Time)
+			require.NotNil(t, flight.ApproachRelease)
+			require.Equal(t, at, flight.ApproachRelease.ReleaseAt)
+			want := at.Add(2 * time.Minute)
+			require.Equal(t, &want, aman.ScheduledFeederTime(*flight))
+			require.NotNil(t, flight.InitialTiming)
+			require.Equal(t, &want, flight.InitialTiming.FeederETA)
+			require.Equal(t, &want, flight.InitialTiming.FeederSTA)
+		})
+	}
 }
 
 func TestApproachGuidancePreviewsFutureArrivalWithoutPublishingAnAdmission(t *testing.T) {

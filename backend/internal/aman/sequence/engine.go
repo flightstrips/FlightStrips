@@ -23,10 +23,7 @@ const WakeUnknown WakeCategory = "UNKNOWN"
 
 // RatePoint changes a runway group's slot interval at EffectiveAt. Each point
 // starts a new grid at its exact effective instant.
-type RatePoint struct {
-	EffectiveAt     time.Time
-	ArrivalsPerHour uint32
-}
+type RatePoint = aman.RunwayGroupRatePoint
 
 // Gap is an accepted absolute [Start, End) runway-capacity interval. It carries
 // neither an arrival rate nor a slot count, so later rate changes cannot resize it.
@@ -51,8 +48,8 @@ type Policy struct {
 	// landings. Wake spacing must not be rounded to an additional rate step.
 	// The nominal rate grid remains available for explicit grid commands.
 	ContinuousSpacing bool
-	// AllowCrossFeederOvertake permits use of capacity that earlier holding
-	// traffic cannot use. It does not disable first-come holding priority.
+	// AllowCrossFeederOvertake lets independent holds use capacity that earlier
+	// holding traffic cannot use, and lets arrivals fill gaps behind the holds.
 	AllowCrossFeederOvertake bool
 	Rates                    []RatePoint
 	Gaps                     []Gap
@@ -61,6 +58,7 @@ type Policy struct {
 	SeparationRules          []SeparationRule
 	UnknownSeparation        time.Duration
 	SameSTARSpacing          SameSTARSpacing
+	retainRankedReleases     bool
 }
 
 // SameSTARSpacing applies an additional grid gap between flights using the
@@ -99,8 +97,11 @@ type Flight struct {
 	// PromotionNotBefore is a physical lower bound for opportunistic earlier
 	// slots. Normal candidate generation continues to use OperationalTETA.
 	PromotionNotBefore *time.Time
-	WakeCategory       WakeCategory
-	STARFamily         string
+	// UsePhysicalTimeForGaps permits a current physical prediction to supersede
+	// delay in the operational ETA when filling an open interval.
+	UsePhysicalTimeForGaps bool
+	WakeCategory           WakeCategory
+	STARFamily             string
 	// SelectedSTARFamily is the explicit terminal-path family identity used
 	// for holding-sequence policy. It deliberately remains separate from
 	// STARFamily, which may contain a legacy compatibility identity for
@@ -121,8 +122,11 @@ type Flight struct {
 	TMAContainment        aman.TMAContainment
 	ExitedTMA             bool
 	PreserveTMASlot       bool
-	HoldingStackID        string
-	HoldingAltitudeFeet   *int
+	respaceHoldingTarget  bool
+	// ReportedTMASpacingLeader keeps an exposed pair visible on later revisions.
+	ReportedTMASpacingLeader aman.Callsign `json:",omitempty"`
+	HoldingStackID           string
+	HoldingAltitudeFeet      *int
 	// HoldingQueueTime is the first observed or predicted entry into the
 	// selected hold. HoldingQueueID also covers flights still approaching it.
 	// HoldingTransit is the current physical time from that hold to landing.
@@ -140,8 +144,10 @@ type Flight struct {
 	// slots when confirmed holding traffic is behind an aircraft still inbound.
 	// Operational preparation excludes unavailable timing and approach commitments.
 	HoldingPriorityExchange bool
-	// SlotNotBefore is an operational lower bound needed when an earlier
-	// entrant to the same hold lands on a different runway group.
+	// RepairHoldingOrder releases the old landing order for an automatic
+	// reservation that must move to satisfy the holding release order.
+	RepairHoldingOrder bool
+	// SlotNotBefore is an operational lower bound on landing time.
 	SlotNotBefore *time.Time
 	// ProtectCurrentSlot is an operational policy constraint used for stable
 	// flights. It does not create a persisted freeze.
@@ -231,7 +237,7 @@ const (
 	WarningProtectedSlotInvalid WarningCode = "protected_slot_invalid"
 	WarningProtectedSpacing     WarningCode = "protected_spacing_conflict"
 	WarningProtectedSameSTAR    WarningCode = "protected_same_star_spacing"
-	WarningExposedTMASpacing    WarningCode = "exposed_tma_spacing_conflict"
+	WarningExposedTMASpacing    WarningCode = aman.ExposedTMASpacingWarningCode
 	WarningUnknownSTARFamily    WarningCode = "unknown_star_family"
 )
 
@@ -270,8 +276,6 @@ func (r Result) CanCommit() bool {
 
 type preparedPolicy struct {
 	Policy
-	// Set only by the ordered gap-fill search, after preferred arrivals fail.
-	allowInboundGapFill   bool
 	rates                 []RatePoint
 	spacing               map[categoryPair]time.Duration
 	categories            map[WakeCategory]struct{}
@@ -622,7 +626,7 @@ func prepareFlights(input []Flight, policies map[aman.RunwayGroupID]preparedPoli
 			Flight: raw, category: category, known: known,
 			holdingSequencePolicy: policy.starFamilies.holdingSequencePolicyFor(raw.SelectedSTARFamily),
 		}
-		if (raw.State == aman.StateStable || raw.HoldingSlotProtected) && raw.ManualOrder == nil && raw.CurrentSlot != nil {
+		if !raw.RepairHoldingOrder && (raw.State == aman.StateStable || raw.HoldingSlotProtected) && raw.ManualOrder == nil && raw.CurrentSlot != nil {
 			order := raw.CurrentSlot.Sequence
 			prepared.stableOrder = &order
 		}
@@ -692,7 +696,7 @@ func generateGroup(policy preparedPolicy, flights []preparedFlight, promotions m
 	}
 	sortEntries(entries)
 
-	ordered, err := orderMovableFlights(movable)
+	ordered, err := orderFlightsByPrecedence(movable, true, policy.holdingOrderPrecedes)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -724,10 +728,6 @@ func generateGroup(policy preparedPolicy, flights []preparedFlight, promotions m
 		if !conflict {
 			continue
 		}
-		if exposedTMAPair(leading, trailing, flights) {
-			warning.Code = WarningExposedTMASpacing
-			warning.Severity = SeverityDegraded
-		}
 		warnings = append(warnings, warning)
 	}
 
@@ -750,11 +750,7 @@ func allocateMovableFlights(policy preparedPolicy, protected []allocatedEntry, o
 // Allocate earlier holding traffic before later entrants on the same runway,
 // so placement can enforce holding priority against its assigned slot and
 // assess any cross-feeder gap without displacing it.
-func orderMovableFlights(flights []preparedFlight) ([]preparedFlight, error) {
-	return orderFlightsByPrecedence(flights, true)
-}
-
-func orderFlightsByPrecedence(flights []preparedFlight, includeAutomaticSTAR bool) ([]preparedFlight, error) {
+func orderFlightsByPrecedence(flights []preparedFlight, includeAutomaticSTAR bool, holdingPrecedes func(Flight, Flight) bool) ([]preparedFlight, error) {
 	remaining := slices.Clone(flights)
 	sort.Slice(remaining, func(i, j int) bool { return flightLess(remaining[i], remaining[j]) })
 	ordered := make([]preparedFlight, 0, len(remaining))
@@ -768,7 +764,7 @@ func orderFlightsByPrecedence(flights []preparedFlight, includeAutomaticSTAR boo
 					olderPending = true
 					break
 				}
-				if HoldingPrecedes(other.Flight, flight.Flight) {
+				if holdingPrecedes(other.Flight, flight.Flight) {
 					// Explicit manual or committed Stable order retains its
 					// existing precedence over the automatic hold queue.
 					if orderPrecedes(flight, other) || (flight.ManualOrder != nil && (other.ManualOrder == nil || *flight.ManualOrder < *other.ManualOrder)) {
@@ -968,7 +964,7 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 	for i := range entries {
 		entry := &entries[i]
 		older := &entry.flight
-		if !policy.holdingPrecedes(older.Flight, flight.Flight) ||
+		if !policy.holdingOrderPrecedes(older.Flight, flight.Flight) ||
 			canFillHoldingGap(policy, entries, *entry, *flight, candidate, candidateIndex) {
 			continue
 		}
@@ -1029,13 +1025,12 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 	return bound
 }
 
-// Only the ordered gap-fill pass may relax cross-hold admission priority after
-// preferred arrivals have been tried. Rebuilt release ranks remain binding.
-func (p preparedPolicy) holdingPrecedes(older, later Flight) bool {
-	if sameRankedHoldingStack(older, later) || older.ReleaseRank != nil && later.ReleaseRank != nil {
-		return HoldingPrecedes(older, later)
-	}
-	if p.AllowCrossFeederOvertake && p.allowInboundGapFill && older.HoldingQueueID != later.HoldingQueueID {
+func (p preparedPolicy) holdingOrderPrecedes(older, later Flight) bool {
+	// During a reduction an unranked flight at another fix cannot interpose
+	// itself into the committed release order by holding age alone. Preserve
+	// the physical order within each stack and all explicit sequencing rules.
+	if p.retainRankedReleases && older.HoldingQueueID != later.HoldingQueueID &&
+		!sameRankedHoldingStack(older, later) && older.ReleaseRank == nil && later.ReleaseRank != nil {
 		return false
 	}
 	return HoldingPrecedes(older, later)
@@ -1050,11 +1045,23 @@ func HoldingPrecedes(older, later Flight) bool {
 	if older.ReleaseRank != nil && later.ReleaseRank != nil {
 		return *older.ReleaseRank < *later.ReleaseRank
 	}
+	if occupiedHoldPrecedesInbound(older, later) {
+		return true
+	}
+	if occupiedHoldPrecedesInbound(later, older) {
+		return false
+	}
 	if older.HoldingQueueTime != nil && later.HoldingQueueTime != nil && older.HoldingQueueID == later.HoldingQueueID && older.HoldingQueueTime.Before(*later.HoldingQueueTime) {
 		return true
 	}
 	return older.RunwayGroupID == later.RunwayGroupID && older.HoldingQueueID != later.HoldingQueueID &&
 		older.ActiveHoldingSince != nil && later.ArrivalQueueTime != nil && older.ActiveHoldingSince.Before(*later.ArrivalQueueTime)
+}
+
+// Forecast entry timing cannot place an inbound ahead of an occupied hold.
+func occupiedHoldPrecedesInbound(held, inbound Flight) bool {
+	return held.RunwayGroupID == inbound.RunwayGroupID && held.ActiveHoldingSince != nil && inbound.ActiveHoldingSince == nil &&
+		inbound.ArrivalQueueTime != nil && !inbound.inTerminalArea() && inbound.State != aman.StateGoAround
 }
 
 func sameRankedHoldingStack(a, b Flight) bool {
@@ -1070,7 +1077,7 @@ func orderBefore(candidate, existing *int) bool {
 }
 
 func adjacentValid(policy preparedPolicy, leading, trailing allocatedEntry) bool {
-	return retainedTMAPair(leading, trailing) || !spacingBetween(policy, leading, trailing).violated()
+	return committedTMAPair(leading, trailing) || !spacingBetween(policy, leading, trailing).violated()
 }
 
 const rebuildTMAInterval = 90 * time.Second
@@ -1136,6 +1143,15 @@ func (p preparedPolicy) rateAt(at time.Time) uint32 {
 		return 0
 	}
 	return p.rates[index].ArrivalsPerHour
+}
+
+// Recheck spacing at a rate change before using a bound derived at the old rate.
+func (p preparedPolicy) limitToNextRateChange(from, bound time.Time) time.Time {
+	index := sort.Search(len(p.rates), func(i int) bool { return p.rates[i].EffectiveAt.After(from) })
+	if index < len(p.rates) && p.rates[index].EffectiveAt.Before(bound) {
+		return p.rates[index].EffectiveAt
+	}
+	return bound
 }
 
 func rateInterval(rate uint32) time.Duration {
@@ -1354,6 +1370,15 @@ func sortEntries(entries []allocatedEntry) {
 	sort.Slice(entries, func(i, j int) bool {
 		if !entries[i].time.Equal(entries[j].time) {
 			return entries[i].time.Before(entries[j].time)
+		}
+		// A tied reservation still has a published order. A tentative slot
+		// cannot displace it in the tie by changing its prediction or rank.
+		first, second := committedSlotAt(entries[i]), committedSlotAt(entries[j])
+		if (first == nil) != (second == nil) {
+			return first != nil
+		}
+		if first != nil && first.Sequence != second.Sequence {
+			return first.Sequence < second.Sequence
 		}
 		return flightLess(entries[i].flight, entries[j].flight)
 	})

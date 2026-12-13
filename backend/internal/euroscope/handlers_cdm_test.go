@@ -94,7 +94,7 @@ func TestHandleCdmTobtUpdate_ForwardsValidatedEvent(t *testing.T) {
 	client := &Client{
 		hub:      hub,
 		session:  42,
-		callsign: "EKCH_B_GND",
+		callsign: "EKCH_SP_GND",
 		user:     shared.NewAuthenticatedUser("1234567", 0, nil),
 	}
 	hub.master[42] = client
@@ -113,7 +113,7 @@ func TestHandleCdmTobtUpdate_ForwardsValidatedEvent(t *testing.T) {
 	assert.Equal(t, int32(42), cdmService.session)
 	assert.Equal(t, "SAS321", cdmService.tobtCallsign)
 	assert.Equal(t, "1030", cdmService.tobtValue)
-	assert.Equal(t, "EKCH_B_GND", cdmService.tobtSourcePos)
+	assert.Equal(t, "EKCH_SP_GND", cdmService.tobtSourcePos)
 	assert.Equal(t, "master", cdmService.tobtSourceRole)
 }
 
@@ -121,7 +121,7 @@ func TestHandleCdmTobtUpdate_IgnoresInvalidClock(t *testing.T) {
 	cdmService := &spyLocalCdmService{}
 	server := &testutil.MockServer{CdmServiceVal: cdmService}
 	hub := &Hub{server: server, master: map[int32]*Client{}}
-	client := &Client{hub: hub, session: 42, callsign: "EKCH_B_GND"}
+	client := &Client{hub: hub, session: 42, callsign: "EKCH_SP_GND"}
 
 	payload, err := proto.Marshal(&euroscopeEvents.CdmTobtUpdateEvent{
 		Callsign: "SAS321",

@@ -15,10 +15,11 @@ import (
 
 // Refresh unchanged AMAN ETAs well before the stored prediction expires.
 const amanArrivalETARefreshAfter = compatibility.FreshFor / 2
+const amanArrivalETAMaxRetries = 10
 
 type arrivalETAStripStore interface {
 	List(ctx context.Context, session int32) ([]*models.Strip, error)
-	UpdateArrivalETA(ctx context.Context, session int32, callsign string, eta models.ArrivalETA) (int64, error)
+	ProjectAMANArrivalETAs(writeCtx, commitCtx context.Context, session int32, airport string, revision aman.SequenceRevision, updates map[int32]models.ArrivalETA, now func() time.Time) (changed []string, retry bool, err error)
 }
 
 type arrivalETAPrediction struct {
@@ -38,8 +39,11 @@ func (v arrivalETAVersion) olderThan(other arrivalETAVersion) bool {
 
 type arrivalETAJob struct {
 	session     int32
+	airport     string
 	version     arrivalETAVersion
 	predictions []arrivalETAPrediction
+	retries     int
+	readyAt     time.Time
 }
 
 // amanArrivalETAProjection projects operational TETAs for stand planning.
@@ -52,16 +56,17 @@ type amanArrivalETAProjection struct {
 	notify           func(context.Context, int32, string)
 	authorityAllowed func(context.Context) bool
 
-	mu            sync.Mutex
-	latest        map[int32]arrivalETAVersion
-	pending       map[int32]arrivalETAJob
-	order         []int32
-	wake          chan struct{}
-	activeSession int32
-	cancelActive  context.CancelFunc
-	cancelWorker  context.CancelFunc
-	done          chan struct{}
-	closed        bool
+	mu                  sync.Mutex
+	latest              map[int32]arrivalETAVersion
+	pending             map[int32]arrivalETAJob
+	order               []int32
+	wake                chan struct{}
+	activeSession       int32
+	cancelActiveWrite   context.CancelFunc
+	cancelActiveSession context.CancelFunc
+	cancelWorker        context.CancelFunc
+	done                chan struct{}
+	closed              bool
 }
 
 func newAMANArrivalETAProjection(mode aman.RolloutMode, store arrivalETAStripStore, now func() time.Time, notify func(context.Context, int32, string)) *amanArrivalETAProjection {
@@ -79,6 +84,7 @@ func (p *amanArrivalETAProjection) enqueue(state aman.AirportState, health aman.
 	}
 	job := arrivalETAJob{
 		session: state.SessionID,
+		airport: state.Airport,
 		version: arrivalETAVersion{revision: state.Revision, generatedAt: state.GeneratedAt},
 	}
 	// Capture only the immutable values the worker needs. It checks freshness
@@ -164,40 +170,66 @@ func (p *amanArrivalETAProjection) run(ctx context.Context) {
 		close(p.done)
 	}()
 	for ctx.Err() == nil {
-		if p.projectNext(ctx) {
+		worked, nextRetry := p.projectNext(ctx)
+		if worked {
 			continue
+		}
+		var timer *time.Timer
+		var retry <-chan time.Time
+		if !nextRetry.IsZero() {
+			timer = time.NewTimer(time.Until(nextRetry))
+			retry = timer.C
 		}
 		select {
 		case <-ctx.Done():
 		case <-p.wake:
+		case <-retry:
+		}
+		if timer != nil {
+			timer.Stop()
 		}
 	}
 }
 
-func (p *amanArrivalETAProjection) projectNext(parent context.Context) bool {
+func (p *amanArrivalETAProjection) projectNext(parent context.Context) (bool, time.Time) {
 	p.mu.Lock()
-	if p.closed || parent.Err() != nil || len(p.order) == 0 {
+	if p.closed || parent.Err() != nil {
 		p.mu.Unlock()
-		return false
+		return false, time.Time{}
 	}
-	session := p.order[0]
-	p.order = p.order[1:]
-	job := p.pending[session]
-	delete(p.pending, session)
-	ctx, cancel := context.WithCancel(parent)
-	p.activeSession, p.cancelActive = session, cancel
-	p.mu.Unlock()
+	now := time.Now()
+	var nextRetry time.Time
+	for index, session := range p.order {
+		job := p.pending[session]
+		if job.readyAt.After(now) {
+			if nextRetry.IsZero() || job.readyAt.Before(nextRetry) {
+				nextRetry = job.readyAt
+			}
+			continue
+		}
+		p.order = slices.Delete(p.order, index, index+1)
+		delete(p.pending, session)
 
-	p.project(ctx, job)
-	cancel()
+		// Revoking authority cancels writes. After a successful commit its
+		// notifications belong to the session until it is removed or stopped.
+		notifyCtx, cancelSession := context.WithCancel(parent)
+		writeCtx, cancelWrite := context.WithCancel(notifyCtx)
+		p.activeSession, p.cancelActiveWrite, p.cancelActiveSession = session, cancelWrite, cancelSession
+		p.mu.Unlock()
 
-	p.mu.Lock()
-	p.activeSession, p.cancelActive = 0, nil
+		p.project(writeCtx, notifyCtx, job)
+		cancelSession()
+
+		p.mu.Lock()
+		p.activeSession, p.cancelActiveWrite, p.cancelActiveSession = 0, nil, nil
+		p.mu.Unlock()
+		return true, time.Time{}
+	}
 	p.mu.Unlock()
-	return true
+	return false, nextRetry
 }
 
-func (p *amanArrivalETAProjection) project(ctx context.Context, job arrivalETAJob) {
+func (p *amanArrivalETAProjection) project(ctx, notifyCtx context.Context, job arrivalETAJob) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -214,19 +246,24 @@ func (p *amanArrivalETAProjection) project(ctx context.Context, job arrivalETAJo
 			current[normalizeAMANCallsign(strip.Callsign)] = strip
 		}
 	}
-	// A publisher can be delayed after sampling health, and a queued job
-	// may outlive that sample. Recheck authority before starting writes.
-	if p.authorityAllowed != nil && !p.authorityAllowed(aman.WithSession(ctx, job.session)) {
+	// Use a newer revision that arrived during the scan. The database checks
+	// the revision again for the batch, so a busy session can use this scan
+	// without repeatedly attempting writes for publications it has outgrown.
+	// Keep the newer job queued for a fresh scan to cover strips created or
+	// replaced after this read, and recovery after canceling the active job.
+	p.mu.Lock()
+	if pending, ok := p.pending[job.session]; ctx.Err() == nil && ok && job.version.olderThan(pending.version) {
+		job = pending
+	}
+	p.mu.Unlock()
+	if ctx.Err() != nil {
 		return
 	}
+
+	now := p.now().UTC()
+	updates := make(map[int32]models.ArrivalETA)
 	for _, prediction := range job.predictions {
-		// A newer eligible publication replaces pending work. Let this pass
-		// finish so sustained publications cannot starve the projection.
-		if ctx.Err() != nil {
-			return
-		}
 		strip := current[prediction.callsign]
-		now := p.now().UTC()
 		if strip == nil || !compatibility.IsFresh(&prediction.eta, now) {
 			continue
 		}
@@ -237,20 +274,57 @@ func (p *amanArrivalETAProjection) project(ctx context.Context, job arrivalETAJo
 			stored.CalculatedAt.After(prediction.eta.CalculatedAt) {
 			continue
 		}
-		if sameArrivalETA(stored, &prediction.eta) && !stored.CalculatedAt.Before(now.Add(-amanArrivalETARefreshAfter)) {
+		if sameArrivalETA(stored, &prediction.eta) && (stored.CalculatedAt.Equal(prediction.eta.CalculatedAt) ||
+			!stored.CalculatedAt.Before(now.Add(-amanArrivalETARefreshAfter))) {
 			continue
 		}
-		updated, err := p.store.UpdateArrivalETA(ctx, job.session, strip.Callsign, prediction.eta)
-		if err != nil {
-			if ctx.Err() == nil {
-				slog.WarnContext(ctx, "AMAN arrival ETA projection failed", "session", job.session, "callsign", strip.Callsign, "error", err)
-			}
-			continue
-		}
-		if updated != 0 && p.notify != nil && strip.EuroscopeSeenAt != nil && ctx.Err() == nil {
-			p.notify(ctx, job.session, strip.Callsign)
+		if pending, exists := updates[strip.ID]; !exists || !pending.CalculatedAt.After(prediction.eta.CalculatedAt) {
+			updates[strip.ID] = prediction.eta
 		}
 	}
+	if len(updates) == 0 || ctx.Err() != nil {
+		return
+	}
+	// A publisher can be delayed after sampling health, and a queued job
+	// may outlive that sample. Recheck authority before starting writes.
+	if p.authorityAllowed != nil && !p.authorityAllowed(aman.WithSession(ctx, job.session)) {
+		return
+	}
+	changed, retry, err := p.store.ProjectAMANArrivalETAs(ctx, notifyCtx, job.session, job.airport, job.version.revision, updates, p.now)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.WarnContext(ctx, "AMAN arrival ETA projection failed", "session", job.session, "error", err)
+		}
+		return
+	}
+	if retry {
+		p.retry(ctx, job)
+	}
+	for _, callsign := range changed {
+		if p.notify == nil || notifyCtx.Err() != nil {
+			return
+		}
+		p.notify(notifyCtx, job.session, callsign)
+	}
+}
+
+func (p *amanArrivalETAProjection) retry(ctx context.Context, job arrivalETAJob) {
+	if job.retries >= amanArrivalETAMaxRetries {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	latest := p.latest[job.session]
+	if p.closed || ctx.Err() != nil || latest.removed || job.version.olderThan(latest) {
+		return
+	}
+	if _, pending := p.pending[job.session]; pending {
+		return
+	}
+	job.readyAt = time.Now().Add(min(100*time.Millisecond<<job.retries, 2*time.Second))
+	job.retries++
+	p.pending[job.session] = job
+	p.order = append(p.order, job.session)
 }
 
 func (p *amanArrivalETAProjection) forgetSession(session int32) {
@@ -260,6 +334,9 @@ func (p *amanArrivalETAProjection) forgetSession(session int32) {
 	// holds a session snapshot from before deletion.
 	p.latest[session] = arrivalETAVersion{removed: true}
 	p.discardWork(session)
+	if p.activeSession == session {
+		p.cancelActiveSession()
+	}
 }
 
 func (p *amanArrivalETAProjection) discardWork(session int32) {
@@ -268,7 +345,7 @@ func (p *amanArrivalETAProjection) discardWork(session int32) {
 		p.order = slices.DeleteFunc(p.order, func(queued int32) bool { return queued == session })
 	}
 	if p.activeSession == session {
-		p.cancelActive()
+		p.cancelActiveWrite()
 	}
 }
 

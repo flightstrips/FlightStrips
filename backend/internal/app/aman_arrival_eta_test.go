@@ -14,24 +14,38 @@ import (
 type fakeArrivalETAStore struct {
 	strips  []*models.Strip
 	updates map[string]models.ArrivalETA
+	batches int
 }
 
 func (s *fakeArrivalETAStore) List(context.Context, int32) ([]*models.Strip, error) {
+	for i, strip := range s.strips {
+		strip.ID = int32(i + 1)
+	}
 	return s.strips, nil
 }
 
-func (s *fakeArrivalETAStore) UpdateArrivalETA(_ context.Context, _ int32, callsign string, eta models.ArrivalETA) (int64, error) {
+func (s *fakeArrivalETAStore) ProjectAMANArrivalETAs(_, _ context.Context, _ int32, _ string, _ aman.SequenceRevision, updates map[int32]models.ArrivalETA, _ func() time.Time) ([]string, bool, error) {
+	s.batches++
 	if s.updates == nil {
 		s.updates = map[string]models.ArrivalETA{}
 	}
-	s.updates[callsign] = eta
+	var changed []string
 	for _, strip := range s.strips {
-		if strip.Callsign == callsign {
-			stored := eta
-			strip.ArrivalETA = &stored
+		if eta, ok := updates[strip.ID]; ok {
+			s.updates[strip.Callsign] = eta
+			strip.ArrivalETA = &eta
+			if strip.EuroscopeSeenAt != nil {
+				changed = append(changed, strip.Callsign)
+			}
 		}
 	}
-	return 1, nil
+	return changed, false, nil
+}
+
+func runETAProjectionPass(t *testing.T, projection *amanArrivalETAProjection) bool {
+	t.Helper()
+	worked, _ := projection.projectNext(t.Context())
+	return worked
 }
 
 func amanETAPrediction(teta, generated time.Time) *aman.Prediction {
@@ -61,9 +75,10 @@ func TestAMANArrivalETAProjectionWritesMissingAndChangedETAs(t *testing.T) {
 		// Flights without a strip are ignored.
 		{Callsign: "KLM1", Prediction: amanETAPrediction(teta, now)},
 	}}, aman.TechnicalHealth{AuthorityAllowed: true})
-	require.True(t, projection.projectNext(t.Context()))
+	require.True(t, runETAProjectionPass(t, projection))
 
 	require.Len(t, store.updates, 2)
+	require.Equal(t, 1, store.batches)
 	require.True(t, store.updates["SAS123"].Time.Equal(teta))
 	require.Equal(t, compatibility.ArrivalETASource, store.updates["SAS123"].Source)
 	require.Contains(t, store.updates, "BAW9")
@@ -141,7 +156,7 @@ func TestAMANArrivalETAProjectionDoesNotWriteWhenAuthorityIsBlocked(t *testing.T
 	projection.enqueue(aman.AirportState{SessionID: 7, Flights: []aman.AMANFlight{
 		{Callsign: "SAS1", Prediction: amanETAPrediction(now.Add(time.Hour), now)},
 	}}, aman.TechnicalHealth{AuthorityAllowed: false})
-	require.False(t, projection.projectNext(t.Context()))
+	require.False(t, runETAProjectionPass(t, projection))
 
 	require.Empty(t, store.updates)
 }
@@ -155,7 +170,7 @@ func TestAMANArrivalETAProjectionChecksFreshnessAfterQueueing(t *testing.T) {
 	}}, aman.TechnicalHealth{AuthorityAllowed: true})
 	now = now.Add(compatibility.FreshFor + time.Second)
 
-	require.True(t, projection.projectNext(t.Context()))
+	require.True(t, runETAProjectionPass(t, projection))
 	require.Empty(t, store.updates)
 }
 
@@ -171,6 +186,22 @@ func TestAMANArrivalETAProjectionChecksCurrentAuthorityBeforeWriting(t *testing.
 		{Callsign: "SAS1", Prediction: amanETAPrediction(now.Add(time.Hour), now)},
 	}}, aman.TechnicalHealth{AuthorityAllowed: true})
 
-	require.True(t, projection.projectNext(t.Context()))
+	require.True(t, runETAProjectionPass(t, projection))
 	require.Empty(t, store.updates)
+}
+
+func TestAMANArrivalETAProjectionSkipsAnIdenticalPredictionEvenNearExpiry(t *testing.T) {
+	now := time.Now().UTC()
+	generated := now.Add(-amanArrivalETARefreshAfter - time.Second)
+	eta := now.Add(time.Hour)
+	store := &fakeArrivalETAStore{strips: []*models.Strip{{Callsign: "SAS1", ArrivalETA: &models.ArrivalETA{
+		Time: eta, Source: compatibility.ArrivalETASource, CalculatedAt: generated,
+	}}}}
+	projection := newAMANArrivalETAProjection(aman.ModeAuthoritative, store, func() time.Time { return now }, nil)
+	projection.enqueue(aman.AirportState{SessionID: 7, Flights: []aman.AMANFlight{
+		{Callsign: "SAS1", Prediction: amanETAPrediction(eta, generated)},
+	}}, aman.TechnicalHealth{AuthorityAllowed: true})
+
+	require.True(t, runETAProjectionPass(t, projection))
+	require.Zero(t, store.batches)
 }

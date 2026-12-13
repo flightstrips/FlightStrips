@@ -182,7 +182,8 @@ type Route struct {
 }
 
 type ResolvedRoute struct {
-	Path           []string
+	Path           []string // Remaining path from the current sector.
+	FullPath       []string // Complete path of the selected route.
 	OwnerOverrides map[string]string
 }
 
@@ -401,9 +402,8 @@ func firstString(values []string) string {
 
 // ComputeToStand selects a route to the given destination stand that is valid under
 // current active flags and contains the aircraft's current Sector within its path.
-// Returns the subsequence of config from the current Sector to the end of the route
-// together with any route-scoped owner overrides that should apply while constructing
-// next owners.
+// Returns the full selected path and the remaining path from the current sector,
+// along with any route-scoped owner overrides for computing next owners.
 // Note: Single stands are represented as ranges with From == To.
 func ComputeToStand(active []string, currentSector string, standStr string) (ResolvedRoute, bool) {
 	st, err := ParseStand(standStr)
@@ -458,8 +458,10 @@ func indexOfSector(path []string, sector string) int {
 }
 
 func resolveRouteSelection(route Route, startIdx int) ResolvedRoute {
+	fullPath := slices.Clone(route.Path)
 	return ResolvedRoute{
-		Path:           slices.Clone(route.Path[startIdx:]),
+		Path:           fullPath[startIdx:],
+		FullPath:       fullPath,
 		OwnerOverrides: cloneStringMap(route.OwnerOverrides),
 	}
 }

@@ -506,26 +506,26 @@ func (s *Server) updateRouteForStripHelper(ctx context.Context, strip *models.St
 		slog.Any("previous_next_display", strip.NextDisplay),
 		slog.Any("next_display", result.NextDisplay))
 
-	err = s.stripRepo.SetRouteState(ctx, session.ID, strip.Callsign, result.NextOwners, result.NextDisplay, result.RouteSectors)
-	if err == nil {
-		strip.NextOwners = slices.Clone(result.NextOwners)
-		strip.NextDisplay = cloneNextDisplay(result.NextDisplay)
-		strip.RouteSectors = slices.Clone(result.RouteSectors)
+	if err := s.stripRepo.SetRouteState(ctx, session.ID, strip.Callsign, result.NextOwners, result.NextDisplay, result.RouteSectors); err != nil {
+		return err
+	}
+	strip.NextOwners = slices.Clone(result.NextOwners)
+	strip.NextDisplay = cloneNextDisplay(result.NextDisplay)
+	strip.RouteSectors = slices.Clone(result.RouteSectors)
 
-		shared.AddDBOperations(ctx, 1)
-		if syncState := shared.GetSyncState(ctx); syncState != nil && syncState.ExistingStrips != nil {
-			if existing := syncState.ExistingStrips[strip.Callsign]; existing != nil {
-				existing.NextOwners = slices.Clone(result.NextOwners)
-				existing.NextDisplay = cloneNextDisplay(result.NextDisplay)
-				existing.RouteSectors = slices.Clone(result.RouteSectors)
-			}
+	shared.AddDBOperations(ctx, 1)
+	if syncState := shared.GetSyncState(ctx); syncState != nil && syncState.ExistingStrips != nil {
+		if existing := syncState.ExistingStrips[strip.Callsign]; existing != nil {
+			existing.NextOwners = slices.Clone(result.NextOwners)
+			existing.NextDisplay = cloneNextDisplay(result.NextDisplay)
+			existing.RouteSectors = slices.Clone(result.RouteSectors)
 		}
-		if messageState := shared.GetWebsocketMessageState(ctx); messageState != nil && messageState.ExistingStrips != nil {
-			if existing := messageState.ExistingStrips[strings.ToUpper(strings.TrimSpace(strip.Callsign))]; existing != nil {
-				existing.NextOwners = slices.Clone(result.NextOwners)
-				existing.NextDisplay = cloneNextDisplay(result.NextDisplay)
-				existing.RouteSectors = slices.Clone(result.RouteSectors)
-			}
+	}
+	if messageState := shared.GetWebsocketMessageState(ctx); messageState != nil && messageState.ExistingStrips != nil {
+		if existing := messageState.ExistingStrips[strings.ToUpper(strings.TrimSpace(strip.Callsign))]; existing != nil {
+			existing.NextOwners = slices.Clone(result.NextOwners)
+			existing.NextDisplay = cloneNextDisplay(result.NextDisplay)
+			existing.RouteSectors = slices.Clone(result.RouteSectors)
 		}
 	}
 
@@ -537,7 +537,7 @@ func (s *Server) updateRouteForStripHelper(ctx context.Context, strip *models.St
 		s.frontendHub.SendRouteOwnersUpdate(session.ID, strip.Callsign, owner, result.NextOwners, strip.PreviousOwners, cloneNextDisplay(result.NextDisplay), result.RouteSectors)
 	}
 
-	return err
+	return nil
 }
 
 func computeNextOwnersForStrip(strip *models.Strip, session *models.Session, owners []*models.SectorOwner) ([]string, bool, error) {
@@ -803,10 +803,15 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 		nextDisplay = stages[0].Display
 	}
 
+	routeSectors := route.FullPath
+	if routeSectors == nil {
+		// A tower-only fallback has no configured route.
+		routeSectors = route.Path
+	}
 	return computedRouteState{
 		NextOwners:   actualRoute,
 		NextDisplay:  cloneNextDisplay(nextDisplay),
-		RouteSectors: slices.Clone(route.Path),
+		RouteSectors: slices.Clone(routeSectors),
 	}, true, nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"FlightStrips/internal/aman"
+	"FlightStrips/internal/aman/holdingclearance"
 	"FlightStrips/internal/aman/navdata"
 	"FlightStrips/internal/aman/sequence"
 	"FlightStrips/internal/aman/terminal"
@@ -66,6 +67,71 @@ func TestHoldingStackReorderExchangesSlotsOnFullRunway(t *testing.T) {
 	require.Equal(t, xSlot, state.Flights[2].Slot.Time)
 	require.Equal(t, ySlot, state.Flights[3].Slot.Time)
 	require.True(t, state.Flights[1].Prediction.HoldingPlan.ApproachReleaseTime.Before(state.Flights[0].Prediction.HoldingPlan.ApproachReleaseTime))
+}
+
+func TestTIDVUResequencesExistingStackLowestFirst(t *testing.T) {
+	service, state, now := denseHoldingStackFixture(t, "ARRIVAL-22L", "EKCH-TIDVU-PRIMARY-LOW", "")
+	config, err := terminal.LoadFile("../../../config/aman/ekch-terminal-2612.json")
+	require.NoError(t, err)
+	service.deps.Terminal.STARFamilyPolicies = config.STARFamilyPolicies
+	service.deps.Terminal.ApproachRelease = config.ApproachRelease
+	service.deps.Now = nil
+	for i, callsign := range []aman.Callsign{"FIN4KF", "PVG12F"} {
+		flight := &state.Flights[i]
+		flight.Callsign = callsign
+		flight.SelectedSTARFamily = stringPointer("TIDVU")
+		flight.LatestObservation.Destination = "EKCH"
+		flight.HoldingClearance.Hold, flight.HoldingEpisode.Fix, flight.HoldingReleaseBasis.Fix = "TIDVU", "TIDVU", "TIDVU"
+		flight.HoldingStack.FirstObservedAt = *flight.HoldingEpisode.StartedAt
+		flight.HoldingReleaseBasis.HoldingEntryTime = flight.HoldingStack.FirstObservedAt
+		flight.PendingHoldingLevel = nil
+	}
+	upperSlot, lowerSlot := state.Flights[0].Slot.Time, state.Flights[1].Slot.Time
+
+	for _, at := range []time.Time{now.Add(7 * time.Minute), now.Add(13 * time.Minute)} {
+		state.GeneratedAt = at
+		for i := range state.Flights[:2] {
+			state.Flights[i].LatestObservation.Surveillance = &aman.SurveillanceFact{ObservedAt: &at}
+		}
+		service.resequence(&state, at)
+		upper, lower := state.Flights[0], state.Flights[1]
+		require.Equal(t, upperSlot, lower.Slot.Time)
+		require.Equal(t, lowerSlot, upper.Slot.Time)
+		require.NotNil(t, lower.HoldingStackReleaseOrder)
+		require.Equal(t, 1, lower.HoldingStackReleaseOrder.Rank)
+		require.NotNil(t, lower.ApproachRelease)
+		if at.Equal(now.Add(13 * time.Minute)) {
+			require.NotNil(t, upper.ApproachRelease)
+		}
+		require.True(t, heldStackReleaseAt(lower).Before(heldStackReleaseAt(upper)))
+		require.Empty(t, holdingclearance.BuildReadModel(state).Warnings)
+	}
+}
+
+func TestHoldingStackRecognizesExistingLowestFirstEATs(t *testing.T) {
+	service, state, now := denseHoldingStackFixture(t, "ARRIVAL-22L", "LUGAS-HOLD", "")
+	upper, lower := &state.Flights[0], &state.Flights[1]
+	lower.PendingHoldingLevel = nil
+	lower.HoldingReleaseBasis.PostHoldingTransit = 12 * time.Minute
+	for _, flight := range []*aman.AMANFlight{upper, lower} {
+		flight.HoldingStack.FirstObservedAt = *flight.HoldingEpisode.StartedAt
+		flight.HoldingReleaseBasis.HoldingEntryTime = flight.HoldingStack.FirstObservedAt
+		flight.Prediction.HoldingPlan = holdingPlanForFlight(*flight, *flight.Prediction)
+	}
+	service.checkHoldingPlanOrder(&state, false)
+	require.NotNil(t, lower.Prediction.HoldingPlanBlockedBy)
+	require.Equal(t, upper.Callsign, *lower.Prediction.HoldingPlanBlockedBy)
+	before := cloneGapState(t, state)
+
+	service.resequence(&state, now.Add(18*time.Minute))
+
+	for i, flight := range state.Flights[:2] {
+		require.Equal(t, before.Flights[i].Slot, flight.Slot)
+		require.Equal(t, heldStackReleaseAt(before.Flights[i]), heldStackReleaseAt(flight))
+		require.NotNil(t, flight.HoldingStackReleaseOrder)
+		require.Equal(t, 2-i, flight.HoldingStackReleaseOrder.Rank)
+		require.Nil(t, flight.Prediction.HoldingPlanBlockedBy)
+	}
 }
 
 func TestHoldingStackReorderRequiresEnabledSTARFamily(t *testing.T) {
@@ -224,7 +290,7 @@ func TestHoldingStackReorderPreservesOnlyCommittedVacancyPromotions(t *testing.T
 			gapFill := sequence.Operation{Callsign: promotion.Callsign, Kind: "gap_fill"}
 			changes := sequenceChanges{Promotions: []sequence.VacancyPromotion{promotion}, Operations: []sequence.Operation{gapFill}}
 
-			service.applySettledHoldingStackOrders(&state, now.Add(holdingLevelSettleDelay), &changes)
+			service.applySettledHoldingStackOrders(&state, now.Add(holdingLevelSettleDelay), "", &changes)
 
 			require.Nil(t, state.Flights[1].PendingHoldingLevel)
 			if tt.keep {
@@ -518,9 +584,119 @@ func TestHoldingStackResequencesAfterClearedLevelSettles(t *testing.T) {
 	require.True(t, state.Flights[1].Prediction.HoldingPlan.ApproachReleaseTime.Before(state.Flights[0].Prediction.HoldingPlan.ApproachReleaseTime))
 }
 
+func TestSettledHoldingOrderPrecedesNewApproachReservation(t *testing.T) {
+	for _, command := range []string{"reconcile", "lock", "unlock", "rate"} {
+		t.Run(command, func(t *testing.T) {
+			for _, committed := range []bool{false, true} {
+				name := "new release"
+				if committed {
+					name = "committed release"
+				}
+				t.Run(name, func(t *testing.T) {
+					testSettledHoldingOrderPrecedesNewApproachReservation(t, command, committed, false)
+				})
+			}
+		})
+	}
+	t.Run("rate with protected TMA slots", func(t *testing.T) {
+		testSettledHoldingOrderPrecedesNewApproachReservation(t, "rate", false, true)
+	})
+}
+
+func testSettledHoldingOrderPrecedesNewApproachReservation(t *testing.T, command string, committed, protectedTMA bool) {
+	t.Helper()
+	service, state, now := rebuildApproachStackFixture(t)
+	enableHoldingStackSequence(service)
+	reservation := *state.Flights[0].ApproachRelease
+	at := now.Add(holdingLevelSettleDelay)
+	observed := at.Add(-time.Second)
+	clock := observed
+	service.deps.Now = func() time.Time { return clock }
+	open := at.Add(16 * time.Minute)
+	state.RunwayGroups[0].RateEffectiveAt = &open
+	for i := range state.Flights {
+		flight := &state.Flights[i]
+		flight.ApproachRelease = nil
+		flight.LatestObservation.Surveillance = &aman.SurveillanceFact{ObservedAt: &observed}
+		if !protectedTMA {
+			flight.TMAEntry.LastContainment = aman.TMAOutside
+		}
+		flight.HoldingStack.FirstObservedAt = *flight.HoldingEpisode.StartedAt
+		flight.HoldingReleaseBasis.HoldingEntryTime = flight.HoldingStack.FirstObservedAt
+		flight.Prediction.HoldingFixETA = &now
+		flight.Slot.Time = open.Add(time.Duration(i) * 3 * time.Minute)
+		flight.Prediction.HoldingPlan = holdingPlanForFlight(*flight, *flight.Prediction)
+	}
+	lower := &state.Flights[1]
+	clearance := *lower.HoldingClearance
+	level := int32(8000)
+	clearance.ClearedAltitude = &level
+	lower.ReplaceHoldingClearanceAt(&clearance, now)
+	service.resequence(&state, clock)
+	require.NotNil(t, state.Flights[1].PendingHoldingLevel)
+	require.Nil(t, state.Flights[0].ApproachRelease)
+	require.Nil(t, state.Flights[1].ApproachRelease)
+
+	if committed {
+		upper := &state.Flights[0]
+		reservation.ReleaseAt, reservation.AdditionalApproachTime = at.Add(2*time.Minute), 10*time.Minute
+		upper.ApproachRelease = &reservation
+		plan := upper.Prediction.HoldingPlan
+		plan.ApproachReleaseTime, plan.AdditionalApproachTime = reservation.ReleaseAt, reservation.AdditionalApproachTime
+		plan.ExpectedHoldingDuration = plan.ApproachReleaseTime.Sub(plan.HoldingEntryTime)
+	}
+	clock = at
+	auth := aman.CommandContext{ReceivedAt: at}
+	metadata := aman.CommandMetadata{CommandID: command, ExpectedRevision: state.Revision}
+	group := state.RunwayGroups[0].ID
+	var mutation sequence.CommandMutation
+	var err error
+	switch command {
+	case "reconcile":
+		service.resequence(&state, at)
+	case "lock", "unlock":
+		targetAt := open.Add(18 * time.Minute)
+		target := operationalFlight("UNRELATED", group, "OTHER", "M", targetAt)
+		target.State = aman.StateStable
+		target.Slot = &aman.Slot{RunwayGroupID: group, Time: targetAt, Sequence: 3, Revision: state.Revision}
+		if command == "lock" {
+			mutation, err = service.LockFlight(auth, aman.LockFlightCommand{Metadata: metadata, Callsign: target.Callsign})
+		} else {
+			target.FreezeReason, target.FrozenAt, target.FrozenSlot, target.FrozenOperationalTETA = aman.FreezeManual, &now, target.Slot, &targetAt
+			mutation, err = service.UnlockFlight(auth, aman.UnlockFlightCommand{Metadata: metadata, Callsign: target.Callsign})
+		}
+		state.Flights = append(state.Flights, target)
+	case "rate":
+		mutation, err = service.SetRate(auth, aman.SetRateCommand{Metadata: metadata, RunwayGroupID: group, ArrivalsPerHour: 30, EffectiveAt: open.Add(20 * time.Minute)})
+	}
+	require.NoError(t, err)
+	if mutation != nil {
+		change, err := mutation(state)
+		require.NoError(t, err)
+		require.True(t, change.Changed)
+		state = change.State
+	}
+
+	upper, lower := &state.Flights[0], &state.Flights[1]
+	if committed || protectedTMA {
+		require.NotNil(t, upper.ApproachRelease)
+		require.Equal(t, at.Add(2*time.Minute), upper.ApproachRelease.ReleaseAt)
+		require.Nil(t, lower.ApproachRelease)
+		require.Equal(t, open, upper.Slot.Time)
+		require.Equal(t, open.Add(3*time.Minute), lower.Slot.Time)
+		return
+	}
+	require.Nil(t, upper.ApproachRelease)
+	require.NotNil(t, lower.ApproachRelease)
+	require.Equal(t, at.Add(2*time.Minute), lower.ApproachRelease.ReleaseAt)
+	require.Nil(t, lower.PendingHoldingLevel)
+	require.True(t, lower.Slot.Time.Before(upper.Slot.Time))
+}
+
 func TestHoldingStackReorderWaitsForAcceptedApproachRelease(t *testing.T) {
 	service, state, now := rebuildApproachStackFixture(t)
 	enableHoldingStackSequence(service)
+	accepted := state.Flights[0].ApproachRelease.ReleaseAt
 	flight := &state.Flights[1]
 	clearance := *flight.HoldingClearance
 	level := int32(8000)
@@ -529,6 +705,7 @@ func TestHoldingStackReorderWaitsForAcceptedApproachRelease(t *testing.T) {
 	service.resequence(&state, now.Add(holdingLevelSettleDelay))
 	require.NotNil(t, state.Flights[1].PendingHoldingLevel)
 	require.Nil(t, state.Flights[1].HoldingStackReleaseOrder)
+	require.Equal(t, accepted, state.Flights[0].ApproachRelease.ReleaseAt)
 	require.True(t, state.Flights[0].Prediction.HoldingPlan.ApproachReleaseTime.Before(state.Flights[1].Prediction.HoldingPlan.ApproachReleaseTime))
 }
 

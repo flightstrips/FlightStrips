@@ -39,7 +39,7 @@ func (scope holdingStackScope) input(input sequence.Input) sequence.Input {
 	return input
 }
 
-func (s *Service) settledHoldingStackOrders(state aman.AirportState, now time.Time) [][]holdingStackMember {
+func (s *Service) settledHoldingStackOrders(state aman.AirportState, now time.Time, fixedFlight func(aman.AMANFlight) bool) [][]holdingStackMember {
 	enabled := make(map[string]bool)
 	for _, policy := range s.deps.Terminal.STARFamilyPolicies {
 		if policy.EffectiveHoldingSequencePolicy() == navdata.HoldingSequenceLowestAltitudeFirst {
@@ -50,40 +50,37 @@ func (s *Service) settledHoldingStackOrders(state aman.AirportState, now time.Ti
 		return nil
 	}
 
-	due := make(map[string]string)
+	families := make(map[string]string)
 	for _, flight := range state.Flights {
-		if pending := flight.PendingHoldingLevel; pending != nil && !now.Before(pending.ChangedAt.Add(holdingLevelSettleDelay)) &&
-			!fixedHoldingStackFlight(flight, now) {
-			family := strings.ToUpper(strings.TrimSpace(explicitSTARFamily(flight.SelectedSTARFamily)))
-			if episode := aman.ActiveHoldingEpisode(flight); episode != nil && enabled[family] {
-				due[episode.HoldingID] = family
-			}
+		family := strings.ToUpper(strings.TrimSpace(explicitSTARFamily(flight.SelectedSTARFamily)))
+		if episode := aman.ActiveHoldingEpisode(flight); episode != nil && enabled[family] && flight.SequenceDisposition.Participates() {
+			families[episode.HoldingID] = family
 		}
 	}
-	if len(due) == 0 {
+	if len(families) == 0 {
 		return nil
 	}
 
-	stacks := make(map[string][]holdingStackMember, len(due))
+	stacks := make(map[string][]holdingStackMember, len(families))
 	for index, flight := range state.Flights {
 		episode := aman.ActiveHoldingEpisode(flight)
-		if episode == nil || due[episode.HoldingID] == "" || !flight.SequenceDisposition.Participates() {
+		if episode == nil || families[episode.HoldingID] == "" || !flight.SequenceDisposition.Participates() {
 			continue
 		}
 		family := strings.ToUpper(strings.TrimSpace(explicitSTARFamily(flight.SelectedSTARFamily)))
 		level := holdingStackAltitude(flight)
-		fixed := fixedHoldingStackFlight(flight, now)
+		fixed := fixedFlight(flight)
 		releaseAt := heldStackReleaseAt(flight)
-		if family != due[episode.HoldingID] || !fixed && (level == nil || *level <= 0) || holdingStackID(flight) != episode.HoldingID ||
+		if family != families[episode.HoldingID] || !fixed && (level == nil || *level <= 0) || holdingStackID(flight) != episode.HoldingID ||
 			!sequenceEligible(flight) || flight.Slot == nil || releaseAt.IsZero() ||
 			holdingTransit(flight) <= 0 || retainedTimingUnavailable(flight) ||
 			!fixed && flight.PendingHoldingLevel != nil && now.Before(flight.PendingHoldingLevel.ChangedAt.Add(holdingLevelSettleDelay)) ||
 			holdingQueueTime(flight, state.Flights) == nil {
-			delete(due, episode.HoldingID)
+			delete(families, episode.HoldingID)
 			continue
 		}
 		member := holdingStackMember{index: index, episode: episode, releaseAt: releaseAt, fixed: fixed}
-		if !fixed {
+		if level != nil {
 			member.level = *level
 		}
 		stacks[episode.HoldingID] = append(stacks[episode.HoldingID], member)
@@ -92,13 +89,42 @@ func (s *Service) settledHoldingStackOrders(state aman.AirportState, now time.Ti
 	var orders [][]holdingStackMember
 	for _, id := range slices.Sorted(maps.Keys(stacks)) {
 		stack := stacks[id]
-		if due[id] == "" || len(stack) < 2 {
+		if families[id] == "" || len(stack) < 2 {
 			continue
 		}
 		orderHoldingStackMembers(stack, state.Flights)
-		orders = append(orders, stack)
+		if holdingStackNeedsResequence(stack, state.Flights) {
+			orders = append(orders, stack)
+		}
 	}
 	return orders
+}
+
+func holdingStackNeedsResequence(stack []holdingStackMember, flights []aman.AMANFlight) bool {
+	firstLevel := 0
+	var differentLevels, orderChanged bool
+	var previous time.Time
+	for i, member := range stack {
+		flight := flights[member.index]
+		if !member.fixed {
+			if flight.PendingHoldingLevel != nil {
+				return true
+			}
+			if firstLevel == 0 {
+				firstLevel = member.level
+			}
+			differentLevels = differentLevels || member.level != firstLevel
+		}
+		order := aman.ActiveHoldingStackReleaseOrder(flight)
+		release := member.releaseAt.Truncate(time.Minute)
+		orderChanged = orderChanged || order == nil || order.Rank != i+1 || !release.After(previous)
+		previous = release
+	}
+	// An already bottom-up release schedule may only need ranks, even
+	// when its existing EATs are protected.
+	lowestFirst := stack[0].level > 0 && stack[0].level < stack[len(stack)-1].level &&
+		slices.IsSortedFunc(stack, func(a, b holdingStackMember) int { return cmp.Compare(a.level, b.level) })
+	return orderChanged && (differentLevels || lowestFirst)
 }
 
 func orderHoldingStackMembers(stack []holdingStackMember, flights []aman.AMANFlight) {
@@ -140,11 +166,25 @@ func orderHoldingStackMembers(stack []holdingStackMember, flights []aman.AMANFli
 	}
 }
 
-func (s *Service) applySettledHoldingStackOrders(state *aman.AirportState, now time.Time, changes *sequenceChanges) {
+func (s *Service) applySettledHoldingStackOrders(state *aman.AirportState, now time.Time, preserveTMAGroup aman.RunwayGroupID, changes *sequenceChanges) {
+	var protectedTMA map[aman.Callsign]bool
+	if preserveTMAGroup != "" {
+		protectedTMA = make(map[aman.Callsign]bool)
+		input := s.sequenceInput(*state)
+		sequence.PreserveTMASlots(&input, preserveTMAGroup)
+		for _, flight := range input.Flights {
+			if flight.PreserveTMASlot {
+				protectedTMA[flight.Callsign] = true
+			}
+		}
+	}
+	fixedFlight := func(flight aman.AMANFlight) bool {
+		return protectedTMA[flight.Callsign] || s.fixedHoldingStackFlight(flight, now)
+	}
 	applied := false
-	for _, stack := range s.settledHoldingStackOrders(*state, now) {
+	for _, stack := range s.settledHoldingStackOrders(*state, now, fixedFlight) {
 		if slices.ContainsFunc(stack, func(member holdingStackMember) bool {
-			return !member.fixed && fixedHoldingStackFlight(state.Flights[member.index], now)
+			return !member.fixed && fixedFlight(state.Flights[member.index])
 		}) {
 			continue
 		}
@@ -160,16 +200,19 @@ func (s *Service) applySettledHoldingStackOrders(state *aman.AirportState, now t
 			}
 			flight.HoldingStackReleaseOrder = &aman.HoldingStackReleaseOrder{EpisodeID: member.episode.ID, Rank: rank + 1}
 		}
-		if len(scope.movable) == 0 {
-			continue
-		}
-
 		originalInput := scope.input(s.sequenceInput(*state))
 		valid := func(trial aman.AirportState) bool {
 			return holdingStackOrderApplied(*state, trial, scope, now) &&
 				sequence.HoldingStackSlotsValid(originalInput, scope.input(s.sequenceInput(trial)), scope.movable)
 		}
-		trial, matched := s.reassignHoldingStackSlots(ranked, stack, scope, now, valid)
+		s.refreshHoldingPlanTimings(&ranked)
+		trial, matched := ranked, valid(ranked)
+		if !matched && len(scope.movable) == 0 {
+			continue
+		}
+		if !matched {
+			trial, matched = s.reassignHoldingStackSlots(ranked, stack, scope, now, valid)
+		}
 		if !matched {
 			// The existing slots can be unusable with different transits or
 			// spacing. The allocator may still find a legal repair.
@@ -179,7 +222,7 @@ func (s *Service) applySettledHoldingStackOrders(state *aman.AirportState, now t
 			}
 			scope.retainedSpacing = retained
 			trial = holdingStackTrial(ranked)
-			if _, allocated := s.resequenceCurrent(&trial, now, &scope, ""); !allocated || !valid(trial) {
+			if _, allocated := s.resequenceCurrent(&trial, now, &scope, preserveTMAGroup); !allocated || !valid(trial) {
 				// If delaying later releases failed, let the holders that
 				// need to lead use earlier vacancies on the same runway.
 				scope.advance = holdingStackAdvances(ranked, stack, scope)
@@ -187,7 +230,7 @@ func (s *Service) applySettledHoldingStackOrders(state *aman.AirportState, now t
 					continue
 				}
 				trial = holdingStackTrial(ranked)
-				if _, allocated := s.resequenceCurrent(&trial, now, &scope, ""); !allocated || !valid(trial) {
+				if _, allocated := s.resequenceCurrent(&trial, now, &scope, preserveTMAGroup); !allocated || !valid(trial) {
 					continue
 				}
 			}
@@ -287,7 +330,7 @@ func (s *Service) reassignHoldingStackSlots(state aman.AirportState, stack []hol
 					assignExistingHoldingSlot(flight, assigned[i], now)
 				}
 			}
-			s.refreshHoldingPlans(&trial)
+			s.refreshHoldingPlanTimings(&trial)
 			if valid(trial) {
 				result = trial
 				return true
@@ -354,9 +397,14 @@ func heldStackReleaseAt(flight aman.AMANFlight) time.Time {
 	return time.Time{}
 }
 
-func fixedHoldingStackFlight(flight aman.AMANFlight, now time.Time) bool {
-	return flight.ApproachRelease != nil || flight.ManualOrder != nil || flight.ManualPosition != nil ||
-		flight.FreezeReason == aman.FreezeManual || !heldStackReleaseAt(flight).After(now)
+func (s *Service) fixedHoldingStackFlight(flight aman.AMANFlight, now time.Time) bool {
+	if flight.ApproachRelease != nil || flight.ManualOrder != nil || flight.ManualPosition != nil || flight.FreezeReason == aman.FreezeManual {
+		return true
+	}
+	// With approach admissions enabled, published due EATs have already
+	// been captured as reservations. A fresh slot-derived EAT can still move.
+	policy := s.deps.Terminal.ApproachRelease
+	return (policy == nil || !policy.Enabled) && !heldStackReleaseAt(flight).After(now)
 }
 
 func holdingStackOrderApplied(before, trial aman.AirportState, scope holdingStackScope, now time.Time) bool {

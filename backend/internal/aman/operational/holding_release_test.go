@@ -208,6 +208,123 @@ func (g holdingReleaseGeometry) ActiveGeometrySnapshot(ctx context.Context, airp
 	return snapshot, err
 }
 
+func TestReconciliationOrdersStackBeforeReservingNewEAT(t *testing.T) {
+	service, state, now := recomputeFlightFixture(t)
+	geometry := service.deps.Geometry.(terminalIdentityGeometry)
+	const hold = navdata.HoldingID("TESPI-HOLD")
+	geometry.path.HoldingIDs = []navdata.HoldingID{hold}
+	service.deps.Geometry = holdingReleaseGeometry{terminalIdentityGeometry: geometry, holding: navdata.HoldingPattern{ID: hold, Fix: "TESPI"}}
+	service.deps.Terminal.Paths[0].SelectedHolding = hold
+	service.deps.Terminal.STARFamilyPolicies = []terminal.STARFamilyPolicy{{STARFamily: "TESPI", HoldingSequencePolicy: navdata.HoldingSequenceLowestAltitudeFirst}}
+	observation := *state.Flights[0].LatestObservation
+	state.Flights = nil
+	now = now.Add(4 * time.Minute)
+	holders := []struct {
+		callsign aman.Callsign
+		level    int32
+	}{{"UPPER", 12000}, {"LOWER", 8000}}
+	for i, holder := range holders {
+		observation.Callsign = holder.callsign
+		entry := now.Add(time.Duration(i-3) * time.Minute)
+		observation.HoldingClearance = &aman.HoldingClearance{Hold: "TESPI", HoldType: aman.HoldingClearanceEnroute, ClearedAltitude: &holder.level, ObservedAt: entry}
+		flight := newFlight(observation, entry)
+		for sample, latitude := range []float64{55.099, 55.101} {
+			at := entry.Add(time.Duration(sample) * 10 * time.Second)
+			position := *observation.Surveillance
+			position.LatitudeDegrees, position.LongitudeDegrees, position.ObservedAt = latitude, 12.1, &at
+			observation.Surveillance, observation.ReconciledAt = &position, at
+			var err error
+			flight, err = service.reconcileFlight(t.Context(), state, flight, observation, at)
+			require.NoError(t, err)
+		}
+		require.NotNil(t, aman.ActiveHoldingEpisode(flight))
+		require.NotNil(t, flight.HoldingReleaseBasis)
+		require.Nil(t, flight.Prediction.HoldingPlan)
+		flight.State = aman.StateStable
+		state.Flights = append(state.Flights, flight)
+	}
+
+	group := state.RunwayGroups[0].ID
+	state.ActiveRunwayGroups = []aman.RunwayGroupID{group}
+	state.GeneratedAt = now.Add(-time.Minute)
+	service.deps.Terminal.ApproachRelease = &aman.ApproachReleasePolicy{Enabled: true, TargetBuffer: 10, TaperStart: 6, MaxAdvanceSeconds: 600, LookaheadSeconds: 120}
+	service.deps.DisablePredictionFiltering = true
+	service.deps.Mode = aman.ModeAuthoritative
+	service.deps.Now = func() time.Time { return now }
+	service.tmaVolume = testTMAService(t).tmaVolume
+
+	for _, test := range []struct {
+		name             string
+		upperEATOffset   time.Duration
+		publishedEAT     bool
+		clearanceRefresh bool
+	}{
+		{name: "first EAT during periodic reconciliation", upperEATOffset: time.Minute},
+		{name: "first EAT due now"},
+		{name: "first EAT already overdue", upperEATOffset: -30 * time.Second},
+		{name: "prior published EAT is protected", upperEATOffset: time.Minute, publishedEAT: true},
+		{name: "first EAT during clearance refresh", upperEATOffset: time.Minute, clearanceRefresh: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			prior := cloneGapState(t, state)
+			upperEAT := now.Add(test.upperEATOffset)
+			firstSlot := upperEAT.Add(prior.Flights[0].HoldingReleaseBasis.PostHoldingTransit)
+			for i := range prior.Flights {
+				prior.Flights[i].Slot = &aman.Slot{RunwayGroupID: group, Revision: state.Revision, Sequence: i + 1, Time: firstSlot.Add(time.Duration(i) * 3 * time.Minute), Reason: "rate_wtc"}
+			}
+			prior.RunwayGroups[0].RateSchedule = []aman.RunwayGroupRatePoint{{EffectiveAt: firstSlot, ArrivalsPerHour: 20}}
+			if test.publishedEAT {
+				upper := &prior.Flights[0]
+				plan := holdingPlanForFlight(*upper, *upper.Prediction)
+				plan.ApproachReleaseTime = now
+				plan.ExpectedHoldingDuration = now.Sub(plan.HoldingEntryTime)
+				plan.AdditionalApproachTime = upperEAT.Sub(now)
+				upper.Prediction.HoldingPlan = plan
+			}
+			observations := make(map[aman.Callsign]aman.FlightObservation, len(prior.Flights))
+			for i, flight := range prior.Flights {
+				fresh := *flight.LatestObservation
+				position := *fresh.Surveillance
+				position.ObservedAt = &now
+				fresh.Surveillance, fresh.ReconciledAt = &position, now
+				observations[fresh.Callsign] = fresh
+				if test.clearanceRefresh {
+					prior.Flights[i].LatestObservation = &fresh
+				}
+			}
+
+			result := prior
+			if test.clearanceRefresh {
+				service.RefreshHoldingClearances(t.Context(), &result, []aman.Callsign{"UPPER", "LOWER"})
+			} else {
+				repository := &memoryRepository{state: prior, has: true}
+				service.deps.Repository, service.deps.Publisher = repository, &recordingPublisher{}
+				service.observed = map[string]map[aman.Callsign]aman.FlightObservation{state.Airport: observations}
+				require.NoError(t, service.reconcileAirportOnce(t.Context(), state.Airport))
+				result = repository.state
+			}
+			upper, lower := result.Flights[0], result.Flights[1]
+			require.Equal(t, now, upper.Prediction.InputObservedAt)
+			if test.publishedEAT {
+				require.NotNil(t, upper.ApproachRelease)
+				require.Equal(t, now, upper.ApproachRelease.ReleaseAt)
+				require.Equal(t, firstSlot, upper.Slot.Time)
+				return
+			}
+			require.NotNil(t, lower.HoldingStackReleaseOrder)
+			require.Equal(t, 1, lower.HoldingStackReleaseOrder.Rank)
+			require.NotNil(t, lower.ApproachRelease, "the first release belongs to the lower aircraft")
+			require.False(t, lower.ApproachRelease.ReleaseAt.Before(now))
+			require.True(t, heldStackReleaseAt(lower).Before(heldStackReleaseAt(upper)))
+			if upperEAT.After(now) {
+				require.Equal(t, firstSlot, lower.Slot.Time)
+			} else {
+				require.True(t, upper.Slot.Time.After(firstSlot), "the provisional due EAT must allow the higher aircraft to move")
+			}
+		})
+	}
+}
+
 func TestReconcileConfirmedHoldingKeepsReleaseAcrossInboundAndOutboundPositions(t *testing.T) {
 	service, state, now := recomputeFlightFixture(t)
 	geometry := service.deps.Geometry.(terminalIdentityGeometry)

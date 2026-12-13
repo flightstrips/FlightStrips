@@ -50,6 +50,35 @@ func TestAutomaticOrderReducesSameSTARDelay(t *testing.T) {
 	require.Equal(t, result, replayed)
 }
 
+func TestAutomaticOrderInterleavesAcrossTwoMovableArrivals(t *testing.T) {
+	start := testTime()
+	policy := continuousCPHPolicy(start)
+	policy.AllowCrossFeederOvertake = true
+	policy.SameSTARSpacing = sequence.SameSTARSpacing{Enabled: true, ActivationRatePerHour: 1, MinimumEmptySlots: 1}
+	ready := start.Add(100 * time.Second)
+	flights := []sequence.Flight{
+		flight("FIRST", "A", start, "M"),
+		flight("SECOND", "A", start, "M"),
+		flight("THIRD", "A", start, "M"),
+		flight("OTHER", "A", ready, "M"),
+	}
+	for i, family := range []string{"MONAK", "MONAK", "MONAK", "TIDVU"} {
+		flights[i].STARFamily, flights[i].SelectedSTARFamily = family, family
+		flights[i].DemandArrivalAt = &start
+	}
+	flights[3].SlotNotBefore, flights[3].PromotionNotBefore = &ready, &ready
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: flights}
+	result, _, err := sequence.GenerateWithVacancyPromotions(input, nil, start)
+	require.NoError(t, err)
+	require.True(t, result.CanCommit())
+	require.Equal(t, []aman.Callsign{"FIRST", "OTHER", "SECOND", "THIRD"}, entryIDs(result))
+	require.Equal(t, []time.Time{start, ready, ready.Add(90 * time.Second), ready.Add(270 * time.Second)}, entryTimes(result))
+	slices.Reverse(input.Flights)
+	replayed, _, err := sequence.GenerateWithVacancyPromotions(input, nil, start)
+	require.NoError(t, err)
+	require.Equal(t, result, replayed)
+}
+
 func TestAutomaticOrderKeepsEqualCostAndManualOrders(t *testing.T) {
 	start := testTime()
 	policy := simplePolicy("A", start, 30)
@@ -290,7 +319,7 @@ func TestStableSTARExchangeChecksSeparationFromEarlierHold(t *testing.T) {
 	}
 }
 
-func TestStableSTARExchangePreservesUnchangedInboundHoldingGap(t *testing.T) {
+func TestStableSTARExchangePreservesIndependentHoldingGap(t *testing.T) {
 	start := testTime()
 	for _, scenario := range []struct {
 		name          string
@@ -319,7 +348,7 @@ func TestStableSTARExchangePreservesUnchangedInboundHoldingGap(t *testing.T) {
 			}
 			input := sequence.Input{Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{
 				queueFlight("BACK", "A", start, "H", 1, start),
-				queueFlight("INBOUND", "A", start, "M", 2, start.Add(90*time.Second)),
+				queueFlight("OTHER-HOLD", "A", start, "M", 2, start.Add(90*time.Second)),
 				queueFlight("BETWEEN", "A", start, "M", 3, start.Add(180*time.Second)),
 				queueFlight("FRONT", "A", start, "M", 4, start.Add(270*time.Second)),
 				queueFlight("HELD", "A", start, "L", 5, start.Add(450*time.Second)),
@@ -327,18 +356,19 @@ func TestStableSTARExchangePreservesUnchangedInboundHoldingGap(t *testing.T) {
 			for i := range input.Flights {
 				input.Flights[i].ProtectCurrentSlot = true
 			}
-			back, inbound, front, held := &input.Flights[0], &input.Flights[1], &input.Flights[3], &input.Flights[4]
+			back, otherHold, front, held := &input.Flights[0], &input.Flights[1], &input.Flights[3], &input.Flights[4]
 			later := start.Add(time.Minute)
 			back.SelectedSTARFamily, front.SelectedSTARFamily = "MONAK", "MONAK"
 			back.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &later, TerminalDigest: "terminal"}
 			front.STARProgress = &sequence.STARProgress{Fix: "FEEDER", ETA: &start, TerminalDigest: "terminal"}
 			held.STARFamily, held.HoldingQueueID, held.ActiveHoldingSince = "ERNOV", "ERNOV", &start
-			inbound.STARFamily, inbound.HoldingQueueID, inbound.ArrivalQueueTime = "TUDLO", "TUDLO", &later
+			otherHold.STARFamily, otherHold.HoldingQueueID = "TUDLO", "TUDLO"
+			otherHold.ActiveHoldingSince, otherHold.ArrivalQueueTime = &later, &later
 
 			result, err := sequence.Generate(input)
 			require.NoError(t, err)
 			require.False(t, result.HasConflicts())
-			want := []aman.Callsign{"BACK", "INBOUND", "BETWEEN", "FRONT", "HELD"}
+			want := []aman.Callsign{"BACK", "OTHER-HOLD", "BETWEEN", "FRONT", "HELD"}
 			if scenario.wantSwap {
 				want[0], want[3] = want[3], want[0]
 				require.Len(t, result.Movements, 2)

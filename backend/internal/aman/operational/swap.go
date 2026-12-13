@@ -14,7 +14,7 @@ func (s *Service) SwapFlights(auth aman.CommandContext, command aman.SwapFlights
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
-		return s.commandChange(s.applyDecision(state, decision), decision.Changed, "swap_flights", command.Callsign, map[string]any{
+		return s.movedSequenceChange(s.applyDecision(state, decision), decision, nil, "swap_flights", command.Callsign, map[string]any{
 			"other_callsign": command.OtherCallsign, "actor": auth.Actor, "role": auth.Role,
 		})
 	}, nil

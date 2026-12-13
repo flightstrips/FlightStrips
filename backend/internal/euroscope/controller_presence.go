@@ -15,6 +15,20 @@ import (
 type membershipControllerWriter interface {
 	UpsertMembershipController(context.Context, *models.Controller, bool) error
 }
+
+// Keep the existing lock order for membership writes while letting a presence
+// attempt exit if the socket closes or its refresh deadline expires.
+func waitForPresenceLock(ctx context.Context, tryLock func() bool) error {
+	for !tryLock() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	return nil
+}
+
 type controllerPresence struct {
 	cid, position string
 	observer      bool

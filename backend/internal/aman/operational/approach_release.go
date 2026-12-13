@@ -9,6 +9,15 @@ import (
 	"time"
 )
 
+func (s *Service) captureLegacyApproachReleases(state *aman.AirportState, at time.Time) {
+	if at.IsZero() {
+		return
+	}
+	for i := range state.Flights {
+		state.Flights[i] = s.captureLegacyApproachRelease(state.Flights[i], at)
+	}
+}
+
 // Preserve the last published imminent/overdue EAT before a prediction or
 // command refresh can replace it. Manual protection does not remove capacity.
 func (s *Service) captureLegacyApproachRelease(f aman.AMANFlight, at time.Time) aman.AMANFlight {
@@ -54,6 +63,9 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		traffic := release.Traffic{Callsign: f.Callsign, Active: f.State != aman.StateLanded && f.State != aman.StateRemoved && f.State != aman.StatePlanned,
 			STARFamily: f.STARFamilyIdentity(), FeederFix: stringValue(f.SelectedFeederFix), HoldingID: stringValue(f.SelectedHolding),
 			Reservation: f.ApproachRelease}
+		if order := aman.ActiveHoldingStackReleaseOrder(f); order != nil {
+			traffic.HoldingStackRank = order.Rank
+		}
 		if f.SelectedRunwayGroup != nil {
 			traffic.RunwayGroupID = *f.SelectedRunwayGroup
 		} else if f.ApproachRelease != nil {

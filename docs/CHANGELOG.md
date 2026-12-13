@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.1](https://github.com/flightstrips/FlightStrips/compare/docs/v1.12.0...docs/v1.12.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **session:** configure regional airport eligibility and sector hints ([#1095](https://github.com/flightstrips/FlightStrips/issues/1095)) ([a066010](https://github.com/flightstrips/FlightStrips/commit/a066010161938f6b8d1e78ad92de201fd43ffa0f))
+
 ## [1.12.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.11.0...docs/v1.12.0) (2026-11-29)
 
 

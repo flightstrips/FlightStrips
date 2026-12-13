@@ -165,6 +165,42 @@ func TestFrequencyResultMatchesExactRequestMembershipAndCallback(t *testing.T) {
 	require.Error(t, handlers.Handle(t.Context(), a, authorityMessage(t, es.FrequencyMessageResult, result, old)))
 }
 
+func TestPrivateMessageResultMatchesExactPluginAndRequest(t *testing.T) {
+	hub := membershipTestHub()
+	one := membershipTestRoot(hub, "123", "one")
+	two := membershipTestRoot(hub, "123", "two")
+	a := membershipTestMember(hub, one, 1, "AAAA", "LIVE", "a")
+	b := membershipTestMember(hub, two, 1, "AAAA", "LIVE", "b")
+	binding := &commandBinding{hub: hub, client: a, session: 1, cid: "123"}
+	request := es.SendPrivateMessageEvent{RequestId: "browser-id", Callsign: "EKDK_CTR", Message: "SAS123 EAT 2359Z AT OLPIB"}
+	var results []front.PrivateMessageResultEvent
+	deliver := func(result front.PrivateMessageResultEvent) { results = append(results, result) }
+	require.ErrorContains(t, binding.SendPrivateMessageWithResult(request, deliver), "Update the EuroScope plugin")
+	require.Empty(t, one.send)
+	a.privateMessageResults.Store(true)
+	require.NoError(t, binding.SendPrivateMessageWithResult(request, deliver))
+	encoded, err := (<-one.send).Marshal()
+	require.NoError(t, err)
+	var sent es.SendPrivateMessageEvent
+	require.NoError(t, es.UnmarshalEvent(encoded, es.SendPrivateMessage, &sent))
+	require.NotEmpty(t, sent.RequestId)
+	require.NotEqual(t, request.RequestId, sent.RequestId)
+	require.Equal(t, request.Callsign, sent.Callsign)
+	require.Equal(t, request.Message, sent.Message)
+	require.Empty(t, two.send)
+
+	handlers := shared.NewMessageHandlers[es.EventType, *Client]()
+	handlers.Add(es.PrivateMessageResult, handlePrivateMessageResult)
+	result := &es.PrivateMessageResultEvent{RequestId: sent.RequestId, Callsign: "EKCH_APP", Queued: true}
+	require.Error(t, handlers.Handle(t.Context(), a, authorityMessage(t, es.PrivateMessageResult, result, a.wireContext())))
+	result.Callsign = request.Callsign
+	require.Error(t, handlers.Handle(t.Context(), b, authorityMessage(t, es.PrivateMessageResult, result, b.wireContext())))
+	valid := authorityMessage(t, es.PrivateMessageResult, result, a.wireContext())
+	require.NoError(t, handlers.Handle(t.Context(), a, valid))
+	require.Equal(t, []front.PrivateMessageResultEvent{{RequestID: request.RequestId, Callsign: request.Callsign, Queued: true}}, results)
+	require.Error(t, handlers.Handle(t.Context(), a, valid), "a result can only be delivered once")
+}
+
 func TestStaleRunwaysDoNotWriteAfterLosingAndRegainingMaster(t *testing.T) {
 	hub := membershipTestHub()
 	one := membershipTestRoot(hub, "123", "one")

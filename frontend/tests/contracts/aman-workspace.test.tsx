@@ -1,5 +1,5 @@
 import {readFileSync} from "node:fs";
-import {act, cleanup, fireEvent, render, screen, within} from "@testing-library/react";
+import {act, cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 
 import {isAMANStateEvent} from "@/api/aman";
@@ -63,7 +63,9 @@ describe("AMAN pre-merge smoke: publisher → event handler → store → worksp
       const slot = flight.slot && Date.parse(flight.slot.time);
       // The default MAESTRO horizon shows 35 minutes ahead and 5 minutes behind the generated time.
       if (slot && slot >= start - 5 * 60_000 && slot <= start + 35 * 60_000) {
-        expect(screen.getByTestId(`operational-marker-${flight.callsign}`)).toBeInTheDocument();
+        const marker = screen.queryByTestId(`operational-marker-${flight.callsign}`);
+        if (event.data.warnings?.some((warning) => warning.code === "prediction_unreliable" && warning.callsign === flight.callsign)) expect(marker).not.toBeInTheDocument();
+        else expect(marker).toBeInTheDocument();
       }
     }
     fireEvent.click(screen.getByRole("tab", {name: `Warnings (${event.data.warnings?.length ?? 0})`}));
@@ -112,6 +114,59 @@ describe("AMAN pre-merge smoke: publisher → event handler → store → worksp
     expect(store.getState().amanWarnings.items.some((warning) => warning.code === "prediction_unreliable")).toBe(false);
     expect(screen.queryByText("AMAN timeline unavailable")).not.toBeInTheDocument();
     expect(screen.getByRole("region", {name: "TMT traffic prediction"})).toBeInTheDocument();
+  });
+
+  it.each([false, true])("returns focus after closing flight details (warning resolved: %s)", async (resolved) => {
+    const {emit} = workspace("unreliable_with_healthy_neighbour");
+    fireEvent.click(screen.getByRole("tab", {name: /^Warnings/}));
+    const panel = screen.getByRole("region", {name: "Current warnings"});
+    const opener = within(panel).getByRole("button", {name: "Primary flight CCA877Q; view in AMAN"});
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", {name: "CCA877Q — route & prediction detail"});
+    expect(dialog).toHaveFocus();
+
+    if (resolved) {
+      emit(EventType.FrontendAMANState, scenario("recovered"));
+      expect(opener).not.toBeInTheDocument();
+      expect(dialog).toHaveFocus();
+    }
+
+    fireEvent.keyDown(dialog, {key: "Escape"});
+
+    await waitFor(() => expect(resolved ? panel : opener).toHaveFocus());
+    expect(dialog).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("gates recomputing a hidden flight from its warning details (FMP authority: %s)", (fmp) => {
+    const {store, send, event, emit} = workspace("unreliable_with_healthy_neighbour", fmp);
+    expect(screen.queryByTestId("operational-marker-CCA877Q")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", {name: /^Warnings/}));
+    fireEvent.click(screen.getByRole("button", {name: "Primary flight CCA877Q; view in AMAN"}));
+    const dialog = screen.getByRole("dialog", {name: "CCA877Q — route & prediction detail"});
+    const recompute = within(dialog).getByRole("button", {name: "Recompute"});
+    if (!fmp) {
+      expect(recompute).toBeDisabled();
+      fireEvent.click(recompute);
+      expect(send).not.toHaveBeenCalled();
+      return;
+    }
+
+    expect(recompute).toBeEnabled();
+    fireEvent.click(recompute);
+    const [commandID] = Object.keys(store.getState().amanPendingCommands);
+    expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      type: "aman.recompute_flight", version: 1,
+      data: expect.objectContaining({callsign: "CCA877Q", command_id: commandID, expected_revision: event.data.revision}),
+    }));
+    expect(within(dialog).getByRole("button", {name: "Recomputing…"})).toBeDisabled();
+
+    emit(EventType.FrontendAMANCommandRejected, {type: "aman.command_rejected", version: 1, data: {
+      command_id: commandID, code: "invalid_transition", message: "AMAN flight observation is not current",
+      current_revision: event.data.revision, retryable: false,
+    }});
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("AMAN flight observation is not current");
+    expect(recompute).toBeEnabled();
   });
 
   it("sends commands with the published revision and refuses them while disconnected", () => {

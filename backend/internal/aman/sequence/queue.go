@@ -329,20 +329,20 @@ func canRetryVacancyPromotion(policy preparedPolicy, entries []queueEntry, calls
 	target := entries[index]
 	allocated := allocatedQueueEntries(entries)
 	if gapFill {
-		if !policy.AllowCrossFeederOvertake || !gapFillEligible(target.flight) || !isGridSlot(policy, candidate) {
+		if !gapFillEligible(target.flight) || !isGridSlot(policy, candidate) {
 			return false
 		}
 		// Check the proposed gap and the old slot in the latest validated
 		// layout, since a rejected move may have restored a boundary.
-		trailing := sort.Search(index, func(i int) bool { return !allocated[i].time.Before(candidate) })
-		if trailing == 0 || trailing == index || !candidate.Before(allocated[trailing].time) {
+		trailing := sort.Search(index+1, func(i int) bool { return !allocated[i].time.Before(candidate) })
+		if trailing == 0 || trailing < index && !policy.AllowCrossFeederOvertake || !candidate.Before(allocated[trailing].time) {
 			return false
 		}
 		lower, ok := gapFillLowerBound(policy, allocated, trailing-1, index, at)
 		if !ok || candidate.Before(lower) {
 			return false
 		}
-		valid, _, _ := gapFillPlacement(policy, slices.Delete(allocated, index, index+1), target.flight, candidate)
+		valid, _, _ := placementWithStableOrder(policy, slices.Delete(allocated, index, index+1), target.flight, candidate, false)
 		return valid
 	}
 	if crossesProtectedTime(entries, candidate, target.slot.Time) || crossesStableOrder(entries, target.flight, candidate) {
@@ -780,10 +780,18 @@ func queueEntries(revision aman.SequenceRevision, flights []preparedFlight) ([]q
 		}
 		return entries[i].flight.Callsign < entries[j].flight.Callsign
 	})
-	for index := range entries {
-		if index > 0 && (entries[index].slot.Sequence == entries[index-1].slot.Sequence || !entries[index].slot.Time.After(entries[index-1].slot.Time)) {
-			return nil, fmt.Errorf("runway group %q has duplicate or unordered committed slots", entries[index].slot.RunwayGroupID)
+	tied := false
+	for index := 1; index < len(entries); index++ {
+		current, previous := entries[index].slot, entries[index-1].slot
+		if current.Sequence == previous.Sequence || current.Time.Before(previous.Time) {
+			return nil, fmt.Errorf("runway group %q has duplicate or unordered committed slots", current.RunwayGroupID)
 		}
+		tied = tied || current.Time.Equal(previous.Time)
+	}
+	if tied {
+		// The committed slots remain valid state, but this runway cannot offer
+		// an unambiguous earlier opportunity while two slots share a time.
+		return nil, nil
 	}
 	return entries, nil
 }

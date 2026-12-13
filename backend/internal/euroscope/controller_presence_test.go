@@ -12,6 +12,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -69,12 +70,12 @@ func TestMembershipControllerPresenceRetainsOperationalProjection(t *testing.T) 
 			require.NoError(t, err)
 			require.NoError(t, handleControlEvent(t.Context(), observer, Message{Message: payload}))
 			require.Equal(t, "120.000", obs.identitySnapshot().position)
-			require.NoError(t, observer.HandlePong())
+			require.NoError(t, observer.HandlePong(t.Context()))
 			checkOperational()
 			row, err := repo.Get(t.Context(), "SAME", session)
 			require.NoError(t, err)
 			require.WithinDuration(t, past, *row.LastSeenEuroscope, time.Microsecond)
-			require.NoError(t, operational.HandlePong())
+			require.NoError(t, operational.HandlePong(t.Context()))
 			threshold := time.Now().UTC().Add(-5 * time.Minute)
 			expired, err := sessions.GetExpiredSessions(t.Context(), &threshold)
 			require.NoError(t, err)
@@ -83,8 +84,8 @@ func TestMembershipControllerPresenceRetainsOperationalProjection(t *testing.T) 
 			require.NoError(t, err)
 			lastSeen := *row.LastSeenEuroscope
 			operational.SetUser(shared.NewAuthenticatedUser("123", 0, &jwt.Token{Claims: jwt.MapClaims{"exp": float64(time.Now().Add(-time.Minute).Unix())}}))
-			require.Error(t, operational.HandlePong())
-			require.Error(t, op.HandlePong())
+			require.Error(t, operational.HandlePong(t.Context()))
+			require.Error(t, op.HandlePong(t.Context()))
 			require.False(t, op.IsAuthenticated())
 			row, err = repo.Get(t.Context(), "SAME", session)
 			require.NoError(t, err)
@@ -97,7 +98,7 @@ func TestMembershipControllerPresenceRetainsOperationalProjection(t *testing.T) 
 			require.True(t, row.Observer)
 			require.Equal(t, "120.000", row.Position)
 			require.Nil(t, row.LastSeenEuroscope)
-			require.NoError(t, observer.HandlePong())
+			require.NoError(t, observer.HandlePong(t.Context()))
 			expired, err = sessions.GetExpiredSessions(t.Context(), &threshold)
 			require.NoError(t, err)
 			require.Len(t, expired, 1)
@@ -114,7 +115,68 @@ func TestControlOnlyPongRejectsExpiredPhysicalAuthentication(t *testing.T) {
 	root := membershipTestRoot(membershipTestHub(), "123", "instance")
 	defer root.Close()
 	root.SetUser(shared.NewAuthenticatedUser("123", 0, &jwt.Token{Claims: jwt.MapClaims{"exp": float64(time.Now().Add(-time.Minute).Unix())}}))
-	require.Error(t, root.HandlePong())
+	require.Error(t, root.HandlePong(t.Context()))
+}
+
+type presenceRefreshRecorder struct {
+	testutil.MockControllerRepository
+	refreshed chan int32
+}
+
+func (r *presenceRefreshRecorder) UpsertMembershipController(_ context.Context, row *models.Controller, _ bool) error {
+	r.refreshed <- row.Session
+	return nil
+}
+
+func TestPongRefreshesHealthyMembershipWhileAnotherIsStalled(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		lock func(*Client) sync.Locker
+	}{
+		{"membership application", func(member *Client) sync.Locker { return &member.applyMu }},
+		{"controller row during admission", func(member *Client) sync.Locker {
+			return member.hub.controllerRowLock(member.airport, member.sessionName, member.GetCallsign())
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			hub := membershipTestHub()
+			repo := &presenceRefreshRecorder{refreshed: make(chan int32, 2)}
+			hub.server = &testutil.MockServer{ControllerRepoVal: repo}
+			root := membershipTestRoot(hub, "123", "instance")
+			defer root.Close()
+			stalled := membershipTestMember(hub, root, 1, "AAAA", "LIVE", "stalled")
+			stalled.callsign = "STALLED"
+			healthy := membershipTestMember(hub, root, 2, "BBBB", "LIVE", "healthy")
+			healthy.callsign = "HEALTHY"
+
+			// Membership admission can hold the transport lock while waiting
+			// for a row. Existing members must still be independently refreshed.
+			root.transport.mu.Lock()
+			defer root.transport.mu.Unlock()
+			lock := test.lock(stalled)
+			lock.Lock()
+			defer lock.Unlock()
+
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- root.HandlePong(ctx) }()
+			select {
+			case session := <-repo.refreshed:
+				require.Equal(t, healthy.session, session)
+			case <-ctx.Done():
+				t.Fatal("the stalled membership prevented the healthy presence write")
+			}
+			select {
+			case err := <-done:
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+			case <-time.After(2 * time.Second):
+				t.Fatal("the stalled membership lock ignored the refresh deadline")
+			}
+			require.Empty(t, repo.refreshed)
+		})
+	}
 }
 
 type presenceFrontend struct{ testutil.MockFrontendHub }

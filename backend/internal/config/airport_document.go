@@ -64,11 +64,12 @@ type AirportResponsibility struct {
 	Providers    []string     `yaml:"providers"`
 }
 type AirportMaster struct {
-	Priorities            []MasterPriority `yaml:"priorities"`
-	PreemptHigherPriority bool             `yaml:"preempt_higher_priority"`
-	EqualPriority         string           `yaml:"equal_priority"`
-	Fallback              string           `yaml:"fallback"`
-	ObserversEligible     bool             `yaml:"observers_eligible"`
+	Priorities               []MasterPriority `yaml:"priorities"`
+	PreemptHigherPriority    bool             `yaml:"preempt_higher_priority"`
+	EqualPriority            string           `yaml:"equal_priority"`
+	Fallback                 string           `yaml:"fallback"`
+	ObserversEligible        bool             `yaml:"observers_eligible"`
+	ExcludedCallsignPrefixes []string         `yaml:"excluded_callsign_prefixes,omitempty"`
 }
 type MasterPriority struct {
 	Position string `yaml:"position"`
@@ -80,9 +81,10 @@ type AirportOwnership struct {
 	CallsignPrefixes []string `yaml:"callsign_prefixes"`
 }
 type AirportRouting struct {
-	Ground         []AirportRoute    `yaml:"ground"`
-	Airborne       []AirborneRoutes  `yaml:"airborne"`
-	MissedApproach map[string]string `yaml:"missed_approach"`
+	Ground                 []AirportRoute      `yaml:"ground"`
+	Airborne               []AirborneRoutes    `yaml:"airborne"`
+	MissedApproach         map[string]string   `yaml:"missed_approach"`
+	MissedApproachFallback map[string][]string `yaml:"missed_approach_fallback,omitempty"`
 }
 type AirportRoute struct {
 	ID    string `yaml:"id"`

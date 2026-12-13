@@ -24,6 +24,19 @@ func mayPreemptMaster(client *Client) bool {
 	return client.definition == nil || client.definition.PreemptHigherPriority()
 }
 
+func (c *Client) allowsMasterRole() bool {
+	identity := c.identitySnapshot()
+	return !identity.observer && (c.definition == nil || !c.definition.ExcludesMasterCallsign(identity.callsign))
+}
+
+func (c *Client) readyForMasterElection() bool {
+	return c != nil && !c.isClosed() && (c.membership == nil || c.roleEligible.Load())
+}
+
+func (c *Client) canBeMasterFor(session int32) bool {
+	return c.readyForMasterElection() && c.session == session && c.allowsMasterRole()
+}
+
 // Commands and typed controller facts keep the authenticated membership even
 // when it is not master. Their handlers retain their existing actor/aircraft
 // checks; ordinary reconciliation must come from the current master epoch.

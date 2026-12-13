@@ -136,6 +136,7 @@ type App struct {
 	standAssignmentReadiness appconfig.StandAssignmentReadiness
 	standAirportReadiness    map[string]appconfig.StandAssignmentReadiness
 	amanRuntime              *aman.Runtime
+	amanArrivalETA           *amanArrivalETAProjection
 }
 
 func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
@@ -376,9 +377,13 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 		publisher, publisherOK := amanDependencies.Publisher.(sequence.FullStatePublisher)
 		reconciler, reconcilerOK := amanDependencies.StateEngine.(routefact.Reconciler)
 		if repositoryOK && geometryOK && publisherOK && reconcilerOK {
-			amanRouteFacts, err = routefact.New(routefact.Dependencies{
+			deps := routefact.Dependencies{
 				Repository: repository, Strips: stripRepo, Geometry: geometry, Publisher: publisher, Reconciler: reconciler, Correlator: amanCoordination,
-			})
+			}
+			if worker, ok := reconciler.(interface{ RequestSessionReconciliation(context.Context, string) }); ok {
+				deps.RequestReconciliation = worker.RequestSessionReconciliation
+			}
+			amanRouteFacts, err = routefact.New(deps)
 			if err != nil {
 				if closeDB {
 					dbpool.Close()
@@ -406,10 +411,9 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 	euroscopeHub.SetAirportRegistry(cfg.Airports)
 	frontendHub.SetAirportRegistry(cfg.Airports)
 	euroscopeHub.SetWorkflowRegistry(workflows)
-	coverageOptions := euroscope.CoverageOptions{Network: vatsimGraph.source, Now: satNow, Authorize: deps.CoverageAuthorize, Simulated: deps.CoverageSimulated}
-	if transceiverCache != nil {
-		coverageOptions.Radios = transceiverCache
-	}
+	// Master participation is based on the ES-visible roster, independently of
+	// public feeds. Transceivers remain wired to server sector selection and PDC.
+	coverageOptions := euroscope.CoverageOptions{Now: satNow, Authorize: deps.CoverageAuthorize, Simulated: deps.CoverageSimulated}
 	coverageCoordinator := euroscopeHub.ConfigureCoverage(coverageOptions)
 	if amanAPI != nil {
 		amanAPI.WithSessionResolver(func(ctx context.Context, cid, airport string, board events.BoardContext) (int32, error) {
@@ -431,10 +435,15 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 		})
 	}
 
+	var amanArrivalETA *amanArrivalETAProjection
 	if defaultAMAN.transport != nil {
 		defaultAMAN.transport.setHubs(frontendHub, euroscopeHub)
 		if amanRuntime.Ownership().AMANArrivalETAWriter {
-			defaultAMAN.transport.setArrivalETAProjection(newAMANArrivalETAProjection(cfg.AMAN.Mode, stripRepo, frontendHub.SendStripUpdate))
+			amanArrivalETA = newAMANArrivalETAProjection(cfg.AMAN.Mode, stripRepo, satNow, frontendHub.SendAMANArrivalETAUpdate)
+			amanArrivalETA.authorityAllowed = func(ctx context.Context) bool {
+				return defaultAMAN.transport.currentTechnicalHealth(ctx).AuthorityAllowed
+			}
+			defaultAMAN.transport.arrivalETA = amanArrivalETA
 		}
 	}
 	stripValidationService, err := services.NewStripValidationService(services.StripValidationDependencies{
@@ -700,6 +709,7 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 		standAssignmentReadiness: standAssignmentReadiness,
 		standAirportReadiness:    standInputGraph.readiness,
 		amanRuntime:              amanRuntime,
+		amanArrivalETA:           amanArrivalETA,
 		handler: buildHandler(buildHandlerConfig{
 			weatherPoller: metarPoller,
 			amanRuntime:   amanRuntime,
@@ -811,7 +821,10 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 }
 
 type coreRepositories struct {
-	strips         repository.StripRepository
+	strips interface {
+		repository.StripRepository
+		arrivalETAStripStore
+	}
 	controllers    repository.ControllerRepository
 	sessions       repository.SessionRepository
 	sectors        repository.SectorOwnerRepository
@@ -1041,6 +1054,9 @@ func (a *App) Handler() http.Handler {
 
 func (a *App) StartWorkers(ctx context.Context) {
 	a.startWorkers.Do(func() {
+		if a.amanArrivalETA != nil {
+			a.amanArrivalETA.start(ctx)
+		}
 		for _, worker := range a.workers {
 			go worker(ctx)
 		}
@@ -1048,6 +1064,9 @@ func (a *App) StartWorkers(ctx context.Context) {
 }
 
 func (a *App) Close(context.Context) error {
+	if a.amanArrivalETA != nil {
+		a.amanArrivalETA.stop()
+	}
 	if a.closeDB && a.dbpool != nil {
 		a.dbpool.Close()
 	}

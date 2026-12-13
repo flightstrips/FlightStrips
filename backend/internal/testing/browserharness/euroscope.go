@@ -26,7 +26,7 @@ func connectFixtureControllerInstance(ctx context.Context, endpoint, token strin
 
 // Optional protocol callbacks let a suite replace the external SDK boundary
 // while retaining production authentication, election, dispatch and echo checks.
-func connectFixtureControllerProtocol(ctx context.Context, endpoint, token string, login *es.LoginEvent, snapshot *es.SyncEvent, onEvent func(es.EventType, []byte, []byte), instance string, execute func(*es.Envelope) *es.Envelope, expose func(func(proto.Message, es.EventType) error)) (*websocket.Conn, error) {
+func connectFixtureControllerProtocol(ctx context.Context, endpoint, token string, login *es.LoginEvent, snapshot *es.SyncEvent, onEvent func(es.EventType, []byte, []byte), instance string, execute func(*es.Envelope) *es.Envelope, expose func(func(proto.Message, es.EventType) error), configure ...func(*es.ControlEvent)) (*websocket.Conn, error) {
 	conn, response, err := websocket.DefaultDialer.DialContext(ctx, endpoint, nil)
 	if response != nil {
 		response.Body.Close()
@@ -38,7 +38,7 @@ func connectFixtureControllerProtocol(ctx context.Context, endpoint, token strin
 	var scope *es.MembershipContext
 	var transportScope *es.MembershipContext
 	var scopeMu sync.RWMutex
-	send := func(message proto.Message, kind es.EventType) error {
+	writeEnvelope := func(message proto.Message, kind es.EventType) error {
 		data, err := es.MarshalEnvelope(message, kind)
 		if err != nil {
 			return err
@@ -64,9 +64,41 @@ func connectFixtureControllerProtocol(ctx context.Context, endpoint, token strin
 				return err
 			}
 		}
+		return conn.WriteMessage(websocket.BinaryMessage, data)
+	}
+
+	// Serialize roster changes, revision allocation, and socket writes.
+	var currentControl *es.ControlEvent
+	var revision uint64
+	writeCurrentControl := func() error {
+		report := proto.Clone(currentControl).(*es.ControlEvent)
+		if report.VisibleStaffing == nil {
+			report.VisibleStaffing = &es.VisibleStaffing{
+				Complete: true,
+				Controllers: []*es.VisibleController{{
+					Callsign: report.Callsign, PrimaryFrequency: report.PrimaryFrequency, Observer: report.Observer,
+				}},
+			}
+		}
+		revision++
+		report.VisibleStaffing.Revision = revision
+		report.VisibleStaffing.ObservationAgeMs = 0
+		return writeEnvelope(report, es.Control)
+	}
+	refreshControl := func() error {
 		writes.Lock()
 		defer writes.Unlock()
-		return conn.WriteMessage(websocket.BinaryMessage, data)
+		return writeCurrentControl()
+	}
+	send := func(message proto.Message, kind es.EventType) error {
+		writes.Lock()
+		defer writes.Unlock()
+		if report, ok := message.(*es.ControlEvent); ok && kind == es.Control && report.GetVisibleStaffing().GetRevision() == 0 {
+			currentControl = proto.Clone(report).(*es.ControlEvent)
+			return writeCurrentControl()
+		}
+		// Explicit revisions replay an observation without changing the current roster.
+		return writeEnvelope(message, kind)
 	}
 	if err := send(&es.TokenEvent{Token: token, InstanceId: instance, FrequencyMessages: execute != nil}, es.Authentication); err != nil {
 		conn.Close()
@@ -80,6 +112,10 @@ func connectFixtureControllerProtocol(ctx context.Context, endpoint, token strin
 		environment = "PLAYBACK_" + instance
 	}
 	control := &es.ControlEvent{Environment: environment, Callsign: login.Callsign, PrimaryFrequency: login.Position, Observer: login.Observer, LocalIp: login.LocalIp, RelevantAirport: login.Airport, Range: login.Range, TunedFrequenciesKnown: execute != nil, EligibleAirports: []string{login.Airport}}
+	for _, apply := range configure {
+		apply(control)
+	}
+	currentControl = control
 	readDone := make(chan struct{})
 	ready := make(chan error, 1)
 	go func() {
@@ -106,7 +142,7 @@ func connectFixtureControllerProtocol(ctx context.Context, endpoint, token strin
 				}
 				scopeMu.Unlock()
 				if kind == es.Control && scope.MembershipId == "" {
-					if err := send(control, es.Control); err != nil {
+					if err := refreshControl(); err != nil {
 						ready <- err
 						return
 					}
@@ -170,7 +206,7 @@ func connectFixtureControllerProtocol(ctx context.Context, endpoint, token strin
 				case <-readDone:
 					return
 				case <-ticker.C:
-					if err := send(control, es.Control); err != nil {
+					if err := refreshControl(); err != nil {
 						conn.Close()
 						return
 					}

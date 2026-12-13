@@ -76,6 +76,74 @@ func TestInboundCanFillGapWhenNoAircraftAreHolding(t *testing.T) {
 	require.Len(t, promotions, 1)
 }
 
+func TestVacancyAdvancesImmediateFollowerUsingPhysicalETA(t *testing.T) {
+	for _, test := range []struct {
+		name, family string
+		rate         uint32
+		wantSpacing  time.Duration
+		reopens      bool
+	}{
+		{"same STAR", "TESPI", 40, 3 * time.Minute, false},
+		{"different STAR", "MONAK", 40, 90 * time.Second, false},
+		{"runway rate requires the gap", "MONAK", 8, 450 * time.Second, false},
+		{"runway rate increases during the gap", "MONAK", 8, 2 * time.Minute, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			at := testTime()
+			leadAt := at.Add(10 * time.Minute)
+			gapEnd := leadAt.Add(7*time.Minute + 30*time.Second)
+			lead := queueFlight("LEAD", "A", leadAt, "M", 1, leadAt)
+			lead.FreezeReason, lead.CapturedSlot = aman.FreezeManual, lead.CurrentSlot
+			lead.FrozenAt, lead.FrozenOperationalTETA = &at, &lead.OperationalTETA
+			follower := queueFlight("FOLLOWER", "A", gapEnd, "M", 2, gapEnd)
+			follower.ProtectCurrentSlot = true
+			physicalAt := leadAt.Add(time.Minute)
+			follower.PromotionNotBefore = &physicalAt
+			follower.UsePhysicalTimeForGaps = true
+			lead.STARFamily, follower.STARFamily = "TESPI", test.family
+			lead.ActiveHoldingSince = &at // Activate configured same-STAR spacing.
+			follower.ManualPosition = &aman.ManualSequencePosition{AfterCallsign: lead.Callsign}
+			policy := continuousCPHPolicy(at)
+			policy.Rates[0].ArrivalsPerHour = test.rate
+			if test.reopens {
+				policy.Rates = append(policy.Rates, sequence.RatePoint{EffectiveAt: leadAt.Add(2 * time.Minute), ArrivalsPerHour: 40})
+			}
+			policy.SameSTARSpacing = sequence.SameSTARSpacing{Enabled: true, ActivationRatePerHour: 20, MinimumEmptySlots: 1}
+			input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{lead, follower}}
+
+			result, _, err := sequence.GenerateWithVacancyPromotions(input, nil, at)
+			require.NoError(t, err)
+			require.False(t, result.HasConflicts())
+			require.Equal(t, []time.Time{leadAt, leadAt.Add(test.wantSpacing)}, entryTimes(result))
+		})
+	}
+}
+
+func TestVacancyRemainsAfterLockedLeaderWhenRateChangesBeforeGap(t *testing.T) {
+	at := testTime()
+	leadAt, followerAt := at.Add(15*time.Minute), at.Add(23*time.Minute)
+	lead := queueFlight("LEAD", "A", leadAt, "M", 1, leadAt)
+	lead.FreezeReason, lead.CapturedSlot = aman.FreezeManual, lead.CurrentSlot
+	lead.FrozenAt, lead.FrozenOperationalTETA = &at, &lead.OperationalTETA
+	follower := queueFlight("FOLLOWER", "A", followerAt, "M", 2, followerAt)
+	follower.ProtectCurrentSlot = true
+	physicalAt := at.Add(time.Minute)
+	follower.PromotionNotBefore = &physicalAt
+	follower.UsePhysicalTimeForGaps = true
+	lead.STARFamily, follower.STARFamily = "TESPI", "MONAK"
+	policy := continuousCPHPolicy(at)
+	policy.Rates[0].ArrivalsPerHour = 8
+	policy.Rates = append(policy.Rates, sequence.RatePoint{EffectiveAt: at.Add(5 * time.Minute), ArrivalsPerHour: 40})
+	policy.AllowCrossFeederOvertake = false
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{lead, follower}}
+
+	result, _, err := sequence.GenerateWithVacancyPromotions(input, nil, at)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, []aman.Callsign{"LEAD", "FOLLOWER"}, entryIDs(result))
+	require.Equal(t, []time.Time{leadAt, leadAt.Add(90 * time.Second)}, entryTimes(result))
+}
+
 func TestCrossSTARVacancyPreservesPinnedTMAArrival(t *testing.T) {
 	for _, freeze := range []aman.FreezeReason{aman.FreezeNone, aman.FreezeSuperstable} {
 		t.Run(string(freeze), func(t *testing.T) {
@@ -199,8 +267,8 @@ func TestGapFillingPrefersHoldingThenEarlierSequence(t *testing.T) {
 	}
 }
 
-func TestInboundFillsGapOnlyAfterPreferredArrivalsCannotUseIt(t *testing.T) {
-	for _, scenario := range []string{"holding fits", "holding cannot reach gap", "holding wake does not fit", "earlier inbound cannot reach gap"} {
+func TestInboundOnlyFillsGapsBehindOccupiedHolds(t *testing.T) {
+	for _, scenario := range []string{"holding fits", "holding cannot reach gap", "holding wake does not fit", "holding readiness unknown", "earlier inbound cannot reach gap"} {
 		t.Run(scenario, func(t *testing.T) {
 			input, at := starGapInput()
 			preferred := &input.Flights[2]
@@ -211,25 +279,32 @@ func TestInboundFillsGapOnlyAfterPreferredArrivalsCannotUseIt(t *testing.T) {
 			incoming.PromotionNotBefore = &incoming.OperationalTETA
 			arrives := at.Add(5 * time.Minute)
 			incoming.ArrivalQueueTime, incoming.HoldingQueueTime = &arrives, &arrives
-			winner := incoming.Callsign
+			var winner aman.Callsign
 			switch scenario {
 			case "holding fits":
 				winner = preferred.Callsign
 			case "holding wake does not fit":
 				preferred.WakeCategory = "?"
+			case "holding readiness unknown":
+				preferred.PromotionNotBefore = nil
 			default:
 				bound := at.Add(15 * time.Minute)
 				preferred.PromotionNotBefore = &bound
 				if scenario == "earlier inbound cannot reach gap" {
 					preferred.ActiveHoldingSince = nil
+					winner = incoming.Callsign
 				}
 			}
 			input.Flights = append(input.Flights, incoming)
 			result, _, err := sequence.GenerateWithVacancyPromotions(input, nil, at)
 			require.NoError(t, err)
 			require.False(t, result.HasConflicts())
-			require.Equal(t, winner, result.Entries[1].Callsign)
-			require.Equal(t, at.Add(12*time.Minute), result.Entries[1].Time)
+			if winner == "" {
+				require.Equal(t, []aman.Callsign{"SAS40G", "FIN3WR", preferred.Callsign, incoming.Callsign}, entryIDs(result))
+			} else {
+				require.Equal(t, winner, result.Entries[1].Callsign)
+				require.Equal(t, at.Add(12*time.Minute), result.Entries[1].Time)
+			}
 			require.Equal(t, input.Flights[0].CurrentSlot.Time, entryFor(t, result, input.Flights[0].Callsign).Time)
 			require.Equal(t, input.Flights[1].CurrentSlot.Time, entryFor(t, result, input.Flights[1].Callsign).Time)
 			slices.Reverse(input.Flights)
@@ -238,6 +313,32 @@ func TestInboundFillsGapOnlyAfterPreferredArrivalsCannotUseIt(t *testing.T) {
 			require.Equal(t, result, replayed)
 		})
 	}
+}
+
+func TestDifferentHoldingSTARsFillCapacityBeforeTIDVUInbound(t *testing.T) {
+	input, at := starGapInput()
+	input.Policies[0].SameSTARSpacing.MinimumEmptySlots = 2
+	lead, tail, monak := &input.Flights[0], &input.Flights[1], &input.Flights[2]
+	tail.CurrentSlot.Time, tail.OperationalTETA = at.Add(16*time.Minute), at.Add(16*time.Minute)
+	monak.CurrentSlot.Time, monak.CurrentSlot.Sequence = at.Add(20*time.Minute), 4
+	tudlo := queueFlight("BCS418", "A", at.Add(12*time.Minute), "M", 5, at.Add(22*time.Minute))
+	inbound := queueFlight("GCK21", "A", at.Add(12*time.Minute), "M", 3, at.Add(18*time.Minute))
+	tudlo.STARFamily, tudlo.HoldingQueueID, tudlo.ActiveHoldingSince = "TUDLO", "LUGAS", &at
+	inbound.STARFamily, inbound.HoldingQueueID = "TIDVU", "TIDVU"
+	arrives := at.Add(5 * time.Minute)
+	inbound.ArrivalQueueTime = &arrives
+	for _, f := range []*sequence.Flight{&tudlo, &inbound} {
+		f.FreezeReason, f.CapturedSlot = aman.FreezeSuperstable, f.CurrentSlot
+		f.FrozenAt, f.FrozenOperationalTETA = &at, &f.OperationalTETA
+		f.PromotionNotBefore = &f.OperationalTETA
+	}
+	input.Flights = append(input.Flights, tudlo, inbound)
+	result, promotions, err := sequence.GenerateWithVacancyPromotions(input, nil, at)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, []aman.Callsign{lead.Callsign, monak.Callsign, tudlo.Callsign, tail.Callsign, inbound.Callsign}, entryIDs(result))
+	require.Equal(t, []time.Time{at.Add(10 * time.Minute), at.Add(12 * time.Minute), at.Add(14 * time.Minute), at.Add(16 * time.Minute), at.Add(18 * time.Minute)}, entryTimes(result))
+	require.Len(t, promotions, 2)
 }
 
 func deletedSlotGapInput() (sequence.Input, time.Time) {

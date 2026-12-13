@@ -137,7 +137,7 @@ def validate_workflow(document):
     elif workflow['handler'] == 'radis/v1':
         require(document['ownership']['strips'] == 'none' and document['ownership']['sectors'] == 'none', 'RADIS requires no ownership')
         require(bays == {'ACTIVE', 'RUNWAY', 'PASSIVE_TOP', 'PASSIVE_BOTTOM'}, 'RADIS requires exactly four bays')
-        require(settings['removal_distance_nm'] >= settings['admission_distance_nm'] and settings['departure_removal_agl_ft'] > settings['departure_admission_agl_ft'], 'RADIS removal bounds must exceed admission bounds')
+        require((settings['removal_distance_nm'] is None or settings['removal_distance_nm'] >= settings['admission_distance_nm']) and (settings['departure_removal_agl_ft'] is None or settings['departure_removal_agl_ft'] > settings['departure_admission_agl_ft']), 'RADIS removal bounds must exceed admission bounds')
         require(all(document['services'].get(key, {}).get('availability', 'disabled') == 'disabled' for key in ['aman', 'pdc']), 'RADIS PDC/AMAN must be disabled')
     else:
         require(document['ownership']['strips'] == 'none' and document['ownership']['sectors'] == 'none', 'paper example requires ownership disabled')
@@ -258,6 +258,10 @@ def validate_airport(document, environment=None):
     for runway_name, provider in document['routing']['missed_approach'].items():
         runway(runway_name)
         position(provider)
+    for primary, fallbacks in document['routing'].get('missed_approach_fallback', {}).items():
+        position(primary)
+        for provider in fallbacks:
+            position(provider)
     view = document['view']
     handler_views = {'ekch/v1': ('ekch', {'AMAN', 'SEQPLN', 'CLX', 'AA', 'AAAD', 'AD', 'GEGW', 'TWTE', 'TWRGND'}),
                      'example-paper/v1': ('example-paper', {'example-paper'}), 'radis/v1': ('radis', {'RADIS'})}
@@ -321,7 +325,8 @@ def migrated_ekch():
         'positions': old['positions'], 'coverage': {'matching': {'primary_frequency': True, 'tuned_frequencies': True, 'callsign_fallback': True, 'normalization': 'vatsim/v1', 'provider_selection': 'existing-coverage/v1'}, 'responsibilities': duties, 'airborne_fallback': old['airborne_owners'], 'membership': {'policy': 'legacy-single-airport/v1'}},
         'master': {'priorities': [{'position': p, 'match': 'primary-frequency-or-callsign' if i == 0 else 'resolved-primary-frequency-then-callsign'} for i, p in enumerate(master_names)], 'preempt_higher_priority': True, 'equal_priority': 'retain-current', 'fallback': 'any-non-observer-participant', 'observers_eligible': False},
         'ownership': {'strips': 'route', 'sectors': 'coverage', 'callsign_prefixes': old['owner_callsign_prefixes']},
-        'routing': {'ground': routes, 'airborne': old['airborne_routes'], 'missed_approach': old['missed_approach_handover']},
+        'routing': {'ground': routes, 'airborne': old['airborne_routes'], 'missed_approach': old['missed_approach_handover'],
+                    **({'missed_approach_fallback': old['missed_approach_fallback']} if 'missed_approach_fallback' in old else {})},
         'view': {'id': 'ekch', 'layouts': old['layouts'], 'airborne_fallback_layout': old['airborne_fallback_layout'], 'message_areas': old['message_areas']},
         'workflow': {'handler': 'ekch/v1', 'settings': {'airborne_altitude_agl_ft': old['airborne_altitude_agl'], 'relevant_distance_nm': distance}, 'bays': [{'id': b, 'label': b} for b in bay_ids]},
         'services': {
@@ -353,15 +358,18 @@ def legacy_from_airport(new):
         'routes': [{k: v for k, v in route.items() if k != 'id'} for route in new['routing']['ground']],
         'message_areas': new['view']['message_areas'], 'runways': new['geography']['runways'], 'layouts': new['view']['layouts'],
         'missed_approach_handover': new['routing']['missed_approach'], 'pdc_validation': new['services']['pdc']['validation'], 'taxiway_type_validation': new['validation']['taxiway_types'],
+        **({'missed_approach_fallback': new['routing']['missed_approach_fallback']} if 'missed_approach_fallback' in new['routing'] else {}),
     }
 
 
-def production_ekch(sequencing_families):
+def production_ekch(sequencing_families, excluded_master_callsign_prefixes):
     document = migrated_ekch()
     document['$schema'] = '../../internal/config/airport-configuration.schema.json'
     document['services']['text_pilot']['layout_data']['repo_path'] = 'backend/config/ekch/text-pilot-layouts.json'
     if sequencing_families is not None:
         document['services']['aman']['controllerSequencingFamilies'] = sequencing_families
+    if excluded_master_callsign_prefixes is not None:
+        document['master']['excluded_callsign_prefixes'] = excluded_master_callsign_prefixes
     return document
 
 
@@ -427,10 +435,11 @@ def main():
     if ARGS.refresh_ekch:
         write_yaml(ekch_path, migrated_ekch())
     production_path = ROOT / 'backend/config/airports/ekch.airport.yaml'
-    # Sequencing policy is authored in the combined definition.
+    # These policies are authored in the combined definition.
     production = load(production_path) if production_path.exists() else {}
     sequencing_families = production.get('services', {}).get('aman', {}).get('controllerSequencingFamilies')
-    expected_production = production_ekch(sequencing_families)
+    excluded_master_callsign_prefixes = production.get('master', {}).get('excluded_callsign_prefixes')
+    expected_production = production_ekch(sequencing_families, excluded_master_callsign_prefixes)
     if ARGS.refresh_production_ekch:
         write_yaml(production_path, expected_production)
         production_path.write_text(production_path.read_text(encoding='utf-8').replace(
@@ -517,6 +526,7 @@ def main():
     rejects('duplicate route ID', lambda c: c['routing']['ground'].append(copy.deepcopy(c['routing']['ground'][0])))
     rejects('duplicate master priority', lambda c: c['master']['priorities'].append(copy.deepcopy(c['master']['priorities'][0])))
     rejects('unknown missed-approach provider', lambda c: c['routing']['missed_approach'].update({'22L':'MISSING_TWR'}))
+    rejects('unknown missed-approach fallback', lambda c: c['routing']['missed_approach_fallback'].update({'EKCH_O_APP':['MISSING_APP']}))
     rejects('missing default airborne route', lambda c: [route.update(default=False) for route in c['routing']['airborne']])
     rejects('inverted stand range', lambda c: c['routing']['ground'][0].update(forStandRanges=[{'prefix':'A','from':30,'to':10}]))
     rejects('route lacks selectors', lambda c: [c['routing']['ground'][0].pop(key, None) for key in ['forRunway','forStandRanges']])
@@ -566,6 +576,9 @@ def main():
     scalar_forms['routing']['ground'][0].update(forRunway=9.0,
         forStandRanges=['273-1','RI','RII','RIII','W1','A15-A30',12,12.0,'014','A0'])
     accepts('supported scalar stand forms and integral numeric selectors', scalar_forms, fake)
+    without_scenery = copy.deepcopy(airport)
+    del without_scenery['services']['stand_assignment']['scenery']
+    accepts('stand assignment does not require GSX scenery', without_scenery)
     accepts('complete EKCH document', copy.deepcopy(airport))
     accepts('complete fictional document', copy.deepcopy(fake), fake)
     for nonfinite in [math.nan, math.inf, -math.inf]:

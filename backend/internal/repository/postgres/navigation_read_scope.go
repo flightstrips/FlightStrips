@@ -38,6 +38,9 @@ func (r *navigationCache) invalidateGeometryReadScope(ctx context.Context) {
 }
 
 func (r *navigationCache) WithGeometryReadScope(ctx context.Context, airport navdata.AirportID, keys []navdata.RouteKey) (context.Context, error) {
+	if r.geometryReadScope(ctx, airport) != nil {
+		return ctx, nil
+	}
 	snapshot, routes, err := r.loadGeometryReadScope(ctx, airport, keys)
 	if err != nil {
 		return ctx, err

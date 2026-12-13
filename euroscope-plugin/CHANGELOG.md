@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.7.4](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.7.3...plugin/v2.7.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **session:** coalesce weather refreshes and verify airport isolation ([#1091](https://github.com/flightstrips/FlightStrips/issues/1091)) ([0fb5e06](https://github.com/flightstrips/FlightStrips/commit/0fb5e06958691e1bc5399527564af85de768733d))
+* **session:** configure regional airport eligibility and sector hints ([#1095](https://github.com/flightstrips/FlightStrips/issues/1095)) ([a066010](https://github.com/flightstrips/FlightStrips/commit/a066010161938f6b8d1e78ad92de201fd43ffa0f))
+
 ## [2.7.3](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.7.2...plugin/v2.7.3) (2026-11-29)
 
 

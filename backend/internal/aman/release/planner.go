@@ -4,6 +4,7 @@ package release
 import (
 	"FlightStrips/internal/aman"
 	"FlightStrips/internal/aman/sequence"
+	"slices"
 	"sort"
 	"time"
 )
@@ -38,6 +39,8 @@ type Traffic struct {
 	Transit, MinimumSpacing, BusySpacing                      time.Duration
 	Reservation                                               *aman.ApproachReleaseReservation
 	PredictedApproachEntry                                    *time.Time
+	// Settled release order within the flight's confirmed holding stack.
+	HoldingStackRank int
 	// Fresh unheld traffic with no planned delay still precedes its stream.
 	// This is a forecast of passage, never a release reservation.
 	PredictedStreamPassage *time.Time
@@ -76,6 +79,50 @@ func sharedStream(a, b Traffic) bool {
 	return a.HoldingID != "" && a.HoldingID == b.HoldingID ||
 		a.STARFamily != "" && a.STARFamily == b.STARFamily ||
 		a.FeederFix != "" && a.FeederFix == b.FeederFix
+}
+
+// Give ranked holders their stack's existing queue positions in rank order.
+// Every stream then sees the same order, even if it includes unranked traffic
+// between those positions. EntryAt remains the physical time used for releases.
+func queueEntryTimes(traffic []Traffic) map[aman.Callsign]time.Time {
+	entries := make(map[aman.Callsign]time.Time, len(traffic))
+	type stackKey struct{ holding, family string }
+	stacks := make(map[stackKey][]Traffic)
+	for _, flight := range traffic {
+		entries[flight.Callsign] = flight.EntryAt
+		if flight.Active && flight.HoldingID != "" && flight.HoldingStackRank > 0 && !flight.EntryAt.IsZero() {
+			key := stackKey{flight.HoldingID, flight.STARFamily}
+			stacks[key] = append(stacks[key], flight)
+		}
+	}
+	for _, stack := range stacks {
+		if len(stack) < 2 {
+			continue
+		}
+		times := make([]time.Time, len(stack))
+		for i, flight := range stack {
+			times[i] = flight.EntryAt
+		}
+		slices.SortFunc(times, time.Time.Compare)
+		sort.Slice(stack, func(i, j int) bool {
+			a, b := stack[i], stack[j]
+			if a.HoldingStackRank != b.HoldingStackRank {
+				return a.HoldingStackRank < b.HoldingStackRank
+			}
+			return a.EntryAt.Before(b.EntryAt)
+		})
+		for i, flight := range stack {
+			entries[flight.Callsign] = times[i]
+		}
+	}
+	return entries
+}
+
+func queuePrecedes(a, b Traffic, entries map[aman.Callsign]time.Time) bool {
+	if order := entries[a.Callsign].Compare(entries[b.Callsign]); order != 0 {
+		return order < 0
+	}
+	return a.HoldingID != "" && a.HoldingID == b.HoldingID && a.STARFamily == b.STARFamily && a.HoldingStackRank > 0 && b.HoldingStackRank > 0 && a.HoldingStackRank < b.HoldingStackRank
 }
 
 func cloneReservation(r *aman.ApproachReleaseReservation) *aman.ApproachReleaseReservation {
@@ -266,7 +313,8 @@ func plan(input Input, previewHorizon time.Duration) Result {
 		result.Buffer.Status = "degraded"
 	}
 
-	// Select one oldest eligible head from each stream per sweep. A blocked
+	queueEntries := queueEntryTimes(traffic)
+	// Select one eligible head from each stream per sweep. A blocked
 	// head does not prevent independent heads from being considered.
 	considered := make(map[aman.Callsign]bool)
 	for result.Buffer.Status == "ready" {
@@ -284,7 +332,7 @@ func plan(input Input, previewHorizon time.Duration) Result {
 				}
 				// Preserve known queue order. If an unheld leader lost its timing,
 				// its earlier runway slot still protects it in this stream.
-				if older.EntryAt.Before(flight.EntryAt) && (older.Eligible || !older.EntryAt.IsZero()) ||
+				if queuePrecedes(older, flight, queueEntries) && (older.Eligible || !older.EntryAt.IsZero()) ||
 					older.Unknown && older.EntryAt.IsZero() && !older.InApproach && !older.SlotAt.IsZero() && older.SlotAt.Before(flight.SlotAt) {
 					olderPending = true
 					break

@@ -20,6 +20,56 @@ TEST(AirportResolutionTest, ResolveAirportFromCallsign_MatchesConfiguredPrefix) 
     EXPECT_EQ(FlightStrips::ResolveAirportFromCallsign("EKDK_APP", airportMap), "EKCH");
 }
 
+TEST(AirportResolutionTest, AutomaticAssociationFindsTheFirstAirportEligibleForGainLoss) {
+    const CallsignAirportMap masterExcludedAirports{
+        {"EKCH", {"ESMM_"}},
+        {"ESSA", {"ESMM_"}},
+    };
+    const CallsignAirportMap gainLossCallsigns{
+        {"EKCH", {"EKDK_*"}},
+        {"ESSA", {"ESMM_*_CTR"}},
+    };
+
+    EXPECT_EQ(FlightStrips::ResolveCallsignAirportAssociation("esmm_2_ctr", {}, masterExcludedAirports,
+        gainLossCallsigns, [](const auto&) { return true; }), "ESSA");
+    EXPECT_TRUE(FlightStrips::ResolveCallsignAirportAssociation("ESMM_TWR", {}, masterExcludedAirports,
+        gainLossCallsigns, [](const auto&) { return true; }).empty());
+}
+
+TEST(AirportResolutionTest, SkipsUnconfirmedAutomaticAssociations) {
+    const CallsignAirportMap exclusions{{"EKCH", {"ESMM_"}}, {"ESSA", {"ESMM_"}}};
+    const CallsignAirportMap gainLoss{{"EKCH", {"ESMM_APP"}}, {"ESSA", {"ESMM_APP"}}};
+    EXPECT_EQ(FlightStrips::ResolveCallsignAirportAssociation("ESMM_APP", {}, exclusions, gainLoss,
+        [](const auto& airport) { return airport == "ESSA"; }), "ESSA");
+    EXPECT_TRUE(FlightStrips::ResolveCallsignAirportAssociation("ESMM_APP", {}, exclusions, gainLoss,
+        [](const auto&) { return false; }).empty());
+}
+
+TEST(AirportResolutionTest, ExclusionUsesTheAirportSelectedByCallsignOrPosition) {
+    const std::string callsign = "esmm_2_ctr";
+    const CallsignAirportMap masterExcludedAirports{
+        {"EKCH", {"ESMM_"}},
+        {"ESSA", {"ESMM_"}},
+    };
+    const CallsignAirportMap ordinaryAirports{{"ESSA", {"ESMM_"}}};
+    const CallsignAirportMap gainLossCallsigns{{"EKCH", {"ESMM_*_CTR"}}};
+    const std::vector<FlightStrips::configuration::AirportFallbackPoint> airports{
+        {"EKCH", 55.6181, 12.6560},
+        {"ESSA", 59.6519, 17.9186},
+    };
+
+    const auto mappedAirport = FlightStrips::ResolveCallsignAirportAssociation(callsign,
+        ordinaryAirports, masterExcludedAirports, gainLossCallsigns, [](const auto&) { return true; });
+    ASSERT_EQ(mappedAirport, "ESSA");
+    EXPECT_TRUE(FlightStrips::CallsignRequiresMasterExclusion(callsign, mappedAirport, masterExcludedAirports));
+
+    ASSERT_TRUE(FlightStrips::ResolveCallsignAirportAssociation(callsign, {}, masterExcludedAirports, {}, [](const auto&) { return true; }).empty());
+    const auto nearbyAirport = FlightStrips::ResolveAirportFromPosition(BuildPosition(59.6519, 17.9186), airports);
+    ASSERT_EQ(nearbyAirport, std::optional<std::string>{"ESSA"});
+    EXPECT_TRUE(FlightStrips::CallsignRequiresMasterExclusion(callsign, *nearbyAirport, masterExcludedAirports));
+    EXPECT_FALSE(FlightStrips::CallsignRequiresMasterExclusion(callsign, "ESMS", masterExcludedAirports));
+}
+
 TEST(AirportResolutionTest, ResolveAirportFromPosition_ReturnsClosestAirportWithinRange) {
     const auto controllerPosition = BuildPosition(55.6200, 12.6500);
     const std::vector<FlightStrips::configuration::AirportFallbackPoint> airports = {

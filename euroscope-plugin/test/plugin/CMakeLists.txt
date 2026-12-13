@@ -54,6 +54,7 @@ set(ALL_FILES
         plugin/GroundTagReleasePolicyTest.cpp
         plugin/ApproachHandoffPolicyTest.cpp
         plugin/AirportResolutionTest.cpp
+        plugin/VisibleControllersTest.cpp
         plugin/LookupAuditTest.cpp
 
         # Handlers
@@ -152,6 +153,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
         "UNICODE"
         "_UNICODE"
         "CURL_STATICLIB;"
+        AMAN_GAIN_LOSS_CONFIG_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../src/config.ini"
 		AMAN_GAIN_LOSS_FIXTURE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../../backend/pkg/events/euroscope/testdata/aman-gain-loss.json"
 )
 

@@ -252,7 +252,7 @@ func (c *Client) CanHandleMessage(messageType string) error {
 }
 
 // HandlePong handles pong messages from the client
-func (c *Client) HandlePong() error {
+func (c *Client) HandlePong(ctx context.Context) error {
 	identity := c.identitySnapshot()
 	if identity.session == WaitingForEuroscopeConnectionSessionId {
 		return nil
@@ -264,10 +264,10 @@ func (c *Client) HandlePong() error {
 	if scoped, ok := controllerRepo.(interface {
 		SetFrontendMembershipSeen(context.Context, string, int32, string, *time.Time) (int64, error)
 	}); ok {
-		_, err := scoped.SetFrontendMembershipSeen(context.Background(), c.GetCid(), identity.session, identity.callsign, &now)
+		_, err := scoped.SetFrontendMembershipSeen(ctx, c.GetCid(), identity.session, identity.callsign, &now)
 		return err
 	}
-	count, err := controllerRepo.SetFrontendSeen(context.Background(), c.GetCid(), identity.session, &now)
+	count, err := controllerRepo.SetFrontendSeen(ctx, c.GetCid(), identity.session, &now)
 
 	if count != 1 {
 		//return &ControllerNotFoundError{}

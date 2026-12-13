@@ -439,6 +439,9 @@ type Prediction struct {
 	RemainingRouteFixes []string
 	HoldingFixETA       *time.Time
 	HoldingPlan         *HoldingPlan
+	// RouteFeederETA preserves the physical feeder estimate from this prediction
+	// while the controller-facing feeder clock follows a planned holding release.
+	RouteFeederETA *FeederETAState
 	// HoldingPlanBlockedBy identifies a protected earlier release that makes
 	// this flight's current runway slot incompatible with the holding queue.
 	// It blocks automatic advancement, never publication of the calculated EAT.
@@ -469,6 +472,7 @@ type Prediction struct {
 func (p Prediction) WithoutRouteProjection() Prediction {
 	p.RouteProjectionPending = true
 	p.RouteEstimate = nil
+	p.RouteFeederETA = nil
 	return p
 }
 
@@ -985,6 +989,8 @@ type RunwayGroupSequenceWarning struct {
 	Callsign        string
 	RelatedCallsign string
 	STARFamily      string
+	ActualSpacing   time.Duration `json:",omitempty"`
+	RequiredSpacing time.Duration `json:",omitempty"`
 }
 
 type RunwayGroupSelectionPoint struct {
@@ -1000,6 +1006,9 @@ const RunwayGroupSelectionSourceFMPCommand RunwayGroupSelectionSource = "fmp_com
 type RunwayGroupRatePoint struct {
 	EffectiveAt     time.Time
 	ArrivalsPerHour uint32
+	// ReplanFromRate is the previous rate when the reduced rate is already
+	// saved but its slot replan has yet to commit.
+	ReplanFromRate uint32 `json:",omitempty"`
 }
 
 type SameSTARSpacingPolicy struct {
@@ -1060,6 +1069,9 @@ type AMANFlight struct {
 	ArrivalBaseline     *BaselineState
 	LatestObservation   *FlightObservation
 	SelectedRunwayGroup *RunwayGroupID
+
+	// Climbing records the altitude trend at the latest surveillance timestamp.
+	Climbing bool
 	// LastGroundedAt is the latest validated ground radar time across providers.
 	// Retain it through metadata refreshes and restarts to reject old takeoffs.
 	LastGroundedAt *time.Time
@@ -1333,6 +1345,14 @@ func (p Prediction) Validate() error {
 	}
 	if p.HoldingFixETA != nil {
 		if err := requireUTCTime("holding fix ETA", *p.HoldingFixETA); err != nil {
+			return err
+		}
+	}
+	if feeder := p.RouteFeederETA; feeder != nil {
+		if feeder.Source != FeederETASourceRoute && feeder.Source != FeederETASourcePassed {
+			return invalid("prediction feeder ETA requires route provenance")
+		}
+		if err := feeder.Validate(); err != nil {
 			return err
 		}
 	}
@@ -2245,8 +2265,10 @@ func (s AirportState) Validate() error {
 			return invalid("runway group same-STAR spacing is invalid")
 		}
 		for index, warning := range group.SequenceWarnings {
-			if warning.Code != "protected_same_star_spacing" || !isTrimmedNonEmpty(warning.Callsign) ||
-				!isTrimmedNonEmpty(warning.RelatedCallsign) || !isTrimmedNonEmpty(warning.STARFamily) || warning.Callsign == warning.RelatedCallsign {
+			knownCode := warning.Code == "protected_spacing_conflict" || warning.Code == ExposedTMASpacingWarningCode ||
+				warning.Code == "protected_same_star_spacing" && isTrimmedNonEmpty(warning.STARFamily)
+			if !knownCode || !isTrimmedNonEmpty(warning.Callsign) ||
+				!isTrimmedNonEmpty(warning.RelatedCallsign) || warning.Callsign == warning.RelatedCallsign {
 				return invalid("runway group sequence warning is invalid")
 			}
 			if index > 0 && !runwayGroupWarningLess(group.SequenceWarnings[index-1], warning) {

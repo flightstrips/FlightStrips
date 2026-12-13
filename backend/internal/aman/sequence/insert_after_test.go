@@ -5,6 +5,7 @@ import (
 	"FlightStrips/internal/aman/sequence"
 	"encoding/json"
 	"github.com/stretchr/testify/require"
+	"slices"
 	"testing"
 	"time"
 )
@@ -109,7 +110,7 @@ func TestSequenceRequestsKeepExistingTMAPair(t *testing.T) {
 	})
 }
 
-func TestMovingInterleaverCannotExposeTMAWakeConflict(t *testing.T) {
+func TestMovingInterleaverKeepsCommittedTMAWakeTargets(t *testing.T) {
 	at := testTime()
 	lead := protectedFlight("LEAD", "A", at, "J", at, aman.FreezeTMA)
 	middleAt, trailAt := at.Add(82*time.Second), at.Add(164*time.Second)
@@ -122,11 +123,42 @@ func TestMovingInterleaverCannotExposeTMAWakeConflict(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, baseline.Warnings)
 
-	_, err = sequence.ApplyMove(input, sequence.MoveFlightCommand{
+	decision, err := sequence.ApplyMove(input, sequence.MoveFlightCommand{
 		Metadata: aman.CommandMetadata{CommandID: "move", ExpectedRevision: 7}, Callsign: middle.Callsign, RunwayGroupID: "A", AfterCallsign: &trail.Callsign,
 	})
+	require.NoError(t, err)
+	require.True(t, decision.Candidate.CanCommit())
+	require.Equal(t, []aman.Callsign{"LEAD", "TRAIL", "MIDDLE"}, entryIDs(decision.Candidate))
+	require.Equal(t, at, entryFor(t, decision.Candidate, lead.Callsign).Time)
+	require.Equal(t, trailAt, entryFor(t, decision.Candidate, trail.Callsign).Time)
+	require.GreaterOrEqual(t, entryFor(t, decision.Candidate, middle.Callsign).Time.Sub(trailAt), 82*time.Second)
+}
+
+func TestInsertAfterRetainsExistingConflictBeforeTheAnchor(t *testing.T) {
+	at := testTime()
+	leadAt, anchorAt := at.Add(8*time.Minute), at.Add(9*time.Minute)
+	lead := queueFlight("LEAD", "A", leadAt, "H", 1, leadAt)
+	anchor := queueFlight("ANCHOR", "A", anchorAt, "M", 2, anchorAt)
+	lead.ProtectCurrentSlot, anchor.ProtectCurrentSlot = true, true
+	target := flight("TARGET", "A", anchorAt, "M")
+	policy := continuousCPHPolicy(at)
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{lead, anchor, target}}
+
+	decision, err := sequence.InsertAfter(input, target.Callsign, anchor.Callsign, at)
+	require.NoError(t, err)
+	require.True(t, decision.Candidate.CanCommit())
+	require.True(t, decision.Candidate.HasConflicts(), "the original conflict remains visible")
+	require.Equal(t, []aman.Callsign{"LEAD", "ANCHOR", "TARGET"}, entryIDs(decision.Candidate))
+	require.Equal(t, leadAt, entryFor(t, decision.Candidate, lead.Callsign).Time)
+	require.Equal(t, anchorAt, entryFor(t, decision.Candidate, anchor.Callsign).Time)
+	require.GreaterOrEqual(t, entryFor(t, decision.Candidate, target.Callsign).Time.Sub(anchorAt), 82*time.Second)
+
+	// A move must not create this adjacency by removing its interleaver.
+	input.Flights[1].CurrentSlot.Sequence = 3
+	input.Flights[2].CurrentSlot = slot(leadAt.Add(30*time.Second), "A", 2)
+	_, err = sequence.InsertAfter(input, target.Callsign, anchor.Callsign, at)
 	requireDomainClass(t, err, aman.ErrorInvalidTransition)
-	require.ErrorContains(t, err, "conflict with a protected slot")
+	require.ErrorContains(t, err, "would expose a spacing conflict between LEAD and ANCHOR")
 }
 
 func TestInsertAfterInterleavesAnotherSTARBeforeCommittingDelay(t *testing.T) {
@@ -158,6 +190,67 @@ func TestInsertAfterInterleavesAnotherSTARBeforeCommittingDelay(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, again.HasConflicts())
 	require.Equal(t, ids, entryIDs(again))
+}
+
+func TestInsertAfterDifferentSTARPreservesEarlierSlotsWhenTargetCannotFillGap(t *testing.T) {
+	at := testTime()
+	policy := continuousCPHPolicy(at)
+	policy.Rates[0].ArrivalsPerHour = 44
+	policy.EarlyTolerance = 30 * time.Second
+	anchorAt := at.Add(20*time.Minute + 49*time.Second)
+	followerAt := anchorAt.Add(7*time.Minute + 45*time.Second)
+	targetAt := followerAt.Add(117 * time.Second)
+	tailAt := targetAt.Add(82 * time.Second)
+	anchor := queueFlight("NOZ962", "A", anchorAt, "M", 1, anchorAt)
+	follower := queueFlight("NSZ6374", "A", followerAt, "M", 2, followerAt)
+	target := queueFlight("EZY34WY", "A", targetAt.Add(policy.EarlyTolerance), "M", 3, targetAt)
+	tail := queueFlight("DLH2446", "A", tailAt, "M", 4, tailAt)
+	anchor.STARFamily, follower.STARFamily, target.STARFamily, tail.STARFamily = "TESPI", "TESPI", "TUDLO", "MONAK"
+	anchor.PromotionNotBefore = &anchorAt
+	follower.PromotionNotBefore = &followerAt
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{anchor, follower, target, tail}}
+	for i := range input.Flights {
+		input.Flights[i].ProtectCurrentSlot = true
+	}
+
+	decision, err := sequence.InsertAfter(input, target.Callsign, anchor.Callsign, at)
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{anchor.Callsign, follower.Callsign, target.Callsign, tail.Callsign}, entryIDs(decision.Candidate))
+	require.Equal(t, []time.Time{anchorAt, followerAt, targetAt, tailAt}, entryTimes(decision.Candidate))
+	require.Empty(t, decision.Candidate.Movements)
+	require.Empty(t, decision.Candidate.Operations)
+	require.Equal(t, &aman.ManualSequencePosition{AfterCallsign: anchor.Callsign}, policyFlight(t, decision.Input, target.Callsign).ManualPosition)
+	committed := commitManualCandidate(decision.Input, decision.Candidate)
+	reconciled, _, err := sequence.GenerateWithVacancyPromotions(committed, nil, at)
+	require.NoError(t, err)
+	require.False(t, reconciled.HasConflicts())
+	require.Equal(t, entryIDs(decision.Candidate), entryIDs(reconciled))
+	require.Equal(t, entryTimes(decision.Candidate), entryTimes(reconciled))
+
+	t.Run("another stream can fill the gap", func(t *testing.T) {
+		input := input
+		input.Flights = slices.Clone(input.Flights)
+		reachableAt := anchorAt.Add(2 * time.Minute)
+		input.Flights[3].OperationalTETA = reachableAt
+		input.Flights[3].PromotionNotBefore = &reachableAt
+		decision, err := sequence.InsertAfter(input, target.Callsign, anchor.Callsign, at)
+		require.NoError(t, err)
+		require.Equal(t, []aman.Callsign{anchor.Callsign, tail.Callsign, follower.Callsign, target.Callsign}, entryIDs(decision.Candidate))
+		require.Equal(t, []time.Time{anchorAt, reachableAt, followerAt, targetAt}, entryTimes(decision.Candidate))
+		require.Equal(t, []sequence.Operation{{Callsign: tail.Callsign, Kind: "gap_fill"}}, decision.Candidate.Operations)
+	})
+
+	t.Run("the inserted flight can reach the gap", func(t *testing.T) {
+		input := input
+		input.Flights = slices.Clone(input.Flights)
+		reachableAt := anchorAt.Add(26 * time.Second)
+		input.Flights[2].PromotionNotBefore = &reachableAt
+		input.Flights[2].UsePhysicalTimeForGaps = true
+		decision, err := sequence.InsertAfter(input, target.Callsign, anchor.Callsign, at)
+		require.NoError(t, err)
+		require.Equal(t, []aman.Callsign{anchor.Callsign, target.Callsign, follower.Callsign, tail.Callsign}, entryIDs(decision.Candidate))
+		require.Equal(t, []time.Time{anchorAt, anchorAt.Add(82 * time.Second), followerAt, tailAt}, entryTimes(decision.Candidate))
+	})
 }
 
 func TestInsertAfterSkipsUnreachableAndProtectedFillers(t *testing.T) {

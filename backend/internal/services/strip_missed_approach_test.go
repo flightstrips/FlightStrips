@@ -19,10 +19,11 @@ func strPtr(s string) *string { return &s }
 
 // buildMissedApproachSvc wires up a StripService with all the mocks needed
 // for MissedApproach tests. The caller provides a strip and a list of online
-// controllers; session 1 is configured with runway "04L" as the arrival runway.
+// controllers and the session's active arrival runway.
 func buildMissedApproachSvc(
 	t *testing.T,
 	strip *models.Strip,
+	runway string,
 	controllers []*models.Controller,
 	esHub *testutil.MockEuroscopeHub,
 ) (*StripService, *testutil.MockFrontendHub, *testutil.MockCoordinationRepository) {
@@ -37,7 +38,7 @@ func buildMissedApproachSvc(
 			return &models.Session{
 				ID: 1,
 				ActiveRunways: pkgModels.ActiveRunways{
-					ArrivalRunways: []string{"04L"},
+					ArrivalRunways: []string{runway},
 				},
 			}, nil
 		},
@@ -148,7 +149,7 @@ func TestMissedApproach_ConfiguredControllerOnline(t *testing.T) {
 
 	strip := &models.Strip{ID: 10, Callsign: "SAS001", Bay: shared.BAY_FINAL, Owner: strPtr("118.105")}
 	esHub := &testutil.MockEuroscopeHub{}
-	svc, hub, _ := buildMissedApproachSvc(t, strip, controllers, esHub)
+	svc, hub, _ := buildMissedApproachSvc(t, strip, "04L", controllers, esHub)
 
 	err := svc.MissedApproach(context.Background(), 1, "SAS001", "118.105")
 	require.NoError(t, err)
@@ -166,6 +167,7 @@ func TestMissedApproach_ConfiguredControllerOnline(t *testing.T) {
 // TestMissedApproach_FallbackToHigherPriorityApp falls back to the first online controller
 // in the airborne_owners list when the runway-configured controller is offline.
 func TestMissedApproach_FallbackToHigherPriorityApp(t *testing.T) {
+	t.Cleanup(config.SetMissedApproachFallbackForTest(nil))
 	// 04L → EKCH_O_APP, but EKCH_O_APP is offline; EKCH_W_APP is online.
 	t.Cleanup(config.SetMissedApproachHandoverForTest(map[string]string{"04L": "EKCH_O_APP"}))
 	t.Cleanup(config.SetPositionsForTest([]config.Position{
@@ -185,7 +187,7 @@ func TestMissedApproach_FallbackToHigherPriorityApp(t *testing.T) {
 
 	strip := &models.Strip{ID: 10, Callsign: "SAS001", Bay: shared.BAY_RWY_ARR, Owner: strPtr("118.105")}
 	esHub := &testutil.MockEuroscopeHub{}
-	svc, hub, _ := buildMissedApproachSvc(t, strip, controllers, esHub)
+	svc, hub, _ := buildMissedApproachSvc(t, strip, "04L", controllers, esHub)
 
 	err := svc.MissedApproach(context.Background(), 1, "SAS001", "118.105")
 	require.NoError(t, err)
@@ -203,6 +205,7 @@ func TestMissedApproach_FallbackToHigherPriorityApp(t *testing.T) {
 // TestMissedApproach_FallbackToDepController falls back all the way to a DEP controller
 // when no APP controllers are online.
 func TestMissedApproach_FallbackToDepController(t *testing.T) {
+	t.Cleanup(config.SetMissedApproachFallbackForTest(nil))
 	t.Cleanup(config.SetMissedApproachHandoverForTest(map[string]string{"04L": "EKCH_O_APP"}))
 	t.Cleanup(config.SetPositionsForTest([]config.Position{
 		{Name: "EKCH_M_TWR", Frequency: "118.105"},
@@ -221,13 +224,67 @@ func TestMissedApproach_FallbackToDepController(t *testing.T) {
 
 	strip := &models.Strip{ID: 10, Callsign: "SAS001", Bay: shared.BAY_FINAL, Owner: strPtr("118.105")}
 	esHub := &testutil.MockEuroscopeHub{}
-	svc, _, _ := buildMissedApproachSvc(t, strip, controllers, esHub)
+	svc, _, _ := buildMissedApproachSvc(t, strip, "04L", controllers, esHub)
 
 	err := svc.MissedApproach(context.Background(), 1, "SAS001", "118.105")
 	require.NoError(t, err)
 
 	require.Len(t, esHub.CoordinationHandovers, 1)
 	assert.Equal(t, "EKCH_E_DEP", esHub.CoordinationHandovers[0].TargetCallsign)
+}
+
+func TestMissedApproach_UsesEKCHFallbackHierarchy(t *testing.T) {
+	const (
+		tower   = "118.105"
+		appO    = "EKCH_O_APP"
+		appW    = "EKCH_W_APP"
+		depK    = "EKCH_K_DEP"
+		depR    = "EKCH_R_DEP"
+		center  = "EKDK_UN_CTR"
+		centerI = "EKDK_I_CTR"
+	)
+	for _, tt := range []struct {
+		name        string
+		runway      string
+		online      []string
+		want        string
+		appObserver string
+	}{
+		{name: "22 prefers APP O", runway: "22L", online: []string{appW, appO, depK, depR, center}, want: appO},
+		{name: "22 falls back to APP W", runway: "22L", online: []string{center, depR, depK, appW}, want: appW, appObserver: appO},
+		{name: "22 prefers K DEP when both APP are offline", runway: "22L", online: []string{center, depR, depK}, want: depK},
+		{name: "22 uses R DEP when K DEP is offline", runway: "22L", online: []string{center, depR}, want: depR},
+		{name: "04 prefers APP W", runway: "04L", online: []string{appO, appW, depK, depR, center}, want: appW},
+		{name: "04 falls back to APP O", runway: "04L", online: []string{center, depR, depK, appO}, want: appO},
+		{name: "04 prefers R DEP when both APP are offline", runway: "04L", online: []string{center, depK, depR}, want: depR},
+		{name: "04 uses K DEP when R DEP is offline", runway: "04L", online: []string{center, depK}, want: depK},
+		{name: "falls back through ACC positions in order", runway: "22L", online: []string{center, centerI}, want: centerI},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			controllers := []*models.Controller{{Callsign: "EKCH_A_TWR", Position: tower, Cid: strPtr("1001")}}
+			for _, callsign := range tt.online {
+				position, err := config.GetPositionByName(callsign)
+				require.NoError(t, err)
+				controllers = append(controllers, &models.Controller{Callsign: callsign, Position: position.Frequency})
+			}
+			if tt.appObserver != "" {
+				position, err := config.GetPositionByName(tt.appObserver)
+				require.NoError(t, err)
+				controllers = append(controllers, &models.Controller{Callsign: tt.appObserver, Position: position.Frequency, Observer: true})
+			}
+			strip := &models.Strip{ID: 10, Callsign: "SAS001", Bay: shared.BAY_FINAL, Owner: strPtr(tower)}
+			esHub := &testutil.MockEuroscopeHub{}
+			svc, hub, _ := buildMissedApproachSvc(t, strip, tt.runway, controllers, esHub)
+
+			require.NoError(t, svc.MissedApproach(context.Background(), 1, strip.Callsign, tower))
+			require.Len(t, esHub.CoordinationHandovers, 1)
+			assert.Equal(t, tt.want, esHub.CoordinationHandovers[0].TargetCallsign)
+			target, err := config.GetPositionByName(tt.want)
+			require.NoError(t, err)
+			require.Len(t, hub.CoordinationTransfers, 1)
+			assert.Equal(t, target.Frequency, hub.CoordinationTransfers[0].To)
+		})
+	}
 }
 
 // TestMissedApproach_NilEuroscopeHub creates the coordination record but skips the ES handover.
@@ -246,7 +303,7 @@ func TestMissedApproach_NilEuroscopeHub(t *testing.T) {
 
 	strip := &models.Strip{ID: 10, Callsign: "SAS001", Bay: shared.BAY_FINAL, Owner: strPtr("118.105")}
 	// Pass nil esHub.
-	svc, hub, _ := buildMissedApproachSvc(t, strip, controllers, nil)
+	svc, hub, _ := buildMissedApproachSvc(t, strip, "04L", controllers, nil)
 
 	err := svc.MissedApproach(context.Background(), 1, "SAS001", "118.105")
 	require.NoError(t, err)
@@ -273,7 +330,7 @@ func TestMissedApproach_OwnerHasNoCID(t *testing.T) {
 
 	strip := &models.Strip{ID: 10, Callsign: "SAS001", Bay: shared.BAY_FINAL, Owner: strPtr("118.105")}
 	esHub := &testutil.MockEuroscopeHub{}
-	svc, hub, _ := buildMissedApproachSvc(t, strip, controllers, esHub)
+	svc, hub, _ := buildMissedApproachSvc(t, strip, "04L", controllers, esHub)
 
 	err := svc.MissedApproach(context.Background(), 1, "SAS001", "118.105")
 	require.NoError(t, err)

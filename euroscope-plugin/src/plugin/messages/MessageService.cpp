@@ -140,7 +140,7 @@ namespace FlightStrips::messages {
         return true;
     }
 
-    void MessageService::PollFrequencyMessage() {
+    void MessageService::PollFrequencyMessage() const {
         if (!m_pendingFrequencyMessage) return;
         const auto outcome = PrivateMessageSender::PollFrequencySubmission(m_pendingFrequencyMessage->submission);
         if (!outcome) return;
@@ -705,8 +705,18 @@ void MessageService::HandlePdcStateChangeEvent(const PdcStateChangeEvent &event)
     }
 
     void MessageService::HandleSendPrivateMessageEvent(const SendPrivateMessageEvent &event) const {
-        Logger::Info("Sending private message to {}: {}", event.callsign, event.message);
-        PrivateMessageSender::SendPrivateMessage(event.callsign, event.message);
+        // Settle any frequency command before another message can reuse the input.
+        PollFrequencyMessage();
+        PrivateMessageResultEvent result;
+        result.request_id = event.request_id;
+        result.callsign = event.callsign;
+        result.error = PrivateMessageSender::QueuePrivateMessage(event.callsign, event.message);
+        if (event.request_id.empty()) {
+            if (!result.error.empty()) Logger::Warning("Private message to {} failed: {}", event.callsign, result.error);
+            return;
+        }
+        result.queued = result.error.empty();
+        m_webSocketService->SendCaptured(result, m_webSocketService->CaptureContext());
     }
 
     void MessageService::HandleSendFrequencyMessageEvent(const SendFrequencyMessageEvent& event) const {

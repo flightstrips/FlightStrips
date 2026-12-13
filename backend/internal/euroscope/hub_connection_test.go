@@ -134,6 +134,21 @@ func TestHandleNewConnection_SeedsPendingOnlineOrchestrationForOperationalLogin(
 	case root := <-clientCh:
 		t.Cleanup(func() { _ = root.Close() })
 		require.Empty(t, root.transport.snapshot(), "transport establishment must not create a controller")
+		select {
+		case welcomeMessage := <-root.send:
+			wire, err := welcomeMessage.Marshal()
+			require.NoError(t, err)
+			var welcome euroscopeEvents.Envelope
+			require.NoError(t, proto.Unmarshal(wire, &welcome))
+			require.True(t, proto.Equal(root.wireContext(), welcome.GetContext()))
+			require.NotNil(t, welcome.GetControl())
+			exclusions := welcome.GetControl().GetMasterElectionExclusions()
+			require.Len(t, exclusions, 1)
+			require.Equal(t, "EKCH", exclusions[0].GetAirport())
+			require.ElementsMatch(t, []string{"ESMM_", "ESMS_APP"}, exclusions[0].GetCallsignPrefixes())
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for the authenticated transport welcome")
+		}
 		control, _ := proto.Marshal(&euroscopeEvents.ControlEvent{Environment: "LIVE", Callsign: callsign, PrimaryFrequency: position, RelevantAirport: "EKCH"})
 		require.NoError(t, handleControlEvent(t.Context(), root, Message{Message: control}))
 		members := root.transport.snapshot()

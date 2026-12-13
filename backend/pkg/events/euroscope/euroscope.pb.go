@@ -88,6 +88,7 @@ const (
 	EventType_EVENT_AIRCRAFT_SELECTION          EventType = 59
 	EventType_EVENT_VACS_REQUEST                EventType = 60
 	EventType_EVENT_VACS_RESULT                 EventType = 61
+	EventType_EVENT_PRIVATE_MESSAGE_RESULT      EventType = 62
 )
 
 // Enum value maps for EventType.
@@ -155,6 +156,7 @@ var (
 		59: "EVENT_AIRCRAFT_SELECTION",
 		60: "EVENT_VACS_REQUEST",
 		61: "EVENT_VACS_RESULT",
+		62: "EVENT_PRIVATE_MESSAGE_RESULT",
 	}
 	EventType_value = map[string]int32{
 		"EVENT_UNKNOWN":                     0,
@@ -219,6 +221,7 @@ var (
 		"EVENT_AIRCRAFT_SELECTION":          59,
 		"EVENT_VACS_REQUEST":                60,
 		"EVENT_VACS_RESULT":                 61,
+		"EVENT_PRIVATE_MESSAGE_RESULT":      62,
 	}
 )
 
@@ -372,6 +375,7 @@ type Envelope struct {
 	//	*Envelope_AircraftSelection
 	//	*Envelope_VacsRequest
 	//	*Envelope_VacsResult
+	//	*Envelope_PrivateMessageResult
 	Event         isEnvelope_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -984,6 +988,15 @@ func (x *Envelope) GetVacsResult() *VacsResultEvent {
 	return nil
 }
 
+func (x *Envelope) GetPrivateMessageResult() *PrivateMessageResultEvent {
+	if x != nil {
+		if x, ok := x.Event.(*Envelope_PrivateMessageResult); ok {
+			return x.PrivateMessageResult
+		}
+	}
+	return nil
+}
+
 type isEnvelope_Event interface {
 	isEnvelope_Event()
 }
@@ -1232,6 +1245,10 @@ type Envelope_VacsResult struct {
 	VacsResult *VacsResultEvent `protobuf:"bytes,61,opt,name=vacs_result,json=vacsResult,proto3,oneof"`
 }
 
+type Envelope_PrivateMessageResult struct {
+	PrivateMessageResult *PrivateMessageResultEvent `protobuf:"bytes,62,opt,name=private_message_result,json=privateMessageResult,proto3,oneof"`
+}
+
 func (*Envelope_Token) isEnvelope_Event() {}
 
 func (*Envelope_Login) isEnvelope_Event() {}
@@ -1354,16 +1371,19 @@ func (*Envelope_VacsRequest) isEnvelope_Event() {}
 
 func (*Envelope_VacsResult) isEnvelope_Event() {}
 
+func (*Envelope_PrivateMessageResult) isEnvelope_Event() {}
+
 type TokenEvent struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Token             string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
 	Version           string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
 	FrequencyMessages bool                   `protobuf:"varint,3,opt,name=frequency_messages,json=frequencyMessages,proto3" json:"frequency_messages,omitempty"`
 	// Random process identity, retained across websocket reconnects, never a CID.
-	InstanceId    string `protobuf:"bytes,4,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
-	VacsRelay     bool   `protobuf:"varint,5,opt,name=vacs_relay,json=vacsRelay,proto3" json:"vacs_relay,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	InstanceId            string `protobuf:"bytes,4,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	VacsRelay             bool   `protobuf:"varint,5,opt,name=vacs_relay,json=vacsRelay,proto3" json:"vacs_relay,omitempty"`
+	PrivateMessageResults bool   `protobuf:"varint,6,opt,name=private_message_results,json=privateMessageResults,proto3" json:"private_message_results,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *TokenEvent) Reset() {
@@ -1427,6 +1447,13 @@ func (x *TokenEvent) GetInstanceId() string {
 func (x *TokenEvent) GetVacsRelay() bool {
 	if x != nil {
 		return x.VacsRelay
+	}
+	return false
+}
+
+func (x *TokenEvent) GetPrivateMessageResults() bool {
+	if x != nil {
+		return x.PrivateMessageResults
 	}
 	return false
 }
@@ -1548,8 +1575,13 @@ type ControlEvent struct {
 	TunedFrequenciesKnown bool                   `protobuf:"varint,9,opt,name=tuned_frequencies_known,json=tunedFrequenciesKnown,proto3" json:"tuned_frequencies_known,omitempty"`
 	// Deployment eligibility is a declaration, intersected with backend policy.
 	EligibleAirports []string `protobuf:"bytes,10,rep,name=eligible_airports,json=eligibleAirports,proto3" json:"eligible_airports,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The controller list visible to EuroScope is the coverage roster.
+	// Sent before membership and refreshed from the SDK, never from session sync.
+	VisibleStaffing *VisibleStaffing `protobuf:"bytes,11,opt,name=visible_staffing,json=visibleStaffing,proto3" json:"visible_staffing,omitempty"`
+	// Server-only field in the authenticated transport welcome.
+	MasterElectionExclusions []*MasterElectionExclusion `protobuf:"bytes,12,rep,name=master_election_exclusions,json=masterElectionExclusions,proto3" json:"master_election_exclusions,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *ControlEvent) Reset() {
@@ -1652,6 +1684,202 @@ func (x *ControlEvent) GetEligibleAirports() []string {
 	return nil
 }
 
+func (x *ControlEvent) GetVisibleStaffing() *VisibleStaffing {
+	if x != nil {
+		return x.VisibleStaffing
+	}
+	return nil
+}
+
+func (x *ControlEvent) GetMasterElectionExclusions() []*MasterElectionExclusion {
+	if x != nil {
+		return x.MasterElectionExclusions
+	}
+	return nil
+}
+
+type VisibleController struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Callsign         string                 `protobuf:"bytes,1,opt,name=callsign,proto3" json:"callsign,omitempty"`
+	PrimaryFrequency string                 `protobuf:"bytes,2,opt,name=primary_frequency,json=primaryFrequency,proto3" json:"primary_frequency,omitempty"`
+	Observer         bool                   `protobuf:"varint,3,opt,name=observer,proto3" json:"observer,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *VisibleController) Reset() {
+	*x = VisibleController{}
+	mi := &file_proto_euroscope_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VisibleController) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VisibleController) ProtoMessage() {}
+
+func (x *VisibleController) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_euroscope_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VisibleController.ProtoReflect.Descriptor instead.
+func (*VisibleController) Descriptor() ([]byte, []int) {
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *VisibleController) GetCallsign() string {
+	if x != nil {
+		return x.Callsign
+	}
+	return ""
+}
+
+func (x *VisibleController) GetPrimaryFrequency() string {
+	if x != nil {
+		return x.PrimaryFrequency
+	}
+	return ""
+}
+
+func (x *VisibleController) GetObserver() bool {
+	if x != nil {
+		return x.Observer
+	}
+	return false
+}
+
+type VisibleStaffing struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Complete bool                   `protobuf:"varint,1,opt,name=complete,proto3" json:"complete,omitempty"`
+	// Monotonic per physical instance; resets are allowed on a new transport or
+	// exercise identity. Freshness uses server receipt time, not client UTC.
+	Revision         uint64               `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	Controllers      []*VisibleController `protobuf:"bytes,3,rep,name=controllers,proto3" json:"controllers,omitempty"`
+	ObservationAgeMs int64                `protobuf:"varint,4,opt,name=observation_age_ms,json=observationAgeMs,proto3" json:"observation_age_ms,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *VisibleStaffing) Reset() {
+	*x = VisibleStaffing{}
+	mi := &file_proto_euroscope_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VisibleStaffing) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VisibleStaffing) ProtoMessage() {}
+
+func (x *VisibleStaffing) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_euroscope_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VisibleStaffing.ProtoReflect.Descriptor instead.
+func (*VisibleStaffing) Descriptor() ([]byte, []int) {
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *VisibleStaffing) GetComplete() bool {
+	if x != nil {
+		return x.Complete
+	}
+	return false
+}
+
+func (x *VisibleStaffing) GetRevision() uint64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *VisibleStaffing) GetControllers() []*VisibleController {
+	if x != nil {
+		return x.Controllers
+	}
+	return nil
+}
+
+func (x *VisibleStaffing) GetObservationAgeMs() int64 {
+	if x != nil {
+		return x.ObservationAgeMs
+	}
+	return 0
+}
+
+type MasterElectionExclusion struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Airport          string                 `protobuf:"bytes,1,opt,name=airport,proto3" json:"airport,omitempty"`
+	CallsignPrefixes []string               `protobuf:"bytes,2,rep,name=callsign_prefixes,json=callsignPrefixes,proto3" json:"callsign_prefixes,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *MasterElectionExclusion) Reset() {
+	*x = MasterElectionExclusion{}
+	mi := &file_proto_euroscope_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MasterElectionExclusion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MasterElectionExclusion) ProtoMessage() {}
+
+func (x *MasterElectionExclusion) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_euroscope_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MasterElectionExclusion.ProtoReflect.Descriptor instead.
+func (*MasterElectionExclusion) Descriptor() ([]byte, []int) {
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *MasterElectionExclusion) GetAirport() string {
+	if x != nil {
+		return x.Airport
+	}
+	return ""
+}
+
+func (x *MasterElectionExclusion) GetCallsignPrefixes() []string {
+	if x != nil {
+		return x.CallsignPrefixes
+	}
+	return nil
+}
+
 type MembershipRemovedEvent struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Reason        string                 `protobuf:"bytes,1,opt,name=reason,proto3" json:"reason,omitempty"`
@@ -1661,7 +1889,7 @@ type MembershipRemovedEvent struct {
 
 func (x *MembershipRemovedEvent) Reset() {
 	*x = MembershipRemovedEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[4]
+	mi := &file_proto_euroscope_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1673,7 +1901,7 @@ func (x *MembershipRemovedEvent) String() string {
 func (*MembershipRemovedEvent) ProtoMessage() {}
 
 func (x *MembershipRemovedEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[4]
+	mi := &file_proto_euroscope_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1686,7 +1914,7 @@ func (x *MembershipRemovedEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MembershipRemovedEvent.ProtoReflect.Descriptor instead.
 func (*MembershipRemovedEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{4}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *MembershipRemovedEvent) GetReason() string {
@@ -1711,7 +1939,7 @@ type LoginEvent struct {
 
 func (x *LoginEvent) Reset() {
 	*x = LoginEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[5]
+	mi := &file_proto_euroscope_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1723,7 +1951,7 @@ func (x *LoginEvent) String() string {
 func (*LoginEvent) ProtoMessage() {}
 
 func (x *LoginEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[5]
+	mi := &file_proto_euroscope_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1736,7 +1964,7 @@ func (x *LoginEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginEvent.ProtoReflect.Descriptor instead.
 func (*LoginEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{5}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *LoginEvent) GetAirport() string {
@@ -1799,7 +2027,7 @@ type Runway struct {
 
 func (x *Runway) Reset() {
 	*x = Runway{}
-	mi := &file_proto_euroscope_proto_msgTypes[6]
+	mi := &file_proto_euroscope_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1811,7 +2039,7 @@ func (x *Runway) String() string {
 func (*Runway) ProtoMessage() {}
 
 func (x *Runway) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[6]
+	mi := &file_proto_euroscope_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1824,7 +2052,7 @@ func (x *Runway) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Runway.ProtoReflect.Descriptor instead.
 func (*Runway) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{6}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Runway) GetName() string {
@@ -1858,7 +2086,7 @@ type SidEntry struct {
 
 func (x *SidEntry) Reset() {
 	*x = SidEntry{}
-	mi := &file_proto_euroscope_proto_msgTypes[7]
+	mi := &file_proto_euroscope_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1870,7 +2098,7 @@ func (x *SidEntry) String() string {
 func (*SidEntry) ProtoMessage() {}
 
 func (x *SidEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[7]
+	mi := &file_proto_euroscope_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1883,7 +2111,7 @@ func (x *SidEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SidEntry.ProtoReflect.Descriptor instead.
 func (*SidEntry) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{7}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SidEntry) GetName() string {
@@ -1911,7 +2139,7 @@ type Position struct {
 
 func (x *Position) Reset() {
 	*x = Position{}
-	mi := &file_proto_euroscope_proto_msgTypes[8]
+	mi := &file_proto_euroscope_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1923,7 +2151,7 @@ func (x *Position) String() string {
 func (*Position) ProtoMessage() {}
 
 func (x *Position) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[8]
+	mi := &file_proto_euroscope_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1936,7 +2164,7 @@ func (x *Position) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Position.ProtoReflect.Descriptor instead.
 func (*Position) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{8}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Position) GetLat() float64 {
@@ -1970,7 +2198,7 @@ type Controller struct {
 
 func (x *Controller) Reset() {
 	*x = Controller{}
-	mi := &file_proto_euroscope_proto_msgTypes[9]
+	mi := &file_proto_euroscope_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1982,7 +2210,7 @@ func (x *Controller) String() string {
 func (*Controller) ProtoMessage() {}
 
 func (x *Controller) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[9]
+	mi := &file_proto_euroscope_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1995,7 +2223,7 @@ func (x *Controller) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Controller.ProtoReflect.Descriptor instead.
 func (*Controller) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{9}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Controller) GetPosition() string {
@@ -2054,7 +2282,7 @@ type Strip struct {
 
 func (x *Strip) Reset() {
 	*x = Strip{}
-	mi := &file_proto_euroscope_proto_msgTypes[10]
+	mi := &file_proto_euroscope_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2066,7 +2294,7 @@ func (x *Strip) String() string {
 func (*Strip) ProtoMessage() {}
 
 func (x *Strip) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[10]
+	mi := &file_proto_euroscope_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2079,7 +2307,7 @@ func (x *Strip) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Strip.ProtoReflect.Descriptor instead.
 func (*Strip) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{10}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Strip) GetCallsign() string {
@@ -2329,7 +2557,7 @@ type StripUpdateEvent struct {
 
 func (x *StripUpdateEvent) Reset() {
 	*x = StripUpdateEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[11]
+	mi := &file_proto_euroscope_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2341,7 +2569,7 @@ func (x *StripUpdateEvent) String() string {
 func (*StripUpdateEvent) ProtoMessage() {}
 
 func (x *StripUpdateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[11]
+	mi := &file_proto_euroscope_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2354,7 +2582,7 @@ func (x *StripUpdateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StripUpdateEvent.ProtoReflect.Descriptor instead.
 func (*StripUpdateEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{11}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *StripUpdateEvent) GetStrip() *Strip {
@@ -2376,7 +2604,7 @@ type SyncEvent struct {
 
 func (x *SyncEvent) Reset() {
 	*x = SyncEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[12]
+	mi := &file_proto_euroscope_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2388,7 +2616,7 @@ func (x *SyncEvent) String() string {
 func (*SyncEvent) ProtoMessage() {}
 
 func (x *SyncEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[12]
+	mi := &file_proto_euroscope_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2401,7 +2629,7 @@ func (x *SyncEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncEvent.ProtoReflect.Descriptor instead.
 func (*SyncEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{12}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SyncEvent) GetControllers() []*Controller {
@@ -2441,7 +2669,7 @@ type RunwayEvent struct {
 
 func (x *RunwayEvent) Reset() {
 	*x = RunwayEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[13]
+	mi := &file_proto_euroscope_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2453,7 +2681,7 @@ func (x *RunwayEvent) String() string {
 func (*RunwayEvent) ProtoMessage() {}
 
 func (x *RunwayEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[13]
+	mi := &file_proto_euroscope_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2466,7 +2694,7 @@ func (x *RunwayEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunwayEvent.ProtoReflect.Descriptor instead.
 func (*RunwayEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{13}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RunwayEvent) GetRunways() []*Runway {
@@ -2494,7 +2722,7 @@ type EcfmpRestriction struct {
 
 func (x *EcfmpRestriction) Reset() {
 	*x = EcfmpRestriction{}
-	mi := &file_proto_euroscope_proto_msgTypes[14]
+	mi := &file_proto_euroscope_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2506,7 +2734,7 @@ func (x *EcfmpRestriction) String() string {
 func (*EcfmpRestriction) ProtoMessage() {}
 
 func (x *EcfmpRestriction) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[14]
+	mi := &file_proto_euroscope_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2519,7 +2747,7 @@ func (x *EcfmpRestriction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EcfmpRestriction.ProtoReflect.Descriptor instead.
 func (*EcfmpRestriction) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{14}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *EcfmpRestriction) GetMeasureId() int64 {
@@ -2618,7 +2846,7 @@ type CdmUpdateEvent struct {
 
 func (x *CdmUpdateEvent) Reset() {
 	*x = CdmUpdateEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[15]
+	mi := &file_proto_euroscope_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2630,7 +2858,7 @@ func (x *CdmUpdateEvent) String() string {
 func (*CdmUpdateEvent) ProtoMessage() {}
 
 func (x *CdmUpdateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[15]
+	mi := &file_proto_euroscope_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2643,7 +2871,7 @@ func (x *CdmUpdateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CdmUpdateEvent.ProtoReflect.Descriptor instead.
 func (*CdmUpdateEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{15}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CdmUpdateEvent) GetCallsign() string {
@@ -2781,7 +3009,7 @@ type CdmUpdateBatchEvent struct {
 
 func (x *CdmUpdateBatchEvent) Reset() {
 	*x = CdmUpdateBatchEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[16]
+	mi := &file_proto_euroscope_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2793,7 +3021,7 @@ func (x *CdmUpdateBatchEvent) String() string {
 func (*CdmUpdateBatchEvent) ProtoMessage() {}
 
 func (x *CdmUpdateBatchEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[16]
+	mi := &file_proto_euroscope_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2806,7 +3034,7 @@ func (x *CdmUpdateBatchEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CdmUpdateBatchEvent.ProtoReflect.Descriptor instead.
 func (*CdmUpdateBatchEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{16}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CdmUpdateBatchEvent) GetUpdates() []*CdmUpdateEvent {
@@ -2841,7 +3069,7 @@ type BackendSyncCdmData struct {
 
 func (x *BackendSyncCdmData) Reset() {
 	*x = BackendSyncCdmData{}
-	mi := &file_proto_euroscope_proto_msgTypes[17]
+	mi := &file_proto_euroscope_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2853,7 +3081,7 @@ func (x *BackendSyncCdmData) String() string {
 func (*BackendSyncCdmData) ProtoMessage() {}
 
 func (x *BackendSyncCdmData) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[17]
+	mi := &file_proto_euroscope_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2866,7 +3094,7 @@ func (x *BackendSyncCdmData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackendSyncCdmData.ProtoReflect.Descriptor instead.
 func (*BackendSyncCdmData) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{17}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *BackendSyncCdmData) GetEobt() string {
@@ -3008,7 +3236,7 @@ type BackendSyncStrip struct {
 
 func (x *BackendSyncStrip) Reset() {
 	*x = BackendSyncStrip{}
-	mi := &file_proto_euroscope_proto_msgTypes[18]
+	mi := &file_proto_euroscope_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3020,7 +3248,7 @@ func (x *BackendSyncStrip) String() string {
 func (*BackendSyncStrip) ProtoMessage() {}
 
 func (x *BackendSyncStrip) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[18]
+	mi := &file_proto_euroscope_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3033,7 +3261,7 @@ func (x *BackendSyncStrip) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackendSyncStrip.ProtoReflect.Descriptor instead.
 func (*BackendSyncStrip) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{18}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *BackendSyncStrip) GetCallsign() string {
@@ -3131,7 +3359,7 @@ type BackendSyncEvent struct {
 
 func (x *BackendSyncEvent) Reset() {
 	*x = BackendSyncEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[19]
+	mi := &file_proto_euroscope_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3143,7 +3371,7 @@ func (x *BackendSyncEvent) String() string {
 func (*BackendSyncEvent) ProtoMessage() {}
 
 func (x *BackendSyncEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[19]
+	mi := &file_proto_euroscope_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3156,7 +3384,7 @@ func (x *BackendSyncEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackendSyncEvent.ProtoReflect.Descriptor instead.
 func (*BackendSyncEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{19}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *BackendSyncEvent) GetStrips() []*BackendSyncStrip {
@@ -3193,7 +3421,7 @@ type RunwayMismatchAlertEvent struct {
 
 func (x *RunwayMismatchAlertEvent) Reset() {
 	*x = RunwayMismatchAlertEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[20]
+	mi := &file_proto_euroscope_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3205,7 +3433,7 @@ func (x *RunwayMismatchAlertEvent) String() string {
 func (*RunwayMismatchAlertEvent) ProtoMessage() {}
 
 func (x *RunwayMismatchAlertEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[20]
+	mi := &file_proto_euroscope_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3218,7 +3446,7 @@ func (x *RunwayMismatchAlertEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunwayMismatchAlertEvent.ProtoReflect.Descriptor instead.
 func (*RunwayMismatchAlertEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{20}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RunwayMismatchAlertEvent) GetExpectedDeparture() []string {
@@ -3280,7 +3508,7 @@ type CreateFPLEvent struct {
 
 func (x *CreateFPLEvent) Reset() {
 	*x = CreateFPLEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[21]
+	mi := &file_proto_euroscope_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3292,7 +3520,7 @@ func (x *CreateFPLEvent) String() string {
 func (*CreateFPLEvent) ProtoMessage() {}
 
 func (x *CreateFPLEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[21]
+	mi := &file_proto_euroscope_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3305,7 +3533,7 @@ func (x *CreateFPLEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateFPLEvent.ProtoReflect.Descriptor instead.
 func (*CreateFPLEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{21}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *CreateFPLEvent) GetCallsign() string {
@@ -3429,7 +3657,7 @@ type SessionInfoEvent struct {
 
 func (x *SessionInfoEvent) Reset() {
 	*x = SessionInfoEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[22]
+	mi := &file_proto_euroscope_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3441,7 +3669,7 @@ func (x *SessionInfoEvent) String() string {
 func (*SessionInfoEvent) ProtoMessage() {}
 
 func (x *SessionInfoEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[22]
+	mi := &file_proto_euroscope_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3454,7 +3682,7 @@ func (x *SessionInfoEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionInfoEvent.ProtoReflect.Descriptor instead.
 func (*SessionInfoEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{22}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *SessionInfoEvent) GetRole() string {
@@ -3473,7 +3701,7 @@ type GenerateSquawkEvent struct {
 
 func (x *GenerateSquawkEvent) Reset() {
 	*x = GenerateSquawkEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[23]
+	mi := &file_proto_euroscope_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3485,7 +3713,7 @@ func (x *GenerateSquawkEvent) String() string {
 func (*GenerateSquawkEvent) ProtoMessage() {}
 
 func (x *GenerateSquawkEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[23]
+	mi := &file_proto_euroscope_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3498,7 +3726,7 @@ func (x *GenerateSquawkEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenerateSquawkEvent.ProtoReflect.Descriptor instead.
 func (*GenerateSquawkEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{23}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *GenerateSquawkEvent) GetCallsign() string {
@@ -3518,7 +3746,7 @@ type EobtEvent struct {
 
 func (x *EobtEvent) Reset() {
 	*x = EobtEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[24]
+	mi := &file_proto_euroscope_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3530,7 +3758,7 @@ func (x *EobtEvent) String() string {
 func (*EobtEvent) ProtoMessage() {}
 
 func (x *EobtEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[24]
+	mi := &file_proto_euroscope_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3543,7 +3771,7 @@ func (x *EobtEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EobtEvent.ProtoReflect.Descriptor instead.
 func (*EobtEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{24}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *EobtEvent) GetCallsign() string {
@@ -3570,7 +3798,7 @@ type RouteEvent struct {
 
 func (x *RouteEvent) Reset() {
 	*x = RouteEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[25]
+	mi := &file_proto_euroscope_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3582,7 +3810,7 @@ func (x *RouteEvent) String() string {
 func (*RouteEvent) ProtoMessage() {}
 
 func (x *RouteEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[25]
+	mi := &file_proto_euroscope_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3595,7 +3823,7 @@ func (x *RouteEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteEvent.ProtoReflect.Descriptor instead.
 func (*RouteEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{25}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *RouteEvent) GetCallsign() string {
@@ -3622,7 +3850,7 @@ type RemarksEvent struct {
 
 func (x *RemarksEvent) Reset() {
 	*x = RemarksEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[26]
+	mi := &file_proto_euroscope_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3634,7 +3862,7 @@ func (x *RemarksEvent) String() string {
 func (*RemarksEvent) ProtoMessage() {}
 
 func (x *RemarksEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[26]
+	mi := &file_proto_euroscope_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3647,7 +3875,7 @@ func (x *RemarksEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemarksEvent.ProtoReflect.Descriptor instead.
 func (*RemarksEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{26}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *RemarksEvent) GetCallsign() string {
@@ -3674,7 +3902,7 @@ type AircraftInfoEvent struct {
 
 func (x *AircraftInfoEvent) Reset() {
 	*x = AircraftInfoEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[27]
+	mi := &file_proto_euroscope_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3686,7 +3914,7 @@ func (x *AircraftInfoEvent) String() string {
 func (*AircraftInfoEvent) ProtoMessage() {}
 
 func (x *AircraftInfoEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[27]
+	mi := &file_proto_euroscope_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3699,7 +3927,7 @@ func (x *AircraftInfoEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AircraftInfoEvent.ProtoReflect.Descriptor instead.
 func (*AircraftInfoEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{27}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *AircraftInfoEvent) GetCallsign() string {
@@ -3727,7 +3955,7 @@ type AircraftInfoRemarksEvent struct {
 
 func (x *AircraftInfoRemarksEvent) Reset() {
 	*x = AircraftInfoRemarksEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[28]
+	mi := &file_proto_euroscope_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3739,7 +3967,7 @@ func (x *AircraftInfoRemarksEvent) String() string {
 func (*AircraftInfoRemarksEvent) ProtoMessage() {}
 
 func (x *AircraftInfoRemarksEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[28]
+	mi := &file_proto_euroscope_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3752,7 +3980,7 @@ func (x *AircraftInfoRemarksEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AircraftInfoRemarksEvent.ProtoReflect.Descriptor instead.
 func (*AircraftInfoRemarksEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{28}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *AircraftInfoRemarksEvent) GetCallsign() string {
@@ -3786,7 +4014,7 @@ type SidEvent struct {
 
 func (x *SidEvent) Reset() {
 	*x = SidEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[29]
+	mi := &file_proto_euroscope_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3798,7 +4026,7 @@ func (x *SidEvent) String() string {
 func (*SidEvent) ProtoMessage() {}
 
 func (x *SidEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[29]
+	mi := &file_proto_euroscope_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3811,7 +4039,7 @@ func (x *SidEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SidEvent.ProtoReflect.Descriptor instead.
 func (*SidEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{29}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *SidEvent) GetCallsign() string {
@@ -3838,7 +4066,7 @@ type AircraftRunwayEvent struct {
 
 func (x *AircraftRunwayEvent) Reset() {
 	*x = AircraftRunwayEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[30]
+	mi := &file_proto_euroscope_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3850,7 +4078,7 @@ func (x *AircraftRunwayEvent) String() string {
 func (*AircraftRunwayEvent) ProtoMessage() {}
 
 func (x *AircraftRunwayEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[30]
+	mi := &file_proto_euroscope_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3863,7 +4091,7 @@ func (x *AircraftRunwayEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AircraftRunwayEvent.ProtoReflect.Descriptor instead.
 func (*AircraftRunwayEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{30}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *AircraftRunwayEvent) GetCallsign() string {
@@ -3890,7 +4118,7 @@ type CoordinationHandoverEvent struct {
 
 func (x *CoordinationHandoverEvent) Reset() {
 	*x = CoordinationHandoverEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[31]
+	mi := &file_proto_euroscope_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3902,7 +4130,7 @@ func (x *CoordinationHandoverEvent) String() string {
 func (*CoordinationHandoverEvent) ProtoMessage() {}
 
 func (x *CoordinationHandoverEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[31]
+	mi := &file_proto_euroscope_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3915,7 +4143,7 @@ func (x *CoordinationHandoverEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CoordinationHandoverEvent.ProtoReflect.Descriptor instead.
 func (*CoordinationHandoverEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{31}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *CoordinationHandoverEvent) GetCallsign() string {
@@ -3943,7 +4171,7 @@ type CoordinationReceivedEvent struct {
 
 func (x *CoordinationReceivedEvent) Reset() {
 	*x = CoordinationReceivedEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[32]
+	mi := &file_proto_euroscope_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3955,7 +4183,7 @@ func (x *CoordinationReceivedEvent) String() string {
 func (*CoordinationReceivedEvent) ProtoMessage() {}
 
 func (x *CoordinationReceivedEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[32]
+	mi := &file_proto_euroscope_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3968,7 +4196,7 @@ func (x *CoordinationReceivedEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CoordinationReceivedEvent.ProtoReflect.Descriptor instead.
 func (*CoordinationReceivedEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{32}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *CoordinationReceivedEvent) GetCallsign() string {
@@ -4002,7 +4230,7 @@ type TrackingControllerChangedEvent struct {
 
 func (x *TrackingControllerChangedEvent) Reset() {
 	*x = TrackingControllerChangedEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[33]
+	mi := &file_proto_euroscope_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4014,7 +4242,7 @@ func (x *TrackingControllerChangedEvent) String() string {
 func (*TrackingControllerChangedEvent) ProtoMessage() {}
 
 func (x *TrackingControllerChangedEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[33]
+	mi := &file_proto_euroscope_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4027,7 +4255,7 @@ func (x *TrackingControllerChangedEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrackingControllerChangedEvent.ProtoReflect.Descriptor instead.
 func (*TrackingControllerChangedEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{33}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *TrackingControllerChangedEvent) GetCallsign() string {
@@ -4054,7 +4282,7 @@ type AssignedSquawkEvent struct {
 
 func (x *AssignedSquawkEvent) Reset() {
 	*x = AssignedSquawkEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[34]
+	mi := &file_proto_euroscope_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4066,7 +4294,7 @@ func (x *AssignedSquawkEvent) String() string {
 func (*AssignedSquawkEvent) ProtoMessage() {}
 
 func (x *AssignedSquawkEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[34]
+	mi := &file_proto_euroscope_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4079,7 +4307,7 @@ func (x *AssignedSquawkEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssignedSquawkEvent.ProtoReflect.Descriptor instead.
 func (*AssignedSquawkEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{34}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *AssignedSquawkEvent) GetCallsign() string {
@@ -4106,7 +4334,7 @@ type SquawkEvent struct {
 
 func (x *SquawkEvent) Reset() {
 	*x = SquawkEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[35]
+	mi := &file_proto_euroscope_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4118,7 +4346,7 @@ func (x *SquawkEvent) String() string {
 func (*SquawkEvent) ProtoMessage() {}
 
 func (x *SquawkEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[35]
+	mi := &file_proto_euroscope_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4131,7 +4359,7 @@ func (x *SquawkEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SquawkEvent.ProtoReflect.Descriptor instead.
 func (*SquawkEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{35}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *SquawkEvent) GetCallsign() string {
@@ -4158,7 +4386,7 @@ type ClearedAltitudeEvent struct {
 
 func (x *ClearedAltitudeEvent) Reset() {
 	*x = ClearedAltitudeEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[36]
+	mi := &file_proto_euroscope_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4170,7 +4398,7 @@ func (x *ClearedAltitudeEvent) String() string {
 func (*ClearedAltitudeEvent) ProtoMessage() {}
 
 func (x *ClearedAltitudeEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[36]
+	mi := &file_proto_euroscope_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4183,7 +4411,7 @@ func (x *ClearedAltitudeEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearedAltitudeEvent.ProtoReflect.Descriptor instead.
 func (*ClearedAltitudeEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{36}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ClearedAltitudeEvent) GetCallsign() string {
@@ -4210,7 +4438,7 @@ type RequestedAltitudeEvent struct {
 
 func (x *RequestedAltitudeEvent) Reset() {
 	*x = RequestedAltitudeEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[37]
+	mi := &file_proto_euroscope_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4222,7 +4450,7 @@ func (x *RequestedAltitudeEvent) String() string {
 func (*RequestedAltitudeEvent) ProtoMessage() {}
 
 func (x *RequestedAltitudeEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[37]
+	mi := &file_proto_euroscope_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4235,7 +4463,7 @@ func (x *RequestedAltitudeEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestedAltitudeEvent.ProtoReflect.Descriptor instead.
 func (*RequestedAltitudeEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{37}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *RequestedAltitudeEvent) GetCallsign() string {
@@ -4262,7 +4490,7 @@ type CommunicationTypeEvent struct {
 
 func (x *CommunicationTypeEvent) Reset() {
 	*x = CommunicationTypeEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[38]
+	mi := &file_proto_euroscope_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4274,7 +4502,7 @@ func (x *CommunicationTypeEvent) String() string {
 func (*CommunicationTypeEvent) ProtoMessage() {}
 
 func (x *CommunicationTypeEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[38]
+	mi := &file_proto_euroscope_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4287,7 +4515,7 @@ func (x *CommunicationTypeEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommunicationTypeEvent.ProtoReflect.Descriptor instead.
 func (*CommunicationTypeEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{38}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *CommunicationTypeEvent) GetCallsign() string {
@@ -4314,7 +4542,7 @@ type GroundStateEvent struct {
 
 func (x *GroundStateEvent) Reset() {
 	*x = GroundStateEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[39]
+	mi := &file_proto_euroscope_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4326,7 +4554,7 @@ func (x *GroundStateEvent) String() string {
 func (*GroundStateEvent) ProtoMessage() {}
 
 func (x *GroundStateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[39]
+	mi := &file_proto_euroscope_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4339,7 +4567,7 @@ func (x *GroundStateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroundStateEvent.ProtoReflect.Descriptor instead.
 func (*GroundStateEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{39}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *GroundStateEvent) GetCallsign() string {
@@ -4366,7 +4594,7 @@ type ClearedFlagEvent struct {
 
 func (x *ClearedFlagEvent) Reset() {
 	*x = ClearedFlagEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[40]
+	mi := &file_proto_euroscope_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4378,7 +4606,7 @@ func (x *ClearedFlagEvent) String() string {
 func (*ClearedFlagEvent) ProtoMessage() {}
 
 func (x *ClearedFlagEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[40]
+	mi := &file_proto_euroscope_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4391,7 +4619,7 @@ func (x *ClearedFlagEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearedFlagEvent.ProtoReflect.Descriptor instead.
 func (*ClearedFlagEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{40}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ClearedFlagEvent) GetCallsign() string {
@@ -4422,7 +4650,7 @@ type AircraftPositionUpdateEvent struct {
 
 func (x *AircraftPositionUpdateEvent) Reset() {
 	*x = AircraftPositionUpdateEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[41]
+	mi := &file_proto_euroscope_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4434,7 +4662,7 @@ func (x *AircraftPositionUpdateEvent) String() string {
 func (*AircraftPositionUpdateEvent) ProtoMessage() {}
 
 func (x *AircraftPositionUpdateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[41]
+	mi := &file_proto_euroscope_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4447,7 +4675,7 @@ func (x *AircraftPositionUpdateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AircraftPositionUpdateEvent.ProtoReflect.Descriptor instead.
 func (*AircraftPositionUpdateEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{41}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *AircraftPositionUpdateEvent) GetCallsign() string {
@@ -4502,7 +4730,7 @@ type HeadingEvent struct {
 
 func (x *HeadingEvent) Reset() {
 	*x = HeadingEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[42]
+	mi := &file_proto_euroscope_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4514,7 +4742,7 @@ func (x *HeadingEvent) String() string {
 func (*HeadingEvent) ProtoMessage() {}
 
 func (x *HeadingEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[42]
+	mi := &file_proto_euroscope_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4527,7 +4755,7 @@ func (x *HeadingEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeadingEvent.ProtoReflect.Descriptor instead.
 func (*HeadingEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{42}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *HeadingEvent) GetCallsign() string {
@@ -4553,7 +4781,7 @@ type AircraftDisconnectEvent struct {
 
 func (x *AircraftDisconnectEvent) Reset() {
 	*x = AircraftDisconnectEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[43]
+	mi := &file_proto_euroscope_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4565,7 +4793,7 @@ func (x *AircraftDisconnectEvent) String() string {
 func (*AircraftDisconnectEvent) ProtoMessage() {}
 
 func (x *AircraftDisconnectEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[43]
+	mi := &file_proto_euroscope_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4578,7 +4806,7 @@ func (x *AircraftDisconnectEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AircraftDisconnectEvent.ProtoReflect.Descriptor instead.
 func (*AircraftDisconnectEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{43}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *AircraftDisconnectEvent) GetCallsign() string {
@@ -4598,7 +4826,7 @@ type ControllerOnlineEvent struct {
 
 func (x *ControllerOnlineEvent) Reset() {
 	*x = ControllerOnlineEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[44]
+	mi := &file_proto_euroscope_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4610,7 +4838,7 @@ func (x *ControllerOnlineEvent) String() string {
 func (*ControllerOnlineEvent) ProtoMessage() {}
 
 func (x *ControllerOnlineEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[44]
+	mi := &file_proto_euroscope_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4623,7 +4851,7 @@ func (x *ControllerOnlineEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControllerOnlineEvent.ProtoReflect.Descriptor instead.
 func (*ControllerOnlineEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{44}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ControllerOnlineEvent) GetPosition() string {
@@ -4649,7 +4877,7 @@ type ControllerOfflineEvent struct {
 
 func (x *ControllerOfflineEvent) Reset() {
 	*x = ControllerOfflineEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[45]
+	mi := &file_proto_euroscope_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4661,7 +4889,7 @@ func (x *ControllerOfflineEvent) String() string {
 func (*ControllerOfflineEvent) ProtoMessage() {}
 
 func (x *ControllerOfflineEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[45]
+	mi := &file_proto_euroscope_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4674,7 +4902,7 @@ func (x *ControllerOfflineEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControllerOfflineEvent.ProtoReflect.Descriptor instead.
 func (*ControllerOfflineEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{45}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ControllerOfflineEvent) GetCallsign() string {
@@ -4694,7 +4922,7 @@ type StandEvent struct {
 
 func (x *StandEvent) Reset() {
 	*x = StandEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[46]
+	mi := &file_proto_euroscope_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4706,7 +4934,7 @@ func (x *StandEvent) String() string {
 func (*StandEvent) ProtoMessage() {}
 
 func (x *StandEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[46]
+	mi := &file_proto_euroscope_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4719,7 +4947,7 @@ func (x *StandEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StandEvent.ProtoReflect.Descriptor instead.
 func (*StandEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{46}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *StandEvent) GetCallsign() string {
@@ -4748,7 +4976,7 @@ type HoldEvent struct {
 
 func (x *HoldEvent) Reset() {
 	*x = HoldEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[47]
+	mi := &file_proto_euroscope_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4760,7 +4988,7 @@ func (x *HoldEvent) String() string {
 func (*HoldEvent) ProtoMessage() {}
 
 func (x *HoldEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[47]
+	mi := &file_proto_euroscope_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4773,7 +5001,7 @@ func (x *HoldEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HoldEvent.ProtoReflect.Descriptor instead.
 func (*HoldEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{47}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *HoldEvent) GetCallsign() string {
@@ -4813,7 +5041,7 @@ type AssumeOnlyEvent struct {
 
 func (x *AssumeOnlyEvent) Reset() {
 	*x = AssumeOnlyEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[48]
+	mi := &file_proto_euroscope_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4825,7 +5053,7 @@ func (x *AssumeOnlyEvent) String() string {
 func (*AssumeOnlyEvent) ProtoMessage() {}
 
 func (x *AssumeOnlyEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[48]
+	mi := &file_proto_euroscope_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4838,7 +5066,7 @@ func (x *AssumeOnlyEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssumeOnlyEvent.ProtoReflect.Descriptor instead.
 func (*AssumeOnlyEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{48}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *AssumeOnlyEvent) GetCallsign() string {
@@ -4857,7 +5085,7 @@ type AssumeAndDropEvent struct {
 
 func (x *AssumeAndDropEvent) Reset() {
 	*x = AssumeAndDropEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[49]
+	mi := &file_proto_euroscope_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4869,7 +5097,7 @@ func (x *AssumeAndDropEvent) String() string {
 func (*AssumeAndDropEvent) ProtoMessage() {}
 
 func (x *AssumeAndDropEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[49]
+	mi := &file_proto_euroscope_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4882,7 +5110,7 @@ func (x *AssumeAndDropEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssumeAndDropEvent.ProtoReflect.Descriptor instead.
 func (*AssumeAndDropEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{49}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *AssumeAndDropEvent) GetCallsign() string {
@@ -4901,7 +5129,7 @@ type DropTrackingEvent struct {
 
 func (x *DropTrackingEvent) Reset() {
 	*x = DropTrackingEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[50]
+	mi := &file_proto_euroscope_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4913,7 +5141,7 @@ func (x *DropTrackingEvent) String() string {
 func (*DropTrackingEvent) ProtoMessage() {}
 
 func (x *DropTrackingEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[50]
+	mi := &file_proto_euroscope_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4926,7 +5154,7 @@ func (x *DropTrackingEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DropTrackingEvent.ProtoReflect.Descriptor instead.
 func (*DropTrackingEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{50}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *DropTrackingEvent) GetCallsign() string {
@@ -4946,7 +5174,7 @@ type CdmTobtUpdateEvent struct {
 
 func (x *CdmTobtUpdateEvent) Reset() {
 	*x = CdmTobtUpdateEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[51]
+	mi := &file_proto_euroscope_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4958,7 +5186,7 @@ func (x *CdmTobtUpdateEvent) String() string {
 func (*CdmTobtUpdateEvent) ProtoMessage() {}
 
 func (x *CdmTobtUpdateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[51]
+	mi := &file_proto_euroscope_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4971,7 +5199,7 @@ func (x *CdmTobtUpdateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CdmTobtUpdateEvent.ProtoReflect.Descriptor instead.
 func (*CdmTobtUpdateEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{51}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *CdmTobtUpdateEvent) GetCallsign() string {
@@ -4998,7 +5226,7 @@ type CdmAsrtToggleEvent struct {
 
 func (x *CdmAsrtToggleEvent) Reset() {
 	*x = CdmAsrtToggleEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[52]
+	mi := &file_proto_euroscope_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5010,7 +5238,7 @@ func (x *CdmAsrtToggleEvent) String() string {
 func (*CdmAsrtToggleEvent) ProtoMessage() {}
 
 func (x *CdmAsrtToggleEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[52]
+	mi := &file_proto_euroscope_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5023,7 +5251,7 @@ func (x *CdmAsrtToggleEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CdmAsrtToggleEvent.ProtoReflect.Descriptor instead.
 func (*CdmAsrtToggleEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{52}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *CdmAsrtToggleEvent) GetCallsign() string {
@@ -5050,7 +5278,7 @@ type CdmTsacUpdateEvent struct {
 
 func (x *CdmTsacUpdateEvent) Reset() {
 	*x = CdmTsacUpdateEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[53]
+	mi := &file_proto_euroscope_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5062,7 +5290,7 @@ func (x *CdmTsacUpdateEvent) String() string {
 func (*CdmTsacUpdateEvent) ProtoMessage() {}
 
 func (x *CdmTsacUpdateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[53]
+	mi := &file_proto_euroscope_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5075,7 +5303,7 @@ func (x *CdmTsacUpdateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CdmTsacUpdateEvent.ProtoReflect.Descriptor instead.
 func (*CdmTsacUpdateEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{53}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *CdmTsacUpdateEvent) GetCallsign() string {
@@ -5102,7 +5330,7 @@ type CdmDeiceUpdateEvent struct {
 
 func (x *CdmDeiceUpdateEvent) Reset() {
 	*x = CdmDeiceUpdateEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[54]
+	mi := &file_proto_euroscope_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5114,7 +5342,7 @@ func (x *CdmDeiceUpdateEvent) String() string {
 func (*CdmDeiceUpdateEvent) ProtoMessage() {}
 
 func (x *CdmDeiceUpdateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[54]
+	mi := &file_proto_euroscope_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5127,7 +5355,7 @@ func (x *CdmDeiceUpdateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CdmDeiceUpdateEvent.ProtoReflect.Descriptor instead.
 func (*CdmDeiceUpdateEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{54}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *CdmDeiceUpdateEvent) GetCallsign() string {
@@ -5154,7 +5382,7 @@ type CdmManualCtotEvent struct {
 
 func (x *CdmManualCtotEvent) Reset() {
 	*x = CdmManualCtotEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[55]
+	mi := &file_proto_euroscope_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5166,7 +5394,7 @@ func (x *CdmManualCtotEvent) String() string {
 func (*CdmManualCtotEvent) ProtoMessage() {}
 
 func (x *CdmManualCtotEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[55]
+	mi := &file_proto_euroscope_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5179,7 +5407,7 @@ func (x *CdmManualCtotEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CdmManualCtotEvent.ProtoReflect.Descriptor instead.
 func (*CdmManualCtotEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{55}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *CdmManualCtotEvent) GetCallsign() string {
@@ -5205,7 +5433,7 @@ type CdmCtotRemoveEvent struct {
 
 func (x *CdmCtotRemoveEvent) Reset() {
 	*x = CdmCtotRemoveEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[56]
+	mi := &file_proto_euroscope_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5217,7 +5445,7 @@ func (x *CdmCtotRemoveEvent) String() string {
 func (*CdmCtotRemoveEvent) ProtoMessage() {}
 
 func (x *CdmCtotRemoveEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[56]
+	mi := &file_proto_euroscope_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5230,7 +5458,7 @@ func (x *CdmCtotRemoveEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CdmCtotRemoveEvent.ProtoReflect.Descriptor instead.
 func (*CdmCtotRemoveEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{56}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *CdmCtotRemoveEvent) GetCallsign() string {
@@ -5249,7 +5477,7 @@ type CdmReadyEvent struct {
 
 func (x *CdmReadyEvent) Reset() {
 	*x = CdmReadyEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[57]
+	mi := &file_proto_euroscope_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5261,7 +5489,7 @@ func (x *CdmReadyEvent) String() string {
 func (*CdmReadyEvent) ProtoMessage() {}
 
 func (x *CdmReadyEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[57]
+	mi := &file_proto_euroscope_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5274,7 +5502,7 @@ func (x *CdmReadyEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CdmReadyEvent.ProtoReflect.Descriptor instead.
 func (*CdmReadyEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{57}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *CdmReadyEvent) GetCallsign() string {
@@ -5295,7 +5523,7 @@ type PdcStateChangeEvent struct {
 
 func (x *PdcStateChangeEvent) Reset() {
 	*x = PdcStateChangeEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[58]
+	mi := &file_proto_euroscope_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5307,7 +5535,7 @@ func (x *PdcStateChangeEvent) String() string {
 func (*PdcStateChangeEvent) ProtoMessage() {}
 
 func (x *PdcStateChangeEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[58]
+	mi := &file_proto_euroscope_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5320,7 +5548,7 @@ func (x *PdcStateChangeEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PdcStateChangeEvent.ProtoReflect.Descriptor instead.
 func (*PdcStateChangeEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{58}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *PdcStateChangeEvent) GetCallsign() string {
@@ -5354,7 +5582,7 @@ type IssuePdcClearanceEvent struct {
 
 func (x *IssuePdcClearanceEvent) Reset() {
 	*x = IssuePdcClearanceEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[59]
+	mi := &file_proto_euroscope_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5366,7 +5594,7 @@ func (x *IssuePdcClearanceEvent) String() string {
 func (*IssuePdcClearanceEvent) ProtoMessage() {}
 
 func (x *IssuePdcClearanceEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[59]
+	mi := &file_proto_euroscope_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5379,7 +5607,7 @@ func (x *IssuePdcClearanceEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssuePdcClearanceEvent.ProtoReflect.Descriptor instead.
 func (*IssuePdcClearanceEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{59}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *IssuePdcClearanceEvent) GetCallsign() string {
@@ -5405,7 +5633,7 @@ type PdcRevertToVoiceEvent struct {
 
 func (x *PdcRevertToVoiceEvent) Reset() {
 	*x = PdcRevertToVoiceEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[60]
+	mi := &file_proto_euroscope_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5417,7 +5645,7 @@ func (x *PdcRevertToVoiceEvent) String() string {
 func (*PdcRevertToVoiceEvent) ProtoMessage() {}
 
 func (x *PdcRevertToVoiceEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[60]
+	mi := &file_proto_euroscope_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5430,7 +5658,7 @@ func (x *PdcRevertToVoiceEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PdcRevertToVoiceEvent.ProtoReflect.Descriptor instead.
 func (*PdcRevertToVoiceEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{60}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *PdcRevertToVoiceEvent) GetCallsign() string {
@@ -5441,16 +5669,18 @@ func (x *PdcRevertToVoiceEvent) GetCallsign() string {
 }
 
 type SendPrivateMessageEvent struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Callsign      string                 `protobuf:"bytes,1,opt,name=callsign,proto3" json:"callsign,omitempty"`
-	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Callsign string                 `protobuf:"bytes,1,opt,name=callsign,proto3" json:"callsign,omitempty"`
+	Message  string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// Absent for callers that do not request a submission result.
+	RequestId     string `protobuf:"bytes,3,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SendPrivateMessageEvent) Reset() {
 	*x = SendPrivateMessageEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[61]
+	mi := &file_proto_euroscope_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5462,7 +5692,7 @@ func (x *SendPrivateMessageEvent) String() string {
 func (*SendPrivateMessageEvent) ProtoMessage() {}
 
 func (x *SendPrivateMessageEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[61]
+	mi := &file_proto_euroscope_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5475,7 +5705,7 @@ func (x *SendPrivateMessageEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendPrivateMessageEvent.ProtoReflect.Descriptor instead.
 func (*SendPrivateMessageEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{61}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *SendPrivateMessageEvent) GetCallsign() string {
@@ -5488,6 +5718,82 @@ func (x *SendPrivateMessageEvent) GetCallsign() string {
 func (x *SendPrivateMessageEvent) GetMessage() string {
 	if x != nil {
 		return x.Message
+	}
+	return ""
+}
+
+func (x *SendPrivateMessageEvent) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+type PrivateMessageResultEvent struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	RequestId string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Callsign  string                 `protobuf:"bytes,2,opt,name=callsign,proto3" json:"callsign,omitempty"`
+	// Windows accepted the command input events. Delivery remains unconfirmed.
+	Queued        bool   `protobuf:"varint,3,opt,name=queued,proto3" json:"queued,omitempty"`
+	Error         string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrivateMessageResultEvent) Reset() {
+	*x = PrivateMessageResultEvent{}
+	mi := &file_proto_euroscope_proto_msgTypes[65]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrivateMessageResultEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrivateMessageResultEvent) ProtoMessage() {}
+
+func (x *PrivateMessageResultEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_euroscope_proto_msgTypes[65]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrivateMessageResultEvent.ProtoReflect.Descriptor instead.
+func (*PrivateMessageResultEvent) Descriptor() ([]byte, []int) {
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{65}
+}
+
+func (x *PrivateMessageResultEvent) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *PrivateMessageResultEvent) GetCallsign() string {
+	if x != nil {
+		return x.Callsign
+	}
+	return ""
+}
+
+func (x *PrivateMessageResultEvent) GetQueued() bool {
+	if x != nil {
+		return x.Queued
+	}
+	return false
+}
+
+func (x *PrivateMessageResultEvent) GetError() string {
+	if x != nil {
+		return x.Error
 	}
 	return ""
 }
@@ -5518,7 +5824,7 @@ type AMANGainLossValue struct {
 
 func (x *AMANGainLossValue) Reset() {
 	*x = AMANGainLossValue{}
-	mi := &file_proto_euroscope_proto_msgTypes[62]
+	mi := &file_proto_euroscope_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5530,7 +5836,7 @@ func (x *AMANGainLossValue) String() string {
 func (*AMANGainLossValue) ProtoMessage() {}
 
 func (x *AMANGainLossValue) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[62]
+	mi := &file_proto_euroscope_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5543,7 +5849,7 @@ func (x *AMANGainLossValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AMANGainLossValue.ProtoReflect.Descriptor instead.
 func (*AMANGainLossValue) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{62}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *AMANGainLossValue) GetFlightId() string {
@@ -5672,7 +5978,7 @@ type AMANGainLossEvent struct {
 
 func (x *AMANGainLossEvent) Reset() {
 	*x = AMANGainLossEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[63]
+	mi := &file_proto_euroscope_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5684,7 +5990,7 @@ func (x *AMANGainLossEvent) String() string {
 func (*AMANGainLossEvent) ProtoMessage() {}
 
 func (x *AMANGainLossEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[63]
+	mi := &file_proto_euroscope_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5697,7 +6003,7 @@ func (x *AMANGainLossEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AMANGainLossEvent.ProtoReflect.Descriptor instead.
 func (*AMANGainLossEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{63}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *AMANGainLossEvent) GetVersion() int32 {
@@ -5755,7 +6061,7 @@ type AMANRouteFactData struct {
 
 func (x *AMANRouteFactData) Reset() {
 	*x = AMANRouteFactData{}
-	mi := &file_proto_euroscope_proto_msgTypes[64]
+	mi := &file_proto_euroscope_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5767,7 +6073,7 @@ func (x *AMANRouteFactData) String() string {
 func (*AMANRouteFactData) ProtoMessage() {}
 
 func (x *AMANRouteFactData) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[64]
+	mi := &file_proto_euroscope_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5780,7 +6086,7 @@ func (x *AMANRouteFactData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AMANRouteFactData.ProtoReflect.Descriptor instead.
 func (*AMANRouteFactData) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{64}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *AMANRouteFactData) GetCallsign() string {
@@ -5831,7 +6137,7 @@ type AssignedSpeed struct {
 
 func (x *AssignedSpeed) Reset() {
 	*x = AssignedSpeed{}
-	mi := &file_proto_euroscope_proto_msgTypes[65]
+	mi := &file_proto_euroscope_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5843,7 +6149,7 @@ func (x *AssignedSpeed) String() string {
 func (*AssignedSpeed) ProtoMessage() {}
 
 func (x *AssignedSpeed) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[65]
+	mi := &file_proto_euroscope_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5856,7 +6162,7 @@ func (x *AssignedSpeed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssignedSpeed.ProtoReflect.Descriptor instead.
 func (*AssignedSpeed) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{65}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *AssignedSpeed) GetValue() isAssignedSpeed_Value {
@@ -5910,7 +6216,7 @@ type AMANRouteFactEvent struct {
 
 func (x *AMANRouteFactEvent) Reset() {
 	*x = AMANRouteFactEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[66]
+	mi := &file_proto_euroscope_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5922,7 +6228,7 @@ func (x *AMANRouteFactEvent) String() string {
 func (*AMANRouteFactEvent) ProtoMessage() {}
 
 func (x *AMANRouteFactEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[66]
+	mi := &file_proto_euroscope_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5935,7 +6241,7 @@ func (x *AMANRouteFactEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AMANRouteFactEvent.ProtoReflect.Descriptor instead.
 func (*AMANRouteFactEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{66}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *AMANRouteFactEvent) GetVersion() int32 {
@@ -5963,7 +6269,7 @@ type FsScratchPadEvent struct {
 
 func (x *FsScratchPadEvent) Reset() {
 	*x = FsScratchPadEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[67]
+	mi := &file_proto_euroscope_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5975,7 +6281,7 @@ func (x *FsScratchPadEvent) String() string {
 func (*FsScratchPadEvent) ProtoMessage() {}
 
 func (x *FsScratchPadEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[67]
+	mi := &file_proto_euroscope_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5988,7 +6294,7 @@ func (x *FsScratchPadEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FsScratchPadEvent.ProtoReflect.Descriptor instead.
 func (*FsScratchPadEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{67}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *FsScratchPadEvent) GetCallsign() string {
@@ -6019,7 +6325,7 @@ type SendFrequencyMessageEvent struct {
 
 func (x *SendFrequencyMessageEvent) Reset() {
 	*x = SendFrequencyMessageEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[68]
+	mi := &file_proto_euroscope_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6031,7 +6337,7 @@ func (x *SendFrequencyMessageEvent) String() string {
 func (*SendFrequencyMessageEvent) ProtoMessage() {}
 
 func (x *SendFrequencyMessageEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[68]
+	mi := &file_proto_euroscope_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6044,7 +6350,7 @@ func (x *SendFrequencyMessageEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendFrequencyMessageEvent.ProtoReflect.Descriptor instead.
 func (*SendFrequencyMessageEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{68}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *SendFrequencyMessageEvent) GetRequestId() string {
@@ -6095,7 +6401,7 @@ type FrequencyMessageResultEvent struct {
 
 func (x *FrequencyMessageResultEvent) Reset() {
 	*x = FrequencyMessageResultEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[69]
+	mi := &file_proto_euroscope_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6107,7 +6413,7 @@ func (x *FrequencyMessageResultEvent) String() string {
 func (*FrequencyMessageResultEvent) ProtoMessage() {}
 
 func (x *FrequencyMessageResultEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[69]
+	mi := &file_proto_euroscope_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6120,7 +6426,7 @@ func (x *FrequencyMessageResultEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FrequencyMessageResultEvent.ProtoReflect.Descriptor instead.
 func (*FrequencyMessageResultEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{69}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *FrequencyMessageResultEvent) GetRequestId() string {
@@ -6168,7 +6474,7 @@ type MasterInfoEvent struct {
 
 func (x *MasterInfoEvent) Reset() {
 	*x = MasterInfoEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[70]
+	mi := &file_proto_euroscope_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6180,7 +6486,7 @@ func (x *MasterInfoEvent) String() string {
 func (*MasterInfoEvent) ProtoMessage() {}
 
 func (x *MasterInfoEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[70]
+	mi := &file_proto_euroscope_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6193,7 +6499,7 @@ func (x *MasterInfoEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MasterInfoEvent.ProtoReflect.Descriptor instead.
 func (*MasterInfoEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{70}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *MasterInfoEvent) GetMasterCallsign() string {
@@ -6213,7 +6519,7 @@ type AircraftSelectionEvent struct {
 
 func (x *AircraftSelectionEvent) Reset() {
 	*x = AircraftSelectionEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[71]
+	mi := &file_proto_euroscope_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6225,7 +6531,7 @@ func (x *AircraftSelectionEvent) String() string {
 func (*AircraftSelectionEvent) ProtoMessage() {}
 
 func (x *AircraftSelectionEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[71]
+	mi := &file_proto_euroscope_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6238,7 +6544,7 @@ func (x *AircraftSelectionEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AircraftSelectionEvent.ProtoReflect.Descriptor instead.
 func (*AircraftSelectionEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{71}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *AircraftSelectionEvent) GetCallsign() string {
@@ -6261,7 +6567,7 @@ type VacsRequestEvent struct {
 
 func (x *VacsRequestEvent) Reset() {
 	*x = VacsRequestEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[72]
+	mi := &file_proto_euroscope_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6273,7 +6579,7 @@ func (x *VacsRequestEvent) String() string {
 func (*VacsRequestEvent) ProtoMessage() {}
 
 func (x *VacsRequestEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[72]
+	mi := &file_proto_euroscope_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6286,7 +6592,7 @@ func (x *VacsRequestEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VacsRequestEvent.ProtoReflect.Descriptor instead.
 func (*VacsRequestEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{72}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *VacsRequestEvent) GetRequestId() string {
@@ -6329,7 +6635,7 @@ type VacsPeer struct {
 
 func (x *VacsPeer) Reset() {
 	*x = VacsPeer{}
-	mi := &file_proto_euroscope_proto_msgTypes[73]
+	mi := &file_proto_euroscope_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6341,7 +6647,7 @@ func (x *VacsPeer) String() string {
 func (*VacsPeer) ProtoMessage() {}
 
 func (x *VacsPeer) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[73]
+	mi := &file_proto_euroscope_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6354,7 +6660,7 @@ func (x *VacsPeer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VacsPeer.ProtoReflect.Descriptor instead.
 func (*VacsPeer) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{73}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *VacsPeer) GetId() string {
@@ -6405,7 +6711,7 @@ type VacsState struct {
 
 func (x *VacsState) Reset() {
 	*x = VacsState{}
-	mi := &file_proto_euroscope_proto_msgTypes[74]
+	mi := &file_proto_euroscope_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6417,7 +6723,7 @@ func (x *VacsState) String() string {
 func (*VacsState) ProtoMessage() {}
 
 func (x *VacsState) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[74]
+	mi := &file_proto_euroscope_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6430,7 +6736,7 @@ func (x *VacsState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VacsState.ProtoReflect.Descriptor instead.
 func (*VacsState) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{74}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *VacsState) GetStatus() string {
@@ -6521,7 +6827,7 @@ type VacsResultEvent struct {
 
 func (x *VacsResultEvent) Reset() {
 	*x = VacsResultEvent{}
-	mi := &file_proto_euroscope_proto_msgTypes[75]
+	mi := &file_proto_euroscope_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6533,7 +6839,7 @@ func (x *VacsResultEvent) String() string {
 func (*VacsResultEvent) ProtoMessage() {}
 
 func (x *VacsResultEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_euroscope_proto_msgTypes[75]
+	mi := &file_proto_euroscope_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6546,7 +6852,7 @@ func (x *VacsResultEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VacsResultEvent.ProtoReflect.Descriptor instead.
 func (*VacsResultEvent) Descriptor() ([]byte, []int) {
-	return file_proto_euroscope_proto_rawDescGZIP(), []int{75}
+	return file_proto_euroscope_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *VacsResultEvent) GetRequestId() string {
@@ -6574,7 +6880,7 @@ var File_proto_euroscope_proto protoreflect.FileDescriptor
 
 const file_proto_euroscope_proto_rawDesc = "" +
 	"\n" +
-	"\x15proto/euroscope.proto\x12\x19flightstrips.euroscope.v1\"\xfc*\n" +
+	"\x15proto/euroscope.proto\x12\x19flightstrips.euroscope.v1\"\xea+\n" +
 	"\bEnvelope\x12O\n" +
 	"\x0ecommand_origin\x18e \x01(\x0e2(.flightstrips.euroscope.v1.CommandOriginR\rcommandOrigin\x12!\n" +
 	"\fexecution_id\x18f \x01(\tR\vexecutionId\x12F\n" +
@@ -6645,8 +6951,9 @@ const file_proto_euroscope_proto_rawDesc = "" +
 	"\x12aircraft_selection\x18; \x01(\v21.flightstrips.euroscope.v1.AircraftSelectionEventH\x00R\x11aircraftSelection\x12P\n" +
 	"\fvacs_request\x18< \x01(\v2+.flightstrips.euroscope.v1.VacsRequestEventH\x00R\vvacsRequest\x12M\n" +
 	"\vvacs_result\x18= \x01(\v2*.flightstrips.euroscope.v1.VacsResultEventH\x00R\n" +
-	"vacsResultB\a\n" +
-	"\x05event\"\xab\x01\n" +
+	"vacsResult\x12l\n" +
+	"\x16private_message_result\x18> \x01(\v24.flightstrips.euroscope.v1.PrivateMessageResultEventH\x00R\x14privateMessageResultB\a\n" +
+	"\x05event\"\xe3\x01\n" +
 	"\n" +
 	"TokenEvent\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12\x18\n" +
@@ -6655,7 +6962,8 @@ const file_proto_euroscope_proto_rawDesc = "" +
 	"\vinstance_id\x18\x04 \x01(\tR\n" +
 	"instanceId\x12\x1d\n" +
 	"\n" +
-	"vacs_relay\x18\x05 \x01(\bR\tvacsRelay\"\xaa\x02\n" +
+	"vacs_relay\x18\x05 \x01(\bR\tvacsRelay\x126\n" +
+	"\x17private_message_results\x18\x06 \x01(\bR\x15privateMessageResults\"\xaa\x02\n" +
 	"\x11MembershipContext\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x121\n" +
@@ -6668,7 +6976,7 @@ const file_proto_euroscope_proto_rawDesc = "" +
 	"\n" +
 	"generation\x18\a \x01(\x04R\n" +
 	"generation\x12!\n" +
-	"\fmaster_epoch\x18\b \x01(\x04R\vmasterEpoch\"\x83\x03\n" +
+	"\fmaster_epoch\x18\b \x01(\x04R\vmasterEpoch\"\xcc\x04\n" +
 	"\fControlEvent\x12 \n" +
 	"\venvironment\x18\x01 \x01(\tR\venvironment\x12\x1a\n" +
 	"\bcallsign\x18\x02 \x01(\tR\bcallsign\x12+\n" +
@@ -6680,7 +6988,21 @@ const file_proto_euroscope_proto_rawDesc = "" +
 	"\x05range\x18\b \x01(\x05R\x05range\x126\n" +
 	"\x17tuned_frequencies_known\x18\t \x01(\bR\x15tunedFrequenciesKnown\x12+\n" +
 	"\x11eligible_airports\x18\n" +
-	" \x03(\tR\x10eligibleAirports\"0\n" +
+	" \x03(\tR\x10eligibleAirports\x12U\n" +
+	"\x10visible_staffing\x18\v \x01(\v2*.flightstrips.euroscope.v1.VisibleStaffingR\x0fvisibleStaffing\x12p\n" +
+	"\x1amaster_election_exclusions\x18\f \x03(\v22.flightstrips.euroscope.v1.MasterElectionExclusionR\x18masterElectionExclusions\"x\n" +
+	"\x11VisibleController\x12\x1a\n" +
+	"\bcallsign\x18\x01 \x01(\tR\bcallsign\x12+\n" +
+	"\x11primary_frequency\x18\x02 \x01(\tR\x10primaryFrequency\x12\x1a\n" +
+	"\bobserver\x18\x03 \x01(\bR\bobserver\"\xc7\x01\n" +
+	"\x0fVisibleStaffing\x12\x1a\n" +
+	"\bcomplete\x18\x01 \x01(\bR\bcomplete\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\x04R\brevision\x12N\n" +
+	"\vcontrollers\x18\x03 \x03(\v2,.flightstrips.euroscope.v1.VisibleControllerR\vcontrollers\x12,\n" +
+	"\x12observation_age_ms\x18\x04 \x01(\x03R\x10observationAgeMs\"`\n" +
+	"\x17MasterElectionExclusion\x12\x18\n" +
+	"\aairport\x18\x01 \x01(\tR\aairport\x12+\n" +
+	"\x11callsign_prefixes\x18\x02 \x03(\tR\x10callsignPrefixes\"0\n" +
 	"\x16MembershipRemovedEvent\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\"\xcb\x01\n" +
 	"\n" +
@@ -6981,10 +7303,18 @@ const file_proto_euroscope_proto_rawDesc = "" +
 	"\bcallsign\x18\x01 \x01(\tR\bcallsign\x12\x18\n" +
 	"\aremarks\x18\x02 \x01(\tR\aremarks\"3\n" +
 	"\x15PdcRevertToVoiceEvent\x12\x1a\n" +
-	"\bcallsign\x18\x01 \x01(\tR\bcallsign\"O\n" +
+	"\bcallsign\x18\x01 \x01(\tR\bcallsign\"n\n" +
 	"\x17SendPrivateMessageEvent\x12\x1a\n" +
 	"\bcallsign\x18\x01 \x01(\tR\bcallsign\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xf3\a\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x03 \x01(\tR\trequestId\"\x84\x01\n" +
+	"\x19PrivateMessageResultEvent\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1a\n" +
+	"\bcallsign\x18\x02 \x01(\tR\bcallsign\x12\x16\n" +
+	"\x06queued\x18\x03 \x01(\bR\x06queued\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"\xf3\a\n" +
 	"\x11AMANGainLossValue\x12\x1b\n" +
 	"\tflight_id\x18\x01 \x01(\tR\bflightId\x12\x1a\n" +
 	"\bcallsign\x18\x02 \x01(\tR\bcallsign\x12/\n" +
@@ -7097,7 +7427,7 @@ const file_proto_euroscope_proto_rawDesc = "" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12:\n" +
 	"\x05state\x18\x02 \x01(\v2$.flightstrips.euroscope.v1.VacsStateR\x05state\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error*\xbd\f\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error*\xdf\f\n" +
 	"\tEventType\x12\x11\n" +
 	"\rEVENT_UNKNOWN\x10\x00\x12\x0f\n" +
 	"\vEVENT_TOKEN\x10\x01\x12\x0f\n" +
@@ -7164,7 +7494,8 @@ const file_proto_euroscope_proto_rawDesc = "" +
 	"\x18EVENT_MEMBERSHIP_REMOVED\x10:\x12\x1c\n" +
 	"\x18EVENT_AIRCRAFT_SELECTION\x10;\x12\x16\n" +
 	"\x12EVENT_VACS_REQUEST\x10<\x12\x15\n" +
-	"\x11EVENT_VACS_RESULT\x10=*g\n" +
+	"\x11EVENT_VACS_RESULT\x10=\x12 \n" +
+	"\x1cEVENT_PRIVATE_MESSAGE_RESULT\x10>*g\n" +
 	"\rCommandOrigin\x12\x1e\n" +
 	"\x1aCOMMAND_ORIGIN_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14COMMAND_ORIGIN_HUMAN\x10\x01\x12\x1c\n" +
@@ -7183,7 +7514,7 @@ func file_proto_euroscope_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_euroscope_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_proto_euroscope_proto_msgTypes = make([]protoimpl.MessageInfo, 76)
+var file_proto_euroscope_proto_msgTypes = make([]protoimpl.MessageInfo, 80)
 var file_proto_euroscope_proto_goTypes = []any{
 	(EventType)(0),                         // 0: flightstrips.euroscope.v1.EventType
 	(CommandOrigin)(0),                     // 1: flightstrips.euroscope.v1.CommandOrigin
@@ -7191,165 +7522,173 @@ var file_proto_euroscope_proto_goTypes = []any{
 	(*TokenEvent)(nil),                     // 3: flightstrips.euroscope.v1.TokenEvent
 	(*MembershipContext)(nil),              // 4: flightstrips.euroscope.v1.MembershipContext
 	(*ControlEvent)(nil),                   // 5: flightstrips.euroscope.v1.ControlEvent
-	(*MembershipRemovedEvent)(nil),         // 6: flightstrips.euroscope.v1.MembershipRemovedEvent
-	(*LoginEvent)(nil),                     // 7: flightstrips.euroscope.v1.LoginEvent
-	(*Runway)(nil),                         // 8: flightstrips.euroscope.v1.Runway
-	(*SidEntry)(nil),                       // 9: flightstrips.euroscope.v1.SidEntry
-	(*Position)(nil),                       // 10: flightstrips.euroscope.v1.Position
-	(*Controller)(nil),                     // 11: flightstrips.euroscope.v1.Controller
-	(*Strip)(nil),                          // 12: flightstrips.euroscope.v1.Strip
-	(*StripUpdateEvent)(nil),               // 13: flightstrips.euroscope.v1.StripUpdateEvent
-	(*SyncEvent)(nil),                      // 14: flightstrips.euroscope.v1.SyncEvent
-	(*RunwayEvent)(nil),                    // 15: flightstrips.euroscope.v1.RunwayEvent
-	(*EcfmpRestriction)(nil),               // 16: flightstrips.euroscope.v1.EcfmpRestriction
-	(*CdmUpdateEvent)(nil),                 // 17: flightstrips.euroscope.v1.CdmUpdateEvent
-	(*CdmUpdateBatchEvent)(nil),            // 18: flightstrips.euroscope.v1.CdmUpdateBatchEvent
-	(*BackendSyncCdmData)(nil),             // 19: flightstrips.euroscope.v1.BackendSyncCdmData
-	(*BackendSyncStrip)(nil),               // 20: flightstrips.euroscope.v1.BackendSyncStrip
-	(*BackendSyncEvent)(nil),               // 21: flightstrips.euroscope.v1.BackendSyncEvent
-	(*RunwayMismatchAlertEvent)(nil),       // 22: flightstrips.euroscope.v1.RunwayMismatchAlertEvent
-	(*CreateFPLEvent)(nil),                 // 23: flightstrips.euroscope.v1.CreateFPLEvent
-	(*SessionInfoEvent)(nil),               // 24: flightstrips.euroscope.v1.SessionInfoEvent
-	(*GenerateSquawkEvent)(nil),            // 25: flightstrips.euroscope.v1.GenerateSquawkEvent
-	(*EobtEvent)(nil),                      // 26: flightstrips.euroscope.v1.EobtEvent
-	(*RouteEvent)(nil),                     // 27: flightstrips.euroscope.v1.RouteEvent
-	(*RemarksEvent)(nil),                   // 28: flightstrips.euroscope.v1.RemarksEvent
-	(*AircraftInfoEvent)(nil),              // 29: flightstrips.euroscope.v1.AircraftInfoEvent
-	(*AircraftInfoRemarksEvent)(nil),       // 30: flightstrips.euroscope.v1.AircraftInfoRemarksEvent
-	(*SidEvent)(nil),                       // 31: flightstrips.euroscope.v1.SidEvent
-	(*AircraftRunwayEvent)(nil),            // 32: flightstrips.euroscope.v1.AircraftRunwayEvent
-	(*CoordinationHandoverEvent)(nil),      // 33: flightstrips.euroscope.v1.CoordinationHandoverEvent
-	(*CoordinationReceivedEvent)(nil),      // 34: flightstrips.euroscope.v1.CoordinationReceivedEvent
-	(*TrackingControllerChangedEvent)(nil), // 35: flightstrips.euroscope.v1.TrackingControllerChangedEvent
-	(*AssignedSquawkEvent)(nil),            // 36: flightstrips.euroscope.v1.AssignedSquawkEvent
-	(*SquawkEvent)(nil),                    // 37: flightstrips.euroscope.v1.SquawkEvent
-	(*ClearedAltitudeEvent)(nil),           // 38: flightstrips.euroscope.v1.ClearedAltitudeEvent
-	(*RequestedAltitudeEvent)(nil),         // 39: flightstrips.euroscope.v1.RequestedAltitudeEvent
-	(*CommunicationTypeEvent)(nil),         // 40: flightstrips.euroscope.v1.CommunicationTypeEvent
-	(*GroundStateEvent)(nil),               // 41: flightstrips.euroscope.v1.GroundStateEvent
-	(*ClearedFlagEvent)(nil),               // 42: flightstrips.euroscope.v1.ClearedFlagEvent
-	(*AircraftPositionUpdateEvent)(nil),    // 43: flightstrips.euroscope.v1.AircraftPositionUpdateEvent
-	(*HeadingEvent)(nil),                   // 44: flightstrips.euroscope.v1.HeadingEvent
-	(*AircraftDisconnectEvent)(nil),        // 45: flightstrips.euroscope.v1.AircraftDisconnectEvent
-	(*ControllerOnlineEvent)(nil),          // 46: flightstrips.euroscope.v1.ControllerOnlineEvent
-	(*ControllerOfflineEvent)(nil),         // 47: flightstrips.euroscope.v1.ControllerOfflineEvent
-	(*StandEvent)(nil),                     // 48: flightstrips.euroscope.v1.StandEvent
-	(*HoldEvent)(nil),                      // 49: flightstrips.euroscope.v1.HoldEvent
-	(*AssumeOnlyEvent)(nil),                // 50: flightstrips.euroscope.v1.AssumeOnlyEvent
-	(*AssumeAndDropEvent)(nil),             // 51: flightstrips.euroscope.v1.AssumeAndDropEvent
-	(*DropTrackingEvent)(nil),              // 52: flightstrips.euroscope.v1.DropTrackingEvent
-	(*CdmTobtUpdateEvent)(nil),             // 53: flightstrips.euroscope.v1.CdmTobtUpdateEvent
-	(*CdmAsrtToggleEvent)(nil),             // 54: flightstrips.euroscope.v1.CdmAsrtToggleEvent
-	(*CdmTsacUpdateEvent)(nil),             // 55: flightstrips.euroscope.v1.CdmTsacUpdateEvent
-	(*CdmDeiceUpdateEvent)(nil),            // 56: flightstrips.euroscope.v1.CdmDeiceUpdateEvent
-	(*CdmManualCtotEvent)(nil),             // 57: flightstrips.euroscope.v1.CdmManualCtotEvent
-	(*CdmCtotRemoveEvent)(nil),             // 58: flightstrips.euroscope.v1.CdmCtotRemoveEvent
-	(*CdmReadyEvent)(nil),                  // 59: flightstrips.euroscope.v1.CdmReadyEvent
-	(*PdcStateChangeEvent)(nil),            // 60: flightstrips.euroscope.v1.PdcStateChangeEvent
-	(*IssuePdcClearanceEvent)(nil),         // 61: flightstrips.euroscope.v1.IssuePdcClearanceEvent
-	(*PdcRevertToVoiceEvent)(nil),          // 62: flightstrips.euroscope.v1.PdcRevertToVoiceEvent
-	(*SendPrivateMessageEvent)(nil),        // 63: flightstrips.euroscope.v1.SendPrivateMessageEvent
-	(*AMANGainLossValue)(nil),              // 64: flightstrips.euroscope.v1.AMANGainLossValue
-	(*AMANGainLossEvent)(nil),              // 65: flightstrips.euroscope.v1.AMANGainLossEvent
-	(*AMANRouteFactData)(nil),              // 66: flightstrips.euroscope.v1.AMANRouteFactData
-	(*AssignedSpeed)(nil),                  // 67: flightstrips.euroscope.v1.AssignedSpeed
-	(*AMANRouteFactEvent)(nil),             // 68: flightstrips.euroscope.v1.AMANRouteFactEvent
-	(*FsScratchPadEvent)(nil),              // 69: flightstrips.euroscope.v1.FsScratchPadEvent
-	(*SendFrequencyMessageEvent)(nil),      // 70: flightstrips.euroscope.v1.SendFrequencyMessageEvent
-	(*FrequencyMessageResultEvent)(nil),    // 71: flightstrips.euroscope.v1.FrequencyMessageResultEvent
-	(*MasterInfoEvent)(nil),                // 72: flightstrips.euroscope.v1.MasterInfoEvent
-	(*AircraftSelectionEvent)(nil),         // 73: flightstrips.euroscope.v1.AircraftSelectionEvent
-	(*VacsRequestEvent)(nil),               // 74: flightstrips.euroscope.v1.VacsRequestEvent
-	(*VacsPeer)(nil),                       // 75: flightstrips.euroscope.v1.VacsPeer
-	(*VacsState)(nil),                      // 76: flightstrips.euroscope.v1.VacsState
-	(*VacsResultEvent)(nil),                // 77: flightstrips.euroscope.v1.VacsResultEvent
+	(*VisibleController)(nil),              // 6: flightstrips.euroscope.v1.VisibleController
+	(*VisibleStaffing)(nil),                // 7: flightstrips.euroscope.v1.VisibleStaffing
+	(*MasterElectionExclusion)(nil),        // 8: flightstrips.euroscope.v1.MasterElectionExclusion
+	(*MembershipRemovedEvent)(nil),         // 9: flightstrips.euroscope.v1.MembershipRemovedEvent
+	(*LoginEvent)(nil),                     // 10: flightstrips.euroscope.v1.LoginEvent
+	(*Runway)(nil),                         // 11: flightstrips.euroscope.v1.Runway
+	(*SidEntry)(nil),                       // 12: flightstrips.euroscope.v1.SidEntry
+	(*Position)(nil),                       // 13: flightstrips.euroscope.v1.Position
+	(*Controller)(nil),                     // 14: flightstrips.euroscope.v1.Controller
+	(*Strip)(nil),                          // 15: flightstrips.euroscope.v1.Strip
+	(*StripUpdateEvent)(nil),               // 16: flightstrips.euroscope.v1.StripUpdateEvent
+	(*SyncEvent)(nil),                      // 17: flightstrips.euroscope.v1.SyncEvent
+	(*RunwayEvent)(nil),                    // 18: flightstrips.euroscope.v1.RunwayEvent
+	(*EcfmpRestriction)(nil),               // 19: flightstrips.euroscope.v1.EcfmpRestriction
+	(*CdmUpdateEvent)(nil),                 // 20: flightstrips.euroscope.v1.CdmUpdateEvent
+	(*CdmUpdateBatchEvent)(nil),            // 21: flightstrips.euroscope.v1.CdmUpdateBatchEvent
+	(*BackendSyncCdmData)(nil),             // 22: flightstrips.euroscope.v1.BackendSyncCdmData
+	(*BackendSyncStrip)(nil),               // 23: flightstrips.euroscope.v1.BackendSyncStrip
+	(*BackendSyncEvent)(nil),               // 24: flightstrips.euroscope.v1.BackendSyncEvent
+	(*RunwayMismatchAlertEvent)(nil),       // 25: flightstrips.euroscope.v1.RunwayMismatchAlertEvent
+	(*CreateFPLEvent)(nil),                 // 26: flightstrips.euroscope.v1.CreateFPLEvent
+	(*SessionInfoEvent)(nil),               // 27: flightstrips.euroscope.v1.SessionInfoEvent
+	(*GenerateSquawkEvent)(nil),            // 28: flightstrips.euroscope.v1.GenerateSquawkEvent
+	(*EobtEvent)(nil),                      // 29: flightstrips.euroscope.v1.EobtEvent
+	(*RouteEvent)(nil),                     // 30: flightstrips.euroscope.v1.RouteEvent
+	(*RemarksEvent)(nil),                   // 31: flightstrips.euroscope.v1.RemarksEvent
+	(*AircraftInfoEvent)(nil),              // 32: flightstrips.euroscope.v1.AircraftInfoEvent
+	(*AircraftInfoRemarksEvent)(nil),       // 33: flightstrips.euroscope.v1.AircraftInfoRemarksEvent
+	(*SidEvent)(nil),                       // 34: flightstrips.euroscope.v1.SidEvent
+	(*AircraftRunwayEvent)(nil),            // 35: flightstrips.euroscope.v1.AircraftRunwayEvent
+	(*CoordinationHandoverEvent)(nil),      // 36: flightstrips.euroscope.v1.CoordinationHandoverEvent
+	(*CoordinationReceivedEvent)(nil),      // 37: flightstrips.euroscope.v1.CoordinationReceivedEvent
+	(*TrackingControllerChangedEvent)(nil), // 38: flightstrips.euroscope.v1.TrackingControllerChangedEvent
+	(*AssignedSquawkEvent)(nil),            // 39: flightstrips.euroscope.v1.AssignedSquawkEvent
+	(*SquawkEvent)(nil),                    // 40: flightstrips.euroscope.v1.SquawkEvent
+	(*ClearedAltitudeEvent)(nil),           // 41: flightstrips.euroscope.v1.ClearedAltitudeEvent
+	(*RequestedAltitudeEvent)(nil),         // 42: flightstrips.euroscope.v1.RequestedAltitudeEvent
+	(*CommunicationTypeEvent)(nil),         // 43: flightstrips.euroscope.v1.CommunicationTypeEvent
+	(*GroundStateEvent)(nil),               // 44: flightstrips.euroscope.v1.GroundStateEvent
+	(*ClearedFlagEvent)(nil),               // 45: flightstrips.euroscope.v1.ClearedFlagEvent
+	(*AircraftPositionUpdateEvent)(nil),    // 46: flightstrips.euroscope.v1.AircraftPositionUpdateEvent
+	(*HeadingEvent)(nil),                   // 47: flightstrips.euroscope.v1.HeadingEvent
+	(*AircraftDisconnectEvent)(nil),        // 48: flightstrips.euroscope.v1.AircraftDisconnectEvent
+	(*ControllerOnlineEvent)(nil),          // 49: flightstrips.euroscope.v1.ControllerOnlineEvent
+	(*ControllerOfflineEvent)(nil),         // 50: flightstrips.euroscope.v1.ControllerOfflineEvent
+	(*StandEvent)(nil),                     // 51: flightstrips.euroscope.v1.StandEvent
+	(*HoldEvent)(nil),                      // 52: flightstrips.euroscope.v1.HoldEvent
+	(*AssumeOnlyEvent)(nil),                // 53: flightstrips.euroscope.v1.AssumeOnlyEvent
+	(*AssumeAndDropEvent)(nil),             // 54: flightstrips.euroscope.v1.AssumeAndDropEvent
+	(*DropTrackingEvent)(nil),              // 55: flightstrips.euroscope.v1.DropTrackingEvent
+	(*CdmTobtUpdateEvent)(nil),             // 56: flightstrips.euroscope.v1.CdmTobtUpdateEvent
+	(*CdmAsrtToggleEvent)(nil),             // 57: flightstrips.euroscope.v1.CdmAsrtToggleEvent
+	(*CdmTsacUpdateEvent)(nil),             // 58: flightstrips.euroscope.v1.CdmTsacUpdateEvent
+	(*CdmDeiceUpdateEvent)(nil),            // 59: flightstrips.euroscope.v1.CdmDeiceUpdateEvent
+	(*CdmManualCtotEvent)(nil),             // 60: flightstrips.euroscope.v1.CdmManualCtotEvent
+	(*CdmCtotRemoveEvent)(nil),             // 61: flightstrips.euroscope.v1.CdmCtotRemoveEvent
+	(*CdmReadyEvent)(nil),                  // 62: flightstrips.euroscope.v1.CdmReadyEvent
+	(*PdcStateChangeEvent)(nil),            // 63: flightstrips.euroscope.v1.PdcStateChangeEvent
+	(*IssuePdcClearanceEvent)(nil),         // 64: flightstrips.euroscope.v1.IssuePdcClearanceEvent
+	(*PdcRevertToVoiceEvent)(nil),          // 65: flightstrips.euroscope.v1.PdcRevertToVoiceEvent
+	(*SendPrivateMessageEvent)(nil),        // 66: flightstrips.euroscope.v1.SendPrivateMessageEvent
+	(*PrivateMessageResultEvent)(nil),      // 67: flightstrips.euroscope.v1.PrivateMessageResultEvent
+	(*AMANGainLossValue)(nil),              // 68: flightstrips.euroscope.v1.AMANGainLossValue
+	(*AMANGainLossEvent)(nil),              // 69: flightstrips.euroscope.v1.AMANGainLossEvent
+	(*AMANRouteFactData)(nil),              // 70: flightstrips.euroscope.v1.AMANRouteFactData
+	(*AssignedSpeed)(nil),                  // 71: flightstrips.euroscope.v1.AssignedSpeed
+	(*AMANRouteFactEvent)(nil),             // 72: flightstrips.euroscope.v1.AMANRouteFactEvent
+	(*FsScratchPadEvent)(nil),              // 73: flightstrips.euroscope.v1.FsScratchPadEvent
+	(*SendFrequencyMessageEvent)(nil),      // 74: flightstrips.euroscope.v1.SendFrequencyMessageEvent
+	(*FrequencyMessageResultEvent)(nil),    // 75: flightstrips.euroscope.v1.FrequencyMessageResultEvent
+	(*MasterInfoEvent)(nil),                // 76: flightstrips.euroscope.v1.MasterInfoEvent
+	(*AircraftSelectionEvent)(nil),         // 77: flightstrips.euroscope.v1.AircraftSelectionEvent
+	(*VacsRequestEvent)(nil),               // 78: flightstrips.euroscope.v1.VacsRequestEvent
+	(*VacsPeer)(nil),                       // 79: flightstrips.euroscope.v1.VacsPeer
+	(*VacsState)(nil),                      // 80: flightstrips.euroscope.v1.VacsState
+	(*VacsResultEvent)(nil),                // 81: flightstrips.euroscope.v1.VacsResultEvent
 }
 var file_proto_euroscope_proto_depIdxs = []int32{
 	1,  // 0: flightstrips.euroscope.v1.Envelope.command_origin:type_name -> flightstrips.euroscope.v1.CommandOrigin
 	4,  // 1: flightstrips.euroscope.v1.Envelope.context:type_name -> flightstrips.euroscope.v1.MembershipContext
 	3,  // 2: flightstrips.euroscope.v1.Envelope.token:type_name -> flightstrips.euroscope.v1.TokenEvent
-	7,  // 3: flightstrips.euroscope.v1.Envelope.login:type_name -> flightstrips.euroscope.v1.LoginEvent
-	46, // 4: flightstrips.euroscope.v1.Envelope.controller_online:type_name -> flightstrips.euroscope.v1.ControllerOnlineEvent
-	47, // 5: flightstrips.euroscope.v1.Envelope.controller_offline:type_name -> flightstrips.euroscope.v1.ControllerOfflineEvent
-	14, // 6: flightstrips.euroscope.v1.Envelope.sync:type_name -> flightstrips.euroscope.v1.SyncEvent
-	36, // 7: flightstrips.euroscope.v1.Envelope.assigned_squawk:type_name -> flightstrips.euroscope.v1.AssignedSquawkEvent
-	37, // 8: flightstrips.euroscope.v1.Envelope.squawk:type_name -> flightstrips.euroscope.v1.SquawkEvent
-	39, // 9: flightstrips.euroscope.v1.Envelope.requested_altitude:type_name -> flightstrips.euroscope.v1.RequestedAltitudeEvent
-	38, // 10: flightstrips.euroscope.v1.Envelope.cleared_altitude:type_name -> flightstrips.euroscope.v1.ClearedAltitudeEvent
-	40, // 11: flightstrips.euroscope.v1.Envelope.communication_type:type_name -> flightstrips.euroscope.v1.CommunicationTypeEvent
-	41, // 12: flightstrips.euroscope.v1.Envelope.ground_state:type_name -> flightstrips.euroscope.v1.GroundStateEvent
-	42, // 13: flightstrips.euroscope.v1.Envelope.cleared_flag:type_name -> flightstrips.euroscope.v1.ClearedFlagEvent
-	43, // 14: flightstrips.euroscope.v1.Envelope.aircraft_position_update:type_name -> flightstrips.euroscope.v1.AircraftPositionUpdateEvent
-	44, // 15: flightstrips.euroscope.v1.Envelope.heading:type_name -> flightstrips.euroscope.v1.HeadingEvent
-	45, // 16: flightstrips.euroscope.v1.Envelope.aircraft_disconnect:type_name -> flightstrips.euroscope.v1.AircraftDisconnectEvent
-	48, // 17: flightstrips.euroscope.v1.Envelope.stand:type_name -> flightstrips.euroscope.v1.StandEvent
-	35, // 18: flightstrips.euroscope.v1.Envelope.tracking_controller_changed:type_name -> flightstrips.euroscope.v1.TrackingControllerChangedEvent
-	13, // 19: flightstrips.euroscope.v1.Envelope.strip_update:type_name -> flightstrips.euroscope.v1.StripUpdateEvent
-	15, // 20: flightstrips.euroscope.v1.Envelope.runway:type_name -> flightstrips.euroscope.v1.RunwayEvent
-	24, // 21: flightstrips.euroscope.v1.Envelope.session_info:type_name -> flightstrips.euroscope.v1.SessionInfoEvent
-	22, // 22: flightstrips.euroscope.v1.Envelope.runway_mismatch_alert:type_name -> flightstrips.euroscope.v1.RunwayMismatchAlertEvent
-	25, // 23: flightstrips.euroscope.v1.Envelope.generate_squawk:type_name -> flightstrips.euroscope.v1.GenerateSquawkEvent
-	26, // 24: flightstrips.euroscope.v1.Envelope.eobt:type_name -> flightstrips.euroscope.v1.EobtEvent
-	27, // 25: flightstrips.euroscope.v1.Envelope.route:type_name -> flightstrips.euroscope.v1.RouteEvent
-	28, // 26: flightstrips.euroscope.v1.Envelope.remarks:type_name -> flightstrips.euroscope.v1.RemarksEvent
-	29, // 27: flightstrips.euroscope.v1.Envelope.aircraft_info:type_name -> flightstrips.euroscope.v1.AircraftInfoEvent
-	30, // 28: flightstrips.euroscope.v1.Envelope.aircraft_info_remarks:type_name -> flightstrips.euroscope.v1.AircraftInfoRemarksEvent
-	31, // 29: flightstrips.euroscope.v1.Envelope.sid:type_name -> flightstrips.euroscope.v1.SidEvent
-	32, // 30: flightstrips.euroscope.v1.Envelope.aircraft_runway:type_name -> flightstrips.euroscope.v1.AircraftRunwayEvent
-	33, // 31: flightstrips.euroscope.v1.Envelope.coordination_handover:type_name -> flightstrips.euroscope.v1.CoordinationHandoverEvent
-	34, // 32: flightstrips.euroscope.v1.Envelope.coordination_received:type_name -> flightstrips.euroscope.v1.CoordinationReceivedEvent
-	50, // 33: flightstrips.euroscope.v1.Envelope.assume_only:type_name -> flightstrips.euroscope.v1.AssumeOnlyEvent
-	51, // 34: flightstrips.euroscope.v1.Envelope.assume_and_drop:type_name -> flightstrips.euroscope.v1.AssumeAndDropEvent
-	52, // 35: flightstrips.euroscope.v1.Envelope.drop_tracking:type_name -> flightstrips.euroscope.v1.DropTrackingEvent
-	21, // 36: flightstrips.euroscope.v1.Envelope.backend_sync:type_name -> flightstrips.euroscope.v1.BackendSyncEvent
-	23, // 37: flightstrips.euroscope.v1.Envelope.create_fpl:type_name -> flightstrips.euroscope.v1.CreateFPLEvent
-	17, // 38: flightstrips.euroscope.v1.Envelope.cdm_update:type_name -> flightstrips.euroscope.v1.CdmUpdateEvent
-	18, // 39: flightstrips.euroscope.v1.Envelope.cdm_update_batch:type_name -> flightstrips.euroscope.v1.CdmUpdateBatchEvent
-	53, // 40: flightstrips.euroscope.v1.Envelope.cdm_tobt_update:type_name -> flightstrips.euroscope.v1.CdmTobtUpdateEvent
-	54, // 41: flightstrips.euroscope.v1.Envelope.cdm_asrt_toggle:type_name -> flightstrips.euroscope.v1.CdmAsrtToggleEvent
-	55, // 42: flightstrips.euroscope.v1.Envelope.cdm_tsac_update:type_name -> flightstrips.euroscope.v1.CdmTsacUpdateEvent
-	56, // 43: flightstrips.euroscope.v1.Envelope.cdm_deice_update:type_name -> flightstrips.euroscope.v1.CdmDeiceUpdateEvent
-	57, // 44: flightstrips.euroscope.v1.Envelope.cdm_manual_ctot:type_name -> flightstrips.euroscope.v1.CdmManualCtotEvent
-	58, // 45: flightstrips.euroscope.v1.Envelope.cdm_ctot_remove:type_name -> flightstrips.euroscope.v1.CdmCtotRemoveEvent
-	59, // 46: flightstrips.euroscope.v1.Envelope.cdm_ready:type_name -> flightstrips.euroscope.v1.CdmReadyEvent
-	60, // 47: flightstrips.euroscope.v1.Envelope.pdc_state_change:type_name -> flightstrips.euroscope.v1.PdcStateChangeEvent
-	61, // 48: flightstrips.euroscope.v1.Envelope.issue_pdc_clearance:type_name -> flightstrips.euroscope.v1.IssuePdcClearanceEvent
-	62, // 49: flightstrips.euroscope.v1.Envelope.pdc_revert_to_voice:type_name -> flightstrips.euroscope.v1.PdcRevertToVoiceEvent
-	63, // 50: flightstrips.euroscope.v1.Envelope.send_private_message:type_name -> flightstrips.euroscope.v1.SendPrivateMessageEvent
-	49, // 51: flightstrips.euroscope.v1.Envelope.hold:type_name -> flightstrips.euroscope.v1.HoldEvent
-	65, // 52: flightstrips.euroscope.v1.Envelope.aman_gain_loss:type_name -> flightstrips.euroscope.v1.AMANGainLossEvent
-	68, // 53: flightstrips.euroscope.v1.Envelope.aman_route_fact:type_name -> flightstrips.euroscope.v1.AMANRouteFactEvent
-	69, // 54: flightstrips.euroscope.v1.Envelope.fs_scratch_pad:type_name -> flightstrips.euroscope.v1.FsScratchPadEvent
-	70, // 55: flightstrips.euroscope.v1.Envelope.send_frequency_message:type_name -> flightstrips.euroscope.v1.SendFrequencyMessageEvent
-	71, // 56: flightstrips.euroscope.v1.Envelope.frequency_message_result:type_name -> flightstrips.euroscope.v1.FrequencyMessageResultEvent
-	72, // 57: flightstrips.euroscope.v1.Envelope.master_info:type_name -> flightstrips.euroscope.v1.MasterInfoEvent
+	10, // 3: flightstrips.euroscope.v1.Envelope.login:type_name -> flightstrips.euroscope.v1.LoginEvent
+	49, // 4: flightstrips.euroscope.v1.Envelope.controller_online:type_name -> flightstrips.euroscope.v1.ControllerOnlineEvent
+	50, // 5: flightstrips.euroscope.v1.Envelope.controller_offline:type_name -> flightstrips.euroscope.v1.ControllerOfflineEvent
+	17, // 6: flightstrips.euroscope.v1.Envelope.sync:type_name -> flightstrips.euroscope.v1.SyncEvent
+	39, // 7: flightstrips.euroscope.v1.Envelope.assigned_squawk:type_name -> flightstrips.euroscope.v1.AssignedSquawkEvent
+	40, // 8: flightstrips.euroscope.v1.Envelope.squawk:type_name -> flightstrips.euroscope.v1.SquawkEvent
+	42, // 9: flightstrips.euroscope.v1.Envelope.requested_altitude:type_name -> flightstrips.euroscope.v1.RequestedAltitudeEvent
+	41, // 10: flightstrips.euroscope.v1.Envelope.cleared_altitude:type_name -> flightstrips.euroscope.v1.ClearedAltitudeEvent
+	43, // 11: flightstrips.euroscope.v1.Envelope.communication_type:type_name -> flightstrips.euroscope.v1.CommunicationTypeEvent
+	44, // 12: flightstrips.euroscope.v1.Envelope.ground_state:type_name -> flightstrips.euroscope.v1.GroundStateEvent
+	45, // 13: flightstrips.euroscope.v1.Envelope.cleared_flag:type_name -> flightstrips.euroscope.v1.ClearedFlagEvent
+	46, // 14: flightstrips.euroscope.v1.Envelope.aircraft_position_update:type_name -> flightstrips.euroscope.v1.AircraftPositionUpdateEvent
+	47, // 15: flightstrips.euroscope.v1.Envelope.heading:type_name -> flightstrips.euroscope.v1.HeadingEvent
+	48, // 16: flightstrips.euroscope.v1.Envelope.aircraft_disconnect:type_name -> flightstrips.euroscope.v1.AircraftDisconnectEvent
+	51, // 17: flightstrips.euroscope.v1.Envelope.stand:type_name -> flightstrips.euroscope.v1.StandEvent
+	38, // 18: flightstrips.euroscope.v1.Envelope.tracking_controller_changed:type_name -> flightstrips.euroscope.v1.TrackingControllerChangedEvent
+	16, // 19: flightstrips.euroscope.v1.Envelope.strip_update:type_name -> flightstrips.euroscope.v1.StripUpdateEvent
+	18, // 20: flightstrips.euroscope.v1.Envelope.runway:type_name -> flightstrips.euroscope.v1.RunwayEvent
+	27, // 21: flightstrips.euroscope.v1.Envelope.session_info:type_name -> flightstrips.euroscope.v1.SessionInfoEvent
+	25, // 22: flightstrips.euroscope.v1.Envelope.runway_mismatch_alert:type_name -> flightstrips.euroscope.v1.RunwayMismatchAlertEvent
+	28, // 23: flightstrips.euroscope.v1.Envelope.generate_squawk:type_name -> flightstrips.euroscope.v1.GenerateSquawkEvent
+	29, // 24: flightstrips.euroscope.v1.Envelope.eobt:type_name -> flightstrips.euroscope.v1.EobtEvent
+	30, // 25: flightstrips.euroscope.v1.Envelope.route:type_name -> flightstrips.euroscope.v1.RouteEvent
+	31, // 26: flightstrips.euroscope.v1.Envelope.remarks:type_name -> flightstrips.euroscope.v1.RemarksEvent
+	32, // 27: flightstrips.euroscope.v1.Envelope.aircraft_info:type_name -> flightstrips.euroscope.v1.AircraftInfoEvent
+	33, // 28: flightstrips.euroscope.v1.Envelope.aircraft_info_remarks:type_name -> flightstrips.euroscope.v1.AircraftInfoRemarksEvent
+	34, // 29: flightstrips.euroscope.v1.Envelope.sid:type_name -> flightstrips.euroscope.v1.SidEvent
+	35, // 30: flightstrips.euroscope.v1.Envelope.aircraft_runway:type_name -> flightstrips.euroscope.v1.AircraftRunwayEvent
+	36, // 31: flightstrips.euroscope.v1.Envelope.coordination_handover:type_name -> flightstrips.euroscope.v1.CoordinationHandoverEvent
+	37, // 32: flightstrips.euroscope.v1.Envelope.coordination_received:type_name -> flightstrips.euroscope.v1.CoordinationReceivedEvent
+	53, // 33: flightstrips.euroscope.v1.Envelope.assume_only:type_name -> flightstrips.euroscope.v1.AssumeOnlyEvent
+	54, // 34: flightstrips.euroscope.v1.Envelope.assume_and_drop:type_name -> flightstrips.euroscope.v1.AssumeAndDropEvent
+	55, // 35: flightstrips.euroscope.v1.Envelope.drop_tracking:type_name -> flightstrips.euroscope.v1.DropTrackingEvent
+	24, // 36: flightstrips.euroscope.v1.Envelope.backend_sync:type_name -> flightstrips.euroscope.v1.BackendSyncEvent
+	26, // 37: flightstrips.euroscope.v1.Envelope.create_fpl:type_name -> flightstrips.euroscope.v1.CreateFPLEvent
+	20, // 38: flightstrips.euroscope.v1.Envelope.cdm_update:type_name -> flightstrips.euroscope.v1.CdmUpdateEvent
+	21, // 39: flightstrips.euroscope.v1.Envelope.cdm_update_batch:type_name -> flightstrips.euroscope.v1.CdmUpdateBatchEvent
+	56, // 40: flightstrips.euroscope.v1.Envelope.cdm_tobt_update:type_name -> flightstrips.euroscope.v1.CdmTobtUpdateEvent
+	57, // 41: flightstrips.euroscope.v1.Envelope.cdm_asrt_toggle:type_name -> flightstrips.euroscope.v1.CdmAsrtToggleEvent
+	58, // 42: flightstrips.euroscope.v1.Envelope.cdm_tsac_update:type_name -> flightstrips.euroscope.v1.CdmTsacUpdateEvent
+	59, // 43: flightstrips.euroscope.v1.Envelope.cdm_deice_update:type_name -> flightstrips.euroscope.v1.CdmDeiceUpdateEvent
+	60, // 44: flightstrips.euroscope.v1.Envelope.cdm_manual_ctot:type_name -> flightstrips.euroscope.v1.CdmManualCtotEvent
+	61, // 45: flightstrips.euroscope.v1.Envelope.cdm_ctot_remove:type_name -> flightstrips.euroscope.v1.CdmCtotRemoveEvent
+	62, // 46: flightstrips.euroscope.v1.Envelope.cdm_ready:type_name -> flightstrips.euroscope.v1.CdmReadyEvent
+	63, // 47: flightstrips.euroscope.v1.Envelope.pdc_state_change:type_name -> flightstrips.euroscope.v1.PdcStateChangeEvent
+	64, // 48: flightstrips.euroscope.v1.Envelope.issue_pdc_clearance:type_name -> flightstrips.euroscope.v1.IssuePdcClearanceEvent
+	65, // 49: flightstrips.euroscope.v1.Envelope.pdc_revert_to_voice:type_name -> flightstrips.euroscope.v1.PdcRevertToVoiceEvent
+	66, // 50: flightstrips.euroscope.v1.Envelope.send_private_message:type_name -> flightstrips.euroscope.v1.SendPrivateMessageEvent
+	52, // 51: flightstrips.euroscope.v1.Envelope.hold:type_name -> flightstrips.euroscope.v1.HoldEvent
+	69, // 52: flightstrips.euroscope.v1.Envelope.aman_gain_loss:type_name -> flightstrips.euroscope.v1.AMANGainLossEvent
+	72, // 53: flightstrips.euroscope.v1.Envelope.aman_route_fact:type_name -> flightstrips.euroscope.v1.AMANRouteFactEvent
+	73, // 54: flightstrips.euroscope.v1.Envelope.fs_scratch_pad:type_name -> flightstrips.euroscope.v1.FsScratchPadEvent
+	74, // 55: flightstrips.euroscope.v1.Envelope.send_frequency_message:type_name -> flightstrips.euroscope.v1.SendFrequencyMessageEvent
+	75, // 56: flightstrips.euroscope.v1.Envelope.frequency_message_result:type_name -> flightstrips.euroscope.v1.FrequencyMessageResultEvent
+	76, // 57: flightstrips.euroscope.v1.Envelope.master_info:type_name -> flightstrips.euroscope.v1.MasterInfoEvent
 	5,  // 58: flightstrips.euroscope.v1.Envelope.control:type_name -> flightstrips.euroscope.v1.ControlEvent
-	6,  // 59: flightstrips.euroscope.v1.Envelope.membership_removed:type_name -> flightstrips.euroscope.v1.MembershipRemovedEvent
-	73, // 60: flightstrips.euroscope.v1.Envelope.aircraft_selection:type_name -> flightstrips.euroscope.v1.AircraftSelectionEvent
-	74, // 61: flightstrips.euroscope.v1.Envelope.vacs_request:type_name -> flightstrips.euroscope.v1.VacsRequestEvent
-	77, // 62: flightstrips.euroscope.v1.Envelope.vacs_result:type_name -> flightstrips.euroscope.v1.VacsResultEvent
-	10, // 63: flightstrips.euroscope.v1.Strip.position:type_name -> flightstrips.euroscope.v1.Position
-	12, // 64: flightstrips.euroscope.v1.StripUpdateEvent.strip:type_name -> flightstrips.euroscope.v1.Strip
-	11, // 65: flightstrips.euroscope.v1.SyncEvent.controllers:type_name -> flightstrips.euroscope.v1.Controller
-	12, // 66: flightstrips.euroscope.v1.SyncEvent.strips:type_name -> flightstrips.euroscope.v1.Strip
-	8,  // 67: flightstrips.euroscope.v1.SyncEvent.runways:type_name -> flightstrips.euroscope.v1.Runway
-	9,  // 68: flightstrips.euroscope.v1.SyncEvent.sids:type_name -> flightstrips.euroscope.v1.SidEntry
-	8,  // 69: flightstrips.euroscope.v1.RunwayEvent.runways:type_name -> flightstrips.euroscope.v1.Runway
-	16, // 70: flightstrips.euroscope.v1.CdmUpdateEvent.ecfmp_restrictions:type_name -> flightstrips.euroscope.v1.EcfmpRestriction
-	17, // 71: flightstrips.euroscope.v1.CdmUpdateBatchEvent.updates:type_name -> flightstrips.euroscope.v1.CdmUpdateEvent
-	16, // 72: flightstrips.euroscope.v1.BackendSyncCdmData.ecfmp_restrictions:type_name -> flightstrips.euroscope.v1.EcfmpRestriction
-	19, // 73: flightstrips.euroscope.v1.BackendSyncStrip.cdm:type_name -> flightstrips.euroscope.v1.BackendSyncCdmData
-	20, // 74: flightstrips.euroscope.v1.BackendSyncEvent.strips:type_name -> flightstrips.euroscope.v1.BackendSyncStrip
-	64, // 75: flightstrips.euroscope.v1.AMANGainLossEvent.values:type_name -> flightstrips.euroscope.v1.AMANGainLossValue
-	67, // 76: flightstrips.euroscope.v1.AMANRouteFactData.assigned_speed:type_name -> flightstrips.euroscope.v1.AssignedSpeed
-	66, // 77: flightstrips.euroscope.v1.AMANRouteFactEvent.data:type_name -> flightstrips.euroscope.v1.AMANRouteFactData
-	75, // 78: flightstrips.euroscope.v1.VacsState.clients:type_name -> flightstrips.euroscope.v1.VacsPeer
-	76, // 79: flightstrips.euroscope.v1.VacsResultEvent.state:type_name -> flightstrips.euroscope.v1.VacsState
-	80, // [80:80] is the sub-list for method output_type
-	80, // [80:80] is the sub-list for method input_type
-	80, // [80:80] is the sub-list for extension type_name
-	80, // [80:80] is the sub-list for extension extendee
-	0,  // [0:80] is the sub-list for field type_name
+	9,  // 59: flightstrips.euroscope.v1.Envelope.membership_removed:type_name -> flightstrips.euroscope.v1.MembershipRemovedEvent
+	77, // 60: flightstrips.euroscope.v1.Envelope.aircraft_selection:type_name -> flightstrips.euroscope.v1.AircraftSelectionEvent
+	78, // 61: flightstrips.euroscope.v1.Envelope.vacs_request:type_name -> flightstrips.euroscope.v1.VacsRequestEvent
+	81, // 62: flightstrips.euroscope.v1.Envelope.vacs_result:type_name -> flightstrips.euroscope.v1.VacsResultEvent
+	67, // 63: flightstrips.euroscope.v1.Envelope.private_message_result:type_name -> flightstrips.euroscope.v1.PrivateMessageResultEvent
+	7,  // 64: flightstrips.euroscope.v1.ControlEvent.visible_staffing:type_name -> flightstrips.euroscope.v1.VisibleStaffing
+	8,  // 65: flightstrips.euroscope.v1.ControlEvent.master_election_exclusions:type_name -> flightstrips.euroscope.v1.MasterElectionExclusion
+	6,  // 66: flightstrips.euroscope.v1.VisibleStaffing.controllers:type_name -> flightstrips.euroscope.v1.VisibleController
+	13, // 67: flightstrips.euroscope.v1.Strip.position:type_name -> flightstrips.euroscope.v1.Position
+	15, // 68: flightstrips.euroscope.v1.StripUpdateEvent.strip:type_name -> flightstrips.euroscope.v1.Strip
+	14, // 69: flightstrips.euroscope.v1.SyncEvent.controllers:type_name -> flightstrips.euroscope.v1.Controller
+	15, // 70: flightstrips.euroscope.v1.SyncEvent.strips:type_name -> flightstrips.euroscope.v1.Strip
+	11, // 71: flightstrips.euroscope.v1.SyncEvent.runways:type_name -> flightstrips.euroscope.v1.Runway
+	12, // 72: flightstrips.euroscope.v1.SyncEvent.sids:type_name -> flightstrips.euroscope.v1.SidEntry
+	11, // 73: flightstrips.euroscope.v1.RunwayEvent.runways:type_name -> flightstrips.euroscope.v1.Runway
+	19, // 74: flightstrips.euroscope.v1.CdmUpdateEvent.ecfmp_restrictions:type_name -> flightstrips.euroscope.v1.EcfmpRestriction
+	20, // 75: flightstrips.euroscope.v1.CdmUpdateBatchEvent.updates:type_name -> flightstrips.euroscope.v1.CdmUpdateEvent
+	19, // 76: flightstrips.euroscope.v1.BackendSyncCdmData.ecfmp_restrictions:type_name -> flightstrips.euroscope.v1.EcfmpRestriction
+	22, // 77: flightstrips.euroscope.v1.BackendSyncStrip.cdm:type_name -> flightstrips.euroscope.v1.BackendSyncCdmData
+	23, // 78: flightstrips.euroscope.v1.BackendSyncEvent.strips:type_name -> flightstrips.euroscope.v1.BackendSyncStrip
+	68, // 79: flightstrips.euroscope.v1.AMANGainLossEvent.values:type_name -> flightstrips.euroscope.v1.AMANGainLossValue
+	71, // 80: flightstrips.euroscope.v1.AMANRouteFactData.assigned_speed:type_name -> flightstrips.euroscope.v1.AssignedSpeed
+	70, // 81: flightstrips.euroscope.v1.AMANRouteFactEvent.data:type_name -> flightstrips.euroscope.v1.AMANRouteFactData
+	79, // 82: flightstrips.euroscope.v1.VacsState.clients:type_name -> flightstrips.euroscope.v1.VacsPeer
+	80, // 83: flightstrips.euroscope.v1.VacsResultEvent.state:type_name -> flightstrips.euroscope.v1.VacsState
+	84, // [84:84] is the sub-list for method output_type
+	84, // [84:84] is the sub-list for method input_type
+	84, // [84:84] is the sub-list for extension type_name
+	84, // [84:84] is the sub-list for extension extendee
+	0,  // [0:84] is the sub-list for field type_name
 }
 
 func init() { file_proto_euroscope_proto_init() }
@@ -7419,12 +7758,13 @@ func file_proto_euroscope_proto_init() {
 		(*Envelope_AircraftSelection)(nil),
 		(*Envelope_VacsRequest)(nil),
 		(*Envelope_VacsResult)(nil),
+		(*Envelope_PrivateMessageResult)(nil),
 	}
-	file_proto_euroscope_proto_msgTypes[14].OneofWrappers = []any{}
-	file_proto_euroscope_proto_msgTypes[41].OneofWrappers = []any{}
-	file_proto_euroscope_proto_msgTypes[62].OneofWrappers = []any{}
-	file_proto_euroscope_proto_msgTypes[64].OneofWrappers = []any{}
-	file_proto_euroscope_proto_msgTypes[65].OneofWrappers = []any{
+	file_proto_euroscope_proto_msgTypes[17].OneofWrappers = []any{}
+	file_proto_euroscope_proto_msgTypes[44].OneofWrappers = []any{}
+	file_proto_euroscope_proto_msgTypes[66].OneofWrappers = []any{}
+	file_proto_euroscope_proto_msgTypes[68].OneofWrappers = []any{}
+	file_proto_euroscope_proto_msgTypes[69].OneofWrappers = []any{
 		(*AssignedSpeed_Knots)(nil),
 		(*AssignedSpeed_MachThousandths)(nil),
 	}
@@ -7434,7 +7774,7 @@ func file_proto_euroscope_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_euroscope_proto_rawDesc), len(file_proto_euroscope_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   76,
+			NumMessages:   80,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -226,14 +226,16 @@ func TestManualPositionResolvesIndirectHoldingCycle(t *testing.T) {
 	require.NoError(t, err, "a retained local order must not block subsequent controller swaps")
 }
 
-func TestLocalOrderPreservesHoldingPriorityAndUnusedCapacity(t *testing.T) {
+func TestLocalOrderPreservesHoldingPriority(t *testing.T) {
 	for _, scenario := range []struct {
 		name     string
 		physical time.Duration
+		held     bool
 		wantPass bool
 	}{
-		{"held flight can use the gap", 10 * time.Minute, false},
-		{"held flight cannot use the gap", 20 * time.Minute, true},
+		{"held flight can use the gap", 10 * time.Minute, false, false},
+		{"inbound waits even if held flight cannot use the gap", 20 * time.Minute, false, false},
+		{"independent hold can use the gap", 20 * time.Minute, true, true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			at := testTime()
@@ -247,6 +249,10 @@ func TestLocalOrderPreservesHoldingPriorityAndUnusedCapacity(t *testing.T) {
 			held.ManualPosition = &aman.ManualSequencePosition{BeforeCallsign: "TAIL"}
 			incoming := flight("NEW", "A", at.Add(15*time.Minute), "M")
 			incoming.STARFamily, incoming.HoldingQueueID, incoming.ArrivalQueueTime = "TESPI", "HOLD-B", &arrives
+			if scenario.held {
+				since := at.Add(-30 * time.Second)
+				incoming.ActiveHoldingSince, incoming.ArrivalQueueTime = &since, &since
+			}
 			tail := flight("TAIL", "A", at.Add(time.Hour), "M")
 			result, err := sequence.Generate(sequence.Input{Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{incoming, held, tail}})
 			require.NoError(t, err)

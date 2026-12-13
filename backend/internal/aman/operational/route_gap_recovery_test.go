@@ -87,6 +87,29 @@ func (m *failingRepairMaterializer) MaterializeRoute(context.Context, navdata.Ro
 	return "", errors.New("AMBIGUOUS_ROUTE_FIX:SPY")
 }
 
+func TestReconciliationConflictDoesNotMaterializeTheSameRouteAgain(t *testing.T) {
+	service, state, now := recomputeFlightFixture(t)
+	cache := &amendmentRouteCache{terminalIdentityGeometry: service.deps.Geometry.(terminalIdentityGeometry)}
+	service.deps.Geometry, service.deps.Materializer = cache, cache
+	repo := &reconciliationConflictRepository{memoryRepository: memoryRepository{state: state, has: true}, remaining: 1}
+	service.deps.Repository = repo
+	service.deps.Publisher = &recordingPublisher{}
+	service = reconciliationTestService(t, service.deps, state, now)
+
+	observation := *state.Flights[0].LatestObservation
+	observation.FiledRoute = stringPointer("DCT REVISED DCT TESPI")
+	observation.FlightPlan.Revision = repairPointer(state.Flights[0].RouteProgress.FlightPlanRevision + 1)
+	position := *observation.Surveillance
+	position.ObservedAt, observation.ReconciledAt = &now, now
+	observation.Surveillance = &position
+	require.NoError(t, service.Observe(t.Context(), observation))
+
+	require.NoError(t, service.reconcileAirport(t.Context(), "EKCH"))
+	require.Equal(t, 2, repo.attempts)
+	require.Equal(t, 1, cache.calls)
+	require.Equal(t, "amended-route", *repo.state.Flights[0].ActiveRouteKey)
+}
+
 func TestRouteRepairRetriesAreBoundedAcrossReconciliationAndRestart(t *testing.T) {
 	service, state, now := recomputeFlightFixture(t)
 	geometry := service.deps.Geometry.(terminalIdentityGeometry)

@@ -38,9 +38,6 @@ func ApplySwap(input Input, command aman.SwapFlightsCommand) (Decision, error) {
 	if err != nil {
 		return Decision{}, err
 	}
-	if current.HasConflicts() {
-		return Decision{}, invalidTransition("swap cannot start from a conflicting protected sequence")
-	}
 	order := groupOrder(current, first.RunwayGroupID)
 	// The operator swaps the displayed, committed positions. A fresh automatic
 	// candidate may already differ because predictions changed in the meantime.
@@ -79,11 +76,11 @@ func ApplySwap(input Input, command aman.SwapFlightsCommand) (Decision, error) {
 			working.Flights[index].ProtectCurrentSlot = false
 		}
 	}
-	candidate, err := Generate(working)
+	candidate, err := GenerateWithCommittedSpacing(working, input)
 	if err != nil {
 		return Decision{}, invalidTransition("swap cannot satisfy rate and WTC policy: " + err.Error())
 	}
-	if candidate.HasConflicts() || !slices.Equal(order, groupOrder(candidate, first.RunwayGroupID)) {
+	if !candidate.CanCommit() || !slices.Equal(order, groupOrder(candidate, first.RunwayGroupID)) {
 		return Decision{}, invalidTransition("swap cannot retain the requested order with protected slots and spacing constraints")
 	}
 	for i := range candidate.Entries {

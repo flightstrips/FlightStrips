@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,11 +23,14 @@ import (
 
 type membershipHeartbeatRepo struct {
 	testutil.MockControllerRepository
+	mu       sync.Mutex
 	seen     map[string]int
 	detached []string
 }
 
 func (r *membershipHeartbeatRepo) SetEuroscopeMembershipSeen(_ context.Context, _ string, _ int32, callsign string, _ *time.Time) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.seen[callsign]++
 	return 1, nil
 }
@@ -44,14 +48,14 @@ func TestFinalMembershipRemovalRetainsControlWithoutOperationalHeartbeat(t *test
 	a.callsign = "FIRST"
 	b := membershipTestMember(hub, root, 2, "BBBB", "LIVE", "b")
 	b.callsign = "SECOND"
-	require.NoError(t, root.HandlePong())
+	require.NoError(t, root.HandlePong(t.Context()))
 	require.Equal(t, map[string]int{"FIRST": 1, "SECOND": 1}, repo.seen)
 	hub.RemoveMembership(a, "coverage removed")
-	require.NoError(t, root.HandlePong())
+	require.NoError(t, root.HandlePong(t.Context()))
 	require.Equal(t, 1, repo.seen["FIRST"])
 	require.Equal(t, 2, repo.seen["SECOND"])
 	hub.RemoveMembership(b, "coverage removed")
-	require.NoError(t, root.HandlePong())
+	require.NoError(t, root.HandlePong(t.Context()))
 	require.False(t, root.isClosed())
 	require.Empty(t, root.transport.snapshot())
 	for _, frequency := range []string{"", "199.998", "121.500"} {

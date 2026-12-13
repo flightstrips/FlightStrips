@@ -303,6 +303,46 @@ func TestCoordinatorRecomputesQueueOffersInChangedSlotRevision(t *testing.T) {
 	require.Equal(t, 1, publisher.calls())
 }
 
+func TestCoordinatorSkipsOffersOnlyOnRunwayWithEqualCommittedTimes(t *testing.T) {
+	start := testTime()
+	input := sequence.Input{Revision: 12, Policies: []sequence.Policy{queuePolicy("A", start, 60), queuePolicy("B", start, 60)}, Flights: []sequence.Flight{
+		queueFlight("A-LEAD", "A", start, "M", 1, start),
+		queueFlight("A-TIED", "A", start, "M", 2, start),
+		queueFlight("A-TARGET", "A", start, "M", 3, start.Add(time.Minute)),
+		queueFlight("B-LEAD", "B", start, "M", 1, start),
+		queueFlight("B-TARGET", "B", start, "M", 2, start.Add(time.Minute)),
+	}}
+	bindQueueRevision(&input)
+	repository := newCoordinatorRepository(queueState(input, start.Add(-2*time.Minute)))
+	publisher := &recordingPublisher{repository: repository}
+	coordinator, err := sequence.NewCoordinator(sequence.CoordinatorDependencies{
+		States: repository, Outcomes: repository, Committer: repository, Publisher: publisher,
+		Now: func() time.Time { return start.Add(-30 * time.Second) },
+	})
+	require.NoError(t, err)
+	result, err := coordinator.ExecuteCommand(t.Context(), "EKCH", aman.CommandMetadata{CommandID: "other-runway", ExpectedRevision: input.Revision}, func(state aman.AirportState) (sequence.CommandChange, error) {
+		updated := input
+		updated.Flights = slices.Clone(input.Flights)
+		slot := *updated.Flights[4].CurrentSlot
+		slot.Time = start.Add(2 * time.Minute)
+		updated.Flights[4].CurrentSlot, state.Flights[4].Slot = &slot, cloneQueueSlot(&slot)
+		change := commandChange(state, true)
+		change.QueueOffers = &sequence.QueueOfferCalculation{Input: updated, Config: sequence.QueueOfferConfig{Validity: time.Minute}}
+		return change, nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, aman.SequenceRevision(13), result.State.Revision)
+	for _, flight := range result.State.Flights[:3] {
+		require.Empty(t, flight.QueueOffers)
+	}
+	require.Equal(t, start, result.State.Flights[0].Slot.Time)
+	require.Equal(t, start, result.State.Flights[1].Slot.Time)
+	require.Len(t, result.State.Flights[4].QueueOffers, 1)
+	require.Equal(t, aman.RunwayGroupID("B"), result.State.Flights[4].QueueOffers[0].RunwayGroupID)
+	require.Equal(t, result.State.Revision, result.State.Flights[4].QueueOffers[0].AirportRevision)
+	require.Equal(t, 1, publisher.calls())
+}
+
 func TestVacantSlotAutomaticallyPromotesFirstEligibleQueuedFlight(t *testing.T) {
 	start := testTime()
 	target := queueFlight("SECOND", "A", start.Add(time.Minute), "M", 3, start.Add(2*time.Minute))

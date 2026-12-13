@@ -102,6 +102,40 @@ func TestVacancyCascadesBehindExistingProtectedSpacingConflict(t *testing.T) {
 	}
 }
 
+func TestRemoveFlightFillsVacancyUsingCurrentPrediction(t *testing.T) {
+	for _, dataStatus := range []aman.DataStatus{aman.DataFresh, aman.DataStale} {
+		t.Run(string(dataStatus), func(t *testing.T) {
+			now := time.Date(2026, 12, 7, 19, 30, 0, 0, time.UTC)
+			group := aman.RunwayGroupID("north")
+			leadAt := now.Add(20 * time.Minute)
+			vacancy := leadAt.Add(3 * time.Minute)
+			delayedAt := leadAt.Add(7*time.Minute + 45*time.Second)
+			lead := dispositionFlight("LEAD", group, leadAt, leadAt, 1)
+			lead.FreezeReason, lead.FrozenSlot = aman.FreezeManual, retargetSlot(lead.Slot, group)
+			lead.FrozenAt, lead.FrozenOperationalTETA = &now, &leadAt
+			removed := dispositionFlight("REMOVED", group, vacancy, vacancy, 2)
+			follower := dispositionFlight("FOLLOWER", group, vacancy, delayedAt, 3)
+			follower.DataStatus = dataStatus
+			follower.SelectedFeeder = stringPointer("TESPI")
+			follower.Prediction.OperationalReason = aman.OperationalReasonRateLimited
+			follower.Prediction.OperationalTETA = delayedAt.Add(time.Minute)
+			repository := dispositionRepository(now, group, lead, removed, follower)
+			repository.state.RunwayGroups[0].Gaps = nil
+			auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+			command := aman.RemoveFlightCommand{Metadata: aman.CommandMetadata{CommandID: "remove", ExpectedRevision: repository.state.Revision}, Callsign: removed.Callsign}
+
+			_, err := dispositionActions(t, repository, now).RemoveFlight(t.Context(), auth, command)
+			require.NoError(t, err)
+			require.Equal(t, leadAt, repository.state.Flights[0].Slot.Time)
+			want := vacancy
+			if dataStatus == aman.DataStale {
+				want = delayedAt
+			}
+			require.Equal(t, want, repository.state.Flights[2].Slot.Time)
+		})
+	}
+}
+
 func TestExpediteRejectsUnsequencedGroundAndAdvisoryTraffic(t *testing.T) {
 	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
 	group := aman.RunwayGroupID("north")

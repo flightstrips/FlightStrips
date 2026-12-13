@@ -1381,7 +1381,64 @@ func TestObservedGroundspeedIsUsedOnlyAtOrNearFiledCruiseLevel(t *testing.T) {
 
 	altitude = 28_800
 	require.False(t, useObservedGroundspeedBeforeTOD(observation))
-	require.True(t, useObservedGroundspeedForRoute(observation, true), "terminal level segments should follow the observed groundspeed")
+	require.True(t, useObservedGroundspeedForRoute(observation, true, true), "terminal level segments should follow the observed groundspeed")
+}
+
+func TestClimbGroundspeedIsNotProjectedToTopOfDescent(t *testing.T) {
+	now := time.Date(2026, time.December, 7, 17, 35, 44, 0, time.UTC)
+	previousAt := now.Add(-time.Minute)
+	track := 90.0
+	for _, profile := range []struct {
+		name                      string
+		previous, altitude, filed int
+		groundspeed, distanceToGo float64
+		minimumETAShift           time.Duration
+	}{
+		{name: "low climb", previous: 15_219, altitude: 16_102, filed: 18_000, groundspeed: 198, distanceToGo: 218.4, minimumETAShift: 5 * time.Minute},
+		{name: "near cruise", previous: 33_842, altitude: 35_267, filed: 36_000, groundspeed: 381, distanceToGo: 384.5, minimumETAShift: 5 * time.Minute},
+		{name: "slow climb near cruise", previous: 36_130, altitude: 36_600, filed: 38_000, groundspeed: 443, distanceToGo: 212.8, minimumETAShift: 2 * time.Minute},
+	} {
+		t.Run(profile.name, func(t *testing.T) {
+			previous := aman.FlightObservation{Surveillance: &aman.SurveillanceFact{ObservedAt: &previousAt, AltitudeFeet: &profile.previous}}
+			current := aman.FlightObservation{RequestedLevel: &profile.filed, Surveillance: &aman.SurveillanceFact{
+				ObservedAt: &now, AltitudeFeet: &profile.altitude, GroundspeedKnots: &profile.groundspeed, TrackTrueDegrees: &track,
+			}}
+			climbing := observedClimb(&previous, current, false)
+			require.True(t, climbing)
+			require.True(t, observedClimb(&current, current, climbing), "reprocessing the same radar report preserves climb evidence")
+			require.False(t, useObservedGroundspeedForRoute(current, false, climbing))
+
+			input := predictor.PerformanceWindInput{
+				PredictionAt: now, WakeTurbulenceCategory: predictor.CategoryMedium,
+				AltitudeFeet: float64(profile.altitude), CruiseAltitudeFeet: predictionCruiseAltitude(current),
+				CurrentGroundspeedKnots: profile.groundspeed, CurrentTrackTrueDegrees: current.Surveillance.TrackTrueDegrees,
+				UseObservedGroundspeedBeforeTOD: useObservedGroundspeedForRoute(current, false, climbing),
+				Climbing:                        climbing,
+				Remaining:                       []predictor.RouteLeg{{ID: "INBOUND", DistanceNM: profile.distanceToGo, CourseTrueDegrees: track}},
+			}
+			modeled, err := predictor.EstimatePerformanceWind(t.Context(), nil, unavailableWind{}, input, predictor.PerformanceWindConfig{})
+			require.NoError(t, err)
+			require.Contains(t, modeled.DegradationReasons, "WEATHER_UNAVAILABLE")
+			require.Equal(t, modeled.NoWindDuration, modeled.Duration)
+
+			level := current
+			levelAt := now.Add(time.Minute)
+			levelAltitude := profile.altitude + 50
+			level.Surveillance = &aman.SurveillanceFact{ObservedAt: &levelAt, AltitudeFeet: &levelAltitude}
+			input.Climbing = observedClimb(&current, level, climbing)
+			require.False(t, input.Climbing)
+			withFallback, err := predictor.EstimatePerformanceWind(t.Context(), nil, unavailableWind{}, input, predictor.PerformanceWindConfig{})
+			require.NoError(t, err)
+			require.Contains(t, withFallback.DegradationReasons, "WEATHER_ESTIMATED_FROM_SURVEILLANCE")
+			require.Greater(t, withFallback.Duration, modeled.Duration)
+
+			input.UseObservedGroundspeedBeforeTOD = useObservedGroundspeedForRoute(level, false, input.Climbing)
+			require.True(t, input.UseObservedGroundspeedBeforeTOD)
+			observed, err := predictor.EstimatePerformanceWind(t.Context(), nil, unavailableWind{}, input, predictor.PerformanceWindConfig{})
+			require.NoError(t, err)
+			require.Greater(t, observed.RawTETA.Sub(modeled.RawTETA), profile.minimumETAShift)
+		})
+	}
 }
 
 func TestGroundedSurveillanceKeepsPreTakeoffFlightPlanned(t *testing.T) {

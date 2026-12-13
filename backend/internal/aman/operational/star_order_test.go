@@ -77,6 +77,38 @@ func TestHoldingDerivedFeederTimingCannotAuthorizeSameSTARInsertionAheadOfStable
 	require.Equal(t, aman.FeederETASourceHolding, first.DerivedFeederETA.Source)
 }
 
+func TestPlannedHoldingKeepsPhysicalEvidenceForStableSTARCorrection(t *testing.T) {
+	now := time.Date(2026, time.December, 7, 18, 7, 0, 0, time.UTC)
+	group := aman.RunwayGroupID("ARRIVAL-22L")
+	family, feeder := "MONAK", "FEEDER"
+	first := gapCommandFlight("NSZ89C", group, now.Add(42*time.Minute), 1, aman.StateStable, aman.FreezeNone)
+	second := gapCommandFlight("SAS11N", group, now.Add(45*time.Minute), 2, aman.StateStable, aman.FreezeNone)
+	second.Prediction.OperationalTETA, second.Prediction.RawTETA = now.Add(35*time.Minute), now.Add(35*time.Minute)
+	for _, f := range []*aman.AMANFlight{&first, &second} {
+		f.SelectedSTARFamily, f.SelectedFeederFix = &family, &feeder
+		f.RouteProgress = &aman.RouteProgress{GeometryDigest: f.Prediction.GeometryDigest, TerminalDigest: "terminal"}
+		f.Prediction.RouteFeederETA = &aman.FeederETAState{ETA: timePointer(f.Prediction.RawTETA.Add(-14 * time.Minute)), Source: aman.FeederETASourceRoute}
+		f.FeederETA = &aman.FeederETAState{ETA: timePointer(f.Slot.Time.Add(-14 * time.Minute)), Source: aman.FeederETASourceHolding}
+		f.DerivedFeederETA = f.FeederETA
+	}
+	state := aman.AirportState{Revision: 7, Flights: []aman.AMANFlight{first, second}, RunwayGroups: []aman.RunwayGroupPolicy{{
+		ID: group, ActiveRatePerHour: 40, RateEffectiveAt: &now,
+	}}}
+	restored := cloneGapState(t, state)
+	input := sequenceInput(restored, terminal.Configuration{})
+	result, err := sequence.Generate(input)
+	require.NoError(t, err)
+	require.True(t, result.CanCommit())
+	require.Equal(t, second.Callsign, result.Entries[0].Callsign)
+	require.Equal(t, first.Slot.Time, result.Entries[0].Time)
+	require.Equal(t, first.Callsign, result.Entries[1].Callsign)
+	require.Equal(t, second.Slot.Time, result.Entries[1].Time)
+	require.Equal(t, aman.FeederETASourceHolding, restored.Flights[1].FeederETA.Source)
+
+	restored.Flights[1].Prediction.RouteProjectionPending = true
+	require.Nil(t, sequenceSTARProgress(restored.Flights[1]))
+}
+
 func TestSTAROrderAuditRecordsMissingEvidenceForInitialInsertion(t *testing.T) {
 	now := time.Date(2026, time.November, 13, 18, 0, 0, 0, time.UTC)
 	input := sequence.Input{Flights: []sequence.Flight{

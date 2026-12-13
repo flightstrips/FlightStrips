@@ -51,8 +51,8 @@ type Policy struct {
 	// landings. Wake spacing must not be rounded to an additional rate step.
 	// The nominal rate grid remains available for explicit grid commands.
 	ContinuousSpacing bool
-	// AllowCrossFeederOvertake permits use of capacity that earlier holding
-	// traffic cannot use. It does not disable first-come holding priority.
+	// AllowCrossFeederOvertake lets independent holds use capacity that earlier
+	// holding traffic cannot use, and lets arrivals fill gaps behind the holds.
 	AllowCrossFeederOvertake bool
 	Rates                    []RatePoint
 	Gaps                     []Gap
@@ -274,8 +274,6 @@ func (r Result) CanCommit() bool {
 
 type preparedPolicy struct {
 	Policy
-	// Set only by the ordered gap-fill search, after preferred arrivals fail.
-	allowInboundGapFill   bool
 	rates                 []RatePoint
 	spacing               map[categoryPair]time.Duration
 	categories            map[WakeCategory]struct{}
@@ -968,7 +966,7 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 	for i := range entries {
 		entry := &entries[i]
 		older := &entry.flight
-		if !policy.holdingPrecedes(older.Flight, flight.Flight) ||
+		if !HoldingPrecedes(older.Flight, flight.Flight) ||
 			canFillHoldingGap(policy, entries, *entry, *flight, candidate, candidateIndex) {
 			continue
 		}
@@ -1029,18 +1027,6 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 	return bound
 }
 
-// Only the ordered gap-fill pass may relax cross-hold admission priority after
-// preferred arrivals have been tried. Rebuilt release ranks remain binding.
-func (p preparedPolicy) holdingPrecedes(older, later Flight) bool {
-	if sameRankedHoldingStack(older, later) || older.ReleaseRank != nil && later.ReleaseRank != nil {
-		return HoldingPrecedes(older, later)
-	}
-	if p.AllowCrossFeederOvertake && p.allowInboundGapFill && older.HoldingQueueID != later.HoldingQueueID {
-		return false
-	}
-	return HoldingPrecedes(older, later)
-}
-
 // HoldingPrecedes prevents later arrivals from passing traffic already holding
 // on the same runway, including traffic at a different holding fix.
 func HoldingPrecedes(older, later Flight) bool {
@@ -1050,11 +1036,23 @@ func HoldingPrecedes(older, later Flight) bool {
 	if older.ReleaseRank != nil && later.ReleaseRank != nil {
 		return *older.ReleaseRank < *later.ReleaseRank
 	}
+	if occupiedHoldPrecedesInbound(older, later) {
+		return true
+	}
+	if occupiedHoldPrecedesInbound(later, older) {
+		return false
+	}
 	if older.HoldingQueueTime != nil && later.HoldingQueueTime != nil && older.HoldingQueueID == later.HoldingQueueID && older.HoldingQueueTime.Before(*later.HoldingQueueTime) {
 		return true
 	}
 	return older.RunwayGroupID == later.RunwayGroupID && older.HoldingQueueID != later.HoldingQueueID &&
 		older.ActiveHoldingSince != nil && later.ArrivalQueueTime != nil && older.ActiveHoldingSince.Before(*later.ArrivalQueueTime)
+}
+
+// Forecast entry timing cannot place an inbound ahead of an occupied hold.
+func occupiedHoldPrecedesInbound(held, inbound Flight) bool {
+	return held.RunwayGroupID == inbound.RunwayGroupID && held.ActiveHoldingSince != nil && inbound.ActiveHoldingSince == nil &&
+		inbound.ArrivalQueueTime != nil && !inbound.inTerminalArea() && inbound.State != aman.StateGoAround
 }
 
 func sameRankedHoldingStack(a, b Flight) bool {

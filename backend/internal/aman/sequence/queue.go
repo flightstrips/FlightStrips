@@ -342,7 +342,7 @@ func canRetryVacancyPromotion(policy preparedPolicy, entries []queueEntry, calls
 		if !ok || candidate.Before(lower) {
 			return false
 		}
-		valid, _, _ := gapFillPlacement(policy, slices.Delete(allocated, index, index+1), target.flight, candidate)
+		valid, _, _ := placementWithStableOrder(policy, slices.Delete(allocated, index, index+1), target.flight, candidate, false)
 		return valid
 	}
 	if crossesProtectedTime(entries, candidate, target.slot.Time) || crossesStableOrder(entries, target.flight, candidate) {

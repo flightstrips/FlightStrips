@@ -287,7 +287,7 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 		validationStrip = newStrip
 		amanStrip = newStrip
 		amanStrip.FlightPlanEOBT = strip.GetEobt()
-		sequence, err := s.nextSequenceAtEndOfBay(ctx, session, bay)
+		sequence, err := s.nextSequenceForBayEntry(ctx, session, bay, workflowDecision.PlaceAtTop)
 		if err != nil {
 			return err
 		}
@@ -311,10 +311,8 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 		} else {
 			routeNeedsUpdate = true
 		}
-		if appender, ok := s.lifecycleStore.(interface {
-			PersistAtEndOfBay(context.Context, *internalModels.Strip, bool, int32) error
-		}); ok {
-			err = appender.PersistAtEndOfBay(ctx, newStrip, true, InitialOrderSpacing)
+		if persisted, persistErr := s.persistBayEntry(ctx, newStrip, true, workflowDecision.PlaceAtTop); persisted {
+			err = persistErr
 		} else {
 			err = s.lifecycleStore.Create(ctx, newStrip)
 		}
@@ -653,7 +651,7 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 		}
 		bayChanged := existingStrip.Bay != updateStrip.Bay
 		if bayChanged && !restartLifecycle {
-			sequence, err := s.nextSequenceAtEndOfBay(ctx, session, bay)
+			sequence, err := s.nextSequenceForBayEntry(ctx, session, bay, workflowDecision.PlaceAtTop)
 			if err != nil {
 				return err
 			}
@@ -714,16 +712,16 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 			writeCtx := shared.WithStripSyncWriteBasis(ctx, &previousStrip)
 			writeCtx = shared.WithStripSyncLifecycleRestart(writeCtx, restartLifecycle)
 			persisted := false
-			if appender, ok := s.lifecycleStore.(interface {
-				PersistAtEndOfBay(context.Context, *internalModels.Strip, bool, int32) error
-			}); ok && (bayChanged || restartLifecycle) {
-				err = appender.PersistAtEndOfBay(writeCtx, updateStrip, false, InitialOrderSpacing)
+			handled := false
+			if bayChanged || restartLifecycle {
+				handled, err = s.persistBayEntry(writeCtx, updateStrip, false, workflowDecision.PlaceAtTop && bayChanged && !restartLifecycle)
 				if errors.Is(err, pgx.ErrNoRows) {
 					err = nil
 				} else {
-					persisted = err == nil
+					persisted = handled && err == nil
 				}
-			} else {
+			}
+			if !handled {
 				var rows int64
 				rows, err = s.lifecycleStore.Update(writeCtx, updateStrip)
 				persisted = rows == 1

@@ -23,7 +23,7 @@ func (r *stripRepository) UpdateStripBoardState(ctx context.Context, session, id
 
 // AdmitStripBoardEntry prevents duplicate identities under the board's existing DB lock.
 // FIND can reveal an existing planning row, but never unhides a removed strip.
-func (r *stripRepository) AdmitStripBoardEntry(ctx context.Context, strip *models.Strip, allowExisting bool, guard func() error) error {
+func (r *stripRepository) AdmitStripBoardEntry(ctx context.Context, strip *models.Strip, allowExisting, atTop bool, guard func() error) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -100,6 +100,10 @@ func (r *stripRepository) AdmitStripBoardEntry(ctx context.Context, strip *model
 			}
 		}
 		sequence, err := q.GetMaxSequenceInBay(ctx, database.GetMaxSequenceInBayParams{Session: strip.Session, Bay: strip.Bay})
+		sequence += 1000
+		if atTop {
+			sequence, err = topSequenceInBay(ctx, tx, strip.Session, strip.Bay, 1000)
+		}
 		if err != nil {
 			return err
 		}
@@ -107,16 +111,19 @@ func (r *stripRepository) AdmitStripBoardEntry(ctx context.Context, strip *model
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, "UPDATE strips SET board_state=$1,bay=$2,sequence=$3,has_fp=CASE WHEN euroscope_seen_at IS NULL THEN false ELSE has_fp END,vatsim_cid=COALESCE(vatsim_cid,$6),vatsim_revision=$7,vatsim_seen_at=$8,flight_plan_eet=CASE WHEN euroscope_seen_at IS NULL THEN $9 ELSE flight_plan_eet END,version=version+1 WHERE session=$4 AND id=$5", data, strip.Bay, sequence+1000, strip.Session, existing.ID, strip.VatsimCID, strip.VatsimRevision, strip.VatsimSeenAt, strip.FlightPlanEET); err != nil {
+		if _, err = tx.Exec(ctx, "UPDATE strips SET board_state=$1,bay=$2,sequence=$3,has_fp=CASE WHEN euroscope_seen_at IS NULL THEN false ELSE has_fp END,vatsim_cid=COALESCE(vatsim_cid,$6),vatsim_revision=$7,vatsim_seen_at=$8,flight_plan_eet=CASE WHEN euroscope_seen_at IS NULL THEN $9 ELSE flight_plan_eet END,version=version+1 WHERE session=$4 AND id=$5", data, strip.Bay, sequence, strip.Session, existing.ID, strip.VatsimCID, strip.VatsimRevision, strip.VatsimSeenAt, strip.FlightPlanEET); err != nil {
 			return err
 		}
 		return commit()
 	}
 	sequence, err := q.GetMaxSequenceInBay(ctx, database.GetMaxSequenceInBayParams{Session: strip.Session, Bay: strip.Bay})
+	sequence += 1000
+	if atTop {
+		sequence, err = topSequenceInBay(ctx, tx, strip.Session, strip.Bay, 1000)
+	}
 	if err != nil {
 		return err
 	}
-	sequence += 1000
 	strip.Sequence = &sequence
 	bound := &stripRepository{db: tx, queries: q}
 	if err = bound.Create(ctx, strip); err != nil {

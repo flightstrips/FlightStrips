@@ -385,3 +385,27 @@ test("bay dialogs retain invalid levels and support keyboard removal and dismiss
   await page.keyboard.press("Escape");
   await expect(list).toBeHidden();
 });
+
+test("END/POB fits endurance and persons on board inside its paper cell", async ({context}, info) => {
+  const server = await setup(context);
+  (server.boards.get(1) as {board_state: {annotations: {endurance_pob: string}}}).board_state.annotations.endurance_pob = "0430/144";
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: /EKBI/}).click();
+  const cell = page.getByRole("button", {name: "END/POB SAME123", exact: true});
+  await expect(cell).not.toContainText("0430/144");
+  await cell.click();
+  await expect(cell).toContainText("0430/144");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Measure the rendered text itself: an ellipsis keeps the element's own box inside the cell.
+  const fit = await cell.locator("strong").evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return {text: range.getBoundingClientRect().width, box: el.getBoundingClientRect().width};
+  });
+  expect(fit.text).toBeLessThanOrEqual(fit.box + 0.5);
+  await cell.screenshot({path: info.outputPath("radis-end-pob.png")});
+  await page.locator("article.radis-strip").first().screenshot({path: info.outputPath("radis-end-pob-strip.png")});
+  await cell.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+});

@@ -1,4 +1,4 @@
-import {useContext, useRef, type CSSProperties, type KeyboardEventHandler} from "react";
+import {useContext, useState, useRef, type CSSProperties, type KeyboardEventHandler} from "react";
 import {useDndContext} from "@dnd-kit/core";
 import {useSortable} from "@dnd-kit/sortable";
 import {CSS} from "@dnd-kit/utilities";
@@ -24,6 +24,13 @@ function paperAltitude(feet: number, transitionAltitude: number) {
   if (!feet) return "";
   if (feet % 100) return String(feet);
   return `${feet > transitionAltitude ? "F" : "A"}${String(feet / 100).padStart(3, "0")}`;
+}
+
+// Time cells are sized for four digits. Longer values such as END/POB
+// "0430/144" shrink so the whole value stays readable instead of truncating.
+const FIT_CHARS = 4.7;
+function fitFontSize(text: string) {
+  return text.length > FIT_CHARS ? {fontSize: `${(FIT_CHARS / text.length).toFixed(3)}em`} : undefined;
 }
 
 type RADISStripProps = {
@@ -98,12 +105,18 @@ function RADISStripPaper({strip, open, edit, taxi, sortable}: {
   // drag stays on the handle so Enter on a field still opens that field.
   const {onKeyDown: handleKeyDown, ...pointerListeners} = listeners ?? {};
   const a = strip.board_state?.annotations;
+  const [revealed, setRevealed] = useState(false);
+  const endPob = a?.endurance_pob ?? "";
+  const endPobShown = !endPob || readOnly || revealed;
+  const endPobClick = endPobShown
+    ? () => edit?.("endurance_pob", "Endurance / persons on board", endPob)
+    : () => setRevealed(true);
   const dep = strip.origin === airport;
   const circuit = dep && strip.destination === airport;
   const directions = circuit ? ["arrival", "departure"] : [dep ? "departure" : "arrival"];
   const vfr = a?.vfr || strip.flight_rules?.startsWith("V");
   const routePoints = (strip.sid || strip.star || strip.route).split(/\s+/).filter(Boolean).slice(0, 2);
-  const value = (label: string, content: string | number, onClick?: () => void, es = false, showLabel = false) => <button type="button" aria-label={`${label} ${strip.callsign}`} disabled={!onClick || readOnly || (es && !strip.has_fp)} onClick={onClick} className={`radis-cell-button ${showLabel ? "radis-labelled-cell" : ""}`}><small className={showLabel ? undefined : "sr-only"}>{label}</small><strong>{content || ""}</strong></button>;
+  const value = (label: string, content: string | number, onClick?: () => void, es = false, showLabel = false, fit = false) => <button type="button" aria-label={`${label} ${strip.callsign}`} disabled={!onClick || readOnly || (es && !strip.has_fp)} onClick={onClick} className={`radis-cell-button ${showLabel ? "radis-labelled-cell" : ""}`}><small className={showLabel ? undefined : "sr-only"}>{label}</small><strong style={fit ? fitFontSize(String(content ?? "")) : undefined}>{content || ""}</strong></button>;
   // The lateral and vertical boxes edit the clearance in the air, and on the ground
   // open the taxi map (active bays) or the flight plan (passive bays).
   const instruction = radisInstruction(strip, airport);
@@ -131,7 +144,7 @@ function RADISStripPaper({strip, open, edit, taxi, sortable}: {
     </StripCell>
     <div className="radis-times">
       <SplitStripCell width="33.333%" borderColor={border} top={value("EOBT", strip.eobt, () => edit?.("eobt", "EOBT (UTC HHMM)", strip.eobt), true, true)} bottom={value("ATD", a?.atd ?? "", () => edit?.("atd", "ATD (UTC HHMM)", a?.atd ?? ""), false, true)}/>
-      <SplitStripCell width="33.333%" borderColor={border} top={value("EET", strip.flight_plan_eet ?? "", undefined, false, true)} bottom={value("END/POB", a?.endurance_pob ?? "", () => edit?.("endurance_pob", "Endurance / persons on board", a?.endurance_pob ?? ""), false, true)}/>
+      <SplitStripCell width="33.333%" borderColor={border} top={value("EET", strip.flight_plan_eet ?? "", undefined, false, true)} bottom={value("END/POB", endPobShown ? endPob : "", endPobClick, false, true, true)}/>
       <SplitStripCell width="33.334%" borderColor={border} top={value("ETA", strip.eldt, undefined, false, true)} bottom={value("ATA", paperClock(a?.ata), () => annotate(strip.callsign, "ata", "", !a?.ata), false, true)}/>
     </div>
     <StripCell borderColor={border} className="radis-direction">

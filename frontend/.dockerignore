@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-playback-board
+playback/node_modules
+playback/dist
+playback/.wrangler
+playback/.env*
+!playback/.env.example
+test-results
+playwright-report
+.git
+*.log

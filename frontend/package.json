@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:playback-board": "tsc -b && vite build --config vite.playback.config.ts",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",

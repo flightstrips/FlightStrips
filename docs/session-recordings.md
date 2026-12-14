@@ -1,0 +1,186 @@
+# FlightStrips playback and controller session recordings
+
+Issues: https://github.com/flightstrips/FlightStrips/issues/1361 (unified playback),
+https://github.com/flightstrips/FlightStrips/issues/1355 (automatic capture),
+https://github.com/flightstrips/FlightStrips/issues/1362 (board replay),
+https://github.com/flightstrips/FlightStrips/issues/1363 (external uploads).
+
+With the API enabled, the EuroScope plugin automatically records signed-in,
+online LIVE controllers (direct or proxy connections, facility above observer).
+Logout, disconnect, controller/account changes and LIVE/exercise changes close
+the recording. Long connections rotate after 47 hours. Playback and SWEATBOX are
+excluded. There is no audio capture.
+
+The initial SDK radar-target sweep and unfiltered position callbacks include all
+radar targets available to EuroScope, independently of FlightStrips airport,
+membership, controller-range and strip-admission filters. Targets leaving the SDK
+collection generate disconnect events within five seconds. Flight plans and
+controller-assigned fields use unfiltered SDK callbacks. SDK handles stay on the
+EuroScope thread; disk persistence and HTTP use separate workers.
+
+Accepted public FlightStrips replacement states and broadcasts are journaled by
+the backend for authenticated online LIVE controller memberships, including other
+controllers' edits, EuroScope changes, CDM/stand workers and initial strip/tactical
+state. The journal preserves changes while uploads are delayed and after an
+airport session is deleted. Downloads combine that journal with the controller's
+radar capture within its recorded time interval. Auth messages, arbitrary/private
+messages, VACS and delivery results are excluded. Operational event types are an
+explicit allowlist; sensitive auth/CID/email keys are removed recursively.
+
+## Configuration
+
+Apply `0069-controller-recordings.sql` and `0070-recording-imports.sql` through
+the normal migration command before running the updated backend. PostgreSQL stores metadata, ordered
+batch digests, radar events and the operational journal. Generated sqlc code is
+unchanged. No external storage service or audio service is required. Back up these
+tables with the application's PostgreSQL data. This version does not automatically
+expire recordings or journal data; storage retention needs an operational policy.
+
+The plugin reuses `[api] enabled` and `baseurl`. For example,
+`wss://api.flightstrips.dk/euroscopeEvents` uploads to
+`https://api.flightstrips.dk/api/recordings/...`. Plain HTTP is permitted only for
+localhost/127.0.0.1 development. The plugin obtains current bearer tokens from the
+existing `AuthenticationService`; tokens are never written to recording files.
+Recording spool files live beside the plugin under `session-recordings/<CID>/`.
+That directory must be writable and should remain outside source control.
+
+For ESplayback, configure the FlightStrips API origin independently of its hosting
+origin. Register an Auth0 SPA client at the existing `auth.flightstrips.dk` tenant,
+using the VATSIM connection and API audience `backend`. Add the actual ESplayback
+callback URL, logout URL and allowed web origin at
+`https://playback.flightstrips.dk`, plus their local development equivalents
+(typically `http://localhost:5173`). The existing Auth0 action must issue the
+`vatsim/cid` and `vatsim/rating` access-token claims, as for FlightStrips. Reuse an
+existing SPA registration only if those URLs are already authorized. No client
+secret belongs in a browser build. Existing API CORS middleware permits bearer
+Authorization from ESplayback and localhost; its existing behavior is preserved.
+No production registration/configuration/deployment was performed by this change.
+The PMTiles host must also allow `https://playback.flightstrips.dk` in its CORS
+policy, including range requests and exposed `ETag`/`Content-Range` headers.
+Read-only rollout verification found that the existing policy authorizes the
+former ESplayback origin but rejects the new playback origin. Update that policy
+before activating the prepared hostname route.
+
+## Consumer API (bearer authentication)
+
+`GET /api/recordings` returns
+`{recordings:[{id,name,startedAt,endedAt,status,aircraftCount,eventCount}]}`.
+Times are epoch milliseconds; `endedAt` is nullable. Status is `recording`,
+`complete` or `interrupted`. The newest 100 recordings are returned by default;
+`?limit=1..100&offset=N` retrieves subsequent pages. Counts include
+the whole available archive; aircraft count counts distinct position callsigns.
+
+`GET /api/recordings/{id}` returns
+`{version:1,id,name,startedAt,endedAt,controllerCallsign,events:[...]}` in a single
+download, sorted by timestamp and a stable source/event order. There is no event
+pagination. It never loads another owner's recording; absent and wrong-owner IDs
+both return 404. Recording responses use `Cache-Control: private, no-store`.
+
+Each event is `{time,type,callsign?,data}`. Positions/disconnects require the
+top-level callsign. Position data is
+`{lat,lon,altitude,pressureAltitude?,speed,heading,squawk?,flightPlan?}` with true
+altitude/pressure altitude in feet, ground speed in knots and heading in degrees.
+The SDK documents `GetPressureAltitude()` as true altitude and `GetFlightLevel()`
+as standard-pressure altitude in feet. Flight plans contain
+`{aircraft?,departure?,destination?,route?,remarks?,cruiseAltitude?}`. Activities
+contain `{type,description,...}`; backend changes include sanitized replacement
+`state` and `sessionId`. `board_snapshot` carries the complete recorded initial
+frontend state, including definition/configuration and layout, with authority,
+messages and personal attribution removed. Its optional `atis` field contains
+the cached METAR and arrival/departure ATIS codes. `aman` and `amanCoordination`
+contain the current AMAN initialization and coordination projection. Explicit
+`null` records an unavailable auxiliary state. Older snapshots restore preceding
+recorded replacements from the same airport. Required attribution fields retain
+anonymous values so that valid AMAN states remain readable without personal IDs.
+Snapshots are captured at recording
+start, membership admission and relevant controller/layout/runway/configuration
+changes, without requiring an open browser. Their timestamps are their actual
+capture times. Only plugin checkpoints and its final capture time bound a
+recording. Backend snapshots enter the journal and become visible when a later
+plugin checkpoint covers them; they never extend a recording into another login.
+Legacy incomplete
+`session_snapshot` events cannot reconstruct a board and are labelled unavailable.
+
+## External uploads
+
+`POST /api/recordings/imports/{uuid}` creates a complete private radar recording
+for any authenticated VATSIM controller, without a plugin or online membership.
+Body: `{version:1,name,startedAt,endedAt,events}`. The browser parses a EuroScope log
+locally and the controller chooses its first UTC date. Event types are restricted
+to `position` and `disconnect`; board/activity payloads are rejected. The request
+limit is 64 MiB, 500,000 events and 48 hours; historical timestamps from 2000 to
+now + five minutes are allowed. Names contain 1–160 printable characters. Each
+account may retain up to 1,000 imported recordings. Flight-plan cruise altitude
+accepts strings or integers and is normalized to a string.
+
+A successful save or identical retry returns 204 with
+`Location: /api/recordings/{uuid}`. A changed retry returns 409 and another
+owner's ID returns 404. Metadata and all events commit in one transaction.
+Imported recordings have `source: "upload"`; automatic recordings use `"plugin"`.
+Uploads never join the live activity journal, even if account and dates overlap.
+Both sources share the owner-authorized listing and download API.
+
+The integrated player is in `frontend/playback/`, with the passive real strip
+board in `frontend/src/playback/`. The versioned frontend image serves both the
+controller and playback hostnames. See `frontend/playback/README.md` for runtime
+configuration and rollout prerequisites. No production setup or deployment has
+been performed.
+
+## Upload/recovery behavior
+
+The internal plugin API is `PUT /api/recordings/{uuid}/batches/{sequence}`. Its body
+is `{scope:"LIVE",startedAt,capturedThrough,controllerCallsign,events,endedAt?,interrupted?}`.
+Sequence starts at zero and must be contiguous. The server transaction locks the
+recording, compares an existing batch's digest, inserts events and advances the
+checkpoint atomically. Exact retries return 204; changed/out-of-order/closed-session
+batches return 409. Submitted CID/unknown fields are rejected, and the verified
+bearer identity always determines ownership. Requests are limited to 2 MiB and 500
+events; the plugin flushes at 250 events/1 MiB or once per UI timer, with ten-second
+empty heartbeats. The checkpoint bounds journal playback during delayed uploads.
+
+The disk worker flushes a temporary file before publishing it by rename. Only a
+204 response acknowledges/removes a pending batch; the latest acknowledged batch
+remains as a recovery checkpoint. Upload retries back off to 60 seconds. Logout
+or switching account pauses the previous owner's files until that owner signs in
+again. Windows process identity/creation time prevents recovery from closing a
+different running EuroScope process's session in a shared spool directory.
+
+After a process crash, the last timer buffer and any not-yet-persisted work may be
+lost (normally at most the latest second). Previously persisted batches survive
+and upload after restarting/signing in; recovery writes an interrupted terminal
+checkpoint using the last persisted capture time. A stale server recording is
+shown as interrupted after two minutes without uploads. Disk/HTTP failures are
+visible in EuroScope and retain pending files; permanent rejection needs operator
+inspection. An unavailable backend/database cannot journal accepted changes; such
+failures are logged. Large sessions are currently materialized as one download
+and may require substantial browser/server memory. No live EuroScope/VATSIM
+session was connected during automated verification.
+
+## Verification
+
+From `backend`, run `go test ./internal/recordings ./internal/server`, and run
+`go test ./internal/frontend -run TestRecordingSink`. Recording database tests use
+real PostgreSQL through the existing testcontainers fixture (Docker required).
+Existing `internal/services` authentication tests verify JWT signatures/audience.
+
+Run `npm test` from both `frontend/` and `frontend/playback/`. The recording
+regressions cover account cleanup, snapshot refresh, external upload conversion
+and retries, private pagination, frame isolation, and historical clock/seeking.
+`npm run build:playback-board` in `frontend/` builds the real passive board;
+the frontend Docker build compiles all three browser entry points together.
+
+Local browser verification with synthetic recordings exercised explicit log
+upload through the real parser worker, radar-only replay without a strip board,
+recorded stand changes, forward/backward seeking, airport switching, pause and
+speed, reopening the same recording, and sign-out clearing the frame. Desktop
+and 320px layouts were inspected. The board keeps a readable viewport and scrolls
+horizontally in narrow panes; operational controls are disabled while recorded
+text remains available to assistive technology. No live control socket was opened.
+The built image was also checked for separate controller/playback host routing,
+runtime configuration, board assets, CSP and cache headers.
+
+The portable spool tests need only a C++20 compiler and CMake:
+`cmake -S euroscope-plugin/test/recordings -B build-recording-tests`,
+`cmake --build build-recording-tests --config Release`, then
+`ctest --test-dir build-recording-tests -C Release --output-on-failure`.
+The complete plugin uses the repository's normal Windows x86 CMake build.

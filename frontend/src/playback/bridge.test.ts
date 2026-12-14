@@ -1,0 +1,43 @@
+import { describe, expect, it, vi } from 'vitest';
+import { attachPlaybackBridge } from './bridge';
+import type { BoardReplay } from './replay';
+
+describe('isolated historical board bridge', () => {
+  it('accepts only its same-origin parent and validates load and time messages', () => {
+    const target = new EventTarget();
+    const parent = {postMessage: vi.fn()};
+    const host = Object.assign(target, {parent, location: {origin: 'https://playback.flightstrips.dk'}}) as unknown as Window;
+    const replay = {load: vi.fn(), seek: vi.fn(), clear: vi.fn()} as unknown as BoardReplay;
+    const off = attachPlaybackBridge(replay, host);
+    expect(parent.postMessage).toHaveBeenCalledWith({type: 'flightstrips-playback/ready'}, host.location.origin);
+    const send = (data: unknown, origin = host.location.origin, source: unknown = parent) => {
+      const event = new MessageEvent('message', {data, origin});
+      Object.defineProperty(event, 'source', {value: source});
+      target.dispatchEvent(event);
+    };
+    const load = {type: 'flightstrips-playback/load', sessionId: 'private-recording', startTime: 100, endTime: 200, events: []};
+    send(load, 'https://another.example');
+    send(load, host.location.origin, {});
+    send({...load, startTime: NaN});
+    send({...load, endTime: 99});
+    expect(replay.load).not.toHaveBeenCalled();
+    send(load);
+    expect(replay.load).toHaveBeenCalledExactlyOnceWith(load);
+    send({type: 'flightstrips-playback/time', sessionId: 'private-recording', time: 150});
+    expect(replay.seek).toHaveBeenCalledWith('private-recording', 150);
+    send({type: 'flightstrips-playback/clear'});
+    expect(replay.clear).toHaveBeenCalledOnce();
+    off();
+    send(load);
+    expect(replay.load).toHaveBeenCalledOnce();
+    expect(replay.clear).toHaveBeenCalledTimes(2);
+  });
+
+  it('has no external message channel when opened as a standalone page', () => {
+    const host = {addEventListener: vi.fn(), postMessage: vi.fn()} as unknown as Window;
+    Object.assign(host, {parent: host});
+    attachPlaybackBridge({} as BoardReplay, host)();
+    expect(host.addEventListener).not.toHaveBeenCalled();
+    expect(host.postMessage).not.toHaveBeenCalled();
+  });
+});

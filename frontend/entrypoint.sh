@@ -19,4 +19,16 @@ cat > /usr/share/nginx/html/version.json <<EOF
 {"deploymentVersion":"${deployment_version}"}
 EOF
 
+printf 'window.__PLAYBACK_CONFIG__ = ' > /usr/share/nginx/playback/config.js
+jq -n \
+  --arg apiUrl "${PLAYBACK_API_BASE_URL:-https://api.flightstrips.dk}" \
+  --arg authDomain "${PLAYBACK_OIDC_AUTH_DOMAIN:-auth.flightstrips.dk}" \
+  --arg clientId "${PLAYBACK_OIDC_CLIENT_ID:-${OIDC_FRONTEND_CLIENT_ID}}" \
+  --arg audience "${OIDC_AUDIENCE}" \
+  --arg connection "${OIDC_CONNECTION}" \
+  --arg pmtilesUrl "${PLAYBACK_PMTILES_URL:-}" \
+  '{apiUrl:$apiUrl,authDomain:$authDomain,clientId:$clientId,audience:$audience,connection:$connection,pmtilesUrl:$pmtilesUrl}' \
+  >> /usr/share/nginx/playback/config.js
+printf ';\n' >> /usr/share/nginx/playback/config.js
+
 exec nginx -g "daemon off;"

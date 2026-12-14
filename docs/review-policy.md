@@ -1,4 +1,55 @@
-# Code owner review policy
+# Pull request and code owner review policy
+
+The required `Code owner review` status checks both the PR requirements below
+and ownership. The change takes effect when the policy lands on `main`. The
+push refreshes existing PRs too, including drafts, owner-authored changes,
+Dependabot updates and individual stack layers. The only exception to the
+description requirements is a [verified Release Please PR](#release-prs).
+
+## PR requirements
+
+1. Follow [the agent workflow](../AGENTS.md). Search open and closed issues,
+   reuse a matching issue or [create one](../.github/ISSUE_TEMPLATE/problem.md),
+   then plan the implementation before editing.
+2. Use a title such as `fix(strip): restore order after reconnect`. Allowed types
+   are `feat`, `fix`, `deps`, `chore` and, for umbrella issues, `epic`. Use an optional
+   lowercase domain scope and optional `!` for breaking changes. Omit a trailing
+   period. The issue needs a **Problem** section and at least one Markdown
+   checkbox with text under **Acceptance criteria**.
+3. Fill in the [PR template](../.github/pull_request_template.md). Include
+   **Problem**, **Fix**, **Verification**, and **Subagent reviews** with
+   separate `- Round 1 — …` and `- Round 2 — …` summaries. Use Markdown headings.
+   Include **Visual verification** for UI changes. The check looks for common
+   component, stylesheet and image files in `frontend/src` and `frontend/public`,
+   `frontend/index.html` and EuroScope plugin graphics, including renamed or
+   removed files. Explain nonvisual edits to those files.
+4. Put `Closes #123` on its own line for each issue resolved. Use real numbers
+   from this repository. Each reference is checked against the Issues API.
+   A PR number, commented example or fenced code sample does not count.
+5. For a non-`main` target, use `gh stack` to link the PR into a native stack
+   rooted at `main`. The status checks GitHub's stack metadata. If the stack was
+   linked after submission, refresh the policy as described below.
+
+The status reports the first failing requirement. Edit the PR body or linked
+issue to refresh the result. A policy failure stays on the commit even when
+the job publishing statuses succeeds. Repository rulesets determine which
+branches require the status. A failing status alone cannot prevent a direct
+merge into an unprotected feature branch.
+
+Reviewers still need to confirm the issue matches the work, the plan and reviews
+preceded implementation and submission respectively, and the reported checks
+actually ran. Check business logic placement, protocol compatibility, test
+quality and visual results. GitHub cannot establish which CLI created a stack
+or whether the user authorized a merge or deployment.
+
+The required AMAN contract job also runs
+[`check-generated.sh`](../.github/scripts/check-generated.sh) on a read-only
+permission workflow. It regenerates sqlc and EuroScope protobuf outputs in a
+temporary directory and compares them with the checkout, ignoring CRLF differences.
+To reproduce on Linux x86_64 with Go, Python 3 and curl, run
+`bash .github/scripts/check-generated.sh` from the repository root.
+
+## Code ownership
 
 `.github/CODEOWNERS` assigns all files to `@frederikrosenberg`, with `@bjerrecs`
 (Simon) as a co-owner of the release manifest and each component's changelog and
@@ -26,8 +77,9 @@ current rules, and a stack's direct parent branch is not an approved source of
 ownership rules. Automatic events never execute code or download artifacts from the PR.
 PR events evaluate the affected PR's current head and any open PRs sharing that
 commit. Synchronize and closed events also refresh PRs remaining on the old head.
-Title/body edits make no API calls; changing the target branch still refreshes
-the check. Review notifications use the associated PR numbers; when GitHub omits
+Title-only PR edits make no API calls. Body edits and base changes refresh the
+check. Issue edits, transfers and deletions refresh PRs referencing that issue
+and any others sharing those heads. Review notifications use the associated PR numbers. When GitHub omits
 fork PR metadata, the run's head SHA and branch name select candidate PRs whose
 live state is then verified. Release Please completion refreshes only its release
 PR and any shared head. A lightweight paginated list of open PRs finds shared
@@ -58,7 +110,7 @@ It is independent of workflow check-suite association, event eligibility, and
 canceled runs, including on stack layers. Its Details link opens the workflow
 run that last changed the decision.
 
-The workflows use the built-in `GITHUB_TOKEN` to read PR data and publish statuses
+The workflows use the built-in `GITHUB_TOKEN` to read issues and PR data and publish statuses
 (`statuses: write`) and release CI skip checks (`checks: write`).
 No custom GitHub App, secrets, variables, or deployment environment are needed.
 The required check uses the shared GitHub Actions identity and is intended for

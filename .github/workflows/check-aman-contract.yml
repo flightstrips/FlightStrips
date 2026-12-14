@@ -29,6 +29,8 @@ jobs:
         with:
           go-version: '1.27'
           cache-dependency-path: backend/go.sum
+      - name: Check generated database and EuroScope bindings
+        run: bash .github/scripts/check-generated.sh
       - uses: actions/setup-node@master
         with:
           node-version: '26.11'

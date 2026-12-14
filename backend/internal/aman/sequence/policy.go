@@ -202,9 +202,21 @@ func applyRate(input Input, command SetRateCommand, retry bool) (Decision, error
 	working.Policies[policyIndex].retainRankedReleases = reduction
 	PreserveTMASlots(&working, "")
 	PreserveTMASlots(&working, command.RunwayGroupID)
-	for index := range working.Flights {
-		flight := &working.Flights[index]
+	var anchor time.Time
+	if reduction {
+		anchor = lastTMATarget(working.Flights, command.RunwayGroupID)
+		rates[index].RetainedSpacing = retainedRatePairs(working.Flights, command.RunwayGroupID, previous, rate, anchor)
+	}
+	for i := range working.Flights {
+		flight := &working.Flights[i]
 		if flight.RunwayGroupID != command.RunwayGroupID || flight.CurrentSlot == nil {
+			continue
+		}
+		if !flight.CurrentSlot.Time.After(anchor) {
+			// A reduction starts behind the last committed TMA landing,
+			// including when an outside arrival is interleaved ahead of it.
+			flight.ProtectCurrentSlot = flight.FreezeReason == aman.FreezeNone
+			flight.HoldingPriorityExchange = false
 			continue
 		}
 		earliest, movable := command.HoldingSlotNotBefore[flight.Callsign]
@@ -213,14 +225,28 @@ func applyRate(input Input, command SetRateCommand, retry bool) (Decision, error
 			continue
 		}
 		future := !flight.CurrentSlot.Time.Before(command.EffectiveAt)
+		if !anchor.IsZero() && future {
+			// Retime frozen and unfrozen followers together in slot order.
+			// Allocating the unfrozen ones later can strand them behind the
+			// entire frozen part of a tightly spaced sequence.
+			flight.ProtectCurrentSlot = flight.FreezeReason == aman.FreezeNone
+			flight.respaceCommitted = true
+			if movable && flight.FreezeReason != aman.FreezeManual {
+				flight.respaceHoldingTarget = true
+				if flight.SlotNotBefore == nil || flight.SlotNotBefore.Before(earliest) {
+					flight.SlotNotBefore = &earliest
+				}
+			}
+			continue
+		}
 		if reduction && movable && flight.FreezeReason != aman.FreezeManual && (future || flight.CurrentSlot.Time.Before(earliest)) {
 			flight.respaceHoldingTarget = true
-			flight.PreserveTMASlot = false
 		} else if !future || flight.PreserveTMASlot || !flight.ProtectCurrentSlot || flight.FreezeReason != aman.FreezeNone {
 			continue
 		}
 		// An explicit capacity change overrides routine reservation
 		// protection from its effective time, retaining committed order.
+		flight.respaceCommitted = reduction
 		flight.ProtectCurrentSlot = false
 		lower := command.EffectiveAt
 		if flight.respaceHoldingTarget {
@@ -255,14 +281,18 @@ func applyRate(input Input, command SetRateCommand, retry bool) (Decision, error
 		// airport reconciliation can retry from the same spacing baseline.
 		retained := cloneInput(input)
 		rates[index].ReplanFromRate = previousRate
+		rates[index].RetainedSpacing = nil
 		retained.Policies[policyIndex].Rates = rates
 		return Decision{Input: retained, Changed: true, RateReplanDeferred: err.Error()}, nil
 	}
 	if err := respaceProtectedSlots(&working, policy, flights, time.Time{}, func(f Flight, slot *aman.Slot) bool {
+		if !slot.Time.After(anchor) || f.committedToApproach() {
+			return false
+		}
 		if reduction && command.HoldingSlotNotBefore != nil && f.ActiveHoldingSince != nil && !f.respaceHoldingTarget {
 			return false
 		}
-		return f.respaceHoldingTarget || f.FreezeReason != aman.FreezeNone && !f.inTerminalArea() && !slot.Time.Before(command.EffectiveAt)
+		return f.respaceHoldingTarget || (f.respaceCommitted || f.FreezeReason != aman.FreezeNone) && !slot.Time.Before(command.EffectiveAt)
 	}); err != nil {
 		return deferReplan(err)
 	}
@@ -279,6 +309,7 @@ func applyRate(input Input, command SetRateCommand, retry bool) (Decision, error
 		working.Flights[index].SlotNotBefore = input.Flights[index].SlotNotBefore
 		working.Flights[index].PreserveTMASlot = input.Flights[index].PreserveTMASlot
 		working.Flights[index].HoldingPriorityExchange = input.Flights[index].HoldingPriorityExchange
+		working.Flights[index].respaceCommitted = input.Flights[index].respaceCommitted
 		working.Flights[index].respaceHoldingTarget = input.Flights[index].respaceHoldingTarget
 	}
 	for _, entry := range candidate.Entries {
@@ -342,8 +373,12 @@ func retainedTarget(flight Flight, at time.Time) *aman.Slot {
 func PreserveTMASlots(input *Input, group aman.RunwayGroupID) {
 	for i := range input.Flights {
 		flight := &input.Flights[i]
-		if (group == "" && flight.FreezeReason == aman.FreezeNone && flight.ActiveHoldingSince == nil || group != "" && flight.RunwayGroupID == group) &&
-			flight.inTerminalArea() && flight.CurrentSlot != nil {
+		if flight.ActiveHoldingSince != nil && flight.FreezeReason == aman.FreezeTMA {
+			flight.FreezeReason, flight.FrozenAt, flight.FrozenOperationalTETA, flight.CapturedSlot = aman.FreezeNone, nil, nil, nil
+			flight.ProtectCurrentSlot = flight.CurrentSlot != nil
+		}
+		if (group == "" && flight.FreezeReason == aman.FreezeNone || group != "" && flight.RunwayGroupID == group) &&
+			flight.committedToApproach() && flight.CurrentSlot != nil {
 			flight.PreserveTMASlot = true
 			flight.ProtectCurrentSlot = flight.FreezeReason == aman.FreezeNone
 			flight.HoldingPriorityExchange = false
@@ -358,11 +393,62 @@ func PreserveTMASlots(input *Input, group aman.RunwayGroupID) {
 	}
 }
 
-func (f Flight) inTerminalArea() bool {
+func (f Flight) committedToApproach() bool {
+	// A hold can lie inside the volume (ERNOV). Its landing target is
+	// still adjustable until the aircraft leaves the hold for approach.
+	if f.ActiveHoldingSince != nil {
+		return false
+	}
 	if f.TMAContainment.Valid() {
 		return f.TMAContainment == aman.TMAInside
 	}
 	return f.FreezeReason == aman.FreezeTMA
+}
+
+// A mixed pair in the committed prefix can span two successive rate cuts.
+// Carry forward only its own previous allowance, never the fastest rate
+// across the entire prefix or a different pair that later occupies it.
+func retainedRatePairs(flights []Flight, group aman.RunwayGroupID, previous preparedPolicy, rate RatePoint, anchor time.Time) []aman.RetainedRateSpacing {
+	if anchor.Before(rate.EffectiveAt) {
+		return nil
+	}
+	byPosition := make(map[int]*Flight)
+	for i := range flights {
+		f := &flights[i]
+		if f.RunwayGroupID == group && f.CurrentSlot != nil && !f.CurrentSlot.Time.After(anchor) && f.State != aman.StateLanded && f.State != aman.StateRemoved {
+			byPosition[f.CurrentSlot.Sequence] = f
+		}
+	}
+	var pairs []aman.RetainedRateSpacing
+	for position, trail := range byPosition {
+		lead := byPosition[position-1]
+		if lead == nil || lead.committedToApproach() && trail.committedToApproach() || lead.ExitedTMA || trail.ExitedTMA {
+			continue
+		}
+		a, b := lead.CurrentSlot.Time, trail.CurrentSlot.Time
+		if b.Before(rate.EffectiveAt) || !b.After(a) {
+			continue
+		}
+		prior := previous.ratePointAt(b)
+		former := retainedPairRate(prior, lead.Callsign, trail.Callsign, a, b)
+		if former > rate.ArrivalsPerHour {
+			pairs = append(pairs, aman.RetainedRateSpacing{Leader: lead.Callsign, Follower: trail.Callsign, LeadingAt: a, TrailingAt: b, ArrivalsPerHour: former})
+		}
+	}
+	slices.SortFunc(pairs, func(a, b aman.RetainedRateSpacing) int { return a.TrailingAt.Compare(b.TrailingAt) })
+	return pairs
+}
+
+func lastTMATarget(flights []Flight, group aman.RunwayGroupID) time.Time {
+	var last time.Time
+	for i := range flights {
+		f := &flights[i]
+		if f.RunwayGroupID == group && f.CurrentSlot != nil && f.committedToApproach() &&
+			f.State != aman.StateLanded && f.State != aman.StateRemoved && f.CurrentSlot.Time.After(last) {
+			last = f.CurrentSlot.Time
+		}
+	}
+	return last
 }
 
 // RepairProtectedSpacing retimes eligible automatic targets outside the TMA
@@ -377,7 +463,7 @@ func RepairProtectedSpacing(input Input, warnings []Warning, now time.Time, auto
 		}
 	}
 	canMove := func(f Flight, _ *aman.Slot) bool {
-		return conflicted[f.Callsign] && !f.inTerminalArea() &&
+		return conflicted[f.Callsign] && !f.committedToApproach() &&
 			(f.ExitedTMA && f.FreezeReason != aman.FreezeNone || automatic[f.Callsign] && f.FreezeReason != aman.FreezeManual)
 	}
 	groupsToRepair := make(map[aman.RunwayGroupID]bool)
@@ -438,6 +524,7 @@ func respaceProtectedSlots(input *Input, policy preparedPolicy, flights []prepar
 			position > 0 && !adjacentValid(policy, fixed[position-1], entry) ||
 			position < len(fixed) && !adjacentValid(policy, entry, fixed[position]) {
 			moving := entry.flight
+			moving.respaceCommitted = true
 			earliest := entry.time
 			if earliest.Before(now) {
 				earliest = now

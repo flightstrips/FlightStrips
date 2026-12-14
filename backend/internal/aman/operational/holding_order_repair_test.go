@@ -119,10 +119,15 @@ func TestAutomaticHoldingOrderRepairSurvivesCaptureAndRestart(t *testing.T) {
 			candidate, err := sequence.Generate(service.sequenceInput(state))
 			require.NoError(t, err)
 			require.False(t, candidate.HasConflicts(), "repair must still satisfy runway rate and wake spacing")
-			require.Equal(t, freeze, follower.FreezeReason)
-			if freeze != aman.FreezeNone {
+			if freeze == aman.FreezeSuperstable {
+				require.Equal(t, freeze, follower.FreezeReason)
 				require.Equal(t, follower.Slot.Time, follower.FrozenSlot.Time)
 				require.Equal(t, follower.Slot.Time, *follower.FrozenOperationalTETA)
+			} else {
+				require.Equal(t, aman.FreezeNone, follower.FreezeReason)
+				require.Nil(t, follower.FrozenSlot)
+				require.Nil(t, follower.FrozenOperationalTETA)
+				require.Nil(t, follower.FrozenAt)
 			}
 			model := holdingclearance.BuildReadModel(state)
 			require.Len(t, model.Entries, 2)
@@ -136,6 +141,7 @@ func TestAutomaticHoldingOrderRepairSurvivesCaptureAndRestart(t *testing.T) {
 			require.NoError(t, json.Unmarshal(encoded, &restored))
 			service.resequence(&restored, now.Add(time.Minute))
 			require.Equal(t, follower.Slot.Time, restored.Flights[1].Slot.Time)
+			require.Equal(t, follower.FreezeReason, restored.Flights[1].FreezeReason)
 			require.Equal(t, follower.Prediction.HoldingPlan, restored.Flights[1].Prediction.HoldingPlan)
 			require.Nil(t, restored.Flights[1].Prediction.HoldingPlanBlockedBy)
 		})

@@ -526,6 +526,8 @@ func TestFallbackDirectToImmediatelyReplacesTimingAndClearsBypassedHolding(t *te
 			entered := now.Add(-5 * time.Minute)
 			initial.HoldingClearance = &aman.HoldingClearance{Hold: "HOLD", HoldType: aman.HoldingClearanceEnroute, ObservedAt: entered}
 			initial.HoldingStack = &aman.HoldingStackState{HoldingID: "TESPI-HOLD", FirstObservedAt: entered, CandidateObservedAt: now, ConsecutiveObservations: 2, Confirmed: true}
+			initial.HoldingEpisode = &aman.HoldingEpisode{ID: "entry", HoldingID: "TESPI-HOLD", Fix: "HOLD", StartedAt: &entered, Source: "near_fix"}
+			require.NotNil(t, aman.ActiveHoldingEpisode(initial))
 			initial.HoldingReleaseBasis = &aman.HoldingReleaseBasis{HoldingID: "TESPI-HOLD", Fix: "HOLD", RunwayGroupID: *initial.SelectedRunwayGroup, RouteDigest: "held-journey", HoldingEntryTime: entered, PostHoldingTransit: 5 * time.Minute}
 			require.NotNil(t, activeHoldingReleaseBasis(initial))
 			oldSlot, oldTETA, oldRaw := *initial.Slot, initial.Prediction.OperationalTETA, initial.Prediction.RawTETA
@@ -541,17 +543,25 @@ func TestFallbackDirectToImmediatelyReplacesTimingAndClearsBypassedHolding(t *te
 			require.Equal(t, initial.ActiveRouteFact.ID, updated.FallbackRouteProgress.RouteFactID)
 			require.Nil(t, updated.RouteProgress)
 			require.Nil(t, updated.HoldingReleaseBasis)
+			require.Nil(t, activeHoldingSince(updated))
 			require.Nil(t, updated.Prediction.HoldingFixETA)
 			require.Nil(t, updated.Prediction.HoldingPlan)
 			require.Len(t, updated.RawTETASamples, 1, "the confirmed route revision discards pre-direct smoothing")
 			require.Nil(t, updated.PredictionFilter.Pending)
 			require.False(t, updated.PredictionFilter.Unreliable)
-			require.Equal(t, freeze, updated.FreezeReason)
 			require.Equal(t, oldSlot, *updated.Slot)
-			if freeze == aman.FreezeNone {
+			if freeze == aman.FreezeTMA {
+				// The confirmed hold invalidates the old capture. The direct
+				// then qualifies for a fresh Superstable capture.
+				require.Equal(t, aman.FreezeSuperstable, updated.FreezeReason)
+				require.Equal(t, updated.Prediction.RawTETA, updated.Prediction.OperationalTETA)
+				require.Equal(t, oldSlot, *updated.FrozenSlot)
+			} else if freeze == aman.FreezeNone {
+				require.Equal(t, freeze, updated.FreezeReason)
 				require.Equal(t, updated.Prediction.RawTETA, updated.Prediction.OperationalTETA)
 				require.Equal(t, aman.OperationalReasonRouteRevision, updated.Prediction.OperationalReason)
 			} else {
+				require.Equal(t, freeze, updated.FreezeReason)
 				require.Equal(t, oldTETA, updated.Prediction.OperationalTETA)
 				require.Equal(t, oldSlot, *updated.FrozenSlot)
 			}
@@ -561,6 +571,7 @@ func TestFallbackDirectToImmediatelyReplacesTimingAndClearsBypassedHolding(t *te
 			replayed, err := service.reconcileFlight(t.Context(), state, restored, observation, directAt.Add(time.Second))
 			require.NoError(t, err)
 			require.Equal(t, restored.Prediction.GeneratedAt, replayed.Prediction.GeneratedAt)
+			require.Nil(t, activeHoldingSince(replayed))
 			require.Equal(t, restored.RawTETASamples, replayed.RawTETASamples)
 		})
 	}

@@ -197,7 +197,7 @@ func TestReduceDoesNotDeriveSuperstableFromHoldingFixETA(t *testing.T) {
 	require.Equal(t, aman.FreezeNone, result.Flight.FreezeReason)
 }
 
-func TestReduceTMAFreezeOnlyReleasesForGoAround(t *testing.T) {
+func TestReduceTMAFreezeSurvivesRoutineReleaseUntilGoAround(t *testing.T) {
 	now := predictionTime()
 	slot := aman.Slot{Time: now.Add(25 * time.Minute), RunwayGroupID: "north", Sequence: 1, Reason: "spacing"}
 	frozen, err := Reduce(DefaultConfig(), predictionFlight(now), Input{Raw: rawPrediction(now, now.Add(20*time.Minute)), State: aman.StateStable, Slot: &slot, FreezeForTMA: true})
@@ -215,6 +215,34 @@ func TestReduceTMAFreezeOnlyReleasesForGoAround(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, aman.FreezeNone, goAround.Flight.FreezeReason)
 	require.Nil(t, goAround.Flight.Slot)
+}
+
+func TestReduceConfirmedHoldingReleasesOnlyTMACapture(t *testing.T) {
+	now := predictionTime()
+	slot := aman.Slot{Time: now.Add(25 * time.Minute), RunwayGroupID: "north", Sequence: 1, Reason: "spacing"}
+	initial, err := Reduce(DefaultConfig(), predictionFlight(now), Input{Raw: rawPrediction(now, now.Add(20*time.Minute)), State: aman.StateStable, Slot: &slot, FreezeForTMA: true})
+	require.NoError(t, err)
+	f := initial.Flight
+	f.HoldingStack = &aman.HoldingStackState{HoldingID: *f.SelectedHolding, Confirmed: true, FirstObservedAt: now}
+	raw := rawPrediction(now.Add(time.Minute), now.Add(22*time.Minute))
+	raw.HoldingFixETA = &now
+	got, err := Reduce(DefaultConfig(), f, Input{Raw: raw, State: aman.StateStable, FreezeForTMA: true})
+	require.NoError(t, err)
+	require.Equal(t, aman.FreezeNone, got.Flight.FreezeReason)
+	require.Nil(t, got.Flight.FrozenOperationalTETA)
+	require.Nil(t, got.Flight.FrozenAt)
+	require.Nil(t, got.Flight.FrozenSlot)
+	require.Equal(t, slot, *got.Flight.Slot)
+	require.NotEqual(t, aman.OperationalReasonTMAFreeze, got.Flight.Prediction.OperationalReason)
+	require.Equal(t, aman.OperationalReasonTMAFreeze, initial.Flight.Prediction.OperationalReason)
+
+	for _, reason := range []aman.FreezeReason{aman.FreezeManual, aman.FreezeSuperstable} {
+		f.FreezeReason = reason
+		got, err = Reduce(DefaultConfig(), f, Input{Raw: raw, State: aman.StateStable, FreezeForTMA: true})
+		require.NoError(t, err)
+		require.Equal(t, reason, got.Flight.FreezeReason)
+		require.Equal(t, slot, *got.Flight.FrozenSlot)
+	}
 }
 
 func TestReduceTMAFreezeCanProtectAnUnsequencedFlight(t *testing.T) {

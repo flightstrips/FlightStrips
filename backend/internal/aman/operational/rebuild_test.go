@@ -153,6 +153,9 @@ func TestRebuiltLowestFirstEATSurvivesRoutineReconciliation(t *testing.T) {
 					entry := now.Add(time.Minute)
 					state.Flights[i].Prediction.HoldingFixETA = &entry
 				}
+				f := &state.Flights[0]
+				captured, eta := *f.Slot, f.Prediction.OperationalTETA
+				f.FreezeReason, f.FrozenAt, f.FrozenOperationalTETA, f.FrozenSlot = aman.FreezeTMA, &now, &eta, &captured
 			}
 			mutation, err := service.RebuildArrivalSequence(context.Background(), aman.CommandContext{Role: "EKDK_FMP", ReceivedAt: now}, aman.RebuildArrivalSequenceCommand{Metadata: aman.CommandMetadata{CommandID: "stack", ExpectedRevision: 1}})
 			require.NoError(t, err)
@@ -163,6 +166,8 @@ func TestRebuiltLowestFirstEATSurvivesRoutineReconciliation(t *testing.T) {
 			require.NotNil(t, got.Flights[1].Prediction.HoldingPlan)
 			require.True(t, got.Flights[1].Prediction.HoldingPlan.ApproachReleaseTime.Before(got.Flights[0].Prediction.HoldingPlan.ApproachReleaseTime))
 			for _, f := range got.Flights {
+				require.Equal(t, aman.FreezeNone, f.FreezeReason)
+				require.Nil(t, f.FrozenSlot)
 				require.Equal(t, f.Slot.Time.Add(-4*time.Minute), f.Prediction.HoldingPlan.ApproachReleaseTime, "future automatic EAT must follow the rebuilt slot")
 			}
 			require.Equal(t, got.Flights[0].Slot.Time, got.Flights[0].Prediction.OperationalTETA)

@@ -94,6 +94,7 @@ func Reduce(config Config, flight aman.AMANFlight, input Input) (Result, error) 
 	if staleRaw(flight.RawTETASamples, input.Raw) && !(input.RefreshCalculation || input.RouteRevision || input.RunwayGroupChanged || input.ConfirmedGoAround || input.ManualOverride != nil || input.ReleaseFreeze || input.FreezeForTMA || input.ReplacePreliminaryPrediction) {
 		// Reconciliation may deliver an already-applied or delayed predictor
 		// result. It must not regress prediction provenance or UpdatedAt.
+		ReleaseTMAFreezeForHolding(&flight)
 		return result(config, flight), nil
 	}
 	if input.ReacquiredRoute {
@@ -114,17 +115,22 @@ func Reduce(config Config, flight aman.AMANFlight, input Input) (Result, error) 
 	flight.RawTETASamples = acceptRaw(flight.RawTETASamples, input.Raw)
 	flight.UpdatedAt = input.Raw.GeneratedAt
 
-	// A confirmed go-around is the only automatic release. It intentionally
-	// bypasses every normal filter and leaves the sequence owner to assign a
-	// new slot later.
+	// A confirmed go-around also discards the old landing slot.
 	if input.ConfirmedGoAround {
 		clearFreeze(&flight)
 		flight.Slot = nil
 		setOperational(&flight, input.Raw, input.Raw.RawTETA, aman.OperationalReasonGoAround)
 		return result(config, flight), nil
 	}
-	// Entering the configured terminal path freezes the currently committed
-	// operational value and slot. Only the go-around path above may release it.
+	// This prediction can supply the first fix timing for a confirmed stack.
+	if flight.FreezeReason == aman.FreezeTMA || input.FreezeForTMA {
+		current := flight
+		current.Prediction = &input.Raw
+		if aman.ConfirmedActiveHoldingSince(current) != nil {
+			releaseTMAFreeze(&flight)
+			input.FreezeForTMA = false
+		}
+	}
 	if input.FreezeForTMA {
 		frozen := input.Raw.RawTETA
 		if flight.FrozenOperationalTETA != nil {
@@ -336,6 +342,28 @@ func median(values []time.Time) time.Time {
 		return values[middle]
 	}
 	return values[middle-1].Add(values[middle].Sub(values[middle-1]) / 2)
+}
+
+// ReleaseTMAFreezeForHolding repairs captures made before holding was
+// confirmed, including persisted ones. The slot remains a queue reservation.
+func ReleaseTMAFreezeForHolding(flight *aman.AMANFlight) {
+	if flight.FreezeReason == aman.FreezeTMA && aman.ConfirmedActiveHoldingSince(*flight) != nil {
+		releaseTMAFreeze(flight)
+	}
+}
+
+func releaseTMAFreeze(flight *aman.AMANFlight) {
+	if flight.FreezeReason != aman.FreezeTMA {
+		return
+	}
+	clearFreeze(flight)
+	if p := flight.Prediction; p != nil && p.OperationalReason == aman.OperationalReasonTMAFreeze {
+		physical, ok := aman.SmoothedPhysicalPrediction(*flight)
+		if !ok {
+			physical = p.OperationalTETA
+		}
+		setOperational(flight, *p, physical, aman.OperationalReasonPredicted)
+	}
 }
 
 func clearFreeze(flight *aman.AMANFlight) {

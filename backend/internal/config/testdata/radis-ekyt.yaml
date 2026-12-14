@@ -122,6 +122,10 @@ workflow:
       type: string
       scope: session
       default: ''
+    taxi:
+      type: string
+      scope: session
+      default: ''
     vfr:
       type: boolean
       scope: session

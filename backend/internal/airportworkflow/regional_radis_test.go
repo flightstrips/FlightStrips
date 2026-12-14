@@ -30,7 +30,9 @@ func TestRegionalRADISConfirmedBayEffectsAndLifecycle(t *testing.T) {
 			b := regionalWorkflow(t, airport)
 			geography := b.Definition().Document().Geography
 			settings := b.Definition().Document().Workflow.Settings.(config.RADISSettings)
+			// CDM follows the deployment switch (off here) and only exchanges AOBT and CTOT with vIFF.
 			require.False(t, b.Definition().ServiceEnabled("cdm"))
+			require.Equal(t, "ctot_only", b.Definition().DomainConfig().Cdm.Viff)
 			require.Nil(t, settings.RemovalDistanceNM)
 			require.Nil(t, settings.DepartureRemovalAGLFT)
 			require.Equal(t, 60.0, settings.DisconnectRemovalSeconds)

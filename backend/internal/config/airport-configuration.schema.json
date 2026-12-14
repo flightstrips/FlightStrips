@@ -658,6 +658,10 @@
           "type": "integer",
           "minimum": 0
         },
+        "viff": {
+          "type": "string",
+          "enum": ["master", "ctot_only"]
+        },
         "deice": {
           "type": "object",
           "properties": {

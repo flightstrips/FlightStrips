@@ -34,6 +34,8 @@ type CdmConfig struct {
 	TaxizonesUri    string         `yaml:"taxizonesUri"`
 	DefaultTaxiTime int            `yaml:"defaultTaxiTime"`
 	Deice           CdmDeiceConfig `yaml:"deice"`
+	// Viff is "master" (default) or "ctot_only": exchange only AOBT/ATOT and CTOTs.
+	Viff string `yaml:"viff"`
 }
 
 type Config struct {

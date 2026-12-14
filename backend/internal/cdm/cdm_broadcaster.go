@@ -18,6 +18,9 @@ type CdmBroadcaster struct {
 }
 
 type cdmSnapshot struct {
+	TaxiMinutes int
+	TaxiRunway  string
+
 	Eobt, Tobt, Tsat, Ctot, CtotSource, Ttot, Asat, Asrt, Tsac, Aobt, Status, DeicePlatform, MostPenalizingAirspace, EcfmpID, TobtSetBy, TobtConfirmedBy, Phase string
 	EcfmpRestrictionsJSON                                                                                                                                       string
 	TobtAutoSynced, TobtManuallyConfirmed, DeicePlatformAcknowledged, StartupGiven                                                                              bool
@@ -54,7 +57,9 @@ func (c *CdmBroadcaster) broadcastIfChanged(session int32, callsign string, befo
 			cdmData.EcfmpRestrictions = storedData.EcfmpRestrictions
 		}
 	}
-	s.publisher.SendCdmUpdates(session, []frontendEvents.CdmDataEvent{shared.BuildFrontendCdmDataEvent(callsign, cdmData)})
+	event := shared.BuildFrontendCdmDataEvent(callsign, cdmData)
+	event.TaxiMinutes, event.TaxiRunway = after.TaxiMinutes, after.TaxiRunway
+	s.publisher.SendCdmUpdates(session, []frontendEvents.CdmDataEvent{event})
 
 	data, err := s.stripRepo.GetCdmDataForCallsign(context.Background(), session, callsign)
 	if err == nil {
@@ -108,7 +113,13 @@ func snapshotCdm(data *models.CdmData) cdmSnapshot {
 		return cdmSnapshot{}
 	}
 	ecfmpJSON, _ := json.Marshal(data.EcfmpRestrictions)
+	var minutes int
+	var runway string
+	if calc := data.Calculation; calc != nil {
+		minutes, runway = helpers.ValueOrDefault(calc.TaxiMinutes), helpers.ValueOrDefault(calc.TaxiRunway)
+	}
 	return cdmSnapshot{
+		TaxiMinutes: minutes, TaxiRunway: runway,
 		Eobt:                      truncateCDMClockValue(helpers.ValueOrDefault(data.Eobt)),
 		Tobt:                      truncateCDMClockValue(helpers.ValueOrDefault(data.Tobt)),
 		Tsat:                      truncateCDMClockValue(helpers.ValueOrDefault(data.Tsat)),

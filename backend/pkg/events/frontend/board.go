@@ -53,4 +53,5 @@ type BoardCapabilities struct {
 type StripBoardSettings struct {
 	Revisioned      bool `json:"revisioned"`
 	RecoverySeconds int  `json:"recovery_seconds"`
+	DeiceMinutes    int  `json:"deice_minutes,omitempty"`
 }

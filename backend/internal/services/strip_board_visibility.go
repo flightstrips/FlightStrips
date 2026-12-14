@@ -160,6 +160,13 @@ func (s *StripService) reconcileStripVisibility(ctx context.Context, session int
 			return err
 		}
 		if ok {
+			if d.ReconciledATD != nil && b.Definition().ServiceEnabled("cdm") && b.Definition().DomainConfig().Cdm.Viff == "ctot_only" {
+				if cdm, ok := s.cdmService.(interface {
+					RecordTakeoffClearanceAtot(context.Context, int32, string) error
+				}); ok {
+					return cdm.RecordTakeoffClearanceAtot(ctx, session, callsign)
+				}
+			}
 			return nil
 		}
 	}

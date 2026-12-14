@@ -286,6 +286,7 @@ func TestSubmitWebPDCRequest_TimesOutWithoutSendingHoppieNoResponse(t *testing.T
 	suite.service.timeoutConfig = 100 * time.Millisecond
 
 	ctx := context.Background()
+	requestCtx, endRequest := context.WithCancel(ctx)
 	sessionID := int32(1)
 	callsign := "SAS123"
 
@@ -294,8 +295,9 @@ func TestSubmitWebPDCRequest_TimesOutWithoutSendingHoppieNoResponse(t *testing.T
 	suite.mockFrontend.On("SendPdcStateChange", sessionID, callsign, "NO_RESPONSE", "").Return()
 	suite.mockStrip.On("UnclearStrip", mock.Anything, sessionID, callsign, "").Return(nil)
 
-	err := suite.service.SubmitWebPDCRequest(ctx, callsign, "B", "", "", "A320")
+	err := suite.service.SubmitWebPDCRequest(requestCtx, callsign, "B", "", "", "A320")
 	require.NoError(t, err)
+	endRequest() // net/http cancels the context once the handler returns.
 
 	time.Sleep(200 * time.Millisecond)
 
@@ -1505,4 +1507,56 @@ func TestIssueClearance_MandatoryRouteIncludesFullRouteAndCorrectedSid(t *testin
 	require.NotNil(t, updatedStrip.Sid)
 	assert.Equal(t, "VEDAR DCT", *updatedStrip.Route)
 	assert.Equal(t, "VEDAR2C", *updatedStrip.Sid)
+}
+
+func TestSubmitWebPDCRequest_TimesOutWhenRequestEndsDuringIssue(t *testing.T) {
+	t.Parallel()
+	suite := &PDCIntegrationTestSuite{}
+	suite.SetupTest(t)
+	suite.service.airports = pdcCapabilityAirports(t)
+	suite.service.timeoutConfig = 100 * time.Millisecond
+	running := context.Background()
+	suite.service.runContext.Store(&running) // As after Start in production.
+
+	sessionID := int32(1)
+	callsign := "SAS123"
+	requestCtx, endRequest := context.WithCancel(context.Background())
+	// The pilot's browser goes away after the clearance is stored but before
+	// the acknowledgement timeout has been started.
+	suite.mockStrip.On("MoveToBay", mock.Anything, sessionID, callsign, shared.BAY_CLEARED, true).Run(func(mock.Arguments) { endRequest() }).Return(nil)
+	suite.mockFrontend.On("SendPdcStateChange", sessionID, callsign, mock.Anything, "").Return().Maybe()
+	suite.mockStrip.On("UnclearStrip", mock.Anything, sessionID, callsign, "").Return(nil)
+
+	// Later steps of the request can fail on the cancelled context; the stored
+	// clearance must still expire.
+	_ = suite.service.SubmitWebPDCRequest(requestCtx, callsign, "B", "", "", "A320")
+
+	require.Eventually(t, func() bool {
+		strip, err := suite.queries.GetStrip(context.Background(), database.GetStripParams{Session: sessionID, Callsign: callsign})
+		return err == nil && readStripPdcState(t, strip) == "NO_RESPONSE"
+	}, 5*time.Second, 50*time.Millisecond)
+	suite.mockStrip.AssertCalled(t, "UnclearStrip", mock.Anything, sessionID, callsign, "")
+}
+
+func TestSubmitWebPDCRequest_ShutdownStopsPendingTimeout(t *testing.T) {
+	t.Parallel()
+	suite := &PDCIntegrationTestSuite{}
+	suite.SetupTest(t)
+	suite.service.timeoutConfig = 200 * time.Millisecond
+	running, stop := context.WithCancel(context.Background())
+	suite.service.runContext.Store(&running)
+
+	sessionID := int32(1)
+	callsign := "SAS123"
+	suite.mockStrip.On("MoveToBay", mock.Anything, sessionID, callsign, shared.BAY_CLEARED, true).Return(nil)
+	suite.mockFrontend.On("SendPdcStateChange", sessionID, callsign, mock.Anything, "").Return().Maybe()
+
+	require.NoError(t, suite.service.SubmitWebPDCRequest(context.Background(), callsign, "B", "", "", "A320"))
+	stop() // The backend shuts down before the pilot answers.
+
+	time.Sleep(4 * suite.service.timeoutConfig)
+	suite.mockStrip.AssertNotCalled(t, "UnclearStrip", mock.Anything, sessionID, callsign, mock.Anything)
+	strip, err := suite.queries.GetStrip(context.Background(), database.GetStripParams{Session: sessionID, Callsign: callsign})
+	require.NoError(t, err)
+	require.NotEqual(t, "NO_RESPONSE", readStripPdcState(t, strip))
 }

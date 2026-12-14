@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -114,6 +115,7 @@ type Service struct {
 	timeouts               map[string]*timeoutTracker
 	timeoutsMutex          sync.RWMutex
 	timeoutConfig          time.Duration
+	runContext             atomic.Pointer[context.Context]
 	webLookupLiveOnly      bool
 }
 
@@ -525,6 +527,7 @@ func (s *Service) confirmPilotAcknowledgement(ctx context.Context, sessionID int
 
 // Start begins the background polling loop
 func (s *Service) Start(ctx context.Context) {
+	s.runContext.Store(&ctx)
 	if restored, err := s.restorePendingTimeouts(ctx); err != nil {
 		slog.ErrorContext(ctx, "PDC Service: Failed to restore pending confirmation timeouts", slog.Any("error", err))
 	} else if restored > 0 {
@@ -1426,7 +1429,10 @@ func (s *Service) StartClearanceTimeout(ctx context.Context, _ string, callsign 
 }
 
 func (s *Service) startClearanceTimeoutAfter(ctx context.Context, messageId int32, session sessionInformation, callsign string, cid string, web bool, delay time.Duration) {
-	if s.requireSessionInfo(ctx, session, false) != nil {
+	// The pilot may answer long after the issuing HTTP request or controller
+	// connection has ended, so the timeout must not depend on it, not even here.
+	runCtx := s.backgroundContext(ctx)
+	if s.requireSessionInfo(runCtx, session, false) != nil {
 		return
 	}
 	key := fmt.Sprintf("%s_%d", callsign, session.id)
@@ -1434,8 +1440,7 @@ func (s *Service) startClearanceTimeoutAfter(ctx context.Context, messageId int3
 	// Cancel any existing timeout for this callsign
 	s.CancelTimeout(callsign, session.id)
 
-	// Create cancellable context
-	timeoutCtx, cancel := context.WithCancel(ctx)
+	timeoutCtx, cancel := context.WithCancel(runCtx)
 
 	tracker := &timeoutTracker{
 		cancel:    cancel,
@@ -1454,8 +1459,12 @@ func (s *Service) startClearanceTimeoutAfter(ctx context.Context, messageId int3
 	s.timeouts[key] = tracker
 	s.timeoutsMutex.Unlock()
 
-	// Start timeout goroutine
-	go s.handleTimeout(timeoutCtx, delay, callsign, messageId, session)
+	// The context derives from the long-lived service context, so it must be
+	// released when the timeout has run, not only when it is cancelled.
+	go func() {
+		defer cancel()
+		s.handleTimeout(timeoutCtx, delay, callsign, messageId, session)
+	}()
 
 	slog.DebugContext(ctx, "PDC Service: Started timeout", slog.Duration("timeout", delay), slog.String("callsign", callsign))
 }

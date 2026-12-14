@@ -1,5 +1,7 @@
 # FlightStrips Development Guide
 
+Read and follow the [repository instructions](../AGENTS.md) before starting work.
+
 FlightStrips is a realistic vATC management system for VATSIM inspired by the real-world NITOS system. The project consists of three main components: a Go backend, a React frontend, and a C++ EuroScope plugin.
 
 ## Project Structure

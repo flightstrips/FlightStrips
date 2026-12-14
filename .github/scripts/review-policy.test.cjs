@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 const { parseOwnership, isReleasePullRequest, evaluate, run, RELEASE_FILES, REVIEW_CHECK_NAME } = require('./review-policy.cjs');
+const { checkRequirements } = require('./pr-requirements.cjs');
 
 const repository = 'flightstrips/FlightStrips';
 const owner = 'frederikrosenberg';
@@ -12,8 +13,22 @@ const mainHead = 'd'.repeat(40);
 const owners = new Set([owner]);
 const ownership = parseOwnership('* @frederikrosenberg');
 const sourceFile = { filename: 'backend/main.go', status: 'modified' };
+const issue = {
+  number: 42, title: 'fix(strip): keep strips visible', repository_url: `https://api.github.com/repos/${repository}`,
+  body: '## Problem\nA strip disappears.\n## Acceptance criteria\n- [ ] Both clients see the strip.',
+};
+const body = `## Problem
+A strip disappears.
+Closes #42
+## Fix
+Broadcast the new strip order.
+## Verification
+Two-client test passed.
+## Subagent reviews
+- Round 1 — Found missing coverage.
+- Round 2 — Verified the new test.`;
 const makePr = (changes = {}) => ({
-  number: 1028, state: 'open', user: { login: 'contributor' }, changed_files: 1,
+  number: 1028, state: 'open', user: { login: 'contributor' }, changed_files: 1, body,
   base: { ref: 'main', sha: base },
   head: { ref: 'feature', sha: head, repo: { full_name: repository } },
   ...changes,
@@ -21,6 +36,7 @@ const makePr = (changes = {}) => ({
 const review = (state, commit_id = head, login = owner) => ({ state, commit_id, user: { login } });
 const decision = (reviews, pr = makePr(), files = [sourceFile]) => evaluate({ pr, ownership, reviews, files, repository });
 const release = () => makePr({
+  body: 'Automated release notes',
   user: { login: 'github-actions[bot]' },
   head: { ref: 'release-please--branches--main', sha: head, repo: { full_name: repository } },
 });
@@ -172,6 +188,10 @@ function mockGitHub({ prs = [makePr()], reviews = [], files = [sourceFile], chec
   const prReads = [];
   const failures = [];
   const rest = {
+    issues: { get: async ({ issue_number }) => {
+      assert.equal(issue_number, issue.number);
+      return { data: issue };
+    } },
     checks: {
       listForRef() {},
       create: async args => {
@@ -282,8 +302,8 @@ test('runtime loads per-file ownership from current main, including older releas
 test('each stack layer receives its own status; missing approval elsewhere does not fail the updater', async () => {
   const prs = [
     makePr({ number: 1, user: { login: owner } }),
-    makePr({ number: 2, base: { ref: 'codex/layer-one', sha: 'parent-one' }, head: { ...makePr().head, sha: '1'.repeat(40) } }),
-    makePr({ number: 3, base: { ref: 'codex/layer-two', sha: 'parent-two' }, head: { ...makePr().head, sha: '2'.repeat(40) } }),
+    makePr({ number: 2, stack: { position: 2, base: { ref: 'main' } }, base: { ref: 'codex/layer-one', sha: 'parent-one' }, head: { ...makePr().head, sha: '1'.repeat(40) } }),
+    makePr({ number: 3, stack: { position: 3, base: { ref: 'main' } }, base: { ref: 'codex/layer-two', sha: 'parent-two' }, head: { ...makePr().head, sha: '2'.repeat(40) } }),
   ];
   const mock = mockGitHub({ prs, reviews: number => number === 2 ? [review('APPROVED', prs[1].head.sha)] : [] });
   await run(mock);
@@ -404,6 +424,7 @@ test('changes to main, head, target or PR state during evaluation cannot receive
   for (const latest of [
     makePr({ head: { ...initial.head, sha: 'new-head' } }),
     makePr({ base: { ...initial.base, sha: 'new-base' } }),
+    makePr({ body: 'edited during review' }), makePr({ stack: { id: 1 } }),
     makePr({ base: { ...initial.base, ref: 'other' } }), makePr({ state: 'closed' }),
   ]) {
     let reads = 0;
@@ -449,9 +470,11 @@ test('review notifier and fallback remain enabled; manual validation selects cod
   const writer = fs.readFileSync('.github/workflows/review-policy.yml', 'utf8');
   assert.match(writer, /workflow_run:\s*workflows: \[Review policy events, Release Please\]\s*types: \[completed\]/);
   assert.match(writer, /schedule:\s*(?:#[^\r\n]*\s*)?- cron: '17 \* \* \* \*'/);
-  assert.match(writer, /push:\s*branches: \[main\]\s*paths:\s*- '\.github\/CODEOWNERS'\s*- '\.github\/scripts\/review-policy.cjs'\s*- '\.github\/workflows\/review-policy\*\.yml'/);
+  assert.match(writer, /push:\s*branches: \[main\]\s*paths:\s*- '\.github\/CODEOWNERS'\s*- '\.github\/scripts\/review-policy.cjs'\s*- '\.github\/scripts\/pr-requirements.cjs'\s*- '\.github\/workflows\/review-policy\*\.yml'/);
   assert.match(writer, /concurrency:\s*group: review-policy\s*cancel-in-progress: false\s*queue: max/);
-  assert.match(writer, /pull_request_target:\s*branches: \[main\]/);
+  assert.match(writer, /pull_request_target:\s*(?:#[^\r\n]*\s*)?types: \[opened, synchronize, reopened, closed, edited, ready_for_review, converted_to_draft\]/);
+  assert.match(writer, /issues:\s*types: \[edited, deleted, transferred\]/);
+  assert.match(writer, /issues: read/);
   assert.match(writer, /statuses: write/);
   assert.match(writer, /ref: \$\{\{ github.event_name == 'workflow_dispatch' && github.sha \|\| 'main' \}\}/);
   assert.doesNotMatch(writer, /environment:|secrets\.|vars\.|create-github-app-token/);
@@ -563,21 +586,117 @@ test('notifications with no remaining target do not read ownership, reviews or s
   }
 });
 
-test('title and body edits make no API calls; retargeting still refreshes the PR', async () => {
-  for (const field of ['title', 'body']) {
-    const mock = mockGitHub();
-    mock.context.eventName = 'pull_request_target';
-    mock.context.payload = { action: 'edited', pull_request: makePr(), changes: { [field]: { from: 'previous' } } };
-    await run(mock);
-    assert.equal(mock.pagination.length, 0);
-    assert.equal(mock.prReads.length, 0);
-    assert.equal(mock.contentReads.length, 0);
-  }
+test('only title-only edits skip refresh; retargeting and body edits reevaluate the PR', async () => {
   const mock = mockGitHub();
   mock.context.eventName = 'pull_request_target';
+  mock.context.payload = { action: 'edited', pull_request: makePr(), changes: { title: { from: 'previous' } } };
+  await run(mock);
+  assert.equal(mock.pagination.length, 0);
+  assert.equal(mock.prReads.length, 0);
+  assert.equal(mock.contentReads.length, 0);
   mock.context.payload = { action: 'edited', pull_request: makePr(), changes: { base: { ref: { from: 'old-base' } } } };
   await run(mock);
   assert.equal(mock.latest().state, 'failure');
+});
+
+const requirements = (changes = {}, data = issue, files = [sourceFile]) =>
+  checkRequirements({ pr: makePr(changes), files, loadIssue: async () => data });
+
+test('require visible closing references and complete PR sections, including on drafts', async () => {
+  for (const reference of ['', 'Fixes #42', 'Closes #0', 'Closes #42 and #43', '> Closes #42',
+    '    Closes #42', '<!--\nCloses #42\n-->', '~~~\nCloses #42\n~~~', '```md\nCloses #42\n```']) {
+    assert.match(await requirements({ draft: true, body: body.replace('Closes #42', reference) }), /standalone/);
+  }
+  for (const [from, expected] of [['A strip disappears.', /Problem/], ['Broadcast the new strip order.', /Fix/],
+    ['Two-client test passed.', /Verification/], ['Found missing coverage.', /Round 1/], ['Verified the new test.', /Round 2/]]) {
+    assert.match(await requirements({ body: body.replace(from, '<!-- TODO -->') }), expected);
+    assert.match(await requirements({ body: body.replace(from, '- [ ] **TBD**') }), expected);
+  }
+  assert.match(await requirements({ body: body + '\nCloses #43' }), /#43/);
+  assert.equal(await requirements({ body: body.replaceAll('\n', '\r\n') }), undefined);
+});
+
+test('both repository templates require real content and work when filled in', async () => {
+  const template = fs.readFileSync('.github/pull_request_template.md', 'utf8').replace('#<number>', '#42');
+  const problem = fs.readFileSync('.github/ISSUE_TEMPLATE/problem.md', 'utf8');
+  assert.match(await requirements({ body: template }), /Problem/);
+  assert.match(await requirements({}, { ...issue, body: problem }), /Problem/);
+  const fill = text => text.replace(/<!--.*?-->/g, 'Verified with two clients.');
+  assert.equal(await requirements({ body: fill(template) }, { ...issue, body: fill(problem) }), undefined);
+});
+
+test('linked issues must have a conventional title, problem and testable checklist', async () => {
+  for (const title of ['feat: support more airports', 'chore(review): check stacks', 'fix(pdc)!: validate routes',
+    'deps: upgrade Go', 'epic(multi-airport): support multiple airports']) {
+    assert.equal(await requirements({}, { ...issue, title }), undefined);
+  }
+  for (const title of ['No type', 'docs: document it', 'fix(backend): fix it', 'fix: ', 'feat: add it.']) {
+    assert.match(await requirements({}, { ...issue, title }), /Retitle/);
+  }
+  for (const data of [null, { ...issue, pull_request: {} }, { ...issue, number: 10 }]) {
+    assert.match(await requirements({}, data), /existing issue/);
+  }
+  for (const item of ['- [ ]', '- [ ] <!-- blank -->', '- [ ] TBD', '- [ ] **TODO**', 'Unstructured text']) {
+    assert.match(await requirements({}, { ...issue, body: '## Problem\nA bug\n## Acceptance criteria\n' + item }), /checklist/);
+  }
+  assert.equal(await requirements({}, { ...issue, body: issue.body.replace('[ ]', '[x]') }), undefined);
+});
+
+test('only native upper layers of main stacks can target other branches', async () => {
+  const base = { ref: 'codex/parent' };
+  for (const stack of [null, {}, { position: 1, base: { ref: 'main' } }, { position: 2, base }]) {
+    assert.match(await requirements({ base, stack }), /gh stack/);
+  }
+  assert.equal(await requirements({ base, stack: { position: 2, base: { ref: 'main' } } }), undefined);
+});
+
+test('visual changes need verification including removed and renamed files', async () => {
+  for (const file of [{ filename: 'frontend/src/Strip.tsx' }, { filename: 'frontend/src/style.css', status: 'removed' },
+    { filename: 'frontend/index.html' }, { filename: 'euroscope-plugin/src/plugin/graphics/PdcPopup.cpp' },
+    { filename: 'archive/icon.svg', previous_filename: 'frontend/public/icon.svg' }]) {
+    assert.match(await requirements({}, issue, [file]), /Visual verification/);
+    assert.equal(await requirements({ body: body + '\n## Visual verification\nInspected the tower view.' }, issue, [file]), undefined);
+  }
+  assert.equal(await requirements({}, issue, [{ filename: 'frontend/src/Strip.test.tsx' }]), undefined);
+});
+
+test('body and issue edits revoke and restore success even for owners and shared commits', async () => {
+  const pr = makePr({ user: { login: owner } });
+  const other = makePr({ number: 50, user: { login: owner }, body: body.replace('#42', '#43') });
+  const unrelated = makePr({ ...other, number: 51, head: { ...pr.head, sha: 'unrelated' } });
+  const mock = mockGitHub({ prs: [pr, other, unrelated] });
+  let linked = issue;
+  mock.github.rest.issues.get = async ({ issue_number }) => ({
+    data: issue_number === 42 ? linked : { ...issue, number: 43 },
+  });
+  mock.context.eventName = 'pull_request_target';
+  mock.context.payload = { action: 'edited', pull_request: pr, changes: { body: { from: null } } };
+  for (const [value, expected] of [[body, 'success'], [null, 'failure'], [body, 'success']]) {
+    pr.body = value;
+    await run(mock);
+    assert.equal(mock.latest().state, expected);
+  }
+  mock.context.eventName = 'issues';
+  mock.context.payload = { action: 'edited', issue };
+  for (const data of [{ ...issue, title: 'Untyped' }, { ...issue, body: null },
+    { ...issue, repository_url: 'https://api.github.com/repos/other/project' }, issue]) {
+    linked = data;
+    await run(mock);
+    assert.equal(mock.latest().state, data === issue ? 'success' : 'failure');
+  }
+  assert.equal(mock.latest('unrelated'), undefined);
+  assert.ok(mock.prReads.includes(other.number));
+  assert.equal(mock.failures.length, 0);
+});
+
+test('missing issues fail policy and API outages revoke success as errors', async () => {
+  for (const status of [404, 410, 500]) {
+    const mock = mockGitHub({ statuses: [{ state: 'success' }], reviews: [review('APPROVED')] });
+    mock.github.rest.issues.get = async () => { throw Object.assign(new Error('Unavailable'), { status }); };
+    await run(mock);
+    assert.equal(mock.latest().state, status === 500 ? 'error' : 'failure');
+    assert.equal(mock.failures.length, status === 500 ? 1 : 0);
+  }
 });
 
 test('unroutable notifications fail without evaluating every open PR', async () => {

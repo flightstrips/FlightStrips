@@ -29,6 +29,9 @@ import {
   type FrontendOwnersUpdateEvent, type FrontendCoordinationForceAssumeResultEvent, type FrontendPdcStateUpdateEvent, type FrontendReleasePointEvent,
   type FrontendMarkedEvent,
   type FrontendSendEvent,
+  type FrontendSendRunwayClearanceEvent,
+  type FrontendSendRunwayConfirmationEvent,
+  type FrontendSendResetRunwayClearanceEvent,
   type FrontendCoordinationTransferBroadcastEvent,
   type FrontendCoordinationAssumeBroadcastEvent,
   type FrontendCoordinationRejectBroadcastEvent,
@@ -64,7 +67,6 @@ import {
 } from '../api/models.ts';
 import {WebSocketClient} from '../api/websocket.ts';
 import {sameBoard} from '@/api/sessions';
-import { hasOtherRwyArrStrip } from '../lib/rwyArrRunway.ts';
 import {
   AMAN_SEQUENCE_ORDER_COMMANDS,
   createAMANCommand, isAMANCoordinationStateEvent,
@@ -157,20 +159,6 @@ function sequenceAfter(strips: FrontendStrip[], tacticalStrips: TacticalStrip[],
 
   const nextSeq = baySeqs.find((seq) => seq > prevSeq) ?? null;
   return nextSeq === null ? prevSeq + 100 : Math.floor((prevSeq + nextSeq) / 2);
-}
-
-function runwayClearanceTargetBay(bay: string): Bay | null {
-  if (bay === Bay.TaxiLwr) return Bay.Depart;
-  if (bay === Bay.Final) return Bay.RwyArr;
-  return null;
-}
-
-function shouldResetRunwayClearanceOnMove(currentBay: string, targetBay: Bay): boolean {
-  if (currentBay === Bay.Depart) {
-    return targetBay !== Bay.Depart && targetBay !== Bay.Airborne;
-  }
-
-  return currentBay === Bay.RwyArr && targetBay !== Bay.RwyArr;
 }
 
 export interface UpdateStrip {
@@ -550,6 +538,37 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       return true;
     };
 
+    // Only the backend strip update changes the runway clearance and colour.
+    const sendRunwayAction = (event: FrontendSendRunwayClearanceEvent | FrontendSendRunwayConfirmationEvent | FrontendSendResetRunwayClearanceEvent) => {
+      const { callsign, type } = event;
+      const strip = findStrip(callsign);
+      const { position } = get();
+      if (type !== ActionType.FrontendRunwayClearance && strip?.bay === Bay.RwyArr && (!position || strip.owner !== position)) {
+        return;
+      }
+
+      if (type !== ActionType.FrontendResetRunwayClearance && isTextPilot(strip)) {
+        void get().sendFrequencyMessage(callsign, "", [event], false, true).then(result => {
+          if (result.cancelled || disposed) return;
+          const current = findStrip(callsign);
+          if (!result.prepared || !current) {
+            toast.error(result.error ?? "Runway action rejected");
+            return;
+          }
+          get().openTextPilotMenu({
+            callsign,
+            variant: "runway",
+            confirmed: result.runway_confirmed,
+            arrival: current.destination === get().airport && current.origin !== get().airport,
+          });
+        });
+        return;
+      }
+
+      const action = type === ActionType.FrontendRunwayConfirmation ? "runway_confirmation" : "runway_clearance";
+      sendGuardedStripEvent(callsign, { type: action }, event);
+    };
+
     const forceAssumeAndGetRoute = (callsign: string): Promise<string[]> => {
       if (!ensureWritable()) return Promise.reject(new Error("Own plugin is unavailable"));
       const requestId = `${callsign}-${++nextForceAssumeRequestId}`;
@@ -718,13 +737,6 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
                 if (currentBay === Bay.Stand && bay !== Bay.Stand) {
                   state.strips[stripIndex].start_req = false;
                 }
-                if (currentBay !== Bay.RwyArr && bay === Bay.RwyArr) {
-                  state.strips[stripIndex].runway_cleared = true;
-                  state.strips[stripIndex].runway_confirmed = !hasOtherRwyArrStrip(callsign, state.strips, state.tacticalStrips);
-                } else if (shouldResetRunwayClearanceOnMove(currentBay, bay)) {
-                  state.strips[stripIndex].runway_cleared = false;
-                  state.strips[stripIndex].runway_confirmed = false;
-                }
              }
              return state;
            })(state)
@@ -746,10 +758,6 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
              draft.strips[stripIndex].sequence = nextSequenceAtEndOfBay(draft.strips, draft.tacticalStrips, bay, callsign);
              if (currentBay === Bay.Stand) {
                draft.strips[stripIndex].start_req = false;
-             }
-             if (shouldResetRunwayClearanceOnMove(currentBay, bay)) {
-               draft.strips[stripIndex].runway_cleared = false;
-               draft.strips[stripIndex].runway_confirmed = false;
              }
            }
          })(state);
@@ -1144,107 +1152,9 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
         })
       );
     },
-     runwayClearance: (callsign) => {
-       if (isTextPilot(get().strips.find(s => s.callsign === callsign))) {
-         void get().sendFrequencyMessage(callsign, "", [{ type: ActionType.FrontendRunwayClearance, callsign }], false, true).then(result => {
-              if (result.cancelled || disposed) return;
-           const strip = get().strips.find(s => s.callsign === callsign);
-           if (!result.prepared || !strip) { toast.error(result.error ?? "Runway action rejected"); return; }
-           get().openTextPilotMenu({ callsign, variant: "runway", confirmed: result.runway_confirmed, arrival: strip.destination === get().airport && strip.origin !== get().airport });
-         });
-         return;
-       }
-
-       if (!sendGuardedStripEvent(callsign, { type: "runway_clearance" }, { type: ActionType.FrontendRunwayClearance, callsign })) {
-         return;
-       }
-       store.setState(
-         produce((state: WebSocketState) => {
-           const idx = state.strips.findIndex(s => s.callsign === callsign);
-           if (idx !== -1) {
-             // Auto-confirm if no other strips on the same runway are already confirmed.
-             const thisRunway = state.strips[idx].runway;
-             const hasConfirmed = !!thisRunway && state.strips.some(s => s.callsign !== callsign && s.runway_confirmed && s.runway === thisRunway);
-             const targetBay = runwayClearanceTargetBay(state.strips[idx].bay);
-             const hasRwyArrOccupant = targetBay === Bay.RwyArr && hasOtherRwyArrStrip(callsign, state.strips, state.tacticalStrips);
-             state.strips[idx].runway_cleared = true;
-             state.strips[idx].runway_confirmed = targetBay === Bay.RwyArr ? !hasRwyArrOccupant : !hasConfirmed;
-             if (targetBay !== null) {
-               state.strips[idx].bay = targetBay;
-               state.strips[idx].sequence = nextSequenceAtEndOfBay(state.strips, state.tacticalStrips, targetBay, callsign);
-             }
-           }
-         })
-       );
-     },
-     runwayConfirmation: (callsign) => {
-      const state = get();
-      const strip = state.strips.find(candidate => candidate.callsign === callsign);
-      if (strip?.bay === Bay.RwyArr && (!state.position || strip.owner !== state.position)) {
-        return;
-      }
-      if (
-        strip?.bay === Bay.RwyArr &&
-        state.strips.some(candidate =>
-          candidate.callsign !== callsign &&
-          candidate.bay === Bay.RwyArr &&
-          candidate.runway_cleared &&
-          candidate.runway_confirmed
-        )
-      ) {
-        return;
-      }
-       if (isTextPilot(get().strips.find(s => s.callsign === callsign))) {
-         void get().sendFrequencyMessage(callsign, "", [{ type: ActionType.FrontendRunwayConfirmation, callsign }], false, true).then(result => {
-              if (result.cancelled || disposed) return;
-           const strip = get().strips.find(s => s.callsign === callsign);
-           if (!result.prepared || !strip) { toast.error(result.error ?? "Runway action rejected"); return; }
-           get().openTextPilotMenu({ callsign, variant: "runway", confirmed: result.runway_confirmed, arrival: strip.destination === get().airport && strip.origin !== get().airport });
-         });
-         return;
-       }
-
-      if (!sendGuardedStripEvent(callsign, { type: "runway_confirmation" }, { type: ActionType.FrontendRunwayConfirmation, callsign })) {
-        return;
-      }
-      if (strip?.bay === Bay.RwyArr) {
-        store.setState(
-          produce((state: WebSocketState) => {
-            const idx = state.strips.findIndex(s => s.callsign === callsign);
-            if (idx !== -1) {
-              state.strips[idx].runway_cleared = true;
-              state.strips[idx].runway_confirmed = true;
-            }
-          })
-        );
-        return;
-      }
-      store.setState(
-        produce((state: WebSocketState) => {
-          const idx = state.strips.findIndex(s => s.callsign === callsign);
-          if (idx !== -1) {
-            state.strips[idx].runway_confirmed = true;
-          }
-        })
-      );
-    },
-    resetRunwayClearance: (callsign) => {
-      const state = get();
-      const strip = state.strips.find(candidate => candidate.callsign === callsign);
-      if (strip?.bay === Bay.RwyArr && (!state.position || strip.owner !== state.position)) return;
-      if (!sendGuardedStripEvent(callsign, { type: "runway_clearance" }, { type: ActionType.FrontendResetRunwayClearance, callsign })) {
-       return;
-      }
-      store.setState(
-       produce((state: WebSocketState) => {
-         const idx = state.strips.findIndex(strip => strip.callsign === callsign);
-         if (idx !== -1) {
-           state.strips[idx].runway_cleared = false;
-           state.strips[idx].runway_confirmed = false;
-         }
-       })
-      );
-    },
+    runwayClearance: (callsign) => sendRunwayAction({ type: ActionType.FrontendRunwayClearance, callsign }),
+    runwayConfirmation: (callsign) => sendRunwayAction({ type: ActionType.FrontendRunwayConfirmation, callsign }),
+    resetRunwayClearance: (callsign) => sendRunwayAction({ type: ActionType.FrontendResetRunwayClearance, callsign }),
     acknowledgeUnexpectedChange: (callsign, fieldName) => {
       if (!sendIfWritable({ type: ActionType.FrontendAcknowledgeUnexpectedChange, callsign, field_name: fieldName })) {
         return;

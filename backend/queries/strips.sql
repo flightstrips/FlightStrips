@@ -325,7 +325,8 @@ WHERE callsign = $4 AND session = $5
 
 -- name: UpdateStripRunwayByID :execrows
 UPDATE strips
-SET runway  = $1,
+SET runway = $1,
+    runway_confirmed = $4,
     version = version + 1
 WHERE callsign = $2 AND session = $3 AND (version = sqlc.narg('version') OR sqlc.narg('version') IS NULL);
 
@@ -475,31 +476,18 @@ SET registration = $1,
     version      = version + 1
 WHERE callsign = $2 AND session = $3;
 
+-- name: ListRunwayTraffic :many
+SELECT bay, runway, runway_cleared, runway_confirmed
+FROM strips
+WHERE session = $1 AND callsign <> $2 AND bay = ANY(sqlc.arg(bays)::varchar[]);
+
 -- name: UpdateRunwayClearance :execrows
 UPDATE strips
-SET bay            = CASE
-                       WHEN bay = 'TAXI_LWR' THEN 'DEPART'
-                       WHEN bay = 'FINAL'    THEN 'RWY_ARR'
-                       ELSE bay
-                     END,
-    runway_cleared    = true,
-    runway_confirmed  = NOT EXISTS (
-                          SELECT 1
-                          FROM strips AS s2
-                          WHERE s2.session = $2
-                            AND s2.callsign != $1
-                            AND s2.runway_confirmed = true
-                            AND s2.bay IN ('DEPART', 'RWY_ARR')
-                            AND s2.runway = (SELECT s3.runway FROM strips s3 WHERE s3.callsign = $1 AND s3.session = $2)
-                        ),
-    version        = version + 1
-WHERE callsign = $1 AND session = $2;
-
--- name: UpdateRunwayConfirmation :execrows
-UPDATE strips
-SET runway_confirmed = true,
-    runway_cleared   = CASE WHEN bay = 'RWY_ARR' THEN true ELSE runway_cleared END,
-    version          = version + 1
+SET bay = $3,
+    sequence = $4,
+    runway_cleared = $5,
+    runway_confirmed = $6,
+    version = version + 1
 WHERE callsign = $1 AND session = $2;
 
 -- name: ResetRunwayClearance :execrows
@@ -508,26 +496,6 @@ SET runway_cleared   = false,
     runway_confirmed = false,
     version          = version + 1
 WHERE callsign = $1 AND session = $2;
-
--- name: SetRwyArrRunwayStatusOnEntry :execrows
-UPDATE strips AS arriving
-SET runway_cleared = true,
-    runway_confirmed = NOT EXISTS (
-      SELECT 1
-      FROM strips AS other
-      WHERE other.session = arriving.session
-        AND other.callsign <> arriving.callsign
-        AND other.bay = 'RWY_ARR'
-    ) AND NOT EXISTS (
-      SELECT 1
-      FROM tactical_strips AS tactical
-      WHERE tactical.session_id = arriving.session
-        AND tactical.bay = 'RWY_ARR'
-    ),
-    version = version + 1
-WHERE arriving.callsign = $1
-  AND arriving.session = $2
-  AND arriving.bay = 'RWY_ARR';
 
 -- name: GetMaxSequenceInBayUnified :one
 -- Returns the maximum sequence value across BOTH strips and tactical_strips for a bay.

@@ -5,12 +5,66 @@ import (
 	"testing"
 
 	"FlightStrips/internal/models"
+	"FlightStrips/internal/pdc/testdata"
+	"FlightStrips/internal/repository/postgres"
 	"FlightStrips/internal/shared"
 	"FlightStrips/internal/testutil"
+	"FlightStrips/pkg/events/euroscope"
+	pkgModels "FlightStrips/pkg/models"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRunwayChangeRechecksConfirmedArrivals(t *testing.T) {
+	ctx := t.Context()
+	pool, queries := testdata.SetupTestDB(t)
+	session := testdata.SeedTestSession(t, queries)
+	repo := postgres.NewStripRepository(pool)
+	hub := &testutil.MockFrontendHub{}
+	svc := newWorkflowTestService(repo, WithSessionReader(postgres.NewSessionRepository(pool)),
+		WithControllerReader(postgres.NewControllerRepository(pool)), WithStripEventPublisher(hub))
+	for callsign, runway := range map[string]string{"AEC1KL": "22L", "SAS1429": "22R"} {
+		require.NoError(t, repo.Create(ctx, &models.Strip{
+			Session: session, Callsign: callsign, Origin: "ESSA", Destination: "EKCH",
+			Bay: shared.BAY_RWY_ARR, Runway: &runway, HasFP: true,
+		}))
+		n, err := repo.UpdateArrivalRunwayConfirmation(ctx, session, callsign)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, n)
+	}
+
+	before, err := repo.GetByCallsign(ctx, session, "SAS1429")
+	require.NoError(t, err)
+	require.NoError(t, svc.PropagateRunwayChange(ctx, session, "EKCH",
+		pkgModels.ActiveRunways{ArrivalRunways: []string{"22L", "22R"}},
+		pkgModels.ActiveRunways{ArrivalRunways: []string{"22L"}}))
+	require.Len(t, hub.StripUpdates, 1)
+	require.Equal(t, "SAS1429", hub.StripUpdates[0].Callsign)
+	assertOccupancy := func(runway string) {
+		t.Helper()
+		original, err := repo.GetByCallsign(ctx, session, "AEC1KL")
+		require.NoError(t, err)
+		require.True(t, original.RunwayConfirmed)
+		changed, err := repo.GetByCallsign(ctx, session, "SAS1429")
+		require.NoError(t, err)
+		require.Equal(t, &runway, changed.Runway)
+		require.True(t, changed.RunwayCleared)
+		require.False(t, changed.RunwayConfirmed)
+	}
+	assertOccupancy("22L")
+
+	// A batch prepared before propagation must not restore the old confirmation.
+	batch := &shared.SyncState{ExistingStrips: map[string]*models.Strip{"SAS1429": before}}
+	batchCtx := shared.WithSyncState(ctx, batch)
+	event := euroscope.Strip{
+		Callsign: "SAS1429", Origin: "ESSA", Destination: "EKCH", HasFp: true,
+		Runway: "22R", Remarks: "updated", Position: &euroscope.Position{Lat: 55.65, Lon: 12.7, Altitude: 1000},
+	}
+	require.NoError(t, svc.SyncStrip(batchCtx, session, "MASTER", event, "EKCH"))
+	assertOccupancy("22L")
+	require.False(t, batch.ExistingStrips["SAS1429"].RunwayConfirmed)
+}
 
 func TestRunwayClearance_RejectsActiveValidation(t *testing.T) {
 	t.Parallel()
@@ -143,23 +197,26 @@ func TestRunwayConfirmation_RejectsActiveValidation(t *testing.T) {
 	assert.Contains(t, err.Error(), "locked by an active validation")
 }
 
-func TestRunwayConfirmation_DoesNotConfirmArrivalWhileAnotherStripIsGreen(t *testing.T) {
+func TestRunwayConfirmation_PublishesUnchangedStripOnConflict(t *testing.T) {
 	const session = int32(1)
 	const callsign = "SAS123"
-	repo := &testutil.MockStripRepository{
-		GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
-			owner := "TWR"
-			return &models.Strip{Callsign: callsign, Bay: shared.BAY_RWY_ARR, Owner: &owner}, nil
-		},
-		ArrivalRunwayConfirmationFn: func(context.Context, int32, string) (int64, error) { return 0, nil },
+	for _, bay := range []string{shared.BAY_RWY_ARR, shared.BAY_DEPART} {
+		t.Run(bay, func(t *testing.T) {
+			repo := &testutil.MockStripRepository{
+				GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
+					owner := "TWR"
+					return &models.Strip{Callsign: callsign, Bay: bay, Owner: &owner}, nil
+				},
+				ArrivalRunwayConfirmationFn: func(context.Context, int32, string) (int64, error) { return 0, nil },
+				UpdateRunwayConfirmationFn:  func(context.Context, int32, string) (int64, error) { return 0, nil },
+			}
+			hub := &testutil.MockFrontendHub{}
+			svc := newWorkflowTestService(repo, WithStripEventPublisher(hub))
+			require.NoError(t, svc.RunwayConfirmation(t.Context(), session, callsign, "TWR"))
+			require.Len(t, hub.StripUpdates, 1)
+			assert.Equal(t, callsign, hub.StripUpdates[0].Callsign)
+		})
 	}
-	hub := &testutil.MockFrontendHub{}
-	svc := newWorkflowTestService(repo)
-	svc.SetFrontendHub(hub)
-
-	require.NoError(t, svc.RunwayConfirmation(context.Background(), session, callsign, "TWR"))
-	assert.Len(t, hub.StripUpdates, 1)
-	assert.Equal(t, callsign, hub.StripUpdates[0].Callsign)
 }
 
 func TestRWYARRRunwayActionsRequireOwnership(t *testing.T) {

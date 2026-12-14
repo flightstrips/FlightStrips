@@ -1,5 +1,32 @@
 # Changelog
 
+## [3.16.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.15.0...backend/v3.16.0) (2026-12-14)
+
+
+### Features
+
+* **cdm:** exchange regional departure milestones and CTOTs with vIFF ([#1301](https://github.com/flightstrips/FlightStrips/issues/1301)) ([19b1fc5](https://github.com/flightstrips/FlightStrips/commit/19b1fc554fa7fcc4fa8666be87768d958c9accdc)), refs [#1340](https://github.com/flightstrips/FlightStrips/issues/1340)
+* **clearance:** select RADIS headings and departure points ([#1288](https://github.com/flightstrips/FlightStrips/issues/1288)) ([18c97bf](https://github.com/flightstrips/FlightStrips/commit/18c97bff681c8e4e81a15101b9ec2247ed3ce1c3)), refs [#1336](https://github.com/flightstrips/FlightStrips/issues/1336)
+* **clearance:** synchronize RADIS departure clearances with EuroScope ([#1358](https://github.com/flightstrips/FlightStrips/issues/1358)) ([7e9b9d8](https://github.com/flightstrips/FlightStrips/commit/7e9b9d8a462d0fb01b75b93f7622cd43dcf5949f)), refs [#1338](https://github.com/flightstrips/FlightStrips/issues/1338)
+* **strip:** manage regional flights from RADIS bay headings ([#1356](https://github.com/flightstrips/FlightStrips/issues/1356)) ([e282f39](https://github.com/flightstrips/FlightStrips/commit/e282f3993250e1120e7754d82b5e28e1fa9d4972))
+* **strip:** mark RADIS runway occupancy on request ([#1359](https://github.com/flightstrips/FlightStrips/issues/1359)) ([87716ce](https://github.com/flightstrips/FlightStrips/commit/87716ce4924ef1aa75910695ee64e7f6fc82aa8d)), refs [#1339](https://github.com/flightstrips/FlightStrips/issues/1339)
+* **strip:** offer runway and taxi maps on regional RADIS strips ([#1352](https://github.com/flightstrips/FlightStrips/issues/1352)) ([cab7841](https://github.com/flightstrips/FlightStrips/commit/cab784176c9df4a8cdb0ac495d602207a32bbe70))
+* **strip:** order RADIS arrivals above departures in the passive bay ([#1289](https://github.com/flightstrips/FlightStrips/issues/1289)) ([f01eccb](https://github.com/flightstrips/FlightStrips/commit/f01eccb1e06d9684fe1c0070a41421f5c5b2bf92))
+* **strip:** prefill RADIS endurance and persons on board ([#1357](https://github.com/flightstrips/FlightStrips/issues/1357)) ([197b2b0](https://github.com/flightstrips/FlightStrips/commit/197b2b0ec5f0f958934c849c602b9a3e3b4ee4f1)), refs [#1337](https://github.com/flightstrips/FlightStrips/issues/1337)
+* **strip:** show RADIS arrival plans and choose arrival points and approaches ([#1300](https://github.com/flightstrips/FlightStrips/issues/1300)) ([0995877](https://github.com/flightstrips/FlightStrips/commit/0995877977de69f868ad3336e97894be041733a7)), refs [#1341](https://github.com/flightstrips/FlightStrips/issues/1341)
+
+
+### Bug Fixes
+
+* **aman:** apply rate reductions after the last committed approach ([#1325](https://github.com/flightstrips/FlightStrips/issues/1325)) ([b06f834](https://github.com/flightstrips/FlightStrips/commit/b06f83430158643a97a9ffb1dfda44bfd138df9b)), refs [#1316](https://github.com/flightstrips/FlightStrips/issues/1316)
+* **aman:** keep automatic releases available after a rate reduction ([#1348](https://github.com/flightstrips/FlightStrips/issues/1348)) ([d29cc23](https://github.com/flightstrips/FlightStrips/commit/d29cc237623688372ab5a84486688fd84f5d82ed)), refs [#1345](https://github.com/flightstrips/FlightStrips/issues/1345)
+* **aman:** limit holding order to aircraft on the holding list ([#1326](https://github.com/flightstrips/FlightStrips/issues/1326)) ([e14df6b](https://github.com/flightstrips/FlightStrips/commit/e14df6b8da9f59ecdd8030ad72d3d8e1675b419e))
+* **aman:** stabilize holding releases across FMP sequence changes ([#1324](https://github.com/flightstrips/FlightStrips/issues/1324)) ([398b924](https://github.com/flightstrips/FlightStrips/commit/398b924286b3898b648f6501c891c704c922e20d))
+* **clearance:** check conflicts by physical runway ([#1311](https://github.com/flightstrips/FlightStrips/issues/1311)) ([f42143c](https://github.com/flightstrips/FlightStrips/commit/f42143c92cc2bc3838f5b8e3209558293767cadb))
+* **strip:** limit automatic RADIS departure times to departures ([#1351](https://github.com/flightstrips/FlightStrips/issues/1351)) ([c6070e7](https://github.com/flightstrips/FlightStrips/commit/c6070e75bcf415b4008c9b5921f1005aa16aeba6))
+* **strip:** prevent stale EuroScope handoffs from blocking acceptance ([#1310](https://github.com/flightstrips/FlightStrips/issues/1310)) ([52f78c9](https://github.com/flightstrips/FlightStrips/commit/52f78c9ca72b81b4285114f46b20df4406eecbc1))
+* **strip:** reconsider regional arrivals as they enter RADIS range ([#1353](https://github.com/flightstrips/FlightStrips/issues/1353)) ([13c6b52](https://github.com/flightstrips/FlightStrips/commit/13c6b5271c6757b5b5b7b58c0493dcf3b938ae8c))
+
 ## [3.15.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.14.0...backend/v3.15.0) (2026-12-13)
 
 

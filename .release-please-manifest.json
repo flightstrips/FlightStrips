@@ -1,6 +1,6 @@
 {
   "euroscope-plugin": "2.8.0",
-  "backend": "3.15.0",
-  "frontend": "2.15.0",
-  "docs": "1.13.0"
+  "backend": "3.16.0",
+  "frontend": "2.16.0",
+  "docs": "1.13.1"
 }

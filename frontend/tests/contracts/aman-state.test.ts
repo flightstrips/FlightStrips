@@ -50,6 +50,16 @@ describe("Go AMAN publisher → TypeScript state replacement", () => {
     expect(result.state?.warnings?.some((warning) => warning.code === "ground_arrival_behind_holding")).toBe(false);
   });
 
+  it("releases the ground forecast when the holding clearance is cancelled", () => {
+    const listed = replaceAMANState(null, scenario("ground_forecast_with_spacing_conflict"));
+    const result = replaceAMANState(listed.state, scenario("ground_forecast_after_hold_cancellation"));
+    expect(result.accepted).toBe(true);
+    const forecasts = result.state!.traffic_prediction!.buckets.flatMap((bucket) => bucket.flights);
+    const ground = forecasts.find((flight) => flight.callsign === "GROUND")!;
+    const released = result.state!.flights.find((flight) => flight.callsign === "SAS123")!;
+    expect(Date.parse(ground.landing_at)).toBeLessThan(Date.parse(released.slot!.time));
+  });
+
   it("keeps the airport and neighbouring guidance available during the production failure", () => {
     const event = scenario("unreliable_with_healthy_neighbour");
     const result = replaceAMANState(null, event);

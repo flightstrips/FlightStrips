@@ -42,6 +42,7 @@ func TestERNOVHoldingDefersTMAFreezeUntilReleaseInsideVolume(t *testing.T) {
 			flight := testTMAFlight(base)
 			hold := "EKCH-ERNOV-PRIMARY"
 			flight.SelectedHolding, flight.State, flight.DataStatus = &hold, aman.StateStable, aman.DataFresh
+			flight.LatestObservation = &aman.FlightObservation{Destination: "EKCH"}
 			flight.HoldingClearance = &aman.HoldingClearance{Hold: "ERNOV", HoldType: aman.HoldingClearanceEnroute, ObservedAt: base}
 			flight.Prediction.HoldingFixETA = &base
 			switch evidence {
@@ -62,10 +63,11 @@ func TestERNOVHoldingDefersTMAFreezeUntilReleaseInsideVolume(t *testing.T) {
 			require.Equal(t, aman.FreezeNone, flight.FreezeReason)
 			capturePendingTMAFreeze(&flight, inside)
 			require.Nil(t, flight.FrozenSlot)
-			require.False(t, rebuildTMATraffic(flight, inside))
+			require.False(t, rebuildTMATraffic(flight, "EKCH", inside))
 
 			released := inside.Add(time.Minute)
 			flight.ReplaceHoldingClearanceAt(&aman.HoldingClearance{ObservedAt: released}, released)
+			require.True(t, rebuildTMATraffic(flight, "EKCH", released))
 			flight.Slot.Time = base.Add(24 * time.Minute)
 			require.Empty(t, service.observeTMAEntry(&flight, tmaObservation(released, 1, 1, 10000), released))
 			require.Equal(t, aman.FreezeTMA, flight.FreezeReason)

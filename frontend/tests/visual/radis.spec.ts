@@ -203,6 +203,50 @@ test("a strip picked up by its paper opens a landing gap in another bay", async 
   }
 });
 
+test("the document icon opens the ATC clearance window", async ({context}) => {
+  await setup(context);
+  const page = await context.newPage();
+  await page.setViewportSize({width: 1920, height: 1080});
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  await page.getByRole("button", {name: "ATC clearance SAME123", exact: true}).click();
+  const dialog = page.getByRole("dialog", {name: /ATC clearance/});
+  await expect(dialog.getByText("FLIGHT PLAN", {exact: true})).toBeVisible();
+  await expect(dialog.getByText("ARRIVAL", {exact: true})).toHaveCount(0);
+  await expect(dialog.getByRole("button", {name: "ESC", exact: true})).toBeVisible();
+  // EKCH clearance dialogue size: 1000px wide at 1920x1080.
+  expect((await dialog.boundingBox())!.width).toBeCloseTo(1000, -1);
+  for (const label of ["EXTERNAL REMARKS", "INTERNAL REMARKS"]) await expect(dialog.getByText(label, {exact: true})).toBeVisible();
+  await dialog.screenshot({path: test.info().outputPath("radis-clearance.png")});
+  await expect(dialog.getByRole("button", {name: "CLD", exact: true})).toBeDisabled();
+  await dialog.getByRole("button", {name: "ESC", exact: true}).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("SID and RNAV use the EKCH picker with the runway's SIDs only", async ({context}) => {
+  const server = await setup(context);
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  await expect(page.getByTestId("radis-strip-SAME123")).toBeVisible();
+  const sids = [{name: "BILAN1A", runway: "09"}, {name: "VEDAR1A", runway: "09"}, {name: "BILAN1B", runway: "27"}];
+  for (const socket of server.sockets) if (socket.board.session_id === 1) socket.ws.send(JSON.stringify({type: "available_sids", sids, board: socket.board}));
+  await page.getByRole("button", {name: "Flight plan SAME123", exact: true}).click();
+  const sheet = page.getByRole("dialog", {name: /Flight plan/});
+  await expect(sheet.locator(".radis-fpl-field", {has: page.getByText("RNAV", {exact: true})}).getByRole("button")).toHaveText("NON");
+  await sheet.locator(".radis-fpl-field", {has: page.getByText("SID", {exact: true})}).getByRole("button").click();
+  const picker = page.getByRole("dialog", {name: "Select SID or RNAV"});
+  await expect(picker.getByRole("button", {name: "BILAN1A", exact: true})).toBeVisible();
+  await expect(picker.getByRole("button", {name: "VEDAR1A", exact: true})).toBeVisible();
+  await expect(picker.getByRole("button", {name: "BILAN1B", exact: true})).toHaveCount(0);
+  await picker.getByRole("button", {name: "VEDAR1A", exact: true}).click();
+  await picker.screenshot({path: test.info().outputPath("radis-sid-picker.png")});
+  await expect(picker.getByRole("button", {name: "ESC", exact: true})).toHaveCount(0);
+  await picker.getByRole("button", {name: "OK", exact: true}).click();
+  await expect.poll(() => server.actions.length).toBe(1);
+  expect(server.actions[0]).toMatchObject({type: "update_strip_data", sid: "VEDAR1A", heading: 0});
+});
+
 test("paper proportions and bay icons survive resizing", async ({context}, info) => {
   await setup(context);
   const page = await context.newPage();

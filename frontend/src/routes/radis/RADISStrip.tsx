@@ -8,6 +8,7 @@ import {paperClock} from "@/api/strip-board";
 import {useWebSocketStore} from "@/store/store-hooks";
 import {StripCell, SplitStripCell} from "@/components/strip/StripCell";
 import {RADISDropSideContext} from "./collision";
+import type {RADISFlightPlanMode} from "./RADISFlightPlan";
 import arrivalIcon from "./assets/arrival.png";
 import departureIcon from "./assets/departure.png";
 import binIcon from "./assets/bin.svg";
@@ -26,7 +27,7 @@ function paperAltitude(feet: number, transitionAltitude: number) {
 
 type RADISStripProps = {
   strip: FrontendStrip;
-  open: () => void;
+  open: (mode?: RADISFlightPlanMode) => void;
   edit: (field: RADISEdit["field"], title: string, value: string) => void;
 };
 
@@ -100,14 +101,14 @@ function RADISStripPaper({strip, open, edit, sortable}: {
   const value = (label: string, content: string | number, onClick?: () => void, es = false, showLabel = false) => <button type="button" aria-label={`${label} ${strip.callsign}`} disabled={!onClick || readOnly || (es && !strip.has_fp)} onClick={onClick} className={`radis-cell-button ${showLabel ? "radis-labelled-cell" : ""}`}><small className={showLabel ? undefined : "sr-only"}>{label}</small><strong>{content || ""}</strong></button>;
   const stampQNH = () => {const qnh = metar?.match(/\bQ\d{4}\b/)?.[0]; if (qnh) annotate(strip.callsign, "qnh", qnh);};
   return <article ref={setNodeRef} className={`radis-strip ${circuit ? "radis-circuit-strip" : ""} ${selected ? "is-selected" : ""} ${isDragging ? "is-dragging" : ""}`} style={{transform: CSS.Transform.toString(transform ?? null), transition}} {...pointerListeners} data-testid={sortable ? `radis-strip-${strip.callsign}` : undefined} data-strip-version={strip.version} onClick={sortable ? () => select(strip.callsign) : undefined}>
-    <div className="radis-strip-view" aria-hidden="true"><img src={viewIcon} alt=""/></div>
+    <div className="radis-strip-view"><button type="button" onClick={() => open?.("clearance")} disabled={!open} aria-label={`ATC clearance ${strip.callsign}`} className="radis-clearance-button"><img src={viewIcon} alt=""/></button></div>
     <StripCell borderColor={border} className="radis-callsign">
-      <button type="button" onClick={open} className="radis-callsign-title" aria-label={`Flight plan ${strip.callsign}`}>{strip.callsign}</button>
+      <button type="button" onClick={() => open?.()} className="radis-callsign-title" aria-label={`Flight plan ${strip.callsign}`}>{strip.callsign}</button>
       <div className="radis-route-airports"><span>{strip.origin}</span><small>{routePoints.map((point, index) => <span key={index}>{point}</span>)}</small><span>{strip.destination}</span></div>
       <div className="radis-aircraft-line"><span>{strip.aircraft_type}</span><span>{strip.aircraft_category}</span><button disabled={readOnly || !strip.has_fp} onClick={() => edit?.("assigned_squawk", "Squawk", strip.assigned_squawk)} aria-label={`Squawk ${strip.callsign}`}>{strip.assigned_squawk}</button></div>
     </StripCell>
     <SplitStripCell borderColor={border} top={value("RWY", strip.runway, () => edit?.("runway", "Runway", strip.runway), true)} bottom={value("QNH", a?.qnh?.replace(/^Q/, "") ?? "", stampQNH)}/>
-    <SplitStripCell borderColor={border} className="radis-clearance-cell" top={value("HDG", strip.heading ? String(strip.heading).padStart(3, "0") : "", () => edit?.("route_heading", "Route / heading", strip.heading ? String(strip.heading) : strip.route), true)} bottom={value("SID/POINT", strip.sid, () => edit?.("sid", "SID", strip.sid), true)}/>
+    <SplitStripCell borderColor={border} className="radis-clearance-cell" topClassName="radis-sid-slot" bottomClassName="radis-hdg-slot" top={value("SID/POINT", strip.sid, () => edit?.("sid", "SID", strip.sid), true)} bottom={value("HDG", strip.heading ? String(strip.heading).padStart(3, "0") : "", () => edit?.("route_heading", "Route / heading", strip.heading ? String(strip.heading) : strip.route), true)}/>
     <StripCell borderColor={border} className="radis-altitude-cell">
       <button type="button" className="radis-altitude-button" aria-label={`ALT FT ${strip.callsign}`} disabled={readOnly || !strip.has_fp} onClick={() => edit?.("altitude", "Cleared altitude (feet)", String(strip.cleared_altitude))}>
         {dep && !!strip.requested_altitude && <span className="radis-requested-altitude">{!vfr && <small>RFL</small>}<strong>{paperAltitude(strip.requested_altitude, transitionAltitude)}</strong></span>}
@@ -123,7 +124,7 @@ function RADISStripPaper({strip, open, edit, sortable}: {
     <StripCell borderColor={border} className="radis-direction">
       <button className="radis-notes" disabled={readOnly} onClick={() => edit?.("notes", "RADIS notes", a?.notes ?? "")} aria-label={`Notes ${strip.callsign}`}>{a?.deicing ? "DE-ICE " : ""}{a?.notes}</button>
       <button type="button" className="radis-stand" onClick={() => edit?.("stand", "Stand", strip.stand)} disabled={readOnly || !strip.has_fp}>Stand<br/><strong>{strip.stand || "NIL"}</strong></button>
-      <button type="button" className={`radis-direction-icon ${circuit ? "radis-circuit" : ""}`} onClick={open} aria-label={`${circuit ? "Local" : dep ? "Departure" : "Arrival"} flight ${strip.callsign}`}>
+      <button type="button" className={`radis-direction-icon ${circuit ? "radis-circuit" : ""}`} onClick={() => open?.()} aria-label={`${circuit ? "Local" : dep ? "Departure" : "Arrival"} flight ${strip.callsign}`}>
         {directions.map(direction => <span className={`radis-flight-direction radis-${direction}-icon`} key={direction}><img src={direction === "departure" ? departureIcon : arrivalIcon} alt=""/><strong>{airport.slice(-2)}</strong></span>)}
       </button>
     </StripCell>

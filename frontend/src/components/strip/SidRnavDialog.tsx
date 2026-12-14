@@ -49,6 +49,8 @@ interface SidRnavDialogProps {
   onSelectSid: (sid: string) => void;
   onSelectRnav: (capability: RnavCapability) => void;
   onErase: () => void;
+  /** Label of the button that applies the choice and closes. */
+  closeLabel?: string;
 }
 
 export function SidRnavDialog({
@@ -61,6 +63,7 @@ export function SidRnavDialog({
   onSelectSid,
   onSelectRnav,
   onErase,
+  closeLabel = "ESC",
 }: SidRnavDialogProps) {
   const currentSid = sid?.trim().toUpperCase() ?? "";
   const [pendingSid, setPendingSid] = useState<string | null>(null);
@@ -146,13 +149,13 @@ export function SidRnavDialog({
         {rightButton(3, "SA 3000'", () => setPendingSid("SA 3000'"), shownSid === "SA 3000'")}
         {rightButton(7, "NON RNAV", () => toggleRnav("NIL"), pendingRnav ? pendingRnav === "NIL" : capabilities !== "1")}
         {rightButton(8, "REMOVE NON RNAV", () => {
-          setPendingRnav(null);
-          onSelectRnav("1");
+          if (closeLabel === "OK") setPendingRnav("1");
+          else { setPendingRnav(null); onSelectRnav("1"); }
         }, false, !removeEnabled)}
 
         <button
           type="button"
-          onClick={() => { onErase(); onOpenChange(false); }}
+          onClick={() => { if (closeLabel === "OK") setPendingSid(""); else { onErase(); onOpenChange(false); } }}
           style={{
             ...BTN_BASE,
             position: "absolute",
@@ -182,7 +185,7 @@ export function SidRnavDialog({
             cursor: "pointer",
           }}
         >
-          ESC
+          {closeLabel}
         </button>
       </DialogContent>
     </Dialog>

@@ -23,7 +23,7 @@ func (r *stripRepository) UpdateStripBoardState(ctx context.Context, session, id
 
 // AdmitStripBoardEntry prevents duplicate identities under the board's existing DB lock.
 // FIND can reveal an existing planning row, but never unhides a removed strip.
-func (r *stripRepository) AdmitStripBoardEntry(ctx context.Context, strip *models.Strip, allowExisting bool, guard func() error) error {
+func (r *stripRepository) AdmitStripBoardEntry(ctx context.Context, strip *models.Strip, allowExisting, atTop bool, guard func() error) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -100,6 +100,10 @@ func (r *stripRepository) AdmitStripBoardEntry(ctx context.Context, strip *model
 			}
 		}
 		sequence, err := q.GetMaxSequenceInBay(ctx, database.GetMaxSequenceInBayParams{Session: strip.Session, Bay: strip.Bay})
+		sequence += 1000
+		if atTop {
+			sequence, err = topSequenceInBay(ctx, tx, strip.Session, strip.Bay, 1000)
+		}
 		if err != nil {
 			return err
 		}
@@ -107,16 +111,19 @@ func (r *stripRepository) AdmitStripBoardEntry(ctx context.Context, strip *model
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, "UPDATE strips SET board_state=$1,bay=$2,sequence=$3,has_fp=CASE WHEN euroscope_seen_at IS NULL THEN false ELSE has_fp END,vatsim_cid=COALESCE(vatsim_cid,$6),vatsim_revision=$7,vatsim_seen_at=$8,flight_plan_eet=CASE WHEN euroscope_seen_at IS NULL THEN $9 ELSE flight_plan_eet END,version=version+1 WHERE session=$4 AND id=$5", data, strip.Bay, sequence+1000, strip.Session, existing.ID, strip.VatsimCID, strip.VatsimRevision, strip.VatsimSeenAt, strip.FlightPlanEET); err != nil {
+		if _, err = tx.Exec(ctx, "UPDATE strips SET board_state=$1,bay=$2,sequence=$3,has_fp=CASE WHEN euroscope_seen_at IS NULL THEN false ELSE has_fp END,vatsim_cid=COALESCE(vatsim_cid,$6),vatsim_revision=$7,vatsim_seen_at=$8,flight_plan_eet=CASE WHEN euroscope_seen_at IS NULL THEN $9 ELSE flight_plan_eet END,version=version+1 WHERE session=$4 AND id=$5", data, strip.Bay, sequence, strip.Session, existing.ID, strip.VatsimCID, strip.VatsimRevision, strip.VatsimSeenAt, strip.FlightPlanEET); err != nil {
 			return err
 		}
 		return commit()
 	}
 	sequence, err := q.GetMaxSequenceInBay(ctx, database.GetMaxSequenceInBayParams{Session: strip.Session, Bay: strip.Bay})
+	sequence += 1000
+	if atTop {
+		sequence, err = topSequenceInBay(ctx, tx, strip.Session, strip.Bay, 1000)
+	}
 	if err != nil {
 		return err
 	}
-	sequence += 1000
 	strip.Sequence = &sequence
 	bound := &stripRepository{db: tx, queries: q}
 	if err = bound.Create(ctx, strip); err != nil {
@@ -196,4 +203,46 @@ func (r *stripRepository) UpdatePlanningBayAndSequence(ctx context.Context, sess
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+// UpdateBoardClearance changes the flag and paper together or rejects the stale edit.
+func (r *stripRepository) UpdateBoardClearance(ctx context.Context, session, id, version int32, cleared bool, state *models.StripBoardState) (bool, error) {
+	data, err := json.Marshal(state)
+	if err != nil {
+		return false, err
+	}
+	result, err := r.pool.Exec(ctx, `UPDATE strips SET cleared=$1, board_state=$2, version=version+1
+		WHERE session=$3 AND id=$4 AND version=$5`, cleared, data, session, id, version)
+	return result.RowsAffected() == 1, err
+}
+
+func (r *stripRepository) RestoreBoardEntry(ctx context.Context, session, id, version int32, bay string, atTop bool, ground *string, state *models.StripBoardState) (bool, error) {
+	data, err := json.Marshal(state)
+	if err != nil {
+		return false, err
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "SELECT id FROM sessions WHERE id=$1 FOR UPDATE", session); err != nil {
+		return false, err
+	}
+	var seq int32
+	if atTop {
+		seq, err = topSequenceInBay(ctx, tx, session, bay, 1000)
+	} else {
+		seq, err = r.queries.WithTx(tx).GetMaxSequenceInBay(ctx, database.GetMaxSequenceInBayParams{Session: session, Bay: bay})
+		seq += 1000
+	}
+	if err != nil {
+		return false, err
+	}
+	result, err := tx.Exec(ctx, `UPDATE strips SET board_state=$1,bay=$2,sequence=$3,state=COALESCE($4,state),version=version+1
+		WHERE session=$5 AND id=$6 AND version=$7`, data, bay, seq, ground, session, id, version)
+	if err != nil || result.RowsAffected() != 1 {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
 }

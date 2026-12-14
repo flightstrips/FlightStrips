@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.13.1](https://github.com/flightstrips/FlightStrips/compare/docs/v1.13.0...docs/v1.13.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **clearance:** check conflicts by physical runway ([#1311](https://github.com/flightstrips/FlightStrips/issues/1311)) ([f42143c](https://github.com/flightstrips/FlightStrips/commit/f42143c92cc2bc3838f5b8e3209558293767cadb))
+* **review:** recognize native stack layers during code owner checks ([#1346](https://github.com/flightstrips/FlightStrips/issues/1346)) ([9e5062e](https://github.com/flightstrips/FlightStrips/commit/9e5062ea3eee351cf28d4fd61292b7ffc016248e))
+* **review:** report PR requirements separately from code owner approval ([#1347](https://github.com/flightstrips/FlightStrips/issues/1347)) ([561200a](https://github.com/flightstrips/FlightStrips/commit/561200a78aee76f884945d17829e24ac0affd490))
+
 ## [1.13.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.12.1...docs/v1.13.0) (2026-12-13)
 
 

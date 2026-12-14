@@ -30,7 +30,9 @@ func TestRegionalRADISConfirmedBayEffectsAndLifecycle(t *testing.T) {
 			b := regionalWorkflow(t, airport)
 			geography := b.Definition().Document().Geography
 			settings := b.Definition().Document().Workflow.Settings.(config.RADISSettings)
+			// CDM follows the deployment switch (off here) and only exchanges AOBT and CTOT with vIFF.
 			require.False(t, b.Definition().ServiceEnabled("cdm"))
+			require.Equal(t, "ctot_only", b.Definition().DomainConfig().Cdm.Viff)
 			require.Nil(t, settings.RemovalDistanceNM)
 			require.Nil(t, settings.DepartureRemovalAGLFT)
 			require.Equal(t, 60.0, settings.DisconnectRemovalSeconds)
@@ -41,7 +43,7 @@ func TestRegionalRADISConfirmedBayEffectsAndLifecycle(t *testing.T) {
 					origin, destination = airport, "EGLL"
 				}
 				c := Context{Session: 1, Source: HumanSource, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{Exists: true, BoardMember: true, HasFP: true, EuroscopeSeen: true, Origin: origin, Destination: destination, Bay: "OTHER"}}
-				for bay, pair := range map[string][2]string{"ACTIVE": {"TAXI", "TAXI"}, "RUNWAY": {"TKOFF", "LAND"}, "PASSIVE_TOP": {"", ""}, "PASSIVE_BOTTOM": {"", "PARK"}} {
+				for bay, pair := range map[string][2]string{"ACTIVE": {"TAXI", "TAXI"}, "RUNWAY": {"TKOFF", "LAND"}, "PASSIVE_TOP": {"", ""}, "PASSIVE_BOTTOM": {"PUSH", "PARK"}} {
 					d, err := b.Action(c, "strip.move", Move{Bay: bay})
 					require.NoError(t, err)
 					index := 1
@@ -119,7 +121,7 @@ func TestRADISRecoveryWaitsUntilConfiguredRemovalBoundsClear(t *testing.T) {
 
 func TestRegionalRADISATDUsesAGLAndRetainsManualOverrides(t *testing.T) {
 	b := regionalWorkflow(t, "EKBI")
-	c := Context{Session: 1, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EGLL", Destination: "EKBI", Bay: "ACTIVE"}}
+	c := Context{Session: 1, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL", Bay: "ACTIVE"}}
 	for _, altitude := range []int32{746, 747} {
 		d, err := b.Observe(c, Observation{Kind: Position, Altitude: altitude})
 		require.NoError(t, err)
@@ -145,4 +147,89 @@ func TestRegionalRADISATDUsesAGLAndRetainsManualOverrides(t *testing.T) {
 	c.Source = HumanSource
 	stamp := "1234"
 	require.Error(t, b.Validate(c, Decision{ReconciledATD: &stamp}), "controller actions cannot spoof observations")
+}
+
+func TestRegionalRADISManualATDClearsTaxiRouting(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	c := Context{Session: 1, Source: HumanSource, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL", Bay: "ACTIVE"}}
+	c.Strip.Annotations.Taxi = "K/N"
+	d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "atd", Value: "1234"})
+	require.NoError(t, err)
+	require.Empty(t, d.Annotations.Taxi, "an airborne aircraft has no taxi routing")
+	airborne := c
+	airborne.Strip.Annotations = *d.Annotations
+	_, err = b.Action(airborne, "strip.annotate", StripAnnotation{Field: "taxi", Value: "K/N"})
+	require.Error(t, err)
+	d, err = b.Action(c, "strip.annotate", StripAnnotation{Field: "atd", Value: ""})
+	require.NoError(t, err)
+	require.Equal(t, "K/N", d.Annotations.Taxi, "clearing the ATD keeps the routing")
+}
+
+func TestRegionalRADISATDOnlyStampsDepartures(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	for _, route := range [][2]string{{"EGLL", "EKBI"}, {"EGLL", "ESSA"}} {
+		c := Context{Session: 1, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: route[0], Destination: route[1], Bay: "ACTIVE"}}
+		d, err := b.Observe(c, Observation{Kind: Position, Altitude: 3000})
+		require.NoError(t, err)
+		require.Nil(t, d.ReconciledATD, "%s-%s is already airborne when it reaches the board", route[0], route[1])
+	}
+	c := Context{Session: 1, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EKBI", Bay: "ACTIVE"}}
+	d, err := b.Observe(c, Observation{Kind: Position, Altitude: 3000})
+	require.NoError(t, err)
+	require.Equal(t, "1234", *d.ReconciledATD, "a circuit departs this airport")
+}
+
+func TestRegionalRADISHeadingMarkAcceptsOnlyVAOrCA(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	c := Context{Session: 1, Source: HumanSource, Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL", Bay: "ACTIVE"}}
+	for _, mark := range []string{"VA", "CA", ""} {
+		d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "heading_mark", Value: mark})
+		require.NoError(t, err)
+		require.Equal(t, mark, d.Annotations.HeadingMark)
+	}
+	_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "heading_mark", Value: "XX"})
+	require.Error(t, err)
+}
+
+func TestRegionalRADISPointAcceptsWaypointNames(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	c := Context{Session: 1, Source: HumanSource, Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL", Bay: "ACTIVE"}}
+	for _, point := range []string{"GELBA", "LOKSA", ""} {
+		d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "point", Value: point})
+		require.NoError(t, err)
+		require.Equal(t, point, d.Annotations.Point)
+	}
+	for _, point := range []string{"gelba", "TOOLONGPOINT", "GEL BA", "GIPUG", "KUDEV"} {
+		_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "point", Value: point})
+		require.Error(t, err, point)
+	}
+}
+
+func TestRegionalRADISApproachAcceptsOnlyTheAirportsTypes(t *testing.T) {
+	for airport, approaches := range map[string][2][]string{
+		"EKBI": {{"ILS-Z", "ILS-Y", "RNP", "LOC", ""}, {"ILS", "VOR"}},
+		"EKYT": {{"ILS", "RNP", "LOC", ""}, {"ILS-Z", "ILS-Y"}},
+	} {
+		b := regionalWorkflow(t, airport)
+		c := Context{Session: 1, Source: HumanSource, Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EGLL", Destination: airport, Bay: "PASSIVE_TOP"}}
+		if airport == "EKYT" {
+			_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "point", Value: "TOSVO"})
+			require.Error(t, err)
+		}
+		_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "point", Value: "CUSTOM"})
+		require.NoError(t, err)
+		dep := c
+		dep.Strip.Origin, dep.Strip.Destination = airport, "EGLL"
+		_, err = b.Action(dep, "strip.annotate", StripAnnotation{Field: "approach", Value: "RNP"})
+		require.Error(t, err)
+		for _, approach := range approaches[0] {
+			d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "approach", Value: approach})
+			require.NoError(t, err, "%s %s", airport, approach)
+			require.Equal(t, approach, d.Annotations.Approach)
+		}
+		for _, approach := range approaches[1] {
+			_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "approach", Value: approach})
+			require.Error(t, err, "%s %s", airport, approach)
+		}
+	}
 }

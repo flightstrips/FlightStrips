@@ -12,7 +12,7 @@ import (
 func holdingRateBounds(state aman.AirportState, group aman.RunwayGroupID, now time.Time) map[aman.Callsign]time.Time {
 	bounds := make(map[aman.Callsign]time.Time)
 	for _, flight := range state.Flights {
-		if flight.Slot == nil || flight.Slot.RunwayGroupID != group || activeHoldingSince(flight) == nil ||
+		if flight.Slot == nil || flight.Slot.RunwayGroupID != group || !flight.OnHoldingList(state.Airport) || activeHoldingSince(flight) == nil ||
 			retainedTimingUnavailable(flight) || flight.ApproachRelease != nil || flight.ManualOrder != nil ||
 			flight.ManualPosition != nil || flight.FreezeReason == aman.FreezeManual {
 			continue

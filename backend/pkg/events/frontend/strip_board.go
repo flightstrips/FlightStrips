@@ -22,7 +22,8 @@ type StripAnnotationEvent struct {
 }
 
 type StripVisibilityEvent struct {
-	Callsign string `json:"callsign"`
+	TargetBay string `json:"target_bay,omitempty"`
+	Callsign  string `json:"callsign"`
 	models.StripRevision
 }
 

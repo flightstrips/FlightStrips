@@ -12,6 +12,51 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestLocalReorderKeepsReachablePromotedFollowers(t *testing.T) {
+	at := testTime()
+	policy := continuousCPHPolicy(at)
+	policy.EarlyTolerance = 30 * time.Second
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}}
+	for i, id := range []string{"LEAD", "A", "B", "HELD", "TAIL"} {
+		slot := at.Add(15*time.Minute + time.Duration(i)*90*time.Second)
+		f := queueFlight(id, "A", slot, "M", i+1, slot)
+		f.SelectedSTARFamily, f.STARFamily = "TUDLO", "TUDLO"
+		f.ProtectCurrentSlot, f.UsePhysicalTimeForGaps = true, true
+		ready := at.Add(15 * time.Minute)
+		f.PromotionNotBefore = &ready
+		if id == "HELD" {
+			// A vacancy brought this flight forward. Its frozen operational
+			// estimate still contains the delay from the previous sequence.
+			f.OperationalTETA = slot.Add(9 * time.Minute)
+			f.HoldingSlotProtected, f.ActiveHoldingSince = true, &at
+			f.STARFamily, f.SelectedSTARFamily = "ERNOV", "ERNOV"
+		}
+		input.Flights = append(input.Flights, f)
+	}
+	meta := aman.CommandMetadata{CommandID: "reorder", ExpectedRevision: 7}
+	for _, action := range []string{"swap", "move", "insert"} {
+		t.Run(action, func(t *testing.T) {
+			var decision sequence.Decision
+			var err error
+			switch action {
+			case "swap":
+				decision, err = sequence.ApplySwap(input, aman.SwapFlightsCommand{Metadata: meta, Callsign: "A", OtherCallsign: "B"})
+			case "move":
+				decision, err = sequence.ApplyMove(input, sequence.MoveFlightCommand{Metadata: meta, Callsign: "B", BeforeCallsign: &input.Flights[1].Callsign, RunwayGroupID: "A"})
+			case "insert":
+				decision, err = sequence.InsertAfter(input, "B", "LEAD", at)
+			}
+			require.NoError(t, err)
+			require.True(t, decision.Candidate.CanCommit())
+			require.Equal(t, []aman.Callsign{"LEAD", "B", "A", "HELD", "TAIL"}, entryIDs(decision.Candidate))
+			for i, entry := range decision.Candidate.Entries {
+				require.Equal(t, input.Flights[i].CurrentSlot.Time, entry.Time, entry.Callsign)
+				require.Equal(t, policyFlight(t, input, entry.Callsign).OperationalTETA, entry.OperationalTETA)
+			}
+		})
+	}
+}
+
 func TestSwapExchangesNonAdjacentPositionsAndRetainsOtherOrder(t *testing.T) {
 	start := testTime()
 	input := withCommittedSlots(t, sequence.Input{Revision: 11, Policies: []sequence.Policy{wtcPolicy("A", start, 60), simplePolicy("B", start, 60)}, Flights: []sequence.Flight{

@@ -122,10 +122,34 @@ workflow:
       type: string
       scope: session
       default: ''
+    taxi:
+      type: string
+      scope: session
+      default: ''
+    heading_mark:
+      type: string
+      scope: session
+      default: ''
+    point:
+      type: string
+      scope: session
+      default: ''
+    approach:
+      type: string
+      scope: session
+      default: ''
     vfr:
       type: boolean
       scope: session
       default: false
+    cld:
+      type: boolean
+      scope: session
+      default: false
+    runway_mark:
+      type: string
+      scope: session
+      default: ''
 services:
   cdm:
     availability: disabled

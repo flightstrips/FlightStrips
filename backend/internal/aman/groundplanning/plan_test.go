@@ -31,6 +31,7 @@ func TestPlanRetainsForecastsAroundConflictingReservations(t *testing.T) {
 				flight := aman.AMANFlight{Callsign: id, State: aman.StateStable, FreezeReason: aman.FreezeNone,
 					SelectedRunwayGroup: &group, SelectedSTARFamily: &family, SelectedHolding: &family,
 					Slot:              &aman.Slot{RunwayGroupID: group, Time: at, Sequence: index + 1},
+					HoldingClearance:  &aman.HoldingClearance{Hold: family, HoldType: aman.HoldingClearanceEnroute},
 					HoldingStack:      &aman.HoldingStackState{HoldingID: family, Confirmed: true, FirstObservedAt: entered},
 					LatestObservation: &aman.FlightObservation{WakeCategory: &wake},
 					Prediction:        &aman.Prediction{Publishable: true, RawTETA: at, OperationalTETA: at, HoldingFixETA: &entered}}
@@ -94,6 +95,7 @@ func TestProjectionCarriesDemandAndActiveHolding(t *testing.T) {
 	for _, id := range []aman.Callsign{"LEAD", "TRAIL"} {
 		state.Flights = append(state.Flights, aman.AMANFlight{Callsign: id, State: aman.StateUnstable, SelectedRunwayGroup: &group, SelectedSTARFamily: &family, FreezeReason: aman.FreezeNone, LatestObservation: &aman.FlightObservation{WakeCategory: &wake}, Prediction: &aman.Prediction{Publishable: true, RawTETA: at, OperationalTETA: at, GeneratedAt: at}})
 	}
+	state.Flights[0].HoldingClearance = &aman.HoldingClearance{Hold: family, HoldType: aman.HoldingClearanceEnroute}
 	state.Flights[0].SelectedHolding = &family
 	state.Flights[0].HoldingStack = &aman.HoldingStackState{HoldingID: family, Confirmed: true, FirstObservedAt: at}
 	state.Flights[0].Prediction.HoldingFixETA = &at
@@ -103,7 +105,9 @@ func TestProjectionCarriesDemandAndActiveHolding(t *testing.T) {
 	result, err := sequence.Generate(input)
 	require.NoError(t, err)
 	require.Equal(t, 3*time.Minute, result.Entries[1].Time.Sub(result.Entries[0].Time))
-	state.Flights[0].HoldingClearanceCanceledAt = &at
+	state.Flights[0].ReplaceHoldingClearance(&aman.HoldingClearance{ObservedAt: at})
+	state.Flights[0].Prediction.InputObservedAt = at.Add(time.Second)
+	require.Nil(t, ProjectionInput(state).Flights[0].ActiveHoldingSince)
 	result, err = sequence.Generate(ProjectionInput(state))
 	require.NoError(t, err)
 	require.Equal(t, 90*time.Second, result.Entries[1].Time.Sub(result.Entries[0].Time))

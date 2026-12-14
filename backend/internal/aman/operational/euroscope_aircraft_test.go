@@ -78,7 +78,7 @@ func TestUnclearedRouteHoldingDoesNotPropagateOutlierSlots(t *testing.T) {
 	require.Equal(t, now.Add(time.Hour), result.Entries[0].Time)
 	flight := state.Flights[0]
 	flight.HoldingClearance = &aman.HoldingClearance{HoldType: aman.HoldingClearanceEnroute, Hold: "LUGAS"}
-	require.NotNil(t, holdingQueueTime(flight, []aman.AMANFlight{flight}), "explicit holding still enforces the queue")
+	require.NotNil(t, holdingQueueTime(flight, state.Airport), "explicit holding still enforces the queue")
 }
 
 func TestEuroScopeMediumArrivalsUseFortyPerHourGrid(t *testing.T) {

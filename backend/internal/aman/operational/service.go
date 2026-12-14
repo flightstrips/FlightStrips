@@ -799,7 +799,7 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 	next.Authoritative = s.deps.Mode == aman.ModeAuthoritative
 	next.PolicyVersion = policyVersion
 	next.Flights = slices.Clone(current.Flights)
-	s.captureLegacyApproachReleases(&next, now)
+	s.prepareApproachCommitments(&next, now)
 	if !s.deps.DisablePredictionFiltering {
 		for i := range next.Flights {
 			next.Flights[i] = prediction.ExpireFilter(next.Flights[i], now)
@@ -1280,7 +1280,8 @@ func (s *Service) manuallyExcludedElsewhere(ctx context.Context, airport, callsi
 
 func (s *Service) reconcileFlightPrimary(ctx context.Context, state aman.AirportState, flight aman.AMANFlight, observation aman.FlightObservation, now time.Time) (aman.AMANFlight, error) {
 	discardAutomaticPreliminarySlot(&flight)
-	flight = s.captureLegacyApproachRelease(flight, now)
+	prediction.ReleaseTMAFreezeForHolding(&flight)
+	flight = s.captureLegacyApproachRelease(flight, state.Airport, now)
 	if previous := flight.LatestObservation; previous != nil {
 		incomingOwner, previousOwner := observationOwner(observation), observationOwner(*previous)
 		if incomingOwner == aman.ObservationProviderVATSIM && previousOwner == aman.ObservationProviderEuroScope {
@@ -1819,6 +1820,7 @@ func (s *Service) applyProjectedPrediction(ctx context.Context, state aman.Airpo
 		aman.EndHoldingEpisodeFromObservation(&flight, predictionAt)
 	}
 	flight.HoldingStack = updateFlightHoldingStack(flight, projection, predictionAt)
+	prediction.ReleaseTMAFreezeForHolding(&flight)
 	flight.RouteProgress = projection.Progress
 	if !accepted {
 		return flight, nil
@@ -1852,13 +1854,15 @@ func (s *Service) applyProjectedPrediction(ctx context.Context, state aman.Airpo
 	if flight.ArrivalPathChanged {
 		queueCandidate := flight
 		queueCandidate.Prediction = &raw
-		if holdingQueueTime(queueCandidate, state.Flights) != nil {
+		if holdingQueueTime(queueCandidate, state.Airport) != nil {
 			clearSequencingState(&flight)
 		}
 	}
 	// A confirmed downstream direct with publishable physical progress can
 	// supersede the holding journey; an unavailable route cannot.
 	if directChanged && flight.ActiveRouteFact.State == aman.RouteFactActive && raw.HoldingFixETA == nil && projection.HoldingCandidate == nil {
+		aman.EndHoldingEpisode(&flight, now)
+		flight.HoldingStack = nil
 		flight.HoldingReleaseBasis = nil
 	}
 	if err := s.captureHoldingReleaseBasis(ctx, &flight, projection, input); err != nil {
@@ -1965,7 +1969,8 @@ func capturePendingTMAFreeze(flight *aman.AMANFlight, now time.Time) {
 }
 
 func captureTMAFreeze(flight *aman.AMANFlight, capturedAt time.Time) bool {
-	if flight.FreezeReason != aman.FreezeNone || flight.Prediction == nil || isPreliminaryPrediction(flight.Prediction) || !flight.Prediction.Publishable || flight.Slot == nil {
+	if flight.FreezeReason != aman.FreezeNone || flight.Prediction == nil || isPreliminaryPrediction(flight.Prediction) || !flight.Prediction.Publishable || flight.Slot == nil ||
+		activeHoldingSince(*flight) != nil {
 		return false
 	}
 	frozenTETA, frozenSlot := flight.Prediction.OperationalTETA, *flight.Slot
@@ -2115,12 +2120,12 @@ type sequenceChanges struct {
 }
 
 func (s *Service) resequence(state *aman.AirportState, now time.Time) sequenceChanges {
-	s.captureLegacyApproachReleases(state, now)
+	s.prepareApproachCommitments(state, now)
 	return s.resequenceWithAcceptedReleases(state, now, "")
 }
 
 func (s *Service) resequencePreservingTMA(state *aman.AirportState, now time.Time, group aman.RunwayGroupID) sequenceChanges {
-	s.captureLegacyApproachReleases(state, now)
+	s.prepareApproachCommitments(state, now)
 	return s.resequenceWithAcceptedReleases(state, now, group)
 }
 
@@ -2200,6 +2205,7 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 		var baseline sequence.Result
 		var baselinePromotions []sequence.VacancyPromotion
 		var baselineRepaired map[aman.Callsign]bool
+		deferred := make(map[aman.Callsign]bool)
 		for pass := 0; ; pass++ {
 			var result sequence.Result
 			var promotions []sequence.VacancyPromotion
@@ -2228,7 +2234,18 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 				beforeRepair.Flights = slices.Clone(input.Flights)
 				baseline, baselinePromotions, baselineRepaired = result, promotions, maps.Clone(repaired)
 			}
-			if !enforceHoldingOrder(input, result, *state, now, repaired, scope) {
+			if scope == nil && pass > 0 && len(result.DistantHoldingRepairs) > 0 {
+				// Retry independent repairs from the original slots. A rejected
+				// release must not set the lower bound for its followers.
+				for _, id := range result.DistantHoldingRepairs {
+					deferred[id] = true
+				}
+				input.Flights = slices.Clone(beforeRepair.Flights)
+				clear(repaired)
+				maps.Copy(repaired, baselineRepaired)
+				result, promotions = baseline, baselinePromotions
+			}
+			if !enforceHoldingOrder(input, result, *state, now, repaired, scope, deferred) {
 				return result, promotions, nil
 			}
 		}
@@ -2346,7 +2363,7 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 // holding target conflicts with its queue. Stable and automatic captures may
 // need delaying too; keeping them fixed used to leave persistent EAT conflicts.
 // Manual targets, unavailable timing and due admissions remain commitments.
-func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state aman.AirportState, now time.Time, repaired map[aman.Callsign]bool, scope *holdingStackScope) bool {
+func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state aman.AirportState, now time.Time, repaired map[aman.Callsign]bool, scope *holdingStackScope, deferred map[aman.Callsign]bool) bool {
 	precedence, err := sequence.ManualPositionPrecedence(*input)
 	if err != nil {
 		return false
@@ -2366,7 +2383,7 @@ func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state am
 	}
 	for i := range input.Flights {
 		later := &input.Flights[i]
-		if scope != nil && !scope.movable[later.Callsign] {
+		if deferred[later.Callsign] || scope != nil && !scope.movable[later.Callsign] {
 			continue
 		}
 		source := sources[later.Callsign]
@@ -2385,6 +2402,15 @@ func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state am
 				continue
 			}
 			if precedence[older.Callsign][later.Callsign] {
+				continue
+			}
+			// A live queue also contains inbound forecasts. A change in the
+			// predicted order at the fix is advisory until there is evidence
+			// of entry or a release commitment. Keep the published slot and
+			// let checkHoldingPlanOrder report the conflicting EATs.
+			if later.CurrentSlot != nil && older.HoldingQueueID == later.HoldingQueueID &&
+				older.ActiveHoldingSince == nil && older.HoldingStackRank == nil && older.ReleaseRank == nil &&
+				sources[older.Callsign].ApproachRelease == nil {
 				continue
 			}
 			// Match the sequence engine's overtake policy: independent holds
@@ -2507,7 +2533,7 @@ func vacancyPromotionAuditEntries(promotions sequenceChanges) []sequence.AuditEn
 
 func (s *Service) refreshHoldingPlans(state *aman.AirportState) {
 	at := s.holdingPlanTime(*state)
-	s.captureLegacyApproachReleases(state, at)
+	s.prepareApproachCommitments(state, at)
 	s.refreshHoldingPlanTimings(state)
 	s.refreshHoldingAdmissions(state, at)
 }
@@ -2539,7 +2565,14 @@ func (s *Service) refreshHoldingPlanTimings(state *aman.AirportState) {
 		}
 		if flight.Slot != nil && retainedTimingUnavailable(*flight) {
 			// Keep the last accepted EAT/feeder clock during a data outage.
-			// Its source status conveys staleness; it is not a fresh calculation.
+			// A clearance withdrawal still ends the old ordering conflict.
+			if blocker := prediction.HoldingPlanBlockedBy; blocker != nil {
+				i := flightIndex(state.Flights, *blocker)
+				if !flight.OnHoldingList(state.Airport) || i < 0 || !state.Flights[i].OnHoldingList(state.Airport) {
+					prediction.HoldingPlanBlockedBy = nil
+					flight.Prediction = &prediction
+				}
+			}
 			continue
 		}
 		prediction.HoldingPlanBlockedBy = nil
@@ -2560,15 +2593,16 @@ func (s *Service) refreshHoldingAdmissions(state *aman.AirportState, at time.Tim
 }
 
 func (s *Service) checkHoldingPlanOrder(state *aman.AirportState, rebuiltOnly bool) {
+	manualGroups := manualHoldingGroups(*state)
 	indices := make([]int, 0, len(state.Flights))
 	for i := range state.Flights {
 		flight := state.Flights[i]
-		if flight.State != aman.StateLanded && flight.State != aman.StateRemoved && holdingQueueTime(flight, state.Flights) != nil {
+		if holdingQueueTime(flight, state.Airport) != nil {
 			indices = append(indices, i)
 		}
 	}
 	sort.Slice(indices, func(a, b int) bool {
-		left, right := holdingQueueTime(state.Flights[indices[a]], state.Flights), holdingQueueTime(state.Flights[indices[b]], state.Flights)
+		left, right := holdingQueueTime(state.Flights[indices[a]], state.Airport), holdingQueueTime(state.Flights[indices[b]], state.Airport)
 		if !left.Equal(*right) {
 			return left.Before(*right)
 		}
@@ -2576,7 +2610,7 @@ func (s *Service) checkHoldingPlanOrder(state *aman.AirportState, rebuiltOnly bo
 	})
 	for _, i := range indices {
 		later := &state.Flights[i]
-		laterEntry := holdingQueueTime(*later, state.Flights)
+		laterEntry := holdingQueueTime(*later, state.Airport)
 		if later.Prediction == nil || later.Prediction.HoldingPlan == nil || retainedTimingUnavailable(*later) {
 			continue
 		}
@@ -2586,8 +2620,11 @@ func (s *Service) checkHoldingPlanOrder(state *aman.AirportState, rebuiltOnly bo
 				continue
 			}
 			older := &state.Flights[j]
-			olderEntry := holdingQueueTime(*older, state.Flights)
+			olderEntry := holdingQueueTime(*older, state.Airport)
 			precedes, rebuilt := aman.RebuiltHoldingPrecedes(*older, *later)
+			if group := manualGroups[older.Callsign]; !rebuilt && group != "" && group == manualGroups[later.Callsign] {
+				precedes, rebuilt = older.Slot.Sequence < later.Slot.Sequence, true
+			}
 			if rebuiltOnly && !rebuilt {
 				continue
 			}
@@ -2794,12 +2831,14 @@ func sequenceInputWithAircraft(state aman.AirportState, config terminal.Configur
 			containment = flight.TMAEntry.LastContainment
 			exitedTMA = containment == aman.TMAOutside && (flight.TMAEntry.HasBeenInside || flight.TMAEntry.FreezeTriggered || flight.FreezeReason == aman.FreezeTMA)
 		}
+		listed := flight.OnHoldingList(state.Airport)
+		protectedHold := listed && holdingSlotProtected(flight)
 		input.Flights = append(input.Flights, sequence.Flight{
 			Callsign: flight.Callsign, RunwayGroupID: *flight.SelectedRunwayGroup, State: flight.State, OperationalTETA: teta,
 			DemandArrivalAt:    aman.SequenceDemandArrivalAt(flight),
 			PromotionNotBefore: promotionNotBefore(flight),
 			UsePhysicalTimeForGaps: flight.DataStatus == aman.DataFresh && !retainedTimingUnavailable(flight) &&
-				!groundplanning.IsGround(flight) && containment != aman.TMAInside && flight.ApproachRelease == nil &&
+				!groundplanning.IsGround(flight) && (containment != aman.TMAInside || activeHoldingSince(flight) != nil) && flight.ApproachRelease == nil &&
 				flight.Prediction.OperationalReason != aman.OperationalReasonManualOverride &&
 				(flight.PredictionFilter == nil || !flight.PredictionFilter.Unreliable),
 			WakeCategory: sequence.WakeCategory(wakeCategory), STARFamily: flight.STARFamilyIdentity(),
@@ -2812,29 +2851,34 @@ func sequenceInputWithAircraft(state aman.AirportState, config terminal.Configur
 			TMAContainment: containment, ExitedTMA: exitedTMA,
 			ReportedTMASpacingLeader: reportedTMA[*flight.SelectedRunwayGroup][flight.Callsign],
 			ProtectCurrentSlot: flight.Slot != nil && flight.FreezeReason == aman.FreezeNone &&
-				(flight.State == aman.StateStable || holdingSlotProtected(flight) || retainedTimingUnavailable(flight)),
-			HoldingSlotProtected:    holdingSlotProtected(flight),
-			HoldingPriorityExchange: holdingPriorityExchangeEligible(flight),
-			HoldingStackID:          holdingStackID(flight), HoldingAltitudeFeet: holdingStackAltitude(flight),
-			HoldingQueueID: holdingQueueID(flight), HoldingQueueTime: holdingQueueTime(flight, state.Flights), HoldingTransit: holdingTransit(flight),
-			ActiveHoldingSince: activeHoldingSince(flight), ArrivalQueueTime: arrivalQueueTime(flight), ReleaseRank: holdingReleaseRank(flight),
+				(flight.State == aman.StateStable || protectedHold || retainedTimingUnavailable(flight)),
+			HoldingSlotProtected: protectedHold,
 		})
+		pending := &input.Flights[len(input.Flights)-1]
 		if manualETASlotPending(flight) {
 			// A manual ETA freezes an operational prediction first. Allocate
 			// its legal grid slot once, then capture that slot for the freeze.
-			pending := &input.Flights[len(input.Flights)-1]
 			pending.FreezeReason, pending.FrozenAt, pending.FrozenOperationalTETA = aman.FreezeNone, nil, nil
 			pending.ProtectCurrentSlot = false
 		}
-		pending := &input.Flights[len(input.Flights)-1]
-		if order := aman.ActiveHoldingStackReleaseOrder(flight); order != nil {
-			pending.HoldingStackID = aman.ActiveHoldingEpisode(flight).HoldingID
-			pending.HoldingStackRank = &order.Rank
-			if release := flight.ApproachRelease; release != nil {
-				pending.HoldingReleaseAt = &release.ReleaseAt
+		// Keep physical tracking independent. A new position after a cancellation
+		// cannot reinstate either side of a holding-order constraint.
+		if listed {
+			pending.HoldingPriorityExchange = holdingPriorityExchangeEligible(flight)
+			pending.HoldingStackID, pending.HoldingAltitudeFeet = holdingStackID(flight), holdingStackAltitude(flight)
+			pending.HoldingQueueID, pending.HoldingQueueTime = holdingQueueID(flight), holdingQueueTime(flight, state.Airport)
+			pending.HoldingTransit = holdingTransit(flight)
+			pending.ActiveHoldingSince, pending.ArrivalQueueTime = activeHoldingSince(flight), arrivalQueueTime(flight)
+			pending.ReleaseRank = holdingReleaseRank(flight)
+			if order := aman.ActiveHoldingStackReleaseOrder(flight); order != nil {
+				pending.HoldingStackID = aman.ActiveHoldingEpisode(flight).HoldingID
+				pending.HoldingStackRank = &order.Rank
+				if release := flight.ApproachRelease; release != nil {
+					pending.HoldingReleaseAt = &release.ReleaseAt
+				}
 			}
 		}
-		if !retainedTimingUnavailable(flight) && !holdingSlotProtected(flight) && flight.Prediction.OperationalReason != aman.OperationalReasonManualOverride {
+		if !retainedTimingUnavailable(flight) && !protectedHold && flight.Prediction.OperationalReason != aman.OperationalReasonManualOverride {
 			if earliest := promotionNotBefore(flight); earliest != nil {
 				lower := earliest.Add(-aman.MaxScheduledGain)
 				pending.SlotNotBefore = &lower
@@ -2884,7 +2928,7 @@ func retainedTimingUnavailable(flight aman.AMANFlight) bool {
 }
 
 func holdingSlotProtected(flight aman.AMANFlight) bool {
-	return !isPreliminaryPrediction(flight.Prediction) && flight.Slot != nil && (holdingStackID(flight) != "" ||
+	return !isPreliminaryPrediction(flight.Prediction) && flight.Slot != nil && (holdingStackID(flight) != "" || aman.ActiveHoldingEpisode(flight) != nil ||
 		flight.HoldingClearance != nil && flight.HoldingClearance.HoldType == aman.HoldingClearanceEnroute && strings.TrimSpace(flight.HoldingClearance.Hold) != "")
 }
 
@@ -3024,32 +3068,8 @@ func holdingStackID(flight aman.AMANFlight) string {
 	return flight.HoldingStack.HoldingID
 }
 
-func holdingQueueTime(flight aman.AMANFlight, traffic []aman.AMANFlight) *time.Time {
-	if holdingQueueID(flight) == "" || supersededHoldingEvidence(flight) {
-		return nil
-	}
-	cleared := func(value aman.AMANFlight) bool {
-		return value.HoldingClearance != nil && value.HoldingClearance.HoldType == aman.HoldingClearanceEnroute &&
-			strings.TrimSpace(value.HoldingClearance.Hold) != ""
-	}
-	// Repeated proximity to a published fix can confirm the geometric
-	// footprint while ordinary STAR traffic flies through it. Once the route
-	// has passed the fix, that observation alone cannot keep a holding queue
-	// occupied or suppress the EATs of genuinely cleared holding traffic.
-	if !cleared(flight) && (flight.Prediction == nil || flight.Prediction.HoldingFixETA == nil) {
-		return nil
-	}
-	// Predicting a route through a holding fix does not establish a queue.
-	// Incoming traffic follows a real occupied/cleared hold, but unrelated
-	// route forecasts must not impose FIFO bounds on each other.
-	active := slices.ContainsFunc(traffic, func(other aman.AMANFlight) bool {
-		if other.State == aman.StateLanded || other.State == aman.StateRemoved || supersededHoldingEvidence(other) || holdingQueueID(other) != holdingQueueID(flight) {
-			return false
-		}
-		return cleared(other) || other.HoldingStack != nil && other.HoldingStack.Confirmed &&
-			other.HoldingStack.HoldingID == holdingQueueID(other) && other.Prediction != nil && other.Prediction.HoldingFixETA != nil
-	})
-	if !active {
+func holdingQueueTime(flight aman.AMANFlight, airport string) *time.Time {
+	if !flight.OnHoldingList(airport) || holdingQueueID(flight) == "" || supersededHoldingEvidence(flight) {
 		return nil
 	}
 	if flight.HoldingStack != nil && flight.HoldingStack.HoldingID == *flight.SelectedHolding &&

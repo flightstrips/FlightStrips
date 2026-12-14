@@ -4,6 +4,7 @@ import (
 	"FlightStrips/internal/airportworkflow"
 	"FlightStrips/internal/models"
 	"FlightStrips/internal/shared"
+	"FlightStrips/pkg/events/euroscope"
 	pkg "FlightStrips/pkg/models"
 	"context"
 	"errors"
@@ -20,7 +21,7 @@ func (s *StripService) RemoveStripBoardEntry(ctx context.Context, session int32,
 	if err != nil {
 		return err
 	}
-	return s.applyStripBoardDecision(ctx, session, strip, d)
+	return s.applyStripBoardDecisionWithClearance(ctx, session, cid, b, strip, d)
 }
 func (s *StripService) RestoreStripBoardEntry(ctx context.Context, session int32, callsign, cid, airport, position string, revision pkg.StripRevision) error {
 	b, strip, err := s.authorizeStripBoard(ctx, session, callsign, cid, airport, position, revision)
@@ -143,6 +144,8 @@ func (s *StripService) reconcileStripVisibility(ctx context.Context, session int
 		state := *strip.BoardState
 		if d.ReconciledATD != nil {
 			state.Annotations.ATD = *d.ReconciledATD
+			// Airborne: the taxi routing no longer applies.
+			state.Annotations.Taxi = ""
 		}
 		if d.Visibility != nil && d.Visibility.Visible {
 			state.RemovedAt = nil
@@ -157,6 +160,13 @@ func (s *StripService) reconcileStripVisibility(ctx context.Context, session int
 			return err
 		}
 		if ok {
+			if d.ReconciledATD != nil && b.Definition().ServiceEnabled("cdm") && b.Definition().DomainConfig().Cdm.Viff == "ctot_only" {
+				if cdm, ok := s.cdmService.(interface {
+					RecordTakeoffClearanceAtot(context.Context, int32, string) error
+				}); ok {
+					return cdm.RecordTakeoffClearanceAtot(ctx, session, callsign)
+				}
+			}
 			return nil
 		}
 	}
@@ -183,4 +193,55 @@ func (s *StripService) commitStripVisibility(ctx context.Context, session int32,
 		shared.PublishStripUpdate(ctx, s.publisher, session, strip.Callsign)
 	}
 	return true, nil
+}
+
+// RestoreStripIntoBay consumes the removal revision once. A rejected or delayed
+// restore must never schedule a later move against another controller's strip.
+func (s *StripService) RestoreStripIntoBay(ctx context.Context, session int32, callsign, cid, airport, position string, revision pkg.StripRevision, bay string) error {
+	b, strip, err := s.authorizeStripBoard(ctx, session, callsign, cid, airport, position, revision)
+	if err != nil {
+		return err
+	}
+	arrival := strip.Origin != airport
+	if strip.BoardState.RemovedAt == nil || (bay != "PASSIVE_TOP" && !(arrival && bay == "ACTIVE")) {
+		return shared.RejectAction("invalid flight list destination")
+	}
+	c := airportworkflow.Context{Session: session, Source: airportworkflow.HumanSource, Now: s.boardTime(), Strip: workflowSnapshot(strip)}
+	d, err := b.Action(c, "strip.restore", airportworkflow.StripRestoration{})
+	if err != nil {
+		return err
+	}
+	if d.Visibility == nil || !d.Visibility.Visible {
+		return shared.RejectAction("strip cannot be restored")
+	}
+	move, err := b.Action(c, "strip.move", airportworkflow.Move{Bay: bay})
+	if err != nil {
+		return err
+	}
+	state := *strip.BoardState
+	state.RemovedAt, state.RemovalReason = nil, ""
+	if move.Annotations != nil {
+		state.Annotations = *move.Annotations
+	}
+	store, ok := s.stripReader.(interface {
+		RestoreBoardEntry(context.Context, int32, int32, int32, string, bool, *string, *models.StripBoardState) (bool, error)
+	})
+	if !ok {
+		return shared.RejectAction("flight list placement unavailable")
+	}
+	if err := shared.ValidateCommandAuthority(ctx, session); err != nil {
+		return err
+	}
+	updated, err := store.RestoreBoardEntry(ctx, session, strip.ID, strip.Version, bay, arrival, move.GroundState, &state)
+	if err != nil {
+		return err
+	}
+	if !updated {
+		return shared.RejectAction("strip changed before restore")
+	}
+	shared.PublishStripUpdate(ctx, s.publisher, session, callsign)
+	if move.GroundState != nil && s.esCommander != nil {
+		return shared.DispatchCommand(ctx, session, euroscope.GroundStateEvent{Callsign: callsign, GroundState: *move.GroundState}, func() { s.esCommander.SendGroundState(session, cid, callsign, *move.GroundState) })
+	}
+	return nil
 }

@@ -39,8 +39,13 @@ type Traffic struct {
 	Transit, MinimumSpacing, BusySpacing                      time.Duration
 	Reservation                                               *aman.ApproachReleaseReservation
 	PredictedApproachEntry                                    *time.Time
+	// Flights outside the holding list still contribute to approach workload,
+	// physical stream spacing and guidance previews. They cannot join the queue.
+	Unlisted bool
 	// Settled release order within the flight's confirmed holding stack.
 	HoldingStackRank int
+	// Only flights linked by the same controller instruction exchange positions.
+	ManualHoldingGroup aman.Callsign
 	// Fresh unheld traffic with no planned delay still precedes its stream.
 	// This is a forecast of passage, never a release reservation.
 	PredictedStreamPassage *time.Time
@@ -86,12 +91,12 @@ func sharedStream(a, b Traffic) bool {
 // between those positions. EntryAt remains the physical time used for releases.
 func queueEntryTimes(traffic []Traffic) map[aman.Callsign]time.Time {
 	entries := make(map[aman.Callsign]time.Time, len(traffic))
-	type stackKey struct{ holding, family string }
+	type stackKey struct{ holding, family, manualGroup string }
 	stacks := make(map[stackKey][]Traffic)
 	for _, flight := range traffic {
 		entries[flight.Callsign] = flight.EntryAt
 		if flight.Active && flight.HoldingID != "" && flight.HoldingStackRank > 0 && !flight.EntryAt.IsZero() {
-			key := stackKey{flight.HoldingID, flight.STARFamily}
+			key := stackKey{flight.HoldingID, flight.STARFamily, flight.ManualHoldingGroup}
 			stacks[key] = append(stacks[key], flight)
 		}
 	}
@@ -122,7 +127,8 @@ func queuePrecedes(a, b Traffic, entries map[aman.Callsign]time.Time) bool {
 	if order := entries[a.Callsign].Compare(entries[b.Callsign]); order != 0 {
 		return order < 0
 	}
-	return a.HoldingID != "" && a.HoldingID == b.HoldingID && a.STARFamily == b.STARFamily && a.HoldingStackRank > 0 && b.HoldingStackRank > 0 && a.HoldingStackRank < b.HoldingStackRank
+	return a.HoldingID != "" && a.HoldingID == b.HoldingID && a.STARFamily == b.STARFamily &&
+		a.ManualHoldingGroup == b.ManualHoldingGroup && a.HoldingStackRank > 0 && b.HoldingStackRank > 0 && a.HoldingStackRank < b.HoldingStackRank
 }
 
 func cloneReservation(r *aman.ApproachReleaseReservation) *aman.ApproachReleaseReservation {
@@ -321,6 +327,9 @@ func plan(input Input, previewHorizon time.Duration) Result {
 		progressed := false
 		var sweep []Traffic
 		for _, flight := range traffic {
+			if flight.Unlisted && previewHorizon == 0 {
+				continue
+			}
 			if !flight.Active || !flight.Eligible || flight.Unknown || flight.InApproach || considered[flight.Callsign] || reservations[flight.Callsign] != nil && !reservations[flight.Callsign].ReleaseAt.After(input.At) {
 				continue
 			}
@@ -330,8 +339,11 @@ func plan(input Input, previewHorizon time.Duration) Result {
 					reservations[older.Callsign] != nil || older.PredictedStreamPassage != nil {
 					continue
 				}
-				// Preserve known queue order. If an unheld leader lost its timing,
-				// its earlier runway slot still protects it in this stream.
+				// A route forecast is not a predecessor of a listed holder.
+				// Previews still account for other traffic on the same stream.
+				if older.Unlisted && !flight.Unlisted {
+					continue
+				}
 				if queuePrecedes(older, flight, queueEntries) && (older.Eligible || !older.EntryAt.IsZero()) ||
 					older.Unknown && older.EntryAt.IsZero() && !older.InApproach && !older.SlotAt.IsZero() && older.SlotAt.Before(flight.SlotAt) {
 					olderPending = true
@@ -467,7 +479,7 @@ func wakeSpacing(leading, trailing string) time.Duration {
 func earliestStreamRelease(start time.Time, flight Traffic, traffic []Traffic, reservations map[aman.Callsign]*aman.ApproachReleaseReservation, busy bool) time.Time {
 	at := ceilReleaseTime(start)
 	for {
-		candidate, next := streamReleaseBoundary(at, flight, traffic, reservations, busy, true)
+		candidate, next := streamReleaseBoundary(at, flight, traffic, reservations, busy, nil)
 		candidate = ceilReleaseTime(candidate)
 		if !next.IsZero() && !candidate.Before(next) {
 			at = ceilReleaseTime(next)
@@ -477,10 +489,24 @@ func earliestStreamRelease(start time.Time, flight Traffic, traffic []Traffic, r
 	}
 }
 
-// streamReleaseBoundary checks spacing at a fixed entry time without rounding
-// or moving across rate periods. Predicted entry constrains future offers only;
-// due/observed validation uses accepted targets and physical departures.
-func streamReleaseBoundary(at time.Time, flight Traffic, traffic []Traffic, reservations map[aman.Callsign]*aman.ApproachReleaseReservation, busy, usePredictedEntry bool) (time.Time, time.Time) {
+// A rate cut cannot widen an interval between two irrevocable EATs.
+// Only retain the accepted gap if it met the rate at the first EAT.
+// Measuring it from the observed leader still catches a late departure.
+func committedStreamMinimum(flight Traffic, leader, follower *aman.ApproachReleaseReservation, minimum time.Duration) time.Duration {
+	gap := follower.ReleaseAt.Sub(leader.ReleaseAt)
+	if gap <= 0 || gap >= minimum {
+		return minimum
+	}
+	prior, _, _ := streamSpacingAt(flight, leader.ReleaseAt)
+	if prior <= 0 || gap < prior {
+		return minimum
+	}
+	return gap
+}
+
+// Only a due or observed follower supplies a commitment. Future offers
+// always use the current rate and account for predicted stream entries.
+func streamReleaseBoundary(at time.Time, flight Traffic, traffic []Traffic, reservations map[aman.Callsign]*aman.ApproachReleaseReservation, busy bool, committed *aman.ApproachReleaseReservation) (time.Time, time.Time) {
 	minimum, extra, next := streamSpacingAt(flight, at)
 	candidate := at
 	for _, other := range traffic {
@@ -489,19 +515,23 @@ func streamReleaseBoundary(at time.Time, flight Traffic, traffic []Traffic, rese
 			continue
 		}
 		var leadingAt time.Time
+		pairMinimum := minimum
 		if r != nil {
 			leadingAt = r.ReleaseAt
 			if r.ReleasedAt != nil && r.ReleasedAt.After(leadingAt) {
 				leadingAt = *r.ReleasedAt
-			} else if usePredictedEntry && r.ReleasedAt == nil && other.EntryAt.After(leadingAt) {
+			} else if committed == nil && r.ReleasedAt == nil && other.EntryAt.After(leadingAt) {
 				leadingAt = other.EntryAt.Add(time.Second)
 			}
-		} else if usePredictedEntry && other.PredictedStreamPassage != nil && other.EntryAt.Before(flight.EntryAt) {
+			if committed != nil {
+				pairMinimum = committedStreamMinimum(flight, r, committed, minimum)
+			}
+		} else if committed == nil && other.PredictedStreamPassage != nil && other.EntryAt.Before(flight.EntryAt) {
 			leadingAt = *other.PredictedStreamPassage
 		} else {
 			continue
 		}
-		spacing := max(minimum, wakeSpacing(other.WakeCategory, flight.WakeCategory))
+		spacing := max(pairMinimum, wakeSpacing(other.WakeCategory, flight.WakeCategory))
 		if busy {
 			spacing = max(spacing, extra)
 		}
@@ -588,7 +618,7 @@ func revalidateReservations(input Input, traffic []Traffic, reservations map[ama
 			if r.ReleasedAt != nil && r.ReleasedAt.After(entryAt) {
 				entryAt = *r.ReleasedAt
 			}
-			boundary, _ := streamReleaseBoundary(entryAt, flight, preceding, reservations, false, false)
+			boundary, _ := streamReleaseBoundary(entryAt, flight, preceding, reservations, false, r)
 			if boundary.After(entryAt) {
 				reason = "approach_release_spacing_conflict"
 			}

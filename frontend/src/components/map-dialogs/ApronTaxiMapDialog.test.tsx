@@ -72,4 +72,16 @@ describe("ApronTaxiMapDialog lower-bay routing", () => {
 
     expect(state.move).toHaveBeenCalledWith("SAS123", Bay.Taxi);
   });
+
+  it("reports a text pilot's strip move only once the instruction is submitted", () => {
+    state.strip.communication_type = CommunicationType.Text;
+    const onStripMoved = vi.fn();
+    render(<ApronTaxiMapDialog open onOpenChange={vi.fn()} onStripMoved={onStripMoved} callsign="SAS123" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "R/V chart point" }));
+    expect(onStripMoved).not.toHaveBeenCalled();
+
+    state.openTextPilotMenu.mock.calls[0][0].onSubmitted();
+    expect(onStripMoved).toHaveBeenCalledOnce();
+  });
 });

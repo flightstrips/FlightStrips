@@ -119,10 +119,14 @@ type Flight struct {
 	// original reservation, including an explicit absence of one.
 	priorCommittedSlot    *aman.Slot
 	usePriorCommittedSlot bool
-	TMAContainment        aman.TMAContainment
-	ExitedTMA             bool
-	PreserveTMASlot       bool
-	respaceHoldingTarget  bool
+	reorderTarget         time.Time
+	// Server-authorized automatic recapture during an FMP move or swap.
+	AllowSuperstableRespace bool `json:"-"`
+	TMAContainment          aman.TMAContainment
+	ExitedTMA               bool
+	PreserveTMASlot         bool
+	respaceCommitted        bool
+	respaceHoldingTarget    bool
 	// ReportedTMASpacingLeader keeps an exposed pair visible on later revisions.
 	ReportedTMASpacingLeader aman.Callsign `json:",omitempty"`
 	HoldingStackID           string
@@ -260,7 +264,8 @@ type Result struct {
 	Movements  []SlotMovement
 	Warnings   []Warning
 
-	retainedSpacing RetainedSpacing
+	DistantHoldingRepairs []aman.Callsign `json:"-"`
+	retainedSpacing       RetainedSpacing
 }
 
 // HasConflicts reports whether the result contains a blocking policy conflict.
@@ -334,6 +339,7 @@ func (p preparedSTARFamilyPolicies) holdingSequencePolicyFor(selectedSTARFamily 
 
 type preparedFlight struct {
 	Flight
+	manualInsertion       bool
 	category              WakeCategory
 	known                 bool
 	stableOrder           *int
@@ -394,6 +400,12 @@ func generate(input Input, promotions map[aman.Callsign]aman.Slot) (Result, erro
 				Time: entry.time, OperationalTETA: entry.flight.OperationalTETA,
 				WakeCategory: entry.flight.category, FreezeReason: entry.flight.FreezeReason,
 				Protected: entry.flight.FreezeReason != aman.FreezeNone || entry.flight.ProtectCurrentSlot, Reason: entry.reason,
+			}
+			if f := entry.flight; f.RepairHoldingOrder && f.SlotNotBefore != nil {
+				if slot := f.committedReservation(); slot != nil && entry.time.After(slot.Time) &&
+					entry.time.After(policies[groupID].holdingRepairLimit(entries[:index], f)) {
+					result.DistantHoldingRepairs = append(result.DistantHoldingRepairs, f.Callsign)
+				}
 			}
 			result.Entries = append(result.Entries, candidate)
 			for _, kind := range entry.flight.Operations {
@@ -801,6 +813,14 @@ func orderFlightsByPrecedence(flights []preparedFlight, includeAutomaticSTAR boo
 }
 
 func findCandidate(policy preparedPolicy, entries []allocatedEntry, flight preparedFlight) (time.Time, error) {
+	if !flight.reorderTarget.IsZero() {
+		// Start at the requested position without changing the prediction
+		// carried by the allocated entry or the committed flight.
+		flight.OperationalTETA = flight.reorderTarget
+		if flight.SlotNotBefore == nil || flight.reorderTarget.After(*flight.SlotNotBefore) {
+			flight.SlotNotBefore = &flight.reorderTarget
+		}
+	}
 	lower := flight.OperationalTETA.Add(-policy.EarlyTolerance)
 	if flight.SlotNotBefore != nil && lower.Before(*flight.SlotNotBefore) {
 		lower = *flight.SlotNotBefore
@@ -953,6 +973,20 @@ func placementWithStableOrder(policy preparedPolicy, entries []allocatedEntry, f
 	return valid, earlier, later
 }
 
+// Retiming a committed landing ahead of a later hold on another feeder
+// preserves the order. Treating it as a new inbound would discard all
+// available capacity before that hold. Explicit release order still wins.
+func keepsPositionBeforeHold(flight *preparedFlight, held *allocatedEntry, candidate time.Time) bool {
+	other := &held.flight
+	if flight.STARFamily == "" || other.STARFamily == "" || flight.STARFamily == other.STARFamily ||
+		flight.HoldingQueueID == other.HoldingQueueID || sameRankedHoldingStack(flight.Flight, other.Flight) ||
+		flight.ReleaseRank != nil && other.ReleaseRank != nil {
+		return false
+	}
+	a, b := flight.CurrentSlot, other.CurrentSlot
+	return a != nil && b != nil && a.Sequence < b.Sequence && a.Time.Before(b.Time) && candidate.Before(held.time)
+}
+
 // holdingPlacementNotBefore includes separation from every priority hold.
 // candidateIndex identifies an exchange candidate already present in entries,
 // or is -1 when the candidate is being inserted.
@@ -964,7 +998,12 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 	for i := range entries {
 		entry := &entries[i]
 		older := &entry.flight
-		if !policy.holdingOrderPrecedes(older.Flight, flight.Flight) ||
+		// In the same hold the controller's new leader still needs a
+		// distinct release minute, even when it joined the queue later.
+		manualLeader := older.HoldingQueueID != "" && older.HoldingQueueID == flight.HoldingQueueID &&
+			older.HoldingQueueTime != nil && flight.HoldingQueueTime != nil &&
+			(older.manualInsertion || flight.manualInsertion || positionPrecedes(*older, *flight) || orderBefore(flight.ManualOrder, older.ManualOrder))
+		if (!manualLeader && !policy.holdingOrderPrecedes(older.Flight, flight.Flight)) ||
 			canFillHoldingGap(policy, entries, *entry, *flight, candidate, candidateIndex) {
 			continue
 		}
@@ -973,14 +1012,20 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 		// impose the opposite holding order retroactively and deadlock both
 		// aircraft. Fresh automatic inbound timing must follow the occupied
 		// hold rather than turn its earlier reservation into a queue jump.
-		if !flight.HoldingPriorityExchange && flight.stableOrder != nil && flight.CurrentSlot != nil && older.CurrentSlot != nil &&
+		if !manualLeader && !flight.HoldingPriorityExchange && flight.stableOrder != nil && flight.CurrentSlot != nil && older.CurrentSlot != nil &&
 			candidate.Before(flight.CurrentSlot.Time) && flight.CurrentSlot.Time.Before(older.CurrentSlot.Time) &&
 			flight.CurrentSlot.Sequence < older.CurrentSlot.Sequence {
 			continue
 		}
+		if flight.respaceCommitted && policy.AllowCrossFeederOvertake && keepsPositionBeforeHold(flight, entry, candidate) {
+			if flight.CurrentSlot.Time.After(bound) {
+				bound = flight.CurrentSlot.Time
+			}
+			continue
+		}
 		// An explicit controller order overrides automatic holding priority;
 		// the protected slot and runway separation checks still apply.
-		if (flight.ReleaseRank == nil || older.ReleaseRank == nil) &&
+		if !manualLeader && (flight.ReleaseRank == nil || older.ReleaseRank == nil) &&
 			(orderPrecedes(*flight, *older) || (flight.ManualOrder != nil && (older.ManualOrder == nil || *flight.ManualOrder < *older.ManualOrder))) {
 			continue
 		}
@@ -1061,7 +1106,7 @@ func HoldingPrecedes(older, later Flight) bool {
 // Forecast entry timing cannot place an inbound ahead of an occupied hold.
 func occupiedHoldPrecedesInbound(held, inbound Flight) bool {
 	return held.RunwayGroupID == inbound.RunwayGroupID && held.ActiveHoldingSince != nil && inbound.ActiveHoldingSince == nil &&
-		inbound.ArrivalQueueTime != nil && !inbound.inTerminalArea() && inbound.State != aman.StateGoAround
+		inbound.ArrivalQueueTime != nil && !inbound.committedToApproach() && inbound.State != aman.StateGoAround
 }
 
 func sameRankedHoldingStack(a, b Flight) bool {
@@ -1083,7 +1128,7 @@ func adjacentValid(policy preparedPolicy, leading, trailing allocatedEntry) bool
 const rebuildTMAInterval = 90 * time.Second
 
 func rebuiltTMAFlight(f preparedFlight) bool {
-	return f.inTerminalArea() && f.FreezeReason == aman.FreezeTMA && f.CapturedSlot != nil && f.CapturedSlot.Reason == string(ReasonRebuildTMA)
+	return f.committedToApproach() && f.FreezeReason == aman.FreezeTMA && f.CapturedSlot != nil && f.CapturedSlot.Reason == string(ReasonRebuildTMA)
 }
 
 func requiredGap(policy preparedPolicy, leading, trailing preparedFlight, trailingAt time.Time) time.Duration {
@@ -1137,12 +1182,41 @@ func (p preparedPolicy) intervalAt(at time.Time) time.Duration {
 	return rateInterval(rate)
 }
 
+// Allow one interval of capacity wait after release order and mandatory
+// spacing. Unrelated traffic occupying the runway must not extend the limit.
+func (p preparedPolicy) holdingRepairLimit(prior []allocatedEntry, follower preparedFlight) time.Time {
+	earliest := *follower.SlotNotBefore
+	for {
+		bound := earliest
+		for _, entry := range prior {
+			leader := entry.flight
+			if leader.HoldingQueueTime == nil || !p.holdingOrderPrecedes(leader.Flight, follower.Flight) ||
+				p.AllowCrossFeederOvertake && leader.HoldingQueueID != follower.HoldingQueueID ||
+				orderPrecedes(follower, leader) {
+				continue
+			}
+			if minimum := entry.time.Add(requiredGap(p, leader, follower, earliest)); minimum.After(bound) {
+				bound = minimum
+			}
+		}
+		if bound.Equal(earliest) {
+			break
+		}
+		earliest = p.limitToNextRateChange(earliest, bound)
+	}
+	return earliest.Add(p.intervalAt(earliest) + time.Second - time.Nanosecond).Truncate(time.Second)
+}
+
 func (p preparedPolicy) rateAt(at time.Time) uint32 {
+	return p.ratePointAt(at).ArrivalsPerHour
+}
+
+func (p preparedPolicy) ratePointAt(at time.Time) RatePoint {
 	index := sort.Search(len(p.rates), func(i int) bool { return p.rates[i].EffectiveAt.After(at) }) - 1
 	if index < 0 {
-		return 0
+		return RatePoint{}
 	}
-	return p.rates[index].ArrivalsPerHour
+	return p.rates[index]
 }
 
 // Recheck spacing at a rate change before using a bound derived at the old rate.

@@ -169,6 +169,7 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 	if err != nil {
 		return err
 	}
+	ctotOnly := s.viffCtotOnly(airport)
 
 	// One flight's failed export must not keep the rest of the airport from
 	// receiving network CTOTs. Failures are collected and returned at the end.
@@ -194,7 +195,13 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 		}
 
 		nextCtot, nextCtotSource := effectiveIfpsCtotAndSource(row, flight)
-		current, recalculatedAirport, err := c.syncMasterFlight(ctx, session, row, flight, nextCtot, nextCtotSource)
+		var current *models.CdmData
+		recalculatedAirport := false
+		if ctotOnly {
+			current, err = c.syncCtotOnlyFlight(ctx, session, row, flight, nextCtot, nextCtotSource)
+		} else {
+			current, recalculatedAirport, err = c.syncMasterFlight(ctx, session, row, flight, nextCtot, nextCtotSource)
+		}
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				_, lookupErr := s.stripRepo.GetByCallsign(ctx, session.ID, row.Callsign)

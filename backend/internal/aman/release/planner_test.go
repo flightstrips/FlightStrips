@@ -23,6 +23,41 @@ func fixture(n int) Input {
 	return in
 }
 
+func TestSeparateManualPairsOnlyExchangeTheirOwnQueuePositions(t *testing.T) {
+	in := fixture(4)
+	for i, f := range []int{0, 2, 1, 3} {
+		flight := &in.Traffic[f]
+		flight.HoldingID, flight.STARFamily = "TIDVU", "TIDVU"
+		flight.EntryAt = in.At.Add(time.Duration(i-4) * time.Minute)
+		flight.ManualHoldingGroup = []string{"A", "A", "C", "C"}[f]
+		flight.HoldingStackRank = []int{2, 1, 4, 3}[f]
+	}
+	entries := queueEntryTimes(in.Traffic)
+	for i, f := range []int{1, 3, 0, 2} {
+		require.Equal(t, in.At.Add(time.Duration(i-4)*time.Minute), entries[in.Traffic[f].Callsign])
+	}
+}
+
+func TestUnlistedFlightKeepsStreamSpacingWithoutJoiningHoldingOrder(t *testing.T) {
+	in := fixture(2)
+	leader, holder := &in.Traffic[0], &in.Traffic[1]
+	leader.Unlisted = true
+	leader.EntryAt = in.At.Add(-2 * time.Minute)
+	leader.HoldingID = holder.HoldingID
+	out := Plan(in)
+	require.Nil(t, out.Decisions[0].Reservation)
+	require.NotNil(t, out.Decisions[1].Reservation)
+	require.Equal(t, in.At, out.Decisions[1].Reservation.ReleaseAt)
+
+	// A prior accepted release still consumes capacity and sets stream spacing.
+	leader.Reservation = &aman.ApproachReleaseReservation{ReleaseAt: in.At, HoldingID: leader.HoldingID, Episode: leader.Episode}
+	out = Plan(in)
+	require.NotNil(t, out.Decisions[0].Reservation)
+	require.NotNil(t, out.Decisions[1].Reservation)
+	require.Equal(t, in.At.Add(90*time.Second), out.Decisions[1].Reservation.ReleaseAt)
+	require.Equal(t, 2, out.Buffer.Reserved)
+}
+
 func TestRankedStackReleaseOrderWithInterleavedUnrankedTraffic(t *testing.T) {
 	for _, middleHold := range []string{"TIDVU", "OTHER-HOLD"} {
 		t.Run(middleHold, func(t *testing.T) {
@@ -610,6 +645,115 @@ func TestLateDepartureDegradesIntakeWithoutMovingDueEATs(t *testing.T) {
 	require.Equal(t, "ready", resolved.Buffer.Status, "a later observed departure satisfying spacing resolves the conflict")
 	require.Equal(t, base.Add(90*time.Second), resolved.Decisions[1].Reservation.ReleaseAt, "even resolution preserves the accepted EAT")
 	require.NotNil(t, resolved.Decisions[2].Reservation)
+}
+
+func TestRateCutKeepsCommittedPairWithoutRelaxingNewIntake(t *testing.T) {
+	in := fixture(4)
+	base := in.At
+	in.At = base.Add(2 * time.Minute)
+	for i := range in.Traffic {
+		f := &in.Traffic[i]
+		f.Spacing = []StreamSpacing{
+			{EffectiveAt: base.Add(-time.Hour), Minimum: time.Hour / 44},
+			{EffectiveAt: base.Add(81 * time.Second), Minimum: time.Hour / 42},
+		}
+		if i != 2 {
+			f.FeederFix = "ERNOV"
+		}
+		if i >= 2 {
+			f.ReadyAt, f.BaselineReleaseAt = in.At, in.At.Add(5*time.Minute)
+			continue
+		}
+		at := base.Add(time.Duration(i) * 82 * time.Second)
+		f.InApproach = true
+		f.Reservation = &aman.ApproachReleaseReservation{
+			Episode: f.Episode, HoldingID: f.HoldingID, STARFamily: f.STARFamily, FeederFix: f.FeederFix,
+			RunwayGroupID: f.RunwayGroupID, HoldingEntryAt: f.EntryAt, ReleaseAt: at, ReleasedAt: &at,
+			Transit: f.Transit, RouteDigest: f.RouteDigest, PolicyVersion: PolicyVersion,
+		}
+	}
+	before, err := json.Marshal(in)
+	require.NoError(t, err)
+	out := Plan(in)
+	require.Equal(t, "ready", out.Buffer.Status)
+	require.Empty(t, out.Buffer.BlockedReasons)
+	require.Equal(t, 2, out.Buffer.InApproach)
+	require.Equal(t, 4, out.Buffer.Projected())
+	for i := 0; i < 2; i++ {
+		require.Equal(t, in.Traffic[i].Reservation, out.Decisions[i].Reservation)
+	}
+	require.Equal(t, in.At, out.Decisions[2].Reservation.ReleaseAt, "independent feeder")
+	require.Equal(t, base.Add(168*time.Second), out.Decisions[3].Reservation.ReleaseAt, "new release needs the full 42/hour interval")
+	after, err := json.Marshal(in)
+	require.NoError(t, err)
+	require.JSONEq(t, string(before), string(after))
+
+	t.Run("successive committed intervals", func(t *testing.T) {
+		var restored Input
+		require.NoError(t, json.Unmarshal(before, &restored))
+		// The third ERNOV release was accepted under 42/hour. Reduce to
+		// 40/hour just as it becomes due, with an independent feeder waiting.
+		restored.At = out.Decisions[3].Reservation.ReleaseAt
+		restored.Traffic[3].Reservation = out.Decisions[3].Reservation
+		for i := range restored.Traffic {
+			f := &restored.Traffic[i]
+			f.Spacing = append(f.Spacing, StreamSpacing{EffectiveAt: restored.At, Minimum: time.Hour / 40})
+		}
+		result := Plan(restored)
+		require.Equal(t, "ready", result.Buffer.Status)
+		require.Equal(t, 4, result.Buffer.Projected())
+		for _, i := range []int{0, 1, 3} {
+			require.Equal(t, out.Decisions[i].Reservation, result.Decisions[i].Reservation)
+		}
+		require.Equal(t, restored.At, result.Decisions[2].Reservation.ReleaseAt)
+	})
+
+	for _, scenario := range []string{"due", "second cut", "late leader", "wake", "existing shortfall", "missing prior rate", "future offer", "delay budget"} {
+		t.Run(scenario, func(t *testing.T) {
+			var restored Input
+			require.NoError(t, json.Unmarshal(before, &restored))
+			lead, trail := &restored.Traffic[0], &restored.Traffic[1]
+			conflict := "approach_release_spacing_conflict"
+			switch scenario {
+			case "due":
+				lead.Reservation.ReleasedAt, trail.Reservation.ReleasedAt = nil, nil
+				conflict = ""
+			case "second cut":
+				trail.Spacing = append(trail.Spacing, StreamSpacing{EffectiveAt: base.Add(82 * time.Second), Minimum: time.Hour / 40})
+				conflict = ""
+			case "late leader":
+				late := base.Add(time.Second)
+				lead.Reservation.ReleasedAt = &late
+			case "wake":
+				lead.WakeCategory = "H"
+			case "existing shortfall":
+				trail.Spacing[0].Minimum = time.Hour / 43
+			case "missing prior rate":
+				trail.Spacing = trail.Spacing[1:]
+				trail.MinimumSpacing = 0
+			case "future offer":
+				restored.At = base.Add(81 * time.Second)
+				trail.Reservation.ReleasedAt, trail.InApproach = nil, false
+				trail.ReadyAt = restored.At
+				result := Plan(restored)
+				require.Equal(t, base.Add(86*time.Second), result.Decisions[1].Reservation.ReleaseAt)
+				require.Equal(t, "ready", result.Buffer.Status)
+				return
+			case "delay budget":
+				conflict = "approach_absorption_budget_exceeded"
+				restored.BlockedReason = conflict
+			}
+			result := Plan(restored)
+			if conflict == "" {
+				require.Equal(t, "ready", result.Buffer.Status)
+				require.NotNil(t, result.Decisions[2].Reservation)
+			} else {
+				require.Equal(t, "degraded", result.Buffer.Status)
+				require.Contains(t, result.Buffer.BlockedReasons, conflict)
+				require.Nil(t, result.Decisions[2].Reservation)
+			}
+		})
+	}
 }
 
 func TestDueEATSpacingUsesWakeAndEffectiveRateWithoutRoundingTargets(t *testing.T) {

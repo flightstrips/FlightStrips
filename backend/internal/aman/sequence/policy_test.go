@@ -175,7 +175,7 @@ func TestFutureRateChangeAcceptsExistingProtectedSpacingConflict(t *testing.T) {
 	require.EqualValues(t, 15, decision.Input.Policies[0].Rates[1].ArrivalsPerHour)
 }
 
-func TestRateReductionRespacesUnreleasedHoldersInTMA(t *testing.T) {
+func TestRateReductionStartsBeforeActiveHoldersInsideTMA(t *testing.T) {
 	start := testTime()
 	leadAt, firstAt, secondAt := start.Add(10*time.Minute), start.Add(11*time.Minute+30*time.Second), start.Add(13*time.Minute)
 	lead := protectedFlight("LOCKED", "A", leadAt, "M", leadAt, aman.FreezeManual)
@@ -184,11 +184,12 @@ func TestRateReductionRespacesUnreleasedHoldersInTMA(t *testing.T) {
 	first.TMAContainment, first.CurrentSlot = aman.TMAInside, slot(firstAt, "A", 2)
 	second := withState(flight("HELD-2", "A", secondAt, "M"), aman.StateStable)
 	second.TMAContainment, second.CurrentSlot = aman.TMAInside, slot(secondAt, "A", 3)
-	locked, early, late := start.Add(-3*time.Minute), start.Add(-2*time.Minute), start.Add(-time.Minute)
-	lead.HoldingQueueID, lead.ActiveHoldingSince, lead.HoldingQueueTime, lead.HoldingTransit = "STACK", &locked, &locked, 5*time.Minute
+	early, late := start.Add(-2*time.Minute), start.Add(-time.Minute)
 	first.HoldingQueueID, first.ActiveHoldingSince, first.HoldingQueueTime, first.HoldingTransit = "STACK", &early, &early, 5*time.Minute
 	second.HoldingQueueID, second.ActiveHoldingSince, second.HoldingQueueTime, second.HoldingTransit = "STACK", &late, &late, 5*time.Minute
-	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{continuousCPHPolicy(start)}, Flights: []sequence.Flight{lead, first, second}}
+	outside := queueFlight("OUTSIDE", "A", secondAt.Add(90*time.Second), "M", 4, secondAt.Add(90*time.Second))
+	outside.ProtectCurrentSlot = true
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{continuousCPHPolicy(start)}, Flights: []sequence.Flight{lead, first, second, outside}}
 
 	decision, err := sequence.ApplyRate(input, sequence.SetRateCommand{
 		Metadata: aman.CommandMetadata{CommandID: "reduce-in-hold", ExpectedRevision: 7}, RunwayGroupID: "A", ArrivalsPerHour: 30,
@@ -197,8 +198,51 @@ func TestRateReductionRespacesUnreleasedHoldersInTMA(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, decision.RateReplanDeferred)
 	require.False(t, decision.Candidate.HasConflicts())
-	require.Equal(t, []time.Time{leadAt, leadAt.Add(2 * time.Minute), leadAt.Add(4 * time.Minute)}, entryTimes(decision.Candidate))
-	require.Equal(t, leadAt.Add(2*time.Minute), policyFlight(t, decision.Input, first.Callsign).CapturedSlot.Time)
+	require.Equal(t, []time.Time{leadAt, leadAt.Add(2 * time.Minute), leadAt.Add(4 * time.Minute), leadAt.Add(6 * time.Minute)}, entryTimes(decision.Candidate))
+	require.Nil(t, policyFlight(t, decision.Input, first.Callsign).CapturedSlot)
+	require.Equal(t, aman.FreezeNone, policyFlight(t, decision.Input, first.Callsign).FreezeReason)
+}
+
+func TestRetainedRateSpacingOnlyAppliesToUnchangedPairs(t *testing.T) {
+	start := testTime()
+	policy := continuousCPHPolicy(start)
+	lead := queueFlight("INSIDE", "A", start, "M", 1, start)
+	lead.ProtectCurrentSlot, lead.TMAContainment = true, aman.TMAInside
+	at := start.Add(82 * time.Second)
+	trail := queueFlight("BETWEEN", "A", at, "M", 2, at)
+	trail.ProtectCurrentSlot = true
+	policy.Rates[0].RetainedSpacing = []aman.RetainedRateSpacing{{
+		Leader: lead.Callsign, Follower: trail.Callsign, LeadingAt: start, TrailingAt: at, ArrivalsPerHour: 44,
+	}}
+	input := sequence.Input{Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{lead, trail}}
+	got, err := sequence.Generate(input)
+	require.NoError(t, err)
+	require.False(t, got.HasConflicts())
+
+	for _, scenario := range []string{"new adjacency", "replacement", "wake", "TMA exit", "moved target", "past boundary"} {
+		t.Run(scenario, func(t *testing.T) {
+			changed := sequence.Input{Policies: input.Policies, Flights: []sequence.Flight{lead, trail}}
+			switch scenario {
+			case "new adjacency":
+				changed.Flights[1].CurrentSlot = slot(at, "A", 3)
+			case "replacement":
+				changed.Flights[1].Callsign = "NEW"
+			case "wake":
+				changed.Flights[0].WakeCategory = "H"
+			case "TMA exit":
+				changed.Flights[1].ExitedTMA = true
+			case "moved target":
+				changed.Flights[1].FreezeReason = aman.FreezeSuperstable
+				changed.Flights[1].CapturedSlot = slot(at.Add(time.Second), "A", 2)
+			case "past boundary":
+				changed.Flights[0].CurrentSlot = slot(start.Add(2*time.Minute), "A", 1)
+				changed.Flights[1].CurrentSlot = slot(at.Add(2*time.Minute), "A", 2)
+			}
+			result, err := sequence.Generate(changed)
+			require.NoError(t, err)
+			require.True(t, result.HasConflicts())
+		})
+	}
 }
 
 func TestRateReductionReplansAConfirmedHolderAfterItsOldEAT(t *testing.T) {

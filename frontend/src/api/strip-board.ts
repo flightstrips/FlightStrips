@@ -4,7 +4,14 @@ import type {BoardDefinition} from "./sessions";
 export interface StripAnnotations {
   review_required?: boolean;
   notes: string; deicing: boolean; rea: string | null; ata: string | null;
-  atd: string; endurance_pob: string; qnh: string; rnav: string; vfr: boolean;
+  atd: string; endurance_pob: string; qnh: string; rnav: string; taxi: string; vfr: boolean;
+  cld?: boolean;
+  approach?: string;
+  runway_mark?: "" | "GREEN" | "RED";
+  /** VA or CA in the HDG box in place of a heading. */
+  heading_mark?: string;
+  /** Departure point picked from the HDG box's POINT map, shown in the SID/POINT box. */
+  point?: string;
 }
 export interface StripBoardState {
  created_at?:string;
@@ -34,6 +41,7 @@ export interface LocalStripCreation {
  registration:string; requested_altitude:number; runway:string; notes:string;
 }
 export interface ConnectedFlightCandidate {
+  target_bay?: "ACTIVE";
  callsign:string;cid:string;logon_time:string;source_revision:string;origin:string;destination:string;aircraft_type:string;
 }
 export interface StripCreateLocalEvent extends LocalStripCreation {type:"strip.create-local";definition_revision:string}
@@ -41,4 +49,4 @@ export interface FindConnectedFlightsEvent {type:"flight.find-connected";definit
 export interface StripAdmitConnectedEvent {type:"strip.admit-connected";definition_revision:string;flight:ConnectedFlightCandidate}
 export interface ConnectedFlightSearchResult {type:import("./models").EventType.FrontendConnectedFlightResults;request_id:string;flights:ConnectedFlightCandidate[]}
 
-export interface StripVisibilityEvent extends StripRevision {type:"strip.remove"|"strip.restore";callsign:string}
+export interface StripVisibilityEvent extends StripRevision {type:"strip.remove"|"strip.restore";callsign:string;target_bay?:"ACTIVE"|"PASSIVE_TOP"}

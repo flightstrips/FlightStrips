@@ -2,6 +2,7 @@ package services
 
 import (
 	"FlightStrips/internal/airportworkflow"
+	"FlightStrips/internal/config"
 	"FlightStrips/internal/repository"
 	"FlightStrips/internal/shared"
 	"FlightStrips/internal/vatsim"
@@ -57,6 +58,8 @@ type StripService struct {
 	holdingObserver       holdingClearanceObserver
 	routeRefreshPending   sync.Map
 	positionTransitions   sync.Map
+	aircraftPOB           *config.AircraftPOBTable
+	aircraftPOBRandom     func() float64
 }
 
 type departurePositionObserver interface {

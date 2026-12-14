@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 37 37" width="37" height="37">
+  <g fill="#fff">
+    <path fill-rule="evenodd" d="M8.6 0.6H29.6L36.4 23.2H0.6Z M11.3 4.2H25.8V8.3H28.9L30.6 23.2H6.4L8.1 8.3H11.3Z"/>
+    <rect x="12" y="4.9" width="13" height="3.1"/>
+    <rect x="10" y="9" width="19" height="3.3"/>
+    <path d="M7 13.4H30V23H25.2V26H13.1V23H7Z"/>
+    <path d="M0.6 23.9H12.3V26.8H26V23.9H36.4V35H0.6Z"/>
+  </g>
+  <rect fill="#000" x="10" y="15" width="17" height="1"/>
+  <rect fill="#000" x="10.5" y="18" width="16.5" height="1"/>
+  <rect fill="#5d5d5d" x="9.5" y="20" width="17" height="2"/>
+</svg>

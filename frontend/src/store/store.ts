@@ -183,7 +183,7 @@ export interface BroadcastNotification {
 // Define the state interface for our store
 export interface WebSocketState {
   removeStripBoardEntry:(callsign:string,expected?:StripRevision)=>boolean;
- restoreStripBoardEntry:(callsign:string)=>boolean;
+ restoreStripBoardEntry:(callsign:string,target_bay?:"ACTIVE"|"PASSIVE_TOP")=>boolean;
  connectedFlightCandidates:ConnectedFlightCandidate[];
  connectedFlightSearchRequest:string|null;
  createLocalStrip:(local:LocalStripCreation)=>boolean;
@@ -319,6 +319,10 @@ export interface WebSocketState {
   transferStrip: (callsign: string, toPosition?: string) => void;
   selectNextController: (callsign: string, sector: string) => void;
   startRequestAndTransfer: (callsign: string) => Promise<boolean>;
+  /** Checks validation, assumes the strip on EST if needed, and returns the start request transfer target. */
+  prepareStartRequestTransfer: (callsign: string) => Promise<string | null>;
+  /** Assumes the strip if this position does not own it, resolving once the backend confirms. */
+  assumeStripAndWait: (callsign: string) => Promise<boolean>;
   assumeStrip: (callsign: string) => void;
   forceAssumeStrip: (callsign: string) => void;
   pickupStrip: (callsign: string, bay: Bay) => void;
@@ -331,6 +335,8 @@ export interface WebSocketState {
   runwayConfirmation: (callsign: string) => void;
   resetRunwayClearance: (callsign: string) => void;
   cdmReady: (callsign: string, rea?: boolean) => void;
+  /** RADIS off-block: stamp AOBT now (sent to vIFF), or clear it back to EOBT. */
+  cdmOffBlock: (callsign: string, offBlock: boolean) => boolean;
   cdmDeicePlatformUpdate: (callsign: string, platform: string) => void;
   clxUpdateTobt: (callsign: string, tobt?: string) => void;
   clxOverrideValidation: (callsign: string, overrideKey: string) => void;
@@ -769,7 +775,7 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
 
 
     removeStripBoardEntry(callsign,expected){const state=get(),revision=expected??stripRevision(findStrip(callsign),state.boardDefinition);return !!revision && state.ownPluginReady && !!state.boardDefinition?.actions.includes("strip.remove") && sendIfWritable({type:"strip.remove",callsign,...revision});},
-    restoreStripBoardEntry(callsign){const state=get(),revision=stripRevision(findStrip(callsign),state.boardDefinition);return !!revision && state.ownPluginReady && !!state.boardDefinition?.actions.includes("strip.restore") && sendIfWritable({type:"strip.restore",callsign,...revision});},
+    restoreStripBoardEntry(callsign,target_bay){const state=get(),revision=stripRevision(findStrip(callsign),state.boardDefinition);return !!revision && state.ownPluginReady && !!state.boardDefinition?.actions.includes("strip.restore") && sendIfWritable({type:"strip.restore",callsign,...revision,...(target_bay ? {target_bay} : {})});},
     createLocalStrip(local){const state=get(),definition=state.boardDefinition;if(!state.ownPluginReady || !definition?.actions.includes("strip.create-local"))return false;return sendIfWritable({type:"strip.create-local",...local,definition_revision:definition.definition_revision});},
     findConnectedFlights(query){const state=get(),definition=state.boardDefinition;if(!state.ownPluginReady || !definition?.actions.includes("flight.find-connected"))return false;const request_id=crypto.randomUUID();if(!sendIfWritable({type:"flight.find-connected",request_id,query,definition_revision:definition.definition_revision}))return false;set({connectedFlightSearchRequest:request_id,connectedFlightCandidates:[]});return true;},
     admitConnectedFlight(flight){const state=get(),definition=state.boardDefinition;if(!state.ownPluginReady || !definition?.actions.includes("strip.admit-connected"))return false;return sendIfWritable({type:"strip.admit-connected",flight,definition_revision:definition.definition_revision});},
@@ -1034,15 +1040,15 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       });
       updateLocalStartReq(callsign, false);
     },
-    startRequestAndTransfer: async (callsign) => {
+    prepareStartRequestTransfer: async (callsign) => {
       const version = lifecycleVersion;
       if (!guardValidationAction(callsign, { type: "coordination_transfer_request" }) || !ensureWritable()) {
-        return false;
+        return null;
       }
 
       const strip = findStrip(callsign);
       if (!strip) {
-        return false;
+        return null;
       }
 
       let nextOwners = strip.next_controllers;
@@ -1050,14 +1056,21 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
         try {
           nextOwners = await forceAssumeAndGetRoute(callsign);
         } catch {
-          return false;
+          return null;
         }
       }
 
-      if (disposed || version !== lifecycleVersion || !ensureWritable()) return false;
+      if (disposed || version !== lifecycleVersion || !ensureWritable()) return null;
       const target = nextOwners[0];
       if (!target) {
         toast.error("Cannot transfer: no next controller.");
+        return null;
+      }
+      return target;
+    },
+    startRequestAndTransfer: async (callsign) => {
+      const target = await get().prepareStartRequestTransfer(callsign);
+      if (!target) {
         return false;
       }
 
@@ -1065,6 +1078,17 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
         return false;
       }
       return true;
+    },
+    assumeStripAndWait: async (callsign) => {
+      const strip = findStrip(callsign);
+      if (!strip || !ensureWritable()) return false;
+      if (strip.owner === get().position) return true;
+      try {
+        await forceAssumeAndGetRoute(callsign);
+        return true;
+      } catch {
+        return false;
+      }
     },
     assumeStrip: (callsign) => {
       const strip = findStrip(callsign);
@@ -1112,6 +1136,11 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
     },
     cdmReady: (callsign, rea = false) => {
       sendGuardedStripEvent(callsign, { type: "cdm_ready" }, { type: ActionType.FrontendCdmReady, callsign, ...(rea ? { rea: true } : {}) });
+    },
+    cdmOffBlock: (callsign, offBlock) => {
+      const state = get(), revision = stripRevision(findStrip(callsign), state.boardDefinition);
+      return !!revision && state.ownPluginReady && !!state.boardDefinition?.capabilities.cdm &&
+        sendIfWritable({ type: ActionType.FrontendCdmOffBlock, callsign, off_block: offBlock, revision });
     },
     cdmDeicePlatformUpdate: (callsign, platform) => {
       sendIfWritable({
@@ -1723,6 +1752,16 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       pending.reject(new Error("The strip was not assumed by this position."));
       return;
     }
+    // Callers open menus that check ownership right away, so apply the confirmed owner now.
+    store.setState(
+      produce((state: WebSocketState) => {
+        const strip = state.strips.find((candidate) => candidate.callsign === data.callsign);
+        if (strip) {
+          strip.owner = data.owner;
+          strip.next_controllers = data.next_owners;
+        }
+      })
+    );
     pending.resolve(data.next_owners);
   };
 
@@ -1799,6 +1838,8 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       state.strips[stripIndex].ctot = normalizeCdmTime(data.ctot)
       state.strips[stripIndex].tobt_set_by = data.tobt_set_by ?? ""
       if (data.ttot !== undefined) state.strips[stripIndex].ttot = normalizeCdmTime(data.ttot)
+      state.strips[stripIndex].taxi_minutes = data.taxi_minutes
+      state.strips[stripIndex].taxi_runway = data.taxi_runway
       if (data.aobt !== undefined) state.strips[stripIndex].aobt = normalizeCdmTime(data.aobt)
       if (data.startup_given !== undefined) state.strips[stripIndex].startup_given = data.startup_given
       if (data.asat !== undefined) state.strips[stripIndex].asat = normalizeCdmTime(data.asat)

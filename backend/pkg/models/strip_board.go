@@ -14,7 +14,16 @@ type StripAnnotations struct {
 	EndurancePOB   string  `json:"endurance_pob"`
 	QNH            string  `json:"qnh"`
 	RNAV           string  `json:"rnav"`
+	Taxi           string  `json:"taxi"`
 	VFR            bool    `json:"vfr"`
+	CLD bool `json:"cld"`
+	RunwayMark string `json:"runway_mark"`
+	Approach string `json:"approach"`
+	// HeadingMark is VA or CA written in the HDG box in place of a heading.
+	HeadingMark string `json:"heading_mark"`
+	// Point is a departure point picked from the HDG box's POINT map. It is
+	// written in the SID/POINT box, in place of the cleared SID or first fix.
+	Point string `json:"point"`
 }
 
 // StripRevision fences reused callsigns and concurrent edits as well as changes
@@ -48,6 +57,7 @@ type LocalStripCreation struct {
 	Notes             string `json:"notes"`
 }
 type ConnectedFlightCandidate struct {
+	TargetBay      string    `json:"target_bay,omitempty"`
 	Callsign       string    `json:"callsign"`
 	CID            string    `json:"cid"`
 	LogonTime      time.Time `json:"logon_time"`

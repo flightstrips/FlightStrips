@@ -2,6 +2,7 @@ package operational
 
 import (
 	"FlightStrips/internal/aman"
+	"FlightStrips/internal/aman/prediction"
 	"FlightStrips/internal/aman/release"
 	"fmt"
 	"sort"
@@ -9,21 +10,21 @@ import (
 	"time"
 )
 
-func (s *Service) captureLegacyApproachReleases(state *aman.AirportState, at time.Time) {
-	if at.IsZero() {
-		return
-	}
+func (s *Service) prepareApproachCommitments(state *aman.AirportState, at time.Time) {
 	for i := range state.Flights {
-		state.Flights[i] = s.captureLegacyApproachRelease(state.Flights[i], at)
+		prediction.ReleaseTMAFreezeForHolding(&state.Flights[i])
+		if !at.IsZero() {
+			state.Flights[i] = s.captureLegacyApproachRelease(state.Flights[i], state.Airport, at)
+		}
 	}
 }
 
 // Preserve the last published imminent/overdue EAT before a prediction or
 // command refresh can replace it. Manual protection does not remove capacity.
-func (s *Service) captureLegacyApproachRelease(f aman.AMANFlight, at time.Time) aman.AMANFlight {
+func (s *Service) captureLegacyApproachRelease(f aman.AMANFlight, airport string, at time.Time) aman.AMANFlight {
 	policy := s.deps.Terminal.ApproachRelease
 	if policy == nil || !policy.Enabled || f.Expedited || f.ApproachRelease != nil || f.Slot == nil ||
-		f.State == aman.StateLanded || f.State == aman.StateRemoved || f.Prediction == nil ||
+		!f.OnHoldingList(airport) || f.Prediction == nil ||
 		f.Prediction.HoldingPlan == nil || f.SelectedHolding == nil || f.SelectedFeederFix == nil ||
 		f.STARFamilyIdentity() == "" {
 		return f
@@ -49,6 +50,50 @@ func (s *Service) captureLegacyApproachRelease(f aman.AMANFlight, at time.Time) 
 	return f
 }
 
+// Only exchange the queue positions of aircraft linked by the command.
+// Other holders keep their entry order even if their landing slots conflict.
+func manualHoldingGroups(state aman.AirportState) map[aman.Callsign]aman.Callsign {
+	flights := state.Flights
+	links := make(map[aman.Callsign][]aman.Callsign)
+	for _, f := range flights {
+		if f.ManualPosition == nil || f.Slot == nil || !f.SequenceDisposition.Participates() || holdingQueueTime(f, state.Airport) == nil {
+			continue
+		}
+		peers := []aman.Callsign{f.ManualPosition.AfterCallsign, f.ManualPosition.BeforeCallsign}
+		for _, id := range append(peers, f.ManualPosition.HoldingPeers...) {
+			if id == "" {
+				continue
+			}
+			if i := flightIndex(flights, id); i >= 0 {
+				other := flights[i]
+				if other.Slot != nil && other.Slot.RunwayGroupID == f.Slot.RunwayGroupID &&
+					other.SequenceDisposition.Participates() && holdingQueueID(other) == holdingQueueID(f) && holdingQueueTime(other, state.Airport) != nil {
+					links[f.Callsign] = append(links[f.Callsign], id)
+					links[id] = append(links[id], f.Callsign)
+				}
+			}
+		}
+	}
+	// Separate instructions in the same hold only rank their own members.
+	groups := make(map[aman.Callsign]aman.Callsign, len(links))
+	var visit func(aman.Callsign, aman.Callsign)
+	visit = func(id, root aman.Callsign) {
+		if groups[id] != "" {
+			return
+		}
+		groups[id] = root
+		for _, peer := range links[id] {
+			visit(peer, root)
+		}
+	}
+	for _, f := range flights {
+		if len(links[f.Callsign]) > 0 {
+			visit(f.Callsign, f.Callsign)
+		}
+	}
+	return groups
+}
+
 func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time) {
 	for i := range state.Flights {
 		state.Flights[i].ApproachGuidance = nil
@@ -59,12 +104,27 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 	}
 	input := release.Input{At: at, Policy: policy, WorkloadUnknown: s.tmaVolume == nil}
 	horizon := at.Add(time.Duration(policy.LookaheadSeconds) * time.Second)
+	manualGroups := manualHoldingGroups(*state)
+	// A move by an aircraft cleared to hold before joining the stack
+	// leaves the settled holders' ranks intact. Use the linked order for
+	// admission in that group only, without overriding other stack orders.
+	clearedGroups := make(map[aman.Callsign]bool)
+	for _, f := range state.Flights {
+		if group := manualGroups[f.Callsign]; group != "" && holdingStackID(f) == "" && operationalHoldingClearanceFix(f) != "" {
+			clearedGroups[group] = true
+		}
+	}
 	for _, f := range state.Flights {
 		traffic := release.Traffic{Callsign: f.Callsign, Active: f.State != aman.StateLanded && f.State != aman.StateRemoved && f.State != aman.StatePlanned,
 			STARFamily: f.STARFamilyIdentity(), FeederFix: stringValue(f.SelectedFeederFix), HoldingID: stringValue(f.SelectedHolding),
 			Reservation: f.ApproachRelease}
-		if order := aman.ActiveHoldingStackReleaseOrder(f); order != nil {
+		held := f.OnHoldingList(state.Airport)
+		traffic.Unlisted = !held
+		group := manualGroups[f.Callsign]
+		if order := aman.ActiveHoldingStackReleaseOrder(f); held && order != nil && !clearedGroups[group] {
 			traffic.HoldingStackRank = order.Rank
+		} else if group != "" {
+			traffic.ManualHoldingGroup, traffic.HoldingStackRank = group, f.Slot.Sequence
 		}
 		if f.SelectedRunwayGroup != nil {
 			traffic.RunwayGroupID = *f.SelectedRunwayGroup
@@ -77,11 +137,9 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		// Rate policy survives loss of holding timing, prediction or assignment.
 		// Due/observed admissions still require the schedule at their entry time.
 		traffic.Spacing = s.releaseStreamSpacings(*state, traffic.RunwayGroupID, traffic.STARFamily)
-		confirmedStack := holdingStackID(f) != ""
-		clearedToHold := f.HoldingClearance != nil && f.HoldingClearance.HoldType == aman.HoldingClearanceEnroute && strings.TrimSpace(f.HoldingClearance.Hold) != ""
-		if confirmedStack {
+		if held && holdingStackID(f) != "" {
 			traffic.EntryAt = f.HoldingStack.FirstObservedAt
-		} else if clearedToHold {
+		} else if held {
 			traffic.EntryAt = f.HoldingClearance.ObservedAt
 		}
 		observation := f.LatestObservation
@@ -91,8 +149,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		fresh := f.DataStatus == aman.DataFresh && observation != nil && observation.Surveillance != nil &&
 			observation.Surveillance.ObservedAt != nil && !observation.Surveillance.ObservedAt.After(at) &&
 			at.Sub(*observation.Surveillance.ObservedAt) <= tmaSurveillanceFresh
-		held := confirmedStack || clearedToHold
-		if f.TMAEntry != nil && f.TMAEntry.LastContainment == aman.TMAInside && aman.ConfirmedActiveHoldingSince(f) == nil {
+		if f.TMAEntry != nil && f.TMAEntry.LastContainment == aman.TMAInside && (!held || aman.ConfirmedActiveHoldingSince(f) == nil) {
 			traffic.InApproach = true
 		}
 		if traffic.Active && !fresh {
@@ -113,7 +170,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		}
 		if f.Prediction != nil && f.Prediction.Publishable && fresh {
 			if f.Slot != nil && populateApproachReleaseTiming(f, &traffic, at) {
-				traffic.NewHoldingEpisode = f.HoldingStack != nil && f.HoldingStack.Confirmed && f.HoldingStack.HoldingID == traffic.HoldingID && (f.ApproachRelease == nil || f.ApproachRelease.HoldingID != traffic.HoldingID || f.ApproachRelease.ReleasedAt != nil && f.HoldingStack.FirstObservedAt.After(*f.ApproachRelease.ReleasedAt))
+				traffic.NewHoldingEpisode = held && f.HoldingStack != nil && f.HoldingStack.Confirmed && f.HoldingStack.HoldingID == traffic.HoldingID && (f.ApproachRelease == nil || f.ApproachRelease.HoldingID != traffic.HoldingID || f.ApproachRelease.ReleasedAt != nil && f.HoldingStack.FirstObservedAt.After(*f.ApproachRelease.ReleasedAt))
 				traffic.Episode = fmt.Sprintf("%s/%s", traffic.HoldingID, traffic.EntryAt.UTC().Format(time.RFC3339Nano))
 				if r := f.ApproachRelease; r != nil && r.HoldingID == traffic.HoldingID && !traffic.NewHoldingEpisode {
 					traffic.Episode = r.Episode
@@ -281,7 +338,7 @@ func populateApproachReleaseTiming(f aman.AMANFlight, t *release.Traffic, at tim
 	if basis := activeHoldingReleaseBasis(f); basis != nil {
 		t.EntryAt, t.ReadyAt = basis.HoldingEntryTime, at
 		t.Transit, t.RouteDigest = basis.PostHoldingTransit, basis.RouteDigest
-	} else if f.HoldingStack != nil && f.HoldingStack.Confirmed && t.Transit > 0 {
+	} else if !t.Unlisted && f.HoldingStack != nil && f.HoldingStack.Confirmed && t.Transit > 0 {
 		t.EntryAt, t.ReadyAt = f.HoldingStack.FirstObservedAt, at
 	}
 	t.SlotAt = f.Slot.Time

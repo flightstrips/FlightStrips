@@ -37,7 +37,7 @@ func (s *Service) RecomputeFlight(ctx context.Context, auth aman.CommandContext,
 			return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "AMAN flight observation is not current"}
 		}
 		state.Flights = slices.Clone(state.Flights)
-		s.captureLegacyApproachReleases(&state, auth.ReceivedAt)
+		s.prepareApproachCommitments(&state, auth.ReceivedAt)
 		updated, err := s.reconcileFlight(withPredictionRefresh(ctx), state, state.Flights[index], observation, auth.ReceivedAt)
 		if err != nil {
 			return sequence.CommandChange{}, err
@@ -60,7 +60,7 @@ func (s *Service) RecomputeFlight(ctx context.Context, auth aman.CommandContext,
 // go-around detection until a new physical prediction is established.
 const DefaultGoAroundDelay = 10 * time.Minute
 
-func (s *Service) MoveFlight(_ aman.CommandContext, command aman.MoveFlightCommand) (sequence.CommandMutation, error) {
+func (s *Service) MoveFlight(auth aman.CommandContext, command aman.MoveFlightCommand) (sequence.CommandMutation, error) {
 	return func(state aman.AirportState) (sequence.CommandChange, error) {
 		index := flightIndex(state.Flights, command.Callsign)
 		if index < 0 {
@@ -68,7 +68,7 @@ func (s *Service) MoveFlight(_ aman.CommandContext, command aman.MoveFlightComma
 		}
 		state.Flights = append([]aman.AMANFlight(nil), state.Flights...)
 		invalidateHoldingRebuild(&state, command.Callsign)
-		decision, err := sequence.ApplyMove(s.sequenceInput(state), sequence.MoveFlightCommand{Metadata: command.Metadata, Callsign: command.Callsign, RunwayGroupID: command.RunwayGroupID, BeforeCallsign: command.BeforeCallsign, AfterCallsign: command.AfterCallsign})
+		decision, err := sequence.ApplyMove(s.reorderInput(state, auth), sequence.MoveFlightCommand{Metadata: command.Metadata, Callsign: command.Callsign, RunwayGroupID: command.RunwayGroupID, BeforeCallsign: command.BeforeCallsign, AfterCallsign: command.AfterCallsign})
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
@@ -500,7 +500,7 @@ func (s *Service) SetHoldingEATWriteback(auth aman.CommandContext, command aman.
 func (s *Service) SetRate(auth aman.CommandContext, command aman.SetRateCommand) (sequence.CommandMutation, error) {
 	return func(state aman.AirportState) (sequence.CommandChange, error) {
 		state.Flights = slices.Clone(state.Flights)
-		s.captureLegacyApproachReleases(&state, auth.ReceivedAt)
+		s.prepareApproachCommitments(&state, auth.ReceivedAt)
 		decision, err := sequence.ApplyRate(s.sequenceInput(state), sequence.SetRateCommand{
 			Metadata: command.Metadata, RunwayGroupID: command.RunwayGroupID, ArrivalsPerHour: command.ArrivalsPerHour,
 			EffectiveAt: command.EffectiveAt, HoldingSlotNotBefore: holdingRateBounds(state, command.RunwayGroupID, auth.ReceivedAt),

@@ -108,6 +108,27 @@ func TestTIDVUResequencesExistingStackLowestFirst(t *testing.T) {
 	}
 }
 
+func TestCommandOnUnlistedAircraftPreservesListedStackOrder(t *testing.T) {
+	service, state, now := denseHoldingStackFixture(t, "ARRIVAL-22L", "LUGAS-HOLD", "")
+	service.resequence(&state, now.Add(holdingLevelSettleDelay))
+	before := cloneGapState(t, state)
+	// A new radar-only episode at the same fix must not link this arrival
+	// to the listed pair when an FMP changes its runway position.
+	other := &state.Flights[2]
+	other.SelectedHolding = state.Flights[0].SelectedHolding
+	other.HoldingEpisode = &aman.HoldingEpisode{ID: "radar", HoldingID: *other.SelectedHolding, StartedAt: &now}
+	require.NotNil(t, aman.ActiveHoldingEpisode(*other))
+	require.False(t, other.OnHoldingList(state.Airport))
+	invalidateHoldingRebuild(&state, other.Callsign)
+	for i := range state.Flights[:2] {
+		require.NotNil(t, before.Flights[i].HoldingStackReleaseOrder)
+		require.Equal(t, before.Flights[i].HoldingStackReleaseOrder, state.Flights[i].HoldingStackReleaseOrder)
+	}
+	invalidateHoldingRebuild(&state, state.Flights[0].Callsign)
+	require.Nil(t, state.Flights[0].HoldingStackReleaseOrder)
+	require.Nil(t, state.Flights[1].HoldingStackReleaseOrder)
+}
+
 func TestHoldingStackRecognizesExistingLowestFirstEATs(t *testing.T) {
 	service, state, now := denseHoldingStackFixture(t, "ARRIVAL-22L", "LUGAS-HOLD", "")
 	upper, lower := &state.Flights[0], &state.Flights[1]
@@ -179,8 +200,7 @@ func TestHoldingStackReorderUsesEarlierVacancyWhenSlotsCannotBeExchanged(t *test
 		{Start: now.Add(24 * time.Minute), End: &reopen},
 		{Start: closed},
 	}
-	// A TMA capture rules out an ordinary vacancy promotion before the
-	// holding-stack calculation. The settled edit may adjust that capture.
+	// Legacy captures must be removed before the holding-stack calculation.
 	for _, flight := range []*aman.AMANFlight{upper, lower} {
 		captured, target := *flight.Slot, flight.Slot.Time
 		flight.FreezeReason, flight.FrozenAt = aman.FreezeTMA, &now
@@ -193,7 +213,8 @@ func TestHoldingStackReorderUsesEarlierVacancyWhenSlotsCannotBeExchanged(t *test
 	require.Nil(t, lower.PendingHoldingLevel)
 	require.Equal(t, open, upper.Slot.Time)
 	require.Equal(t, now.Add(23*time.Minute), lower.Slot.Time)
-	require.Equal(t, lower.Slot, lower.FrozenSlot)
+	require.Equal(t, aman.FreezeNone, lower.FreezeReason)
+	require.Nil(t, lower.FrozenSlot)
 	require.Equal(t, now.Add(15*time.Minute), heldStackReleaseAt(*lower))
 	require.Equal(t, now.Add(16*time.Minute), heldStackReleaseAt(*upper))
 }
@@ -221,9 +242,15 @@ func earlierHoldingStackVacanciesFixture(t *testing.T) (*Service, aman.AirportSt
 		flight := &state.Flights[i]
 		flight.HoldingReleaseBasis.PostHoldingTransit = []time.Duration{4 * time.Minute, 13 * time.Minute, 15 * time.Minute}[i]
 		flight.Slot.Time, flight.Slot.Sequence = at, i+1
-		captured := *flight.Slot
-		flight.FreezeReason, flight.FrozenAt = aman.FreezeTMA, &now
-		flight.FrozenSlot, flight.FrozenOperationalTETA = &captured, &at
+		// Keep the previous release order until the pending level change
+		// settles. A TMA freeze cannot reserve these holding slots.
+		level := flight.HoldingClearance.ClearedAltitude
+		if flight.PendingHoldingLevel != nil {
+			level = flight.PendingHoldingLevel.Previous
+		}
+		flight.HoldingReleaseReservation = &aman.HoldingReleaseReservation{
+			CommandID: "previous", EpisodeID: flight.HoldingEpisode.ID, HoldingID: *flight.SelectedHolding, Level: int(*level), Rank: i + 1,
+		}
 	}
 
 	return service, state, now
@@ -603,12 +630,12 @@ func TestSettledHoldingOrderPrecedesNewApproachReservation(t *testing.T) {
 			}
 		})
 	}
-	t.Run("rate with protected TMA slots", func(t *testing.T) {
+	t.Run("rate with active holds inside TMA", func(t *testing.T) {
 		testSettledHoldingOrderPrecedesNewApproachReservation(t, "rate", false, true)
 	})
 }
 
-func testSettledHoldingOrderPrecedesNewApproachReservation(t *testing.T, command string, committed, protectedTMA bool) {
+func testSettledHoldingOrderPrecedesNewApproachReservation(t *testing.T, command string, committed, insideTMA bool) {
 	t.Helper()
 	service, state, now := rebuildApproachStackFixture(t)
 	enableHoldingStackSequence(service)
@@ -623,7 +650,7 @@ func testSettledHoldingOrderPrecedesNewApproachReservation(t *testing.T, command
 		flight := &state.Flights[i]
 		flight.ApproachRelease = nil
 		flight.LatestObservation.Surveillance = &aman.SurveillanceFact{ObservedAt: &observed}
-		if !protectedTMA {
+		if !insideTMA {
 			flight.TMAEntry.LastContainment = aman.TMAOutside
 		}
 		flight.HoldingStack.FirstObservedAt = *flight.HoldingEpisode.StartedAt
@@ -683,7 +710,7 @@ func testSettledHoldingOrderPrecedesNewApproachReservation(t *testing.T, command
 	}
 
 	upper, lower := &state.Flights[0], &state.Flights[1]
-	if committed || protectedTMA {
+	if committed {
 		require.NotNil(t, upper.ApproachRelease)
 		require.Equal(t, at.Add(2*time.Minute), upper.ApproachRelease.ReleaseAt)
 		require.Nil(t, lower.ApproachRelease)

@@ -128,11 +128,14 @@ func gapFillLowerBound(policy preparedPolicy, entries []allocatedEntry, gap, ind
 }
 
 func gapFillEligible(flight preparedFlight) bool {
-	return !flight.PreserveTMASlot && flight.STARFamily != "" && flight.ManualOrder == nil &&
-		(flight.ReleaseRank == nil || holdingGapCandidate(flight) && flight.HoldingTransit > 0) &&
-		!flight.RebuildTMA && flight.PromotionNotBefore != nil &&
-		(flight.FreezeReason == aman.FreezeNone || flight.FreezeReason == aman.FreezeSuperstable) &&
-		(flight.State == aman.StateStable || flight.State == aman.StateUnstable || flight.State == aman.StateAirborne)
+	return flight.canFillVacancy() && flight.ManualOrder == nil &&
+		(flight.ReleaseRank == nil || holdingGapCandidate(flight) && flight.HoldingTransit > 0)
+}
+
+func (f Flight) canFillVacancy() bool {
+	return !f.PreserveTMASlot && f.STARFamily != "" && !f.RebuildTMA && f.PromotionNotBefore != nil &&
+		(f.FreezeReason == aman.FreezeNone || f.FreezeReason == aman.FreezeSuperstable) &&
+		(f.State == aman.StateStable || f.State == aman.StateUnstable || f.State == aman.StateAirborne)
 }
 
 func holdingGapCandidate(flight preparedFlight) bool {

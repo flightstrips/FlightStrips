@@ -1,6 +1,7 @@
 const { parseBody, checkRequirements } = require('./pr-requirements.cjs');
 
 const REVIEW_CHECK_NAME = 'Code owner review';
+const REQUIREMENTS_CHECK_NAME = 'PR requirements';
 const REVIEW_EVENTS_WORKFLOW = '.github/workflows/review-policy-events.yml';
 const RELEASE_BRANCH = 'release-please--branches--main';
 const RELEASE_REQUIRED_CHECKS = ['AMAN publisher-consumer contract', 'Running-system E2E'];
@@ -183,13 +184,32 @@ async function run({ github, context, core }) {
     }
     return { sha: branch.commit.sha, ownership: parseOwnership(Buffer.from(file.content, 'base64').toString('utf8')) };
   })();
+  function sameStack(a, b) {
+    return a?.id === b?.id && a?.base?.ref === b?.base?.ref && a?.position === b?.position;
+  }
+  // GitHub includes native stack metadata in pulls.list but can omit it
+  // in pulls.get. Only combine snapshots of the same layer and target.
+  async function readPull(number, listed) {
+    const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
+    if (pr.base.ref === 'main') return pr;
+    if (!listed) {
+      const candidates = await github.paginate(github.rest.pulls.list, {
+        ...repo, state: 'open', base: pr.base.ref, per_page: 100,
+      });
+      listed = candidates.find(candidate => candidate.number === number);
+    }
+    if (!listed || listed.head.sha !== pr.head.sha || listed.base.ref !== pr.base.ref ||
+        listed.base.sha !== pr.base.sha) return null;
+    const requirementsChanged = listed.body !== pr.body || (pr.stack && !sameStack(pr.stack, listed.stack));
+    return { ...pr, stack: listed.stack, requirementsChanged };
+  }
   const heads = new Map();
   for (const pr of pulls) {
     if (!heads.has(pr.head.sha)) heads.set(pr.head.sha, []);
     heads.get(pr.head.sha).push(pr);
   }
   const statuses = new Map();
-  const publish = async (sha, state, description) => {
+  const publish = async (sha, name, { state, description }) => {
     try {
       if (!statuses.has(sha)) {
         // The combined endpoint returns only the latest status per context,
@@ -200,74 +220,93 @@ async function run({ github, context, core }) {
         }, response => response.data.statuses);
         // Statuses are returned newest first. Unlike Actions-created check runs,
         // they do not inherit a workflow suite's event or cancellation state.
-        statuses.set(sha, latest.find(status => status.context === REVIEW_CHECK_NAME));
+        statuses.set(sha, latest);
       }
-      const existing = statuses.get(sha);
+      const existing = statuses.get(sha).find(status => status.context === name);
       // Commit status history is limited to 1,000 entries per context/SHA.
       // Do not append pending/final pairs on every event or scheduled refresh.
       if ((state === 'pending' && existing) ||
           (existing?.state === state && existing.description === description)) return true;
       const { data: status } = await github.rest.repos.createCommitStatus({
-        ...repo, sha, context: REVIEW_CHECK_NAME, state, description, target_url: targetUrl,
+        ...repo, sha, context: name, state, description, target_url: targetUrl,
       });
-      statuses.set(sha, status);
+      statuses.get(sha).unshift(status);
       return true;
     } catch (error) {
-      core.error(`Commit ${sha}: unable to publish review check: ${error.message}`);
-      core.setFailed('Unable to publish a code owner review check; other PRs will still be evaluated.');
+      core.error(`Commit ${sha}: unable to publish ${name}: ${error.message}`);
+      core.setFailed('Unable to publish a review policy status. Other PRs will still be evaluated.');
       return false;
     }
   };
 
   // New heads start pending. Existing heads receive only changed decisions.
   // A publication failure for one head must not prevent checking the others.
+  const checks = [REVIEW_CHECK_NAME, REQUIREMENTS_CHECK_NAME];
   const ready = new Set();
+  const changed = { state: 'failure', description: 'PR changed during evaluation; refresh the review policy.' };
+  const unavailable = { state: 'error', description: 'Unable to verify review policy. See workflow logs.' };
   for (const sha of heads.keys()) {
-    if (await publish(sha, 'pending', 'Checking ownership and approval of the latest commit.')) {
-      ready.add(sha);
+    let initialized = true;
+    for (const name of checks) {
+      if (!await publish(sha, name, { state: 'pending', description: `Checking ${name.toLowerCase()}.` })) {
+        initialized = false;
+      }
     }
+    if (initialized) ready.add(sha);
   }
 
   for (const [sha, listedPulls] of heads) {
-    if (!ready.has(sha)) continue;
+    if (!statuses.has(sha)) continue;
     try {
       const { ownership, sha: ownershipSha } = await loadOwnership();
       const entries = [];
       for (const listed of listedPulls) {
-        const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: listed.number });
-        if (pr.state !== 'open' || pr.head.sha !== sha) {
-          entries.push({ pr, metadataOnlyRelease: false, result: {
-            state: 'failure', description: 'PR changed during evaluation; refresh the review policy.',
-          } });
+        const pr = await readPull(listed.number, listed);
+        if (!pr || pr.state !== 'open' || pr.head.sha !== sha) {
+          entries.push({ pr: listed, [REVIEW_CHECK_NAME]: changed, [REQUIREMENTS_CHECK_NAME]: changed });
           continue;
         }
-        const reviews = await github.paginate(github.rest.pulls.listReviews, {
-          ...repo, pull_number: pr.number, per_page: 100,
-        });
         const files = await github.paginate(github.rest.pulls.listFiles, {
           ...repo, pull_number: pr.number, per_page: 100,
         });
         const metadataOnlyRelease = isReleasePullRequest(pr, repository) && releaseMetadataOnly(pr, files);
-        const approval = evaluate({ pr, ownership, reviews, files, repository });
-        const problem = !isReleasePullRequest(pr, repository) && await checkRequirements({ pr, files, loadIssue });
-        entries.push({ pr, metadataOnlyRelease, result: problem
-          ? { state: 'failure', description: `PR #${pr.number}: ${problem}` }
-          : approval });
+        const entry = { pr, metadataOnlyRelease };
+        try {
+          const reviews = await github.paginate(github.rest.pulls.listReviews, {
+            ...repo, pull_number: pr.number, per_page: 100,
+          });
+          entry[REVIEW_CHECK_NAME] = evaluate({ pr, ownership, reviews, files, repository });
+        } catch (error) {
+          core.setFailed(`PR #${pr.number}: unable to verify ownership: ${error.message}`);
+          entry[REVIEW_CHECK_NAME] = unavailable;
+        }
+        try {
+          const problem = files.length !== pr.changed_files || !files.length
+            ? 'Unable to check visual verification for every changed file.'
+            : !metadataOnlyRelease && await checkRequirements({ pr, files, loadIssue });
+          entry[REQUIREMENTS_CHECK_NAME] = problem
+            ? { state: 'failure', description: `PR #${pr.number}: ${problem}` }
+            : { state: 'success', description: 'PR requirements satisfied.' };
+        } catch (error) {
+          core.setFailed(`PR #${pr.number}: unable to verify PR requirements: ${error.message}`);
+          entry[REQUIREMENTS_CHECK_NAME] = unavailable;
+        }
+        entries.push(entry);
       }
 
       // Recheck after API reads. Never publish success for a different revision
       // or target branch from the one whose reviews were evaluated.
       const { data: currentMain } = await github.rest.repos.getBranch({ ...repo, branch: 'main' });
       for (const entry of entries) {
-        const { data: latest } = await github.rest.pulls.get({ ...repo, pull_number: entry.pr.number });
-        if (latest.state !== 'open' || latest.head.sha !== sha ||
+        const latest = await readPull(entry.pr.number);
+        if (!latest || latest.state !== 'open' || latest.head.sha !== sha ||
             latest.base.ref !== entry.pr.base.ref || latest.base.sha !== entry.pr.base.sha ||
-            latest.body !== entry.pr.body || latest.stack?.id !== entry.pr.stack?.id ||
-            latest.stack?.base?.ref !== entry.pr.stack?.base?.ref ||
-            latest.stack?.position !== entry.pr.stack?.position ||
             currentMain.commit.sha !== ownershipSha) {
-          entry.result = { state: 'failure', description: 'PR changed during evaluation; refresh the review policy.' };
+          entry[REVIEW_CHECK_NAME] = entry[REQUIREMENTS_CHECK_NAME] = changed;
           entry.metadataOnlyRelease = false;
+        } else if (entry.pr.requirementsChanged || latest.requirementsChanged ||
+            latest.body !== entry.pr.body || !sameStack(latest.stack, entry.pr.stack)) {
+          entry[REQUIREMENTS_CHECK_NAME] = changed;
         }
       }
       if (entries.some(entry => entry.metadataOnlyRelease)) {
@@ -283,17 +322,29 @@ async function run({ github, context, core }) {
           });
         }
       }
-      // Checks belong to commits, so PRs sharing a head must all satisfy policy.
-      const failed = entries.find(entry => entry.result.state !== 'success');
-      const { state, description } = (failed || entries[0]).result;
-      await publish(sha, state, description);
-      for (const entry of entries) core.info(`PR #${entry.pr.number} (${sha}): ${entry.result.description}`);
+      // Aggregate each check across all PRs sharing the commit. Publish any
+      // revocations before granting a success on the other check.
+      const results = checks.map(name => {
+        const decisions = entries.map(entry => entry[name]);
+        const result = decisions.find(d => d.state === 'error') ||
+          decisions.find(d => d.state === 'failure') || decisions[0];
+        return { name, result };
+      });
+      for (const { name, result } of results.filter(item => item.result.state !== 'success')) {
+        if (!await publish(sha, name, result)) throw new Error(`Failed to revoke ${name}.`);
+      }
+      for (const { name, result } of results.filter(item => item.result.state === 'success')) {
+        if (ready.has(sha)) await publish(sha, name, result);
+      }
+      for (const entry of entries) {
+        for (const name of checks) core.info(`PR #${entry.pr.number} (${sha}) ${name}: ${entry[name].description}`);
+      }
       // Policy failures belong to each PR's check. A batch refresh must not fail
       // the triggering owner's workflow because another PR awaits approval.
     } catch (error) {
       core.error(`Commit ${sha}: ${error.message}`);
-      await publish(sha, 'error', 'Unable to verify review policy; see workflow logs.');
-      core.setFailed('Unable to verify a code owner review; other PRs will still be evaluated.');
+      for (const name of checks) await publish(sha, name, unavailable);
+      core.setFailed('Unable to verify review policy. Other PRs will still be evaluated.');
     }
   }
 }

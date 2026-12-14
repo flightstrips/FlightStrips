@@ -253,7 +253,7 @@ func TestRateChangeRetainsUnfrozenTMATargetOnNextResequence(t *testing.T) {
 	require.Equal(t, aman.FreezeNone, state.Flights[1].FreezeReason)
 }
 
-func TestRateReductionCommitsNewHoldingTargetsAndEATs(t *testing.T) {
+func TestRateReductionReplansHoldingTargetsAndEATsInsideTMA(t *testing.T) {
 	now := time.Date(2026, 12, 7, 19, 0, 0, 0, time.UTC)
 	group := aman.RunwayGroupID("north")
 	leadAt, firstAt, secondAt := now.Add(10*time.Minute), now.Add(11*time.Minute+30*time.Second), now.Add(13*time.Minute)
@@ -276,6 +276,11 @@ func TestRateReductionCommitsNewHoldingTargetsAndEATs(t *testing.T) {
 	require.Equal(t, leadAt, stateFlight(t, repository.state, leader.Callsign).Slot.Time)
 	for index, original := range []aman.AMANFlight{first, second} {
 		got := stateFlight(t, repository.state, original.Callsign)
+		require.Equal(t, aman.TMAInside, got.TMAEntry.LastContainment)
+		require.Equal(t, aman.FreezeNone, got.FreezeReason)
+		require.Nil(t, got.FrozenSlot)
+		require.Nil(t, got.FrozenAt)
+		require.Nil(t, got.FrozenOperationalTETA)
 		target := leadAt.Add(time.Duration(index+1) * 2 * time.Minute)
 		require.Equal(t, target, got.Slot.Time)
 		require.Equal(t, target.Add(-5*time.Minute), got.Prediction.HoldingPlan.ApproachReleaseTime)
@@ -330,15 +335,20 @@ func TestDeferredRateReductionReplansHoldingTargetsAfterBlockerClears(t *testing
 	retryAt := effectiveAt.Add(time.Second)
 	reloaded.Flights = reloaded.Flights[1:]
 	audits := service.retryDeferredRateReplans(&reloaded, retryAt)
+	require.Equal(t, firstAt, stateFlight(t, reloaded, first.Callsign).Slot.Time)
+	require.Equal(t, firstAt.Add(2*time.Minute), stateFlight(t, reloaded, second.Callsign).Slot.Time)
 	service.resequence(&reloaded, retryAt)
 	require.Len(t, audits, 1)
 	require.Equal(t, "aman.rate_replanned", audits[0].Category)
 	require.Zero(t, reloaded.RunwayGroups[0].RateSchedule[1].ReplanFromRate)
 	require.EqualValues(t, 30, reloaded.RunwayGroups[0].ActiveRatePerHour)
 	require.Equal(t, trailAt, stateFlight(t, reloaded, trail.Callsign).Slot.Time)
-	require.Equal(t, firstAt, stateFlight(t, reloaded, first.Callsign).Slot.Time)
+	// Routine compaction can now use the vacancy, but only after the
+	// five-minute transit from the hold and a future release.
+	earliest := retryAt.Add(5*time.Minute + time.Second)
+	require.Equal(t, earliest, stateFlight(t, reloaded, first.Callsign).Slot.Time)
 	got := stateFlight(t, reloaded, second.Callsign)
-	require.Equal(t, firstAt.Add(2*time.Minute), got.Slot.Time)
+	require.Equal(t, earliest.Add(2*time.Minute), got.Slot.Time)
 	require.Equal(t, got.Slot.Time.Add(-5*time.Minute), got.Prediction.HoldingPlan.ApproachReleaseTime)
 	require.Empty(t, service.retryDeferredRateReplans(&reloaded, retryAt))
 }
@@ -348,6 +358,7 @@ func dispositionHeldTMAFlight(callsign aman.Callsign, group aman.RunwayGroupID, 
 	const transit = 5 * time.Minute
 	fix := "OLPIB"
 	f.SelectedHolding = &fix
+	f.HoldingClearance = &aman.HoldingClearance{Hold: fix, HoldType: aman.HoldingClearanceEnroute, ObservedAt: entered}
 	f.HoldingStack = &aman.HoldingStackState{
 		HoldingID: fix, Confirmed: true, FirstObservedAt: entered, CandidateObservedAt: now, ConsecutiveObservations: 2,
 	}

@@ -4,12 +4,13 @@ function strip(airport: string) {
   return {id: airport === "EKBI" ? 11 : 21, version: 1, callsign: "SAME123", origin: "EKBI", destination: "EKYT", alternate: "", route: "DCT SYNTH", remarks: "", runway: "09", squawk: "2401", assigned_squawk: "2401", sid: "", star: "", cleared_altitude: 2300, requested_altitude: 7000, heading: 0, aircraft_type: "C172", aircraft_category: "L", stand: "", capabilities: "", communication_type: "V", eobt: "1200", tobt: "1200", tsat: "1210", ctot: "", eldt: "1230", bay: airport === "EKBI" ? "PASSIVE_TOP" : "PASSIVE_BOTTOM", sequence: 1000, version_label: "synthetic", next_controllers: [], previous_controllers: [], owner: "", pdc_state: "NONE", start_req: false, marked: false, runway_cleared: false, runway_confirmed: false, registration: "SYNTH", has_fp: true, board_state: {local: false, removed_at: null as string|null, removal_reason: "", annotations: {notes: "", deicing: false, rea: null, ata: null, atd: "", endurance_pob: "", qnh: "", rnav: "", vfr: false}}};
 }
 
-async function setup(context: BrowserContext) {
+async function setup(context: BrowserContext, annotationsAvailable = true) {
   const boards = new Map([[1, strip("EKBI")], [2, strip("EKYT")]]);
   const actions: Record<string, unknown>[] = [];
   const sockets: Array<{ws: WebSocketRoute; board: Record<string, unknown>}> = [];
   const capabilities = {cdm: true, stands: true, text_pilot: true, pdc: false, aman: false};
   const members = ["EKBI", "EKYT"].map((airport, i) => ({session_id: i + 1, airport, environment: "LIVE", instance_id: "own", membership_id: `m-${i}`, transport_generation: "1", generation: "1", master_epoch: "1", view: "radis", definition_revision: `synthetic-${airport}`, actions: ["strip.move", "strip.annotate","strip.create-local","flight.find-connected","strip.admit-connected","strip.remove","strip.restore"], capabilities, role: "slave", ready: true, read_only: false, callsign: `${airport}_TWR`, position: "118.000"}));
+  if (!annotationsAvailable) for (const member of members) member.actions = member.actions.filter(action => action !== "strip.annotate");
   await context.route("**/api/plugin-memberships", route => route.fulfill({json: {transports: [{instance_id: "own", transport_generation: "1", memberships: members}]}}));
   await context.route("**/*vatsim*", () => {throw new Error("RADIS must consume shared backend sources");});
   const emit = (session: number) => {
@@ -41,7 +42,7 @@ async function setup(context: BrowserContext) {
         if (event.assigned_squawk !== undefined) current.assigned_squawk = event.assigned_squawk;
       } else if (event.type === "move") current.bay = event.bay;
       else if(event.type === "strip.remove"){current.board_state.removed_at=new Date().toISOString();current.board_state.removal_reason="manual";}
-      else if(event.type === "strip.restore"){current.board_state.removed_at=null;current.board_state.removal_reason="";}
+      else if(event.type === "strip.restore"){current.bay=event.target_bay ?? current.bay;current.board_state.removed_at=null;current.board_state.removal_reason="";}
       current.version++;
       emit(Number(board.session_id));
     });
@@ -49,8 +50,41 @@ async function setup(context: BrowserContext) {
   return {actions, sockets, boards, emit};
 }
 
+test("heading and point edits stay open when the board cannot queue annotations", async ({context, page}) => {
+  const server = await setup(context, false);
+  server.boards.get(1)!.board_state.annotations.atd = "1215";
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: /EKBI/}).click();
+  await page.getByRole("button", {name: "HDG SAME123"}).click();
+  await page.getByRole("button", {name: "VA", exact: true}).click();
+  await page.getByRole("button", {name: "POINT", exact: true}).click();
+  await page.getByRole("button", {name: "GELBA"}).click();
+  await expect(page.getByRole("button", {name: "GELBA"})).toBeVisible();
+  expect(server.actions.filter(a => a.type === "strip.annotate")).toHaveLength(0);
+});
+
+test("POINT can clear a selection and shows keyboard focus", async ({context, page}, info) => {
+  const server = await setup(context);
+  Object.assign(server.boards.get(1)!.board_state.annotations, {atd: "1215", point: "GELBA"});
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: /EKBI/}).click();
+  await page.getByRole("button", {name: "HDG SAME123"}).click();
+  await page.getByRole("button", {name: "POINT", exact: true}).click();
+  const erase = page.getByRole("button", {name: "ERASE", exact: true});
+  await erase.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(erase).toBeFocused();
+  await expect(erase).toHaveCSS("outline-style", "solid");
+  await page.getByRole("dialog").screenshot({path: info.outputPath("point-erase.png")});
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(server.actions.at(-1)).toMatchObject({type: "strip.annotate", field: "point", value: ""});
+});
+
 test("RADIS host views share annotations and field results while retaining airport isolation", async ({context}, info) => {
   const server = await setup(context);
+  Object.assign(server.boards.get(1)!.board_state.annotations, {atd: "1205"});
   const a = await context.newPage(), b = await context.newPage(), other = await context.newPage();
   await Promise.all([a, b, other].map(p => p.goto("/visual-tests/airport-session-preview.html")));
   await a.getByRole("button", {name: /EKBI/}).click();
@@ -84,31 +118,67 @@ test("own-plugin disconnect leaves the retained RADIS board read-only while peer
   own.ws.send(JSON.stringify({type: "disconnect", board: own.board, read_only: true}));
   await expect(page.getByRole("button", {name: "Notes SAME123", exact: true})).toBeDisabled();
   await expect(page.getByRole("button", {name: "ALT FT SAME123", exact: true})).toBeDisabled();
-  await expect(page.getByRole("button", {name: "Move SAME123", exact: true})).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("button", {name: "Remove SAME123", exact: true})).toHaveAttribute("aria-disabled", "true");
   server.boards.get(1)!.board_state.annotations.notes = "PEER UPDATE";
   server.boards.get(1)!.version++;
   server.emit(1);
   await expect(page.getByRole("button", {name: "Notes SAME123", exact: true})).toHaveText("PEER UPDATE");
-  await expect(page.getByRole("button",{name:"NEW",exact:true})).toBeDisabled();
-  await expect(page.getByRole("button",{name:"FIND",exact:true})).toBeDisabled();
+  await expect(page.getByRole("button",{name:"New flight plan",exact:true}).first()).toBeDisabled();
   expect(server.actions).toHaveLength(0);
   await page.screenshot({path: info.outputPath("radis-read-only.png")});
 });
 
 test("NEW shares a local strip and FIND presents uncapped connected airport candidates",async({context})=>{
  const server=await setup(context);const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");await page.getByRole("button",{name:/EKBI/}).click();
- await page.getByRole("button",{name:"NEW",exact:true}).click();await page.getByRole("textbox",{name:"Callsign",exact:true}).fill("LOCAL77");await page.getByRole("button",{name:"CREATE LOCAL STRIP",exact:true}).click();
+ await page.getByRole("button",{name:"New flight plan",exact:true}).first().click();await page.getByRole("textbox",{name:"C/S",exact:true}).fill("LOCAL77");await page.getByRole("button",{name:"OK",exact:true}).click();
  await expect(page.getByTestId("radis-strip-LOCAL77")).toBeVisible();await expect(page.getByRole("button",{name:"Squawk LOCAL77",exact:true})).toBeDisabled();
- await page.getByRole("button",{name:"FIND",exact:true}).click();await expect(page.getByText("24 connected flights")).toBeVisible();await expect(page.getByRole("button",{name:/FIND23/})).toBeVisible();await page.getByRole("button",{name:/FIND23/}).click();await expect(page.getByTestId("radis-strip-FIND23")).toBeVisible();
+ await page.getByRole("button",{name:"Flight list",exact:true}).last().click();await expect(page.getByRole("button",{name:"Add FIND23",exact:true})).toBeVisible();await page.getByRole("button",{name:"Add FIND23",exact:true}).click();await expect(page.getByTestId("radis-strip-FIND23")).toBeVisible();
  expect(server.actions.map(a=>a.type)).toEqual(["strip.create-local","flight.find-connected","strip.admit-connected"]);
  expect(server.actions[0]).toMatchObject({definition_revision:"synthetic-EKBI",callsign:"LOCAL77",board:expect.objectContaining({session_id:1})});
 });
 
 test("manual removal is shared and restores the same identity",async({context})=>{
  const server=await setup(context);const a=await context.newPage(),b=await context.newPage();await Promise.all([a,b].map(p=>p.goto("/visual-tests/airport-session-preview.html")));await a.getByRole("button",{name:/EKBI/}).click();await b.getByRole("button",{name:/EKBI/}).click();
- await a.getByTestId("radis-strip-SAME123").getByText("EKBI",{exact:true}).click();await a.getByRole("button",{name:"Remove selected strip",exact:true}).click();await expect(a.getByTestId("radis-strip-SAME123")).toHaveCount(0);await expect(b.getByTestId("radis-strip-SAME123")).toHaveCount(0);
- await b.getByRole("button",{name:"RESTORE",exact:true}).click();await b.getByRole("button",{name:"Restore SAME123",exact:true}).click();await expect(a.getByTestId("radis-strip-SAME123")).toHaveCount(1);await expect(b.getByTestId("radis-strip-SAME123")).toHaveCount(1);
- expect(server.actions.map(a=>a.type)).toEqual(["strip.remove","strip.restore"]);expect(server.actions[1]).toMatchObject({strip_id:11,version:2});
+ await a.getByRole("button",{name:"Remove SAME123",exact:true}).click();await expect(a.getByTestId("radis-strip-SAME123")).toHaveCount(0);await expect(b.getByTestId("radis-strip-SAME123")).toHaveCount(0);
+ await b.getByRole("button",{name:"Flight list",exact:true}).last().click();await b.getByRole("button",{name:"Restore SAME123",exact:true}).click();await expect(a.getByTestId("radis-strip-SAME123")).toHaveCount(1);await expect(b.getByTestId("radis-strip-SAME123")).toHaveCount(1);
+ expect(server.actions.map(a=>a.type)).toEqual(["strip.remove","flight.find-connected","strip.restore"]);expect(server.actions[2]).toMatchObject({strip_id:11,version:2});
+});
+test("the flight list moves a flight to its passive bay, after restoring a removed one",async({context})=>{
+ const server=await setup(context);const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");await page.getByRole("button",{name:/EKBI/}).click();
+ const current=server.boards.get(1)!;current.bay="ACTIVE";current.version++;server.emit(1);
+ await expect(page.getByRole("region",{name:"ACTIVE",exact:true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+ await page.getByRole("button",{name:"Flight list",exact:true}).last().click();await page.getByRole("button",{name:"Move SAME123 to passive",exact:true}).click();
+ await expect(page.getByRole("region",{name:"PASSIVE TOP",exact:true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+ await expect(page.getByRole("dialog",{name:"Flight list"})).toBeHidden();
+ current.bay="ACTIVE";current.version++;server.emit(1);
+ await page.getByRole("button",{name:"Remove SAME123",exact:true}).click();await expect(page.getByTestId("radis-strip-SAME123")).toHaveCount(0);
+ await page.getByRole("button",{name:"Flight list",exact:true}).last().click();await page.getByRole("button",{name:"Restore SAME123",exact:true}).click();
+ await expect(page.getByRole("region",{name:"PASSIVE TOP",exact:true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+ expect(server.actions.filter(a=>a.type!=="flight.find-connected").map(a=>[a.type,a.bay??a.target_bay??""])).toEqual([["move","PASSIVE_TOP"],["strip.remove",""],["strip.restore","PASSIVE_TOP"]]);
+});
+test("the flight list puts an arrival at the very top of the passive bay",async({context})=>{
+ const server=await setup(context);const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");await page.getByRole("button",{name:/EKYT/}).click();
+ const current=server.boards.get(2)!;current.bay="ACTIVE";current.version++;server.emit(2);
+ await expect(page.getByRole("region",{name:"ACTIVE",exact:true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+ await page.getByRole("button",{name:"Flight list",exact:true}).last().click();await page.getByRole("button",{name:"Move SAME123 to passive",exact:true}).click();
+ await expect(page.getByRole("region",{name:"PASSIVE TOP",exact:true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+ expect(server.actions.filter(a=>a.type==="move")).toEqual([expect.objectContaining({callsign:"SAME123",bay:"PASSIVE_TOP",insert_after:null})]);
+});
+test("the ACTIVE flight list lists arrivals only",async({context})=>{
+ await setup(context);const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");
+ // SAME123 departs EKBI, so the EKBI ACTIVE list leaves it out while the PASSIVE list keeps it.
+ await page.getByRole("button",{name:/EKBI/}).click();
+ await page.getByRole("button",{name:"Flight list",exact:true}).first().click();await expect(page.getByRole("dialog",{name:"Flight list"})).toBeVisible();
+ await expect(page.getByRole("dialog",{name:"Flight list"}).getByRole("button",{name:/SAME123/})).toHaveCount(0);
+ await page.getByRole("button",{name:"DISMISS",exact:true}).click();
+ await page.getByRole("button",{name:"Flight list",exact:true}).last().click();await expect(page.getByRole("button",{name:"Move SAME123 to passive",exact:true})).toBeVisible();
+});
+test("the ACTIVE flight list puts an arrival at the very top of ACTIVE",async({context})=>{
+ // At EKYT SAME123 is an arrival.
+ const server=await setup(context);const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");await page.getByRole("button",{name:/EKYT/}).click();
+ await page.getByRole("button",{name:"Flight list",exact:true}).first().click();await page.getByRole("button",{name:"Move SAME123 to active",exact:true}).click();
+ await expect(page.getByRole("region",{name:"ACTIVE",exact:true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+ expect(server.actions.filter(a=>a.type==="move")).toEqual([expect.objectContaining({callsign:"SAME123",bay:"ACTIVE",insert_after:null})]);
 });
 test("a dialog keeps its observed strip revision when another participant edits",async({context})=>{
  const server=await setup(context);const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");await page.getByRole("button",{name:/EKBI/}).click();await page.getByRole("button",{name:"Notes SAME123",exact:true}).click();
@@ -122,8 +192,8 @@ test("adjacent downward and upward drags use the intended insertion position",as
  for(const socket of server.sockets)if(socket.board.session_id===1)socket.ws.send(JSON.stringify({type:"strip_update",...next,board:socket.board}));
  await expect(page.getByTestId("radis-strip-NEXT123")).toBeVisible();
  const drag=async(fromCallsign:string,toCallsign:string)=>{
-  await page.getByTestId(`radis-strip-${toCallsign}`).hover();await page.getByRole("button",{name:`Move ${fromCallsign}`,exact:true}).hover();
-  const from=await page.getByRole("button",{name:`Move ${fromCallsign}`,exact:true}).boundingBox(),to=await page.getByTestId(`radis-strip-${toCallsign}`).boundingBox();if(!from||!to)throw new Error("missing drag geometry");
+  await page.getByTestId(`radis-strip-${toCallsign}`).hover();await page.getByRole("button",{name:`Remove ${fromCallsign}`,exact:true}).hover();
+  const from=await page.getByRole("button",{name:`Remove ${fromCallsign}`,exact:true}).boundingBox(),to=await page.getByTestId(`radis-strip-${toCallsign}`).boundingBox();if(!from||!to)throw new Error("missing drag geometry");
   await page.mouse.move(from.x+from.width/2,from.y+from.height/2);await page.mouse.down();await page.mouse.move(from.x+from.width/2+10,from.y+from.height/2,{steps:3});await page.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:20});await page.mouse.up();
  };
  await drag("SAME123","NEXT123");await expect.poll(()=>server.actions.length).toBe(1);expect(server.actions[0]).toMatchObject({type:"move",callsign:"SAME123",insert_after:{kind:"flight",callsign:"NEXT123"},revision:{strip_id:11,version:1}});
@@ -136,7 +206,7 @@ test("dragged paper remains visible between Passive and Active", async ({context
   await page.goto("/visual-tests/airport-session-preview.html");
   await page.getByRole("button", {name: "EKBI", exact: true}).click();
   const strip = page.getByTestId("radis-strip-SAME123");
-  const handle = page.getByRole("button", {name: "Move SAME123", exact: true});
+  const handle = page.getByRole("button", {name: "Remove SAME123", exact: true});
   const preview = page.locator(".radis-drag-preview > article");
 
   for (const bay of ["ACTIVE", "PASSIVE TOP"]) {
@@ -159,4 +229,222 @@ test("dragged paper remains visible between Passive and Active", async ({context
     await expect(preview).toHaveCount(0);
   }
   expect(server.actions.map(action => action.bay)).toEqual(["ACTIVE", "PASSIVE_TOP"]);
+});
+
+test("a strip picked up by its paper opens a landing gap in another bay", async ({context}) => {
+  const server = await setup(context);
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  const other = {...strip("EKBI"), id: 12, callsign: "ACTV123", bay: "ACTIVE", sequence: 1000};
+  for (const socket of server.sockets) if (socket.board.session_id === 1) socket.ws.send(JSON.stringify({type: "strip_update", ...other, board: socket.board}));
+  const active = page.getByRole("region", {name: "ACTIVE", exact: true});
+  const target = active.getByTestId("radis-strip-ACTV123");
+  await expect(target).toBeVisible();
+  const source = page.getByTestId("radis-strip-SAME123");
+  const order = () => active.locator(":scope > *").evaluateAll(nodes => nodes.map(n => n.classList.contains("radis-drop-gap") ? "GAP" : n.getAttribute("data-testid")));
+
+  for (const [fraction, expected, insertAfter] of [[0.2, ["GAP", "radis-strip-ACTV123"], null], [0.8, ["radis-strip-ACTV123", "GAP"], {kind: "flight", callsign: "ACTV123"}]] as const) {
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+    const before = server.actions.length;
+    // Grab the strip by its paper, not the bin handle.
+    const [from, to] = await Promise.all([source.locator(".radis-strip-view").boundingBox(), target.boundingBox()]);
+    if (!from || !to) throw new Error("missing drag geometry");
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2, {steps: 3});
+    // Enter the strip from the side being tested, as a controller would.
+    const approach = fraction < 0.5 ? to.y - to.height / 4 : to.y + to.height * 1.5;
+    await page.mouse.move(from.x + from.width / 2 + 10, approach, {steps: 8});
+    await page.mouse.move(to.x + from.width / 2, approach, {steps: 15});
+    await page.mouse.move(to.x + from.width / 2, to.y + to.height * fraction, {steps: 5});
+    await expect(source).toHaveCSS("opacity", "0");
+    await expect.poll(order).toEqual(expected);
+    await expect(active).toHaveClass(/is-over/);
+    await page.mouse.up();
+    await expect.poll(() => server.actions.length).toBe(before + 1);
+    expect(server.actions.at(-1)).toMatchObject({type: "move", callsign: "SAME123", bay: "ACTIVE", insert_after: insertAfter});
+    await expect(page.locator(".radis-drop-gap")).toHaveCount(0);
+    // Return the strip to Passive for the next pass.
+    if (fraction === 0.2) {
+      server.boards.get(1)!.bay = "PASSIVE_TOP"; server.boards.get(1)!.version++; server.emit(1);
+      await expect(page.getByRole("region", {name: "PASSIVE TOP", exact: true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+    }
+  }
+});
+
+test("the document icon opens the ATC clearance window", async ({context}) => {
+  await setup(context);
+  const page = await context.newPage();
+  await page.setViewportSize({width: 1920, height: 1080});
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  await page.getByRole("button", {name: "ATC clearance SAME123", exact: true}).click();
+  const dialog = page.getByRole("dialog", {name: /ATC clearance/});
+  await expect(dialog.getByText("FLIGHT PLAN", {exact: true})).toBeVisible();
+  await expect(dialog.getByText("ARRIVAL", {exact: true})).toHaveCount(0);
+  await expect(dialog.getByRole("button", {name: "ESC", exact: true})).toBeVisible();
+  // EKCH clearance dialogue size: 1000px wide at 1920x1080.
+  expect((await dialog.boundingBox())!.width).toBeCloseTo(1000, -1);
+  for (const label of ["EXTERNAL REMARKS", "INTERNAL REMARKS"]) await expect(dialog.getByText(label, {exact: true})).toBeVisible();
+  await dialog.screenshot({path: test.info().outputPath("radis-clearance.png")});
+  await dialog.getByRole("button", {name: "CLD", exact: true}).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("SID and RNAV use the EKCH picker with the runway's SIDs only", async ({context}) => {
+  const server = await setup(context);
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  await expect(page.getByTestId("radis-strip-SAME123")).toBeVisible();
+  const sids = [{name: "BILAN1A", runway: "09"}, {name: "VEDAR1A", runway: "09"}, {name: "BILAN1B", runway: "27"}];
+  for (const socket of server.sockets) if (socket.board.session_id === 1) socket.ws.send(JSON.stringify({type: "available_sids", sids, board: socket.board}));
+  await page.getByRole("button", {name: "Flight plan SAME123", exact: true}).click();
+  const sheet = page.getByRole("dialog", {name: /Flight plan/});
+  await expect(sheet.locator(".radis-fpl-field", {has: page.getByText("RNAV", {exact: true})}).getByRole("button")).toHaveText("NON");
+  await sheet.locator(".radis-fpl-field", {has: page.getByText("SID", {exact: true})}).getByRole("button").click();
+  const picker = page.getByRole("dialog", {name: "Select SID or RNAV"});
+  await expect(picker.getByRole("button", {name: "BILAN1A", exact: true})).toBeVisible();
+  await expect(picker.getByRole("button", {name: "VEDAR1A", exact: true})).toBeVisible();
+  await expect(picker.getByRole("button", {name: "BILAN1B", exact: true})).toHaveCount(0);
+  await picker.getByRole("button", {name: "VEDAR1A", exact: true}).click();
+  await picker.screenshot({path: test.info().outputPath("radis-sid-picker.png")});
+  await expect(picker.getByRole("button", {name: "ESC", exact: true})).toHaveCount(0);
+  await picker.getByRole("button", {name: "OK", exact: true}).click();
+  await expect.poll(() => server.actions.length).toBe(1);
+  expect(server.actions[0]).toMatchObject({type: "update_strip_data", sid: "VEDAR1A", heading: 0});
+});
+
+test("on the ground in ACTIVE the HDG box opens the taxi map and carries the routing", async ({context}) => {
+  const server = await setup(context);
+  const departure = server.boards.get(1)!;
+  departure.bay = "ACTIVE";
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  const hdg = page.getByRole("button", {name: "HDG SAME123", exact: true});
+  await hdg.click();
+  const map = page.getByRole("dialog", {name: "Taxi · SAME123"});
+  await map.getByRole("button", {name: "F", exact: true}).click();
+  await expect(map).toHaveCount(0);
+  // A holding point holds short of the active departure runway.
+  await expect(hdg).toHaveText(/F HS 09/);
+  await page.getByTestId("radis-strip-SAME123").screenshot({path: test.info().outputPath("radis-taxi-holding.png")});
+  await hdg.click();
+  await expect(map.getByRole("button", {name: "F", exact: true})).toHaveAttribute("aria-pressed", "true");
+  await map.screenshot({path: test.info().outputPath("radis-taxi-map.png")});
+  await map.getByRole("button", {name: "K/N", exact: true}).click();
+  await expect(hdg).toHaveText(/K\/N/);
+  await page.getByTestId("radis-strip-SAME123").screenshot({path: test.info().outputPath("radis-taxi-routing.png")});
+  // Airborne (ATD stamped): the routing no longer shows and the box edits the heading.
+  departure.board_state.annotations.atd = "1234";
+  departure.version++;
+  server.emit(1);
+  await expect(hdg).not.toHaveText(/K\/N/);
+  await hdg.click();
+  await expect(page.getByRole("dialog", {name: "Route / heading"})).toBeVisible();
+});
+
+test("paper proportions and bay icons survive resizing", async ({context}, info) => {
+  await setup(context);
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  for (const [width, height] of [[1920,1080], [1280,1024]]) {
+    await page.setViewportSize({width, height});
+    const paper = page.getByTestId("radis-strip-SAME123");
+    await expect(paper).toBeVisible();
+    const box = (await paper.boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(height * .079 + 1);
+    expect(box.width / box.height).toBeCloseTo(9, 1);
+    await expect(page.locator(".radis-heading-icons img")).toHaveCount(4);
+    await page.screenshot({path: info.outputPath(`radis-paper-${width}.png`)});
+  }
+});
+
+test("bay dialogs retain invalid levels and support keyboard removal and dismissal", async ({context}, info) => {
+  const server = await setup(context);
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  await page.getByRole("button", {name: "New flight plan", exact: true}).first().click();
+  await page.getByRole("textbox", {name: "C/S", exact: true}).fill("TEST1");
+  await page.getByRole("textbox", {name: "FL", exact: true}).fill("700");
+  await expect(page.getByRole("button", {name: "OK", exact: true})).toBeDisabled();
+  await page.screenshot({path: info.outputPath("new.png")});
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", {name: "Remove SAME123"}).press("Enter");
+  await expect(page.getByTestId("radis-strip-SAME123")).toHaveCount(0);
+  expect(server.actions[0].type).toBe("strip.remove");
+  await page.getByRole("button", {name: "Flight list", exact: true}).last().press("Enter");
+  const list = page.getByRole("dialog", {name: "Flight list"});
+  await expect(list.locator(":focus")).toHaveCount(1);
+  await page.screenshot({path: info.outputPath("list.png")});
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+});
+
+test("END/POB fits endurance and persons on board inside its paper cell", async ({context}, info) => {
+  const server = await setup(context);
+  (server.boards.get(1) as {board_state: {annotations: {endurance_pob: string}}}).board_state.annotations.endurance_pob = "0430/144";
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: /EKBI/}).click();
+  const cell = page.getByRole("button", {name: "END/POB SAME123", exact: true});
+  await expect(cell).not.toContainText("0430/144");
+  await cell.click();
+  await expect(cell).toContainText("0430/144");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Measure the rendered text itself: an ellipsis keeps the element's own box inside the cell.
+  const fit = await cell.locator("strong").evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return {text: range.getBoundingClientRect().width, box: el.getBoundingClientRect().width};
+  });
+  expect(fit.text).toBeLessThanOrEqual(fit.box + 0.5);
+  await cell.screenshot({path: info.outputPath("radis-end-pob.png")});
+  await page.locator("article.radis-strip").first().screenshot({path: info.outputPath("radis-end-pob-strip.png")});
+  await cell.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("EKYT arrival point and approach are shared and survive a reload", async ({context}, info) => {
+  await setup(context);
+  const page = await context.newPage(), peer = await context.newPage();
+  const join = async (p: typeof page) => {
+    await p.goto("/visual-tests/airport-session-preview.html");
+    await p.getByRole("button", {name: /EKYT/}).click();
+    await expect(p.getByTestId("radis-strip-SAME123")).toBeVisible();
+  };
+  await Promise.all([join(page), join(peer)]);
+  await page.getByRole("button", {name: "SID/POINT SAME123"}).click();
+  const point = page.getByRole("dialog", {name: "Point", exact: true});
+  await point.getByLabel("Custom point").fill("TOSVO");
+  await expect(point.getByRole("button", {name: "OK"})).toBeDisabled();
+  await point.getByLabel("Custom point").fill("VEJLE");
+  await point.screenshot({path: info.outputPath("arrival-point.png")});
+  await point.getByRole("button", {name: "OK"}).click();
+  await expect(peer.getByRole("button", {name: "SID/POINT SAME123"})).toContainText("VEJLE");
+  const plan = async (p: typeof page) => {
+    await p.getByRole("button", {name: "Arrival flight plan SAME123"}).click();
+    return p.getByRole("dialog", {name: /Flight plan/});
+  };
+  const sheet = await plan(page);
+  await expect(sheet.getByRole("button", {name: "OK"})).toBeVisible();
+  await expect(sheet.getByRole("button", {name: "STAR", exact: true})).toHaveText("ILS");
+  await sheet.getByRole("button", {name: "STAR", exact: true}).click();
+  await page.getByRole("button", {name: "RNP", exact: true}).click();
+  const other = await plan(peer);
+  await expect(other.getByRole("button", {name: "STAR", exact: true})).toHaveText("RNP");
+  await other.screenshot({path: info.outputPath("arrival-plan.png")});
+  await other.getByRole("button", {name: "OK", exact: true}).click();
+  await expect(other).toHaveCount(0);
+  await peer.reload();
+  const chooser = peer.getByRole("button", {name: /EKYT/});
+  const restored = peer.getByTestId("radis-strip-SAME123");
+  await expect(chooser.or(restored).first()).toBeVisible();
+  if (!await restored.isVisible()) await chooser.click();
+  await expect(peer.getByRole("button", {name: "SID/POINT SAME123"})).toContainText("VEJLE");
+  await expect((await plan(peer)).getByRole("button", {name: "STAR", exact: true})).toHaveText("RNP");
 });

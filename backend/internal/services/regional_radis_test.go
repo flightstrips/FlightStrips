@@ -96,6 +96,11 @@ func TestRegionalRADISPersistsATDAndManualAdmissionWithRealDefinitions(t *testin
 				event := es.Strip{Callsign: callsign, Origin: origin, Destination: destination, Runway: geo.Runways[0], HasFp: true, Position: &es.Position{Lat: geo.Latitude, Lon: geo.Longitude, Altitude: int32(geo.ElevationFT) + 499}}
 				if !departure {
 					event.ClearedAltitude = 9000
+					admitted, err := s.SyncStripAdmission(ctx, session, "MASTER", event, airport)
+					require.NoError(t, err)
+					require.False(t, admitted, "arrivals below the 3500 ft admission floor stay off the board")
+					// Admission at the floor must not stamp an arrival as departed.
+					event.Position.Altitude = 3500
 				}
 				require.NoError(t, s.SyncStrip(ctx, session, "MASTER", event, airport))
 				if departure {
@@ -103,12 +108,31 @@ func TestRegionalRADISPersistsATDAndManualAdmissionWithRealDefinitions(t *testin
 					require.Equal(t, int32(geo.InitialCFLFT[event.Runway]), commander.ClearedAltitudes[len(commander.ClearedAltitudes)-1].Altitude)
 				}
 				require.Empty(t, read().BoardState.Annotations.ATD)
+				if departure {
+					taxiing := read()
+					moveBinding := &testutil.MockCommandBinding{SessionID: session, CIDValue: "OWN"}
+					moveCommand, err := shared.WithHumanCommand(ctx, moveBinding)
+					require.NoError(t, err)
+					moveCtx := WithWorkflowRevision(moveCommand, WorkflowRevision{StripID: taxiing.ID, Version: taxiing.Version, Definition: definition.Revision()})
+					require.NoError(t, s.MoveFrontendStrip(moveCtx, session, callsign, "ACTIVE", "OWN", airport, "TWR", false, false))
+					require.Len(t, moveBinding.Sent(), 1)
+					taxiing = read()
+					taxiRevision := pkg.StripRevision{StripID: taxiing.ID, Version: taxiing.Version, Definition: definition.Revision()}
+					require.NoError(t, s.AnnotateStrip(own, session, callsign, "OWN", airport, "", taxiRevision, airportworkflow.StripAnnotation{Field: "taxi", Value: "K/N"}))
+					require.Equal(t, "K/N", read().BoardState.Annotations.Taxi)
+				}
 				require.NoError(t, s.UpdateAircraftPosition(ctx, session, callsign, geo.Latitude, geo.Longitude, int32(geo.ElevationFT)+500, airport))
-				require.Equal(t, now.Format("1504"), read().BoardState.Annotations.ATD)
+				require.Empty(t, read().BoardState.Annotations.Taxi, "the taxi routing clears once airborne")
+				// Only the departure is stamped: the arrival is airborne before it reaches the board.
+				stamp := ""
+				if departure {
+					stamp = now.Format("1504")
+				}
+				require.Equal(t, stamp, read().BoardState.Annotations.ATD)
 				require.Nil(t, read().BoardState.Annotations.ATA)
 				now = now.Add(time.Minute)
 				require.NoError(t, s.UpdateAircraftPosition(ctx, session, callsign, 0, 0, 40000, airport))
-				require.Equal(t, now.Add(-time.Minute).Format("1504"), read().BoardState.Annotations.ATD)
+				require.Equal(t, stamp, read().BoardState.Annotations.ATD, "the first timestamp stays frozen")
 				require.Nil(t, read().BoardState.RemovedAt)
 				current := read()
 				revision := pkg.StripRevision{StripID: current.ID, Version: current.Version, Definition: definition.Revision()}
@@ -135,7 +159,9 @@ func TestRegionalRADISPersistsATDAndManualAdmissionWithRealDefinitions(t *testin
 			require.True(t, override)
 			require.Equal(t, time.Minute, delay)
 			require.Empty(t, binding.Sent(), "paper annotations and FIND do not issue ES commands")
+			// CDM follows the deployment switch (off here) and only exchanges AOBT and CTOT with vIFF.
 			require.False(t, definition.ServiceEnabled("cdm"))
+			require.Equal(t, "ctot_only", definition.DomainConfig().Cdm.Viff)
 		})
 	}
 }

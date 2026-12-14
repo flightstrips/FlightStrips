@@ -40,6 +40,44 @@ func approachFixture(t *testing.T) (*Service, aman.AirportState, time.Time) {
 	return svc, state, at
 }
 
+func TestFMPMoveAdmitsClearedAircraftBeforeSettledHolder(t *testing.T) {
+	service, state, now := approachFixture(t)
+	state.Flights = state.Flights[:2]
+	settled, cleared := &state.Flights[0], &state.Flights[1]
+	start := now.Add(25 * time.Minute)
+	state.RunwayGroups[0].RateEffectiveAt = &start
+	settled.Slot.Time, cleared.Slot.Time = start, start.Add(90*time.Second)
+	hold := *settled.SelectedHolding
+	entered := settled.HoldingStack.FirstObservedAt
+	episode := aman.HoldingEpisodeID(settled.Callsign, hold, entered)
+	settled.HoldingEpisode = &aman.HoldingEpisode{ID: episode, HoldingID: hold, Fix: hold, StartedAt: &entered}
+	settled.HoldingStackReleaseOrder = &aman.HoldingStackReleaseOrder{EpisodeID: episode, Rank: 1}
+	cleared.SelectedSTARFamily, cleared.SelectedHolding, cleared.SelectedFeederFix = settled.SelectedSTARFamily, settled.SelectedHolding, settled.SelectedFeederFix
+	cleared.HoldingStack, cleared.HoldingReleaseBasis = nil, nil
+	cleared.HoldingClearance.Hold = hold
+	cleared.Prediction.HoldingFixETA, cleared.Prediction.RawTETA = &now, now.Add(12*time.Minute)
+
+	move, err := service.MoveFlight(aman.CommandContext{FMPAuthority: true, ReceivedAt: now}, aman.MoveFlightCommand{
+		Metadata: aman.CommandMetadata{CommandID: "cleared-first", ExpectedRevision: state.Revision},
+		Callsign: cleared.Callsign, BeforeCallsign: &settled.Callsign, RunwayGroupID: settled.Slot.RunwayGroupID,
+	})
+	require.NoError(t, err)
+	change, err := move(state)
+	require.NoError(t, err)
+	restored := cloneGapState(t, change.State)
+	require.Equal(t, 1, restored.Flights[1].Slot.Sequence)
+	require.Nil(t, restored.Flights[0].ApproachRelease)
+	require.Nil(t, restored.Flights[1].ApproachRelease)
+	at := now.Add(3 * time.Minute)
+	for i := range restored.Flights {
+		restored.Flights[i].LatestObservation.Surveillance.ObservedAt = &at
+	}
+	service.refreshApproachReleases(&restored, at)
+	require.NotNil(t, restored.Flights[1].ApproachRelease)
+	require.Equal(t, at, restored.Flights[1].ApproachRelease.ReleaseAt)
+	require.True(t, heldStackReleaseAt(restored.Flights[0]).After(at))
+}
+
 func TestApproachReleaseIntegrationPreservesSlotsAndPhysicalTransit(t *testing.T) {
 	svc, state, at := approachFixture(t)
 	svc.refreshHoldingPlans(&state)
@@ -163,16 +201,7 @@ func TestApproachPreviewSurvivesUnheldStreamLeaderCrossingItsSlot(t *testing.T) 
 		}}
 	}
 	state.Flights[0].Callsign, state.Flights[1].Callsign = "RYR25K", "EZY601"
-	state.Mode, state.PolicyVersion = aman.ModeAuthoritative, "fixture"
-	for i := range state.Flights {
-		state.Flights[i].LatestObservation.Callsign = state.Flights[i].Callsign
-		state.Flights[i].LatestObservation.Origin, state.Flights[i].LatestObservation.Destination = "EGKK", "EKCH"
-		state.Flights[i].LatestObservation.SourceStatus = aman.DataFresh
-		state.Flights[i].LatestObservation.Provider = aman.ObservationProviderEuroScope
-		state.Flights[i].LatestObservation.SurveillanceSource = aman.SurveillanceSourceEuroScope
-		state.Flights[i].LatestObservation.ReconciledAt = at
-		state.Flights[i].SelectedFeeder = state.Flights[i].SelectedSTARFamily
-	}
+	prepareApproachEventFixture(&state, at)
 	leaderSlot, followerSlot := *state.Flights[0].Slot, *state.Flights[1].Slot
 	for i, drift := range []int{-20, 44, -1, 1, 0, -12, 40} {
 		tick := at.Add(time.Duration(i) * 15 * time.Second)
@@ -378,7 +407,7 @@ func TestAcceptedEATSurvivesInfeasibleFreshHoldingPlan(t *testing.T) {
 			f := &state.Flights[0]
 			entry := at.Add(-4 * time.Minute)
 			f.Prediction.HoldingPlan = &aman.HoldingPlan{HoldingEntryTime: entry, ApproachReleaseTime: at, ExpectedHoldingDuration: 4 * time.Minute, PostHoldingTransit: 12 * time.Minute}
-			*f = svc.captureLegacyApproachRelease(*f, at)
+			*f = svc.captureLegacyApproachRelease(*f, state.Airport, at)
 			if basis {
 				f.HoldingReleaseBasis.PostHoldingTransit = 20 * time.Minute
 			} else {
@@ -399,6 +428,79 @@ func TestAcceptedEATSurvivesInfeasibleFreshHoldingPlan(t *testing.T) {
 			require.Equal(t, 2, state.ReleaseBuffer.Projected())
 		})
 	}
+}
+
+func prepareApproachEventFixture(state *aman.AirportState, at time.Time) {
+	state.Mode, state.PolicyVersion = aman.ModeAuthoritative, "fixture"
+	for i := range state.Flights {
+		f := &state.Flights[i]
+		f.LatestObservation.Callsign = f.Callsign
+		f.LatestObservation.Origin, f.LatestObservation.Destination = "EGKK", "EKCH"
+		f.LatestObservation.SourceStatus = aman.DataFresh
+		f.LatestObservation.Provider = aman.ObservationProviderEuroScope
+		f.LatestObservation.SurveillanceSource = aman.SurveillanceSourceEuroScope
+		f.LatestObservation.ReconciledAt = at
+		f.SelectedFeeder = f.SelectedSTARFamily
+	}
+}
+
+func TestRateCutKeepsApproachIntakeReadyAcrossReload(t *testing.T) {
+	svc, state, now := approachFixture(t)
+	state.Flights = state.Flights[:3]
+	prepareApproachEventFixture(&state, now)
+	for i := range state.Flights {
+		state.Flights[i].Prediction.OperationalReason = aman.OperationalReasonPredicted
+	}
+	group := &state.RunwayGroups[0]
+	group.ActiveRatePerHour = 44
+	group.RateSchedule = []aman.RunwayGroupRatePoint{{EffectiveAt: now.Add(-time.Hour), ArrivalsPerHour: 44}}
+	for i := range state.Flights[:2] {
+		f := &state.Flights[i]
+		entry := now.Add(time.Duration(i-1) * 82 * time.Second)
+		f.SelectedFeederFix = state.Flights[0].SelectedFeederFix
+		f.TMAEntry = &aman.TMAEntryState{LastContainment: aman.TMAInside, LastObservedAt: now}
+		f.HoldingStack, f.HoldingClearance, f.HoldingReleaseBasis = nil, nil, nil
+		f.Prediction.HoldingFixETA, f.Prediction.HoldingPlan = nil, nil
+		f.Slot.Time = entry.Add(12 * time.Minute)
+		f.ApproachRelease = &aman.ApproachReleaseReservation{
+			Episode: f.Callsign, HoldingID: *f.SelectedHolding, STARFamily: *f.SelectedSTARFamily, FeederFix: *f.SelectedFeederFix,
+			RunwayGroupID: group.ID, HoldingEntryAt: now.Add(-5 * time.Minute), ReleaseAt: entry, ReleasedAt: &entry,
+			Transit: 12 * time.Minute, RouteDigest: f.Prediction.GeometryDigest, PolicyVersion: "test",
+		}
+	}
+	state.Flights[2].Slot.Time = now.Add(17 * time.Minute)
+	changeRate, err := svc.SetRate(aman.CommandContext{ReceivedAt: now}, aman.SetRateCommand{
+		Metadata:      aman.CommandMetadata{CommandID: "reduce-approach", ExpectedRevision: state.Revision},
+		RunwayGroupID: group.ID, ArrivalsPerHour: 42, EffectiveAt: now,
+	})
+	require.NoError(t, err)
+	change, err := changeRate(state)
+	require.NoError(t, err)
+	require.True(t, change.Changed)
+	check := func(got aman.AirportState) {
+		t.Helper()
+		require.EqualValues(t, 42, got.RunwayGroups[0].ActiveRatePerHour)
+		require.Equal(t, "ready", got.ReleaseBuffer.Status)
+		require.Empty(t, got.ReleaseBuffer.BlockedReasons)
+		for i := range state.Flights[:2] {
+			require.Equal(t, state.Flights[i].ApproachRelease, got.Flights[i].ApproachRelease)
+			require.Equal(t, state.Flights[i].Slot.Time, got.Flights[i].Slot.Time)
+		}
+		require.NotNil(t, got.Flights[2].ApproachRelease)
+		require.Equal(t, now, got.Flights[2].ApproachRelease.ReleaseAt)
+		event, err := frontendEvents.NewAMANStateEvent(got, aman.EffectiveAuthoritative, aman.TechnicalHealth{
+			DesiredMode: got.Mode, EffectiveMode: aman.EffectiveAuthoritative,
+		})
+		require.NoError(t, err)
+		buffer := event.Data.Header.ReleaseBuffer
+		require.Equal(t, "ready", buffer.Status)
+		require.Equal(t, 2, buffer.InApproach)
+		require.Equal(t, 3, buffer.Projected)
+	}
+	check(change.State)
+	restored := cloneGapState(t, change.State)
+	svc.resequence(&restored, now.Add(time.Second))
+	check(restored)
 }
 
 func TestAdvancedReleaseUsesRateAtApproachEntry(t *testing.T) {

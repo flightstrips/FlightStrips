@@ -19,7 +19,7 @@ const COLOR_SORT_BTN_BG   = "#D6D6D6"; // inactive sort mode button
 const COLOR_DARK_BTN      = "#3F3F3F"; // OK / ESC dark buttons
 
 // Always-visible, draggable scrollbar with arrow buttons that drives the list element.
-function ListScrollbar({ listRef, itemCount }: { listRef: RefObject<HTMLDivElement | null>; itemCount: number }) {
+export function ListScrollbar({ listRef, itemCount }: { listRef: RefObject<HTMLDivElement | null>; itemCount: number }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ startY: number; startTop: number } | null>(null);
   const [m, setM] = useState({ top: 0, client: 0, scroll: 0, track: 0 });

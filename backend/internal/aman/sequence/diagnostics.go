@@ -37,7 +37,7 @@ func NewTMAWakeSpacingConflicts(before, after Input) []TMAWakeSpacingChange {
 	current := make(map[position]*Flight, len(after.Flights))
 	for i := range after.Flights {
 		f := &after.Flights[i]
-		if f.CurrentSlot != nil && f.CurrentSlot.RunwayGroupID == f.RunwayGroupID && f.inTerminalArea() &&
+		if f.CurrentSlot != nil && f.CurrentSlot.RunwayGroupID == f.RunwayGroupID && f.committedToApproach() &&
 			f.State != aman.StateLanded && f.State != aman.StateRemoved {
 			current[position{f.RunwayGroupID, f.CurrentSlot.Sequence}] = f
 		}

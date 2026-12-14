@@ -6,6 +6,15 @@ import (
 	"time"
 )
 
+// OnHoldingList is the shared membership rule for the airport's holding
+// display and release order. Radar evidence alone cannot grant a clearance.
+func (flight AMANFlight) OnHoldingList(airport string) bool {
+	c := flight.HoldingClearance
+	return flight.State != StateRemoved && flight.State != StateLanded &&
+		c != nil && c.HoldType == HoldingClearanceEnroute && strings.TrimSpace(c.Hold) != "" &&
+		flight.LatestObservation != nil && strings.EqualFold(strings.TrimSpace(flight.LatestObservation.Destination), strings.TrimSpace(airport))
+}
+
 // StripRevision identifies a persisted strip and its version. The row ID
 // distinguishes a replacement strip whose version starts over.
 type StripRevision struct {

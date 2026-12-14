@@ -19,6 +19,7 @@ func holdingReleaseFixture(now time.Time) (aman.AMANFlight, trajectory.Result, p
 	hold, group := "LUGAS-HOLD", aman.RunwayGroupID("ARRIVAL-22L")
 	cfl, track := int32(12000), 270.0
 	flight := operationalFlight("HELD", group, "LUGAS", "M", now.Add(20*time.Minute))
+	flight.LatestObservation.Destination = "EKCH"
 	flight.State, flight.DataStatus, flight.SelectedHolding = aman.StateStable, aman.DataFresh, &hold
 	flight.Slot = &aman.Slot{Time: now.Add(40 * time.Minute), RunwayGroupID: group, Sequence: 1, Revision: 1, Reason: "rate_wtc"}
 	flight.HoldingClearance = &aman.HoldingClearance{Hold: "LUGAS", HoldType: aman.HoldingClearanceEnroute, ClearedAltitude: &cfl, ObservedAt: now}

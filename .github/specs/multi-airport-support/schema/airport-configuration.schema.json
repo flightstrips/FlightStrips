@@ -658,6 +658,10 @@
           "type": "integer",
           "minimum": 0
         },
+        "viff": {
+          "type": "string",
+          "enum": ["master", "ctot_only"]
+        },
         "deice": {
           "type": "object",
           "properties": {
@@ -1729,6 +1733,13 @@
                   "type": "integer",
                   "minimum": 0
                 },
+                "arrival_admission_min_altitude_ft": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
                 "removal_distance_nm": {
                   "type": [
                     "number",
@@ -1963,6 +1974,86 @@
                   ],
                   "additionalProperties": false
                 },
+                "taxi": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
+                "heading_mark": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
+                "point": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
+                "approach": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
                 "vfr": {
                   "type": "object",
                   "properties": {
@@ -1982,6 +2073,46 @@
                     "default"
                   ],
                   "additionalProperties": false
+                },
+                "cld": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "boolean"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
+                "runway_mark": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -1993,7 +2124,12 @@
                 "endurance_pob",
                 "qnh",
                 "rnav",
-                "vfr"
+                "taxi",
+                "heading_mark",
+                "point",
+                "vfr",
+                "cld",
+                "runway_mark"
               ],
               "additionalProperties": false
             }

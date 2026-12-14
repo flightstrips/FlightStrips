@@ -1,5 +1,15 @@
 # Agent workflow
 
+Keep each implementation issue and each PR, including every stack layer, focused
+on one logical change. Split independent features, fixes and cleanup into separate
+issues and PRs, even when they touch the same component. One logical change can
+span multiple components.
+
+If a change is too large to review comfortably in one PR, split it into smaller,
+independently reviewable changes, each with its own issue and PR. Prefer stacked
+PRs when those changes build on each other. Use an epic to group related issues
+when useful.
+
 ## Before implementation
 
 1. Search open and closed GitHub issues using the symptoms, domain terms and
@@ -21,7 +31,7 @@
 
 ## Implementation
 
-- Keep the diff focused on the issue. Leave unrelated cleanup for separate work.
+- Keep the diff focused on the issue's acceptance criteria.
 - Preserve compatibility with deployed frontend and EuroScope versions. Prefer
   additive changes, handle older payloads, and test both sides of changed contracts.
 - Edit the generator inputs and regenerate outputs. Never hand-edit generated files,
@@ -47,9 +57,10 @@
    second client sees the same result and that reconnecting restores it.
 2. For UI changes, run the interface and visually inspect the affected states
    and layouts. Record what you saw and include screenshots when useful.
-3. Run at least two rounds of subagent review, including for drafts. Give reviewers
-   the issue and the diff against the PR's immediate base. In the first round, ask
-   for missed requirements, regressions, and gaps in test coverage.
+3. Run at least two rounds of subagent review for each PR, including drafts.
+   Review each PR in a stack separately. Give reviewers that PR's issue and its
+   diff against its immediate base. In the first round, ask for missed requirements,
+   regressions, and gaps in test coverage.
 4. Address valid findings and rerun affected checks. Have a fresh subagent review
    the updated diff and verify the fixes in the second round. Repeat after further
    fixes until no blocking findings remain.

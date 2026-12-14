@@ -314,6 +314,43 @@ test('each stack layer receives its own status; missing approval elsewhere does 
   assert.equal(mock.failures.length, 0);
 });
 
+test('native stack membership comes from the PR list when details omit it', async () => {
+  const layer = makePr({ user: { login: owner }, base: { ref: 'codex/parent', sha: base } });
+  const stack = { id: 5167566, position: 2, base: { ref: 'main' } };
+  for (const [membership, expected] of [
+    [stack, 'success'], [null, 'failure'], [{ ...stack, base: { ref: 'develop' } }, 'failure'],
+  ]) {
+    const mock = mockGitHub({ prs: [{ ...layer, stack: membership }], getPr: () => layer });
+    await run(mock);
+    assert.equal(mock.latest().state, expected);
+    assert.equal(mock.failures.length, 0);
+  }
+});
+
+test('a stale listing cannot authorize a different or detached stack layer', async () => {
+  const layer = makePr({ user: { login: owner }, base: { ref: 'codex/parent', sha: base } });
+  const stack = { id: 123, position: 2, base: { ref: 'main' } };
+  for (const change of [
+    { number: 7 }, { body: 'edited during review' }, { head: { sha: 'other' } }, { base: { ref: 'other', sha: base } },
+    { stack: null }, { stack: { ...stack, id: 124 } }, { stack: { ...stack, position: 3 } },
+    { stack: { ...stack, base: { ref: 'develop' } } },
+  ]) {
+    const prs = [{ ...layer, stack }];
+    const mock = mockGitHub({ prs, getPr: () => {
+      prs[0] = { ...layer, stack, ...change };
+      return layer;
+    } });
+    await run(mock);
+    assert.equal(mock.latest().state, 'failure');
+    assert.match(mock.latest().description, /changed during evaluation/);
+    assert.equal(mock.failures.length, 0);
+  }
+  const conflict = mockGitHub({ prs: [{ ...layer, stack }],
+    getPr: () => ({ ...layer, stack: { ...stack, id: 456 } }) });
+  await run(conflict);
+  assert.equal(conflict.latest().state, 'failure');
+});
+
 test('event and scheduled refreshes update approvals and dismissals without redundant status history', async () => {
   for (const eventName of ['workflow_run', 'schedule']) {
     let reviews = [];

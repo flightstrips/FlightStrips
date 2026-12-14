@@ -4,12 +4,13 @@ function strip(airport: string) {
   return {id: airport === "EKBI" ? 11 : 21, version: 1, callsign: "SAME123", origin: "EKBI", destination: "EKYT", alternate: "", route: "DCT SYNTH", remarks: "", runway: "09", squawk: "2401", assigned_squawk: "2401", sid: "", star: "", cleared_altitude: 2300, requested_altitude: 7000, heading: 0, aircraft_type: "C172", aircraft_category: "L", stand: "", capabilities: "", communication_type: "V", eobt: "1200", tobt: "1200", tsat: "1210", ctot: "", eldt: "1230", bay: airport === "EKBI" ? "PASSIVE_TOP" : "PASSIVE_BOTTOM", sequence: 1000, version_label: "synthetic", next_controllers: [], previous_controllers: [], owner: "", pdc_state: "NONE", start_req: false, marked: false, runway_cleared: false, runway_confirmed: false, registration: "SYNTH", has_fp: true, board_state: {local: false, removed_at: null as string|null, removal_reason: "", annotations: {notes: "", deicing: false, rea: null, ata: null, atd: "", endurance_pob: "", qnh: "", rnav: "", vfr: false}}};
 }
 
-async function setup(context: BrowserContext) {
+async function setup(context: BrowserContext, annotationsAvailable = true) {
   const boards = new Map([[1, strip("EKBI")], [2, strip("EKYT")]]);
   const actions: Record<string, unknown>[] = [];
   const sockets: Array<{ws: WebSocketRoute; board: Record<string, unknown>}> = [];
   const capabilities = {cdm: true, stands: true, text_pilot: true, pdc: false, aman: false};
   const members = ["EKBI", "EKYT"].map((airport, i) => ({session_id: i + 1, airport, environment: "LIVE", instance_id: "own", membership_id: `m-${i}`, transport_generation: "1", generation: "1", master_epoch: "1", view: "radis", definition_revision: `synthetic-${airport}`, actions: ["strip.move", "strip.annotate","strip.create-local","flight.find-connected","strip.admit-connected","strip.remove","strip.restore"], capabilities, role: "slave", ready: true, read_only: false, callsign: `${airport}_TWR`, position: "118.000"}));
+  if (!annotationsAvailable) for (const member of members) member.actions = member.actions.filter(action => action !== "strip.annotate");
   await context.route("**/api/plugin-memberships", route => route.fulfill({json: {transports: [{instance_id: "own", transport_generation: "1", memberships: members}]}}));
   await context.route("**/*vatsim*", () => {throw new Error("RADIS must consume shared backend sources");});
   const emit = (session: number) => {
@@ -48,6 +49,38 @@ async function setup(context: BrowserContext) {
   });
   return {actions, sockets, boards, emit};
 }
+
+test("heading and point edits stay open when the board cannot queue annotations", async ({context, page}) => {
+  const server = await setup(context, false);
+  server.boards.get(1)!.board_state.annotations.atd = "1215";
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: /EKBI/}).click();
+  await page.getByRole("button", {name: "HDG SAME123"}).click();
+  await page.getByRole("button", {name: "VA", exact: true}).click();
+  await page.getByRole("button", {name: "POINT", exact: true}).click();
+  await page.getByRole("button", {name: "GELBA"}).click();
+  await expect(page.getByRole("button", {name: "GELBA"})).toBeVisible();
+  expect(server.actions.filter(a => a.type === "strip.annotate")).toHaveLength(0);
+});
+
+test("POINT can clear a selection and shows keyboard focus", async ({context, page}, info) => {
+  const server = await setup(context);
+  Object.assign(server.boards.get(1)!.board_state.annotations, {atd: "1215", point: "GELBA"});
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: /EKBI/}).click();
+  await page.getByRole("button", {name: "HDG SAME123"}).click();
+  await page.getByRole("button", {name: "POINT", exact: true}).click();
+  const erase = page.getByRole("button", {name: "ERASE", exact: true});
+  await erase.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(erase).toBeFocused();
+  await expect(erase).toHaveCSS("outline-style", "solid");
+  await page.getByRole("dialog").screenshot({path: info.outputPath("point-erase.png")});
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(server.actions.at(-1)).toMatchObject({type: "strip.annotate", field: "point", value: ""});
+});
 
 test("RADIS host views share annotations and field results while retaining airport isolation", async ({context}, info) => {
   const server = await setup(context);

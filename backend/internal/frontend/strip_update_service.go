@@ -169,6 +169,34 @@ func (s *FrontendStripUpdateService) UpdateStrip(ctx context.Context, req Fronte
 	if err := s.handleHeadingUpdate(ctx, req, strip); err != nil {
 		return err
 	}
+	// Reserve the observed revision before dispatch, but retire a VA/CA
+	// override only after every requested field command has succeeded.
+	if req.Event.Heading != nil && strip.BoardState != nil && strip.BoardState.Annotations.HeadingMark != "" {
+		current, err := s.stripRepo.GetByCallsign(ctx, req.Session, req.Event.Callsign)
+		if err != nil {
+			return err
+		}
+		if current.ID != strip.ID || current.BoardState == nil ||
+			current.BoardState.Annotations.HeadingMark != strip.BoardState.Annotations.HeadingMark ||
+			(current.Version != req.Event.Revision.Version+1 && !int32PointerEquals(current.Heading, req.Event.Heading)) {
+			return shared.RejectAction("RADIS heading changed; refresh the strip")
+		}
+		state := *current.BoardState
+		state.Annotations.HeadingMark = ""
+		store := s.stripRepo.(interface {
+			UpdateStripBoardState(context.Context, int32, int32, int32, *internalModels.StripBoardState) (bool, error)
+		})
+		updated, err := store.UpdateStripBoardState(ctx, req.Session, current.ID, current.Version, &state)
+		if err != nil {
+			return err
+		}
+		if !updated {
+			return shared.RejectAction("RADIS heading changed; refresh the strip")
+		}
+		if s.stripUpdatePublisher != nil {
+			s.stripUpdatePublisher.SendStripUpdate(req.Session, current.Callsign)
+		}
+	}
 
 	return nil
 }

@@ -74,3 +74,14 @@ func TestRADISArrivalsEnterAtTopOfBay(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, connected.Admission.AtTop)
 }
+
+func TestRADISActiveListAdmitsOnlyArrivals(t *testing.T) {
+	b := bindRADISArrivalFloor(t)
+	c := Context{Session: 1, Source: HumanSource}
+	d, err := b.Action(c, "strip.admit-connected", pkg.ConnectedFlightCandidate{Origin: "EKYT", Destination: "EKBI", TargetBay: "ACTIVE"})
+	require.NoError(t, err)
+	require.Equal(t, "ACTIVE", d.Admission.Bay)
+	require.True(t, d.Admission.AtTop)
+	_, err = b.Action(c, "strip.admit-connected", pkg.ConnectedFlightCandidate{Origin: "EKBI", Destination: "EKYT", TargetBay: "ACTIVE"})
+	require.Error(t, err)
+}

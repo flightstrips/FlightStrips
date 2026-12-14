@@ -1,23 +1,22 @@
-import {radisInstruction} from "./instructions";
 import {useRef, useState, type CSSProperties, type ReactNode} from "react";
 import {DndContext, DragOverlay, KeyboardSensor, useSensor, useSensors, useDroppable, type DragEndEvent, type DragMoveEvent} from "@dnd-kit/core";
 import {SortableContext, verticalListSortingStrategy, sortableKeyboardCoordinates} from "@dnd-kit/sortable";
 import type {FrontendStrip} from "@/api/models";
-import {stripRevision, type StripRevision, type StripAnnotations, } from "@/api/strip-board";
+import {stripRevision, type StripRevision, type StripAnnotations, type ConnectedFlightCandidate} from "@/api/strip-board";
 import {RADIS_BAYS,type RADISBay} from "./bays";
 import {RADISDropSideContext, radisCollisionDetection, type RADISDropSide} from "./collision";
 import {useStripSensors} from "@/components/bays/useStripSensors";
 import {useWebSocketStore} from "@/store/store-hooks";
-import {Button} from "@/components/ui/button";
 import {AirportSwitcher} from "@/components/AirportSwitcher";
 import ATIS from "@/components/commandbar/ATIS";
 import Time from "@/components/Time";
 import {RADISEditDialog} from "./RADISEditDialog";
+import {radisInstruction} from "./instructions";
 import {RADISStrip, RADISStripPreview, type RADISEdit} from "./RADISStrip";
 import {RADISFlightPlan, type RADISFlightPlanMode} from "./RADISFlightPlan";
 import {RADISSidRnavDialog} from "./RADISSidRnav";
-import {RADISCreationDialogs} from "./RADISCreationDialogs";
-import {RADIS_DELETE,RADISDeleteTarget,RADISRecovery} from "./RADISRecovery";
+import {RADISNewFlightPlan} from "./RADISNewFlightPlan";
+import {RADISFlightList, type RADISFlightListTarget} from "./RADISFlightList";
 import {RADISStandDialog} from "./RADISServices";
 import {ArrStandDialog} from "@/components/strip/ArrStandDialog";
 import {RADIS_DRAWN_STAND_AIRPORTS} from "@/components/strip/standAssignmentLayouts";
@@ -26,8 +25,10 @@ import "./radis.css";
 import aircraftIcon from "./assets/aircraft.svg";
 import trayIcon from "./assets/tray.svg";
 
-function RADISHeadingIcons() {
-  return <span className="radis-heading-icons" aria-hidden="true"><span className="radis-heading-icon"><img src={trayIcon} alt=""/></span><span className="radis-heading-icon"><img src={aircraftIcon} alt=""/></span></span>;
+// The tray opens the flight list (all flights, removed ones too) and the
+// aircraft opens NEW, in place of the command bar's FIND, NEW and RESTORE.
+function RADISHeadingIcons({list, create}: {list: () => void; create?: () => void}) {
+  return <span className="radis-heading-icons"><button type="button" className="radis-heading-icon" aria-label="Flight list" onClick={list}><img src={trayIcon} alt=""/></button><button type="button" className="radis-heading-icon" aria-label="New flight plan" disabled={!create} onClick={create}><img src={aircraftIcon} alt=""/></button></span>;
 }
 
 function RADISBayPanel({bay, strips, children}: {bay: RADISBay; strips: FrontendStrip[]; children: ReactNode}) {
@@ -43,8 +44,8 @@ export default function RADISBoard() {
   const strips = useWebSocketStore(s => s.strips);
   const readOnly = useWebSocketStore(s => s.readOnly);
   const definition = useWebSocketStore(s => s.boardDefinition);
-  const remove=useWebSocketStore(s=>s.removeStripBoardEntry);
-  const [recovery,setRecovery]=useState(false);
+  // The flight list opened from a heading places its flight in that column.
+  const [flightList,setFlightList]=useState<RADISFlightListTarget | null>(null);
   const [drag, setDrag] = useState<{callsign: string; revision: StripRevision | null} | null>(null);
   const move = useWebSocketStore(s => s.moveBoardStrip);
   const update = useWebSocketStore(s => s.updateBoardStrip);
@@ -52,8 +53,9 @@ export default function RADISBoard() {
   const runway = useWebSocketStore(s => s.runwaySetup);
   const metar = useWebSocketStore(s => s.metar);
   const atis = useWebSocketStore(s => s.depAtisCode);
-  const find = useWebSocketStore(s=>s.findConnectedFlights);
-  const [creation,setCreation] = useState<"new"|"find"|null>(null);
+  const [newPlan,setNewPlan] = useState(false);
+  const canCreate = !readOnly && !!definition?.actions.includes("strip.create-local");
+  const headingIcons = (target: RADISFlightListTarget) => <RADISHeadingIcons list={() => setFlightList(target)} create={canCreate ? () => setNewPlan(true) : undefined}/>;
   const [standCallsign, setStandCallsign] = useState<string | null>(null);
   const [drawnStand, setDrawnStand] = useState<{callsign: string; revision?: StripRevision} | null>(null);
   const [taxiDraft, setTaxiDraft] = useState<{callsign: string; revision: StripRevision} | null>(null);
@@ -70,6 +72,26 @@ export default function RADISBoard() {
   const [mouseSensor, touchSensor] = useStripSensors();
   const sensors = useSensors(mouseSensor, touchSensor, useSensor(KeyboardSensor, {coordinateGetter: sortableKeyboardCoordinates}));
   const byBay = (bay: string) => strips.filter(s => s.bay === bay && !s.board_state?.removed_at).sort((a, b) => a.sequence - b.sequence || (a.id ?? 0) - (b.id ?? 0));
+  const restore = useWebSocketStore(s => s.restoreStripBoardEntry);
+  const admit = useWebSocketStore(s => s.admitConnectedFlight);
+  // PASSIVE: the placement of a new strip, arrivals at the very top of
+  // PASSIVE_TOP and departures as its lowest strip (PASSIVE_BOTTOM is for push
+  // approval). ACTIVE: arrivals at the very top of ACTIVE.
+  const place = (strip: FrontendStrip, target: RADISFlightListTarget) => {
+    const bay = target === "ACTIVE" ? "ACTIVE" : "PASSIVE_TOP";
+    if (strip.bay === bay) return true;
+    if (strip.origin !== airport) return move(strip.callsign, bay, null);
+    const last = byBay(bay).at(-1);
+    return move(strip.callsign, bay, last?.callsign ?? null);
+  };
+  const placeOnBoard = (callsign: string, target: RADISFlightListTarget) => {
+    const strip = strips.find(s => s.callsign === callsign);
+    if (!strip || readOnly) return false;
+    if (!strip.board_state?.removed_at) return place(strip, target);
+    return restore(callsign, target === "ACTIVE" ? "ACTIVE" : "PASSIVE_TOP");
+  };
+  const admitToBoard = (flight: ConnectedFlightCandidate, target: RADISFlightListTarget) =>
+    !readOnly && admit(target === "ACTIVE" ? {...flight, target_bay: "ACTIVE"} : flight);
   const edit = (strip: FrontendStrip, field: RADISEdit["field"], title: string, value: string) => {if (field === "stand" && RADIS_DRAWN_STAND_AIRPORTS.has(airport)) {setFpl(null); setDrawnStand({callsign: strip.callsign, revision: stripRevision(strip, definition) ?? undefined});} else if (field === "stand" && definition?.capabilities.stands) {setFpl(null); setStandCallsign(strip.callsign);} else if (field === "sid") setSidPicker({callsign: strip.callsign, revision: stripRevision(strip, definition) ?? undefined}); else setMenu({callsign: strip.callsign, field, title, value,revision:stripRevision(strip,definition)??undefined});};
   const selected = strips.find(s => s.callsign === fpl?.callsign && !s.board_state?.removed_at);
   const taxiStrip = strips.find(s => s.callsign === taxiDraft?.callsign && radisInstruction(s, airport) === "taxi" && !s.board_state?.removed_at);
@@ -90,10 +112,6 @@ export default function RADISBoard() {
     setDrag(null);
     setDropSide(null);
     if (readOnly || !over || active.id === over.id) return;
-    if (over.id === RADIS_DELETE) {
-      remove(String(active.id), drag?.revision ?? undefined);
-      return;
-    }
     const targetStrip = strips.find(s => s.callsign === over.id);
     const bay = targetStrip?.bay ?? String(over.id);
     if (!RADIS_BAYS.includes(bay as RADISBay)) return;
@@ -132,8 +150,8 @@ export default function RADISBoard() {
       onDragEnd={dragEnd}
     >
       <RADISDropSideContext.Provider value={dropSide}><main className="radis-board" aria-label="RADIS board">
-        <div className="radis-left"><h1 className="radis-bay-title">ACTIVE<RADISHeadingIcons/></h1>{renderBay("ACTIVE")}<h2 className="radis-runway-title"><span role="separator" tabIndex={0} aria-label="Runway area height" aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={60} aria-valuenow={Math.round(runwayHeight)} onKeyDown={e => {if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {e.preventDefault(); setRunwayHeight(h => e.key === "Home" ? 15 : e.key === "End" ? 60 : Math.max(15, Math.min(60, h + (e.key === "ArrowUp" ? 1 : -1))));}}} onPointerDown={e => {runwayDrag.current = {y: e.clientY, height: runwayHeight}; e.currentTarget.setPointerCapture(e.pointerId);}} onPointerMove={e => {if (e.currentTarget.hasPointerCapture(e.pointerId)) setRunwayHeight(Math.max(15, Math.min(60, runwayDrag.current.height + (runwayDrag.current.y - e.clientY) / window.innerHeight * 100)));}}>RUNWAY</span></h2>{renderBay("RUNWAY")}</div>
-        <div className="radis-right"><h2 className="radis-bay-title">PASSIVE<RADISHeadingIcons/></h2>{renderBay("PASSIVE_TOP")}{renderBay("PASSIVE_BOTTOM")}</div>
+        <div className="radis-left"><h1 className="radis-bay-title">ACTIVE{headingIcons("ACTIVE")}</h1>{renderBay("ACTIVE")}<h2 className="radis-runway-title"><span role="separator" tabIndex={0} aria-label="Runway area height" aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={60} aria-valuenow={Math.round(runwayHeight)} onKeyDown={e => {if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {e.preventDefault(); setRunwayHeight(h => e.key === "Home" ? 15 : e.key === "End" ? 60 : Math.max(15, Math.min(60, h + (e.key === "ArrowUp" ? 1 : -1))));}}} onPointerDown={e => {runwayDrag.current = {y: e.clientY, height: runwayHeight}; e.currentTarget.setPointerCapture(e.pointerId);}} onPointerMove={e => {if (e.currentTarget.hasPointerCapture(e.pointerId)) setRunwayHeight(Math.max(15, Math.min(60, runwayDrag.current.height + (runwayDrag.current.y - e.clientY) / window.innerHeight * 100)));}}>RUNWAY</span></h2>{renderBay("RUNWAY")}</div>
+        <div className="radis-right"><h2 className="radis-bay-title">PASSIVE{headingIcons("PASSIVE")}</h2>{renderBay("PASSIVE_TOP")}{renderBay("PASSIVE_BOTTOM")}</div>
       </main></RADISDropSideContext.Provider>
     <footer className="radis-commandbar" aria-label="RADIS command bar">
       <AirportSwitcher compact/>
@@ -148,11 +166,7 @@ export default function RADISBoard() {
       <b className="radis-toolbar-atis" aria-label="ATIS">{atis || "—"}</b>
       <b className="radis-toolbar-wind" aria-label="Wind">{windLabel}</b>
       <span className="radis-toolbar-space"/>
-      <Button disabled={readOnly || !definition?.actions.includes("flight.find-connected")} onClick={() => {find(""); setCreation("find");}}>FIND</Button>
-      <Button disabled={readOnly || !definition?.actions.includes("strip.create-local")} onClick={() => setCreation("new")}>NEW</Button>
       {readOnly && <span role="status">READ ONLY</span>}
-      <Button disabled={readOnly || !definition?.actions.includes("strip.restore")} onClick={() => setRecovery(true)}>RESTORE</Button>
-      <RADISDeleteTarget/>
       <div className="radis-clock"><Time/></div>
     </footer>
       <DragOverlay dropAnimation={{duration: 100}} style={{opacity: 0.5, pointerEvents: "none", touchAction: "none"}}>
@@ -174,8 +188,8 @@ export default function RADISBoard() {
       />;
     })()}
     {taxiDraft && taxiStrip && <RADISTaxiMap key={taxiStrip.callsign} airport={airport} callsign={taxiStrip.callsign} value={taxiStrip.board_state?.annotations.taxi ?? ""} disabled={readOnly} choose={point => {annotate(taxiStrip.callsign, "taxi", point, false, taxiDraft.revision); setTaxiDraft(null);}} close={() => setTaxiDraft(null)}/>}
-    {recovery && <RADISRecovery close={()=>setRecovery(false)}/>}
-    {creation && <RADISCreationDialogs mode={creation} close={()=>setCreation(null)}/>}
+    {flightList && <RADISFlightList target={flightList} close={() => setFlightList(null)} place={callsign => placeOnBoard(callsign, flightList)} admit={flight => admitToBoard(flight, flightList)}/>}
+    <RADISNewFlightPlan open={newPlan && canCreate} close={() => setNewPlan(false)}/>
     <RADISFlightPlan strip={selected} mode={fpl?.mode} onClose={() => setFpl(null)} edit={edit}/>
     {sidPickerStrip && <RADISSidRnavDialog key={sidPickerStrip.callsign} strip={sidPickerStrip} revision={sidPicker?.revision} close={() => setSidPicker(null)}/>}
   </div>;

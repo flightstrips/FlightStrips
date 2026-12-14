@@ -49,6 +49,7 @@ type LocalStripCreation struct {
 	Notes             string `json:"notes"`
 }
 type ConnectedFlightCandidate struct {
+	TargetBay      string    `json:"target_bay,omitempty"`
 	Callsign       string    `json:"callsign"`
 	CID            string    `json:"cid"`
 	LogonTime      time.Time `json:"logon_time"`

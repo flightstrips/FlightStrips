@@ -183,7 +183,7 @@ export interface BroadcastNotification {
 // Define the state interface for our store
 export interface WebSocketState {
   removeStripBoardEntry:(callsign:string,expected?:StripRevision)=>boolean;
- restoreStripBoardEntry:(callsign:string)=>boolean;
+ restoreStripBoardEntry:(callsign:string,target_bay?:"ACTIVE"|"PASSIVE_TOP")=>boolean;
  connectedFlightCandidates:ConnectedFlightCandidate[];
  connectedFlightSearchRequest:string|null;
  createLocalStrip:(local:LocalStripCreation)=>boolean;
@@ -773,7 +773,7 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
 
 
     removeStripBoardEntry(callsign,expected){const state=get(),revision=expected??stripRevision(findStrip(callsign),state.boardDefinition);return !!revision && state.ownPluginReady && !!state.boardDefinition?.actions.includes("strip.remove") && sendIfWritable({type:"strip.remove",callsign,...revision});},
-    restoreStripBoardEntry(callsign){const state=get(),revision=stripRevision(findStrip(callsign),state.boardDefinition);return !!revision && state.ownPluginReady && !!state.boardDefinition?.actions.includes("strip.restore") && sendIfWritable({type:"strip.restore",callsign,...revision});},
+    restoreStripBoardEntry(callsign,target_bay){const state=get(),revision=stripRevision(findStrip(callsign),state.boardDefinition);return !!revision && state.ownPluginReady && !!state.boardDefinition?.actions.includes("strip.restore") && sendIfWritable({type:"strip.restore",callsign,...revision,...(target_bay ? {target_bay} : {})});},
     createLocalStrip(local){const state=get(),definition=state.boardDefinition;if(!state.ownPluginReady || !definition?.actions.includes("strip.create-local"))return false;return sendIfWritable({type:"strip.create-local",...local,definition_revision:definition.definition_revision});},
     findConnectedFlights(query){const state=get(),definition=state.boardDefinition;if(!state.ownPluginReady || !definition?.actions.includes("flight.find-connected"))return false;const request_id=crypto.randomUUID();if(!sendIfWritable({type:"flight.find-connected",request_id,query,definition_revision:definition.definition_revision}))return false;set({connectedFlightSearchRequest:request_id,connectedFlightCandidates:[]});return true;},
     admitConnectedFlight(flight){const state=get(),definition=state.boardDefinition;if(!state.ownPluginReady || !definition?.actions.includes("strip.admit-connected"))return false;return sendIfWritable({type:"strip.admit-connected",flight,definition_revision:definition.definition_revision});},

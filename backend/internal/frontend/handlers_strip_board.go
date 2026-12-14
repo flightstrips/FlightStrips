@@ -91,6 +91,15 @@ func handleStripRestoration(ctx context.Context, client *Client, message Message
 	if service == nil {
 		return shared.RejectAction("strip board operations unavailable")
 	}
+	if req.TargetBay != "" {
+		placer, ok := service.(interface {
+			RestoreStripIntoBay(context.Context, int32, string, string, string, string, pkg.StripRevision, string) error
+		})
+		if !ok {
+			return shared.RejectAction("flight list placement unavailable")
+		}
+		return placer.RestoreStripIntoBay(ctx, i.session, req.Callsign, client.GetCid(), i.airport, i.position, req.StripRevision, req.TargetBay)
+	}
 	return service.RestoreStripBoardEntry(ctx, i.session, req.Callsign, client.GetCid(), i.airport, i.position, req.StripRevision)
 }
 

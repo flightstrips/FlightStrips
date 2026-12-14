@@ -23,7 +23,7 @@ export interface BoardContext {
 export interface BoardDefinition {
   transition_altitude_ft?: number;
  runways?: string[];
- board_state?: {revisioned:boolean;recovery_seconds:number};
+ board_state?: {revisioned:boolean;recovery_seconds:number;deice_minutes?:number};
   definition_revision: string;
   view: string;
   actions: string[];

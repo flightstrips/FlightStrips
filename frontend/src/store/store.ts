@@ -335,6 +335,8 @@ export interface WebSocketState {
   runwayConfirmation: (callsign: string) => void;
   resetRunwayClearance: (callsign: string) => void;
   cdmReady: (callsign: string, rea?: boolean) => void;
+  /** RADIS off-block: stamp AOBT now (sent to vIFF), or clear it back to EOBT. */
+  cdmOffBlock: (callsign: string, offBlock: boolean) => boolean;
   cdmDeicePlatformUpdate: (callsign: string, platform: string) => void;
   clxUpdateTobt: (callsign: string, tobt?: string) => void;
   clxOverrideValidation: (callsign: string, overrideKey: string) => void;
@@ -1135,6 +1137,11 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
     cdmReady: (callsign, rea = false) => {
       sendGuardedStripEvent(callsign, { type: "cdm_ready" }, { type: ActionType.FrontendCdmReady, callsign, ...(rea ? { rea: true } : {}) });
     },
+    cdmOffBlock: (callsign, offBlock) => {
+      const state = get(), revision = stripRevision(findStrip(callsign), state.boardDefinition);
+      return !!revision && state.ownPluginReady && !!state.boardDefinition?.capabilities.cdm &&
+        sendIfWritable({ type: ActionType.FrontendCdmOffBlock, callsign, off_block: offBlock, revision });
+    },
     cdmDeicePlatformUpdate: (callsign, platform) => {
       sendIfWritable({
         type: EventType.FrontendCdmDeicePlatformUpdate,
@@ -1831,6 +1838,8 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
       state.strips[stripIndex].ctot = normalizeCdmTime(data.ctot)
       state.strips[stripIndex].tobt_set_by = data.tobt_set_by ?? ""
       if (data.ttot !== undefined) state.strips[stripIndex].ttot = normalizeCdmTime(data.ttot)
+      state.strips[stripIndex].taxi_minutes = data.taxi_minutes
+      state.strips[stripIndex].taxi_runway = data.taxi_runway
       if (data.aobt !== undefined) state.strips[stripIndex].aobt = normalizeCdmTime(data.aobt)
       if (data.startup_given !== undefined) state.strips[stripIndex].startup_given = data.startup_given
       if (data.asat !== undefined) state.strips[stripIndex].asat = normalizeCdmTime(data.asat)

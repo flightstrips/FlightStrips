@@ -24,6 +24,13 @@ func TestRealRegionalDefinitionsAssembleReadyStandServicesWithoutDeferredFeature
 	for _, airport := range []string{"EKBI", "EKYT"} {
 		definition, _ := definitions.Lookup(airport)
 		for _, service := range []string{"text_pilot", "cdm", "pdc", "aman"} {
+			// EKBI and EKYT run CDM (deployment-switched, on here) only so vIFF gets
+			// AOBTs and sends CTOTs.
+			if service == "cdm" {
+				require.True(t, definition.ServiceEnabled(service), "%s cdm carries vIFF AOBT/CTOT", airport)
+				require.Equal(t, "ctot_only", definition.DomainConfig().Cdm.Viff)
+				continue
+			}
 			require.False(t, definition.ServiceEnabled(service), "%s %s must remain disabled", airport, service)
 		}
 		input, ok := inputs.registry.Lookup(airport)

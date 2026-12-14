@@ -7,7 +7,7 @@ import {RADISStrip, RADISStripPreview} from "./RADISStrip";
 
 const state = vi.hoisted(() => ({
   readOnly: false, airport: "EKBI", selectedCallsign: null, metar: "", transitionAltitude: 5000,
-  annotateStrip: vi.fn(), cdmOffBlock: vi.fn(), selectStrip: vi.fn(), removeStripBoardEntry: vi.fn(), runwaySetup: {departure: [], arrival: []},
+  boardDefinition: {capabilities: {cdm: true}}, annotateStrip: vi.fn(), cdmOffBlock: vi.fn(), selectStrip: vi.fn(), removeStripBoardEntry: vi.fn(), runwaySetup: {departure: [], arrival: []},
 }));
 vi.mock("@/store/store-hooks", () => ({
   useWebSocketStore: (selector: (value: typeof state) => unknown) => selector(state),
@@ -108,4 +108,52 @@ it("requests a server runway check and displays the shared result", () => {
   // Outside RUNWAY, RWY still edits the runway.
   fireEvent.click(rwy());
   expect(edit).toHaveBeenCalledWith("runway", "Runway", undefined);
+});
+
+it("turns a departure's EOBT into AOBT on click, and AOBT back to EOBT", () => {
+  const edit = vi.fn();
+  const live = (strip: FrontendStrip) => render(<DndContext><SortableContext items={[strip.callsign]}><RADISStrip strip={strip} edit={edit} open={vi.fn()} taxi={vi.fn()}/></SortableContext></DndContext>);
+  state.cdmOffBlock.mockClear();
+  live(departure({eobt: "1200"}));
+  const eobt = screen.getByRole("button", {name: "EOBT SAS123"});
+  expect(eobt).toHaveTextContent("1200");
+  fireEvent.click(eobt);
+  expect(state.cdmOffBlock).toHaveBeenLastCalledWith("SAS123", true);
+  expect(edit).not.toHaveBeenCalled();
+  cleanup();
+
+  live(departure({eobt: "1200", aobt: "1207"}));
+  const aobt = screen.getByRole("button", {name: "AOBT SAS123"});
+  expect(aobt).toHaveTextContent("1207");
+  fireEvent.click(aobt);
+  expect(state.cdmOffBlock).toHaveBeenLastCalledWith("SAS123", false);
+  cleanup();
+
+  // Arrivals show EOBT read-only; it is edited in the flight plan window.
+  live(departure({origin: "EKCH", destination: "EKBI", eobt: "1100"}));
+  const arrival = screen.getByRole("button", {name: "EOBT SAS123"});
+  expect(arrival).toHaveTextContent("1100");
+  expect(arrival).toBeDisabled();
+  fireEvent.click(arrival);
+  expect(edit).not.toHaveBeenCalled();
+  expect(state.cdmOffBlock).toHaveBeenCalledTimes(2);
+});
+
+it("writes a departure's CTOT in the top margin above the stand", () => {
+  const live = (strip: FrontendStrip) => render(<DndContext><SortableContext items={[strip.callsign]}><RADISStrip strip={strip} edit={vi.fn()} open={vi.fn()} taxi={vi.fn()}/></SortableContext></DndContext>);
+  live(departure({ctot: "1245"}));
+  const ctot = screen.getByLabelText("CTOT SAS123");
+  expect(ctot).toHaveTextContent("CTOT1245");
+  expect(ctot.querySelector("strong")).toHaveTextContent("1245");
+  expect(ctot.closest(".radis-direction")).toHaveClass("radis-has-ctot");
+  expect(ctot.className).toMatch(/radis-ctot-(pending|window|late)/);
+  cleanup();
+
+  live(departure({ctot: ""}));
+  expect(screen.queryByLabelText("CTOT SAS123")).toBeNull();
+  cleanup();
+
+  // Arrivals never show a CTOT.
+  live(departure({origin: "EKCH", destination: "EKBI", ctot: "1245"}));
+  expect(screen.queryByLabelText("CTOT SAS123")).toBeNull();
 });

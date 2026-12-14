@@ -140,6 +140,10 @@ func (c *Client) boardDefinition() fe.BoardDefinition {
 			policy := c.workflow.BoardStatePolicy()
 			board.Runways = c.definition.Document().Geography.Runways
 			board.BoardState = &fe.StripBoardSettings{Revisioned: true, RecoverySeconds: policy.RecoverySeconds}
+			// Regional CDM uses a fixed on-ground allowance for every aircraft category.
+			if c.definition.ServiceEnabled("cdm") && c.definition.DomainConfig().Cdm.Viff == "ctot_only" {
+				board.BoardState.DeiceMinutes = c.definition.DomainConfig().Cdm.Deice.Medium
+			}
 		}
 		board.Capabilities = fe.BoardCapabilities{
 			CDM:       c.definition.ServiceEnabled("cdm"),

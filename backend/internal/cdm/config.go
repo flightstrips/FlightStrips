@@ -80,6 +80,10 @@ type CdmAirportConfig struct {
 	ActiveArrivalRunways   []string         `json:"activeArrivalRunways,omitempty"`
 	ActiveDepartureRunways []string         `json:"activeDepartureRunways,omitempty"`
 	DeiceConfig            CdmDeiceConfig   `json:"deiceConfig"`
+	// ViffCtotOnly keeps FlightStrips from acting as the airport's vIFF CDM master:
+	// no master registration and no TOBT/TSAT/TTOT/REA export, only AOBT/ATOT
+	// milestones out and CTOTs in.
+	ViffCtotOnly bool `json:"viffCtotOnly,omitempty"`
 }
 
 func NewDefaultAirportConfig(airport string) *CdmAirportConfig {

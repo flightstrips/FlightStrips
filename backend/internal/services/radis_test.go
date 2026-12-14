@@ -270,3 +270,59 @@ func TestRADISRunwayMarkClearsWhenLeavingRunway(t *testing.T) {
 	require.Equal(t, "ACTIVE", read().Bay)
 	require.Empty(t, read().BoardState.Annotations.RunwayMark)
 }
+
+func TestRADISOffBlockSetsAndUndoesPushInEuroScope(t *testing.T) {
+	pool, q := testdata.SetupTestDB(t)
+	ctx := t.Context()
+	definitions, err := config.LoadAirportFiles(config.ProductionAirportCatalog(), []string{"backend/config/airports/ekbi.airport.yaml", "backend/config/airports/ekyt.airport.yaml"}, config.AirportLoadOptions{DeploymentServices: map[string]bool{"cdm": true}, RepositoryRoot: "..", LookupEnv: func(string) (string, bool) { return "backend/config/test/ICAO_Aircraft.json", true }})
+	require.NoError(t, err)
+	registry, err := airportworkflow.NewRegistry(definitions, airportworkflow.RADISDescriptor())
+	require.NoError(t, err)
+	repo := postgres.NewStripRepository(pool)
+	hub := &testutil.MockEuroscopeHub{}
+	s := NewStripService(repo, WithAirportWorkflows(registry), WithSessionReader(postgres.NewSessionRepository(pool)), WithStripEventPublisher(&productionWorkflowPublisher{}), WithControllerReader(postgres.NewControllerRepository(pool)), WithSectorOwnerRepository(postgres.NewSectorOwnerRepository(pool)), WithCoordinationStore(postgres.NewCoordinationRepository(pool)), WithEuroscopeCommander(hub))
+	require.NoError(t, q.InsertAirport(ctx, "EKBI"))
+	session, err := q.InsertSession(ctx, database.InsertSessionParams{Airport: "EKBI", Name: "LIVE"})
+	require.NoError(t, err)
+	airport, _ := definitions.Lookup("EKBI")
+	geo := airport.Document().Geography
+	require.NoError(t, s.SyncStrip(ctx, session, "MASTER", es.Strip{Callsign: "OBT1", Origin: "EKBI", Destination: "EKYT", HasFp: true, GroundState: es.GroundStateStartup, Position: &es.Position{Lat: geo.Latitude, Lon: geo.Longitude, Altitude: 100}}, "EKBI"))
+	read := func() *models.Strip {
+		v, err := repo.GetByCallsign(ctx, session, "OBT1")
+		require.NoError(t, err)
+		return v
+	}
+	bay := read().Bay
+	binding := &testutil.MockCommandBinding{SessionID: session, CIDValue: "ONE"}
+	human, err := shared.WithHumanCommand(ctx, binding)
+	require.NoError(t, err)
+
+	require.NoError(t, s.SetOffBlockGroundState(human, session, "OBT1", "ONE", "EKBI", true))
+	require.Equal(t, es.GroundStatePush, *read().State)
+	require.Equal(t, bay, read().Bay, "PUSH does not move the paper strip")
+	require.Equal(t, []es.OutgoingMessage{es.GroundStateEvent{Callsign: "OBT1", GroundState: es.GroundStatePush}}, binding.Sent())
+
+	// EuroScope echoing PUSH changes nothing.
+	before := read().Version
+	require.NoError(t, s.UpdateGroundState(ctx, session, "OBT1", es.GroundStatePush, "EKBI"))
+	require.Equal(t, before, read().Version)
+
+	// Undo restores the bay's ground state.
+	require.NoError(t, s.SetOffBlockGroundState(human, session, "OBT1", "ONE", "EKBI", false))
+	require.NotEqual(t, es.GroundStatePush, *read().State)
+	require.Len(t, binding.Sent(), 2)
+	require.Equal(t, bay, read().Bay)
+
+	for _, tc := range []struct{ bay, expected string }{{"ACTIVE", "TAXI"}, {"PASSIVE_BOTTOM", "PUSH"}} {
+		v := read()
+		bound, _ := registry.Lookup("EKBI")
+		require.NoError(t, s.MoveFrontendStrip(WithWorkflowRevision(human, WorkflowRevision{StripID: v.ID, Version: v.Version, Definition: bound.Definition().Revision()}), session, "OBT1", tc.bay, "ONE", "EKBI", "TWR", false, false))
+		require.NoError(t, s.SetOffBlockGroundState(human, session, "OBT1", "ONE", "EKBI", true))
+		require.NoError(t, s.SetOffBlockGroundState(human, session, "OBT1", "ONE", "EKBI", false))
+		require.Equal(t, tc.expected, *read().State)
+		v = read()
+		clicked := pkg.StripRevision{StripID: v.ID, Version: v.Version, Definition: bound.Definition().Revision()}
+		require.NoError(t, s.AuthorizeOffBlock(human, session, "OBT1", "ONE", "EKBI", "TWR", clicked))
+		require.Error(t, s.AuthorizeOffBlock(human, session, "OBT1", "ONE", "EKBI", "TWR", clicked))
+	}
+}

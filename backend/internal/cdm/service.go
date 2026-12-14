@@ -315,6 +315,12 @@ func (s *Service) RecordAobtForTransfer(ctx context.Context, session int32, call
 	return s.actionService.RecordAobtForTransfer(ctx, session, callsign)
 }
 
+// ClearAobt withdraws a controller-stamped AOBT on the board. vIFF has no AOBT
+// cancellation, so a time it already received stays there until a new AOBT.
+func (s *Service) ClearAobt(ctx context.Context, session int32, callsign string) error {
+	return s.actionService.ClearAobt(ctx, session, callsign)
+}
+
 func (s *Service) RecordTakeoffClearanceAtot(ctx context.Context, session int32, callsign string) error {
 	return s.actionService.RecordTakeoffClearanceAtot(ctx, session, callsign)
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"FlightStrips/internal/models"
+	"FlightStrips/internal/shared"
 	"FlightStrips/internal/testutil"
 	frontendEvents "FlightStrips/pkg/events/frontend"
 	pkgModels "FlightStrips/pkg/models"
@@ -82,7 +83,8 @@ func TestFrontendStripUpdateService_RunwayChangePersistsSelectedRunway(t *testin
 	const session = int32(7)
 	const callsign = "SAS123"
 	currentRunway := "22L"
-	selectedRunway := "04R"
+	selectedRunway := "22R"
+	publisher := &recordingStripUpdatePublisher{}
 
 	var updatedRunway *string
 	var markedField string
@@ -94,6 +96,7 @@ func TestFrontendStripUpdateService_RunwayChangePersistsSelectedRunway(t *testin
 			return &models.Strip{
 				Callsign: callsign,
 				Session:  session,
+				Bay:      shared.BAY_RWY_ARR,
 				Runway:   &currentRunway,
 			}, nil
 		},
@@ -120,7 +123,7 @@ func TestFrontendStripUpdateService_RunwayChangePersistsSelectedRunway(t *testin
 		nil,
 		nil,
 		nil,
-		nil,
+		publisher,
 	)
 
 	err := service.UpdateStrip(ctx, FrontendStripUpdateRequest{
@@ -137,6 +140,8 @@ func TestFrontendStripUpdateService_RunwayChangePersistsSelectedRunway(t *testin
 	require.NotNil(t, updatedRunway)
 	assert.Equal(t, selectedRunway, *updatedRunway)
 	assert.Equal(t, "runway", markedField)
+	assert.Equal(t, 1, publisher.calls)
+	assert.Equal(t, callsign, publisher.callsign)
 }
 
 func TestFrontendStripUpdateService_EobtChangeTriggersCdmRecalculation(t *testing.T) {

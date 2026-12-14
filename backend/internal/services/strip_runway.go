@@ -15,17 +15,6 @@ func validationAllowsRunwayClearance(strip *internalModels.Strip) bool {
 	return strip != nil && strip.ValidationStatus != nil && strip.ValidationStatus.Active && isLandingClearanceValidation(strip.ValidationStatus)
 }
 
-func runwayClearanceTargetBay(currentBay string) string {
-	switch currentBay {
-	case shared.BAY_TAXI_LWR:
-		return shared.BAY_DEPART
-	case shared.BAY_FINAL:
-		return shared.BAY_RWY_ARR
-	default:
-		return currentBay
-	}
-}
-
 // RunwayClearance marks a strip as runway-cleared, moving it from TAXI_LWR to DEPART (if applicable),
 // then broadcasts the full updated strip to all clients in the session.
 // For departures from this airport in TAXI_LWR or DEPART bay, the ground state is set to 'DEPA'
@@ -55,7 +44,7 @@ func (s *StripService) RunwayClearance(ctx context.Context, session int32, calls
 			return errors.New("failed to update runway clearance")
 		}
 	} else {
-		targetBay := runwayClearanceTargetBay(strip.Bay)
+		targetBay := shared.RunwayClearanceTargetBay(strip.Bay)
 		var targetSequence *int32
 		if targetBay != strip.Bay {
 			sequence, err := s.nextSequenceAtEndOfBay(ctx, session, targetBay)
@@ -77,11 +66,10 @@ func (s *StripService) RunwayClearance(ctx context.Context, session int32, calls
 				return err
 			}
 		}
-
-	}
-	if strip.Bay == shared.BAY_FINAL {
-		if _, err := s.updateRwyArrClearanceOnMove(ctx, session, callsign, strip.Bay, shared.BAY_RWY_ARR, strip.RunwayCleared); err != nil {
-			return err
+		if strip.Bay == shared.BAY_FINAL {
+			if _, err := s.updateRwyArrClearanceOnMove(ctx, session, callsign, strip.Bay, shared.BAY_RWY_ARR, strip.RunwayCleared); err != nil {
+				return err
+			}
 		}
 	}
 	// For departures moving to or already at rwy-dep, set state to DEPA and notify ES.
@@ -129,25 +117,17 @@ func (s *StripService) RunwayConfirmation(ctx context.Context, session int32, ca
 			return errors.New("not authorized: runway confirmation requires strip ownership")
 		}
 		affected, err = s.fieldStore.UpdateArrivalRunwayConfirmation(ctx, session, callsign)
-		if err != nil {
-			return err
-		}
-		if affected == 0 {
-			// The database rejected a stale confirmation because another arrival
-			// already owns the single green RWY ARR clearance. Correct optimistic
-			// client state with the persisted strip.
-			shared.PublishStripUpdate(ctx, s.publisher, session, callsign)
-			return nil
-		}
 	} else {
 		affected, err = s.fieldStore.UpdateRunwayConfirmation(ctx, session, callsign)
-		if err != nil {
-			return err
-		}
 	}
-	if affected != 1 {
+	if err != nil {
+		return err
+	}
+	if affected > 1 {
 		return errors.New("failed to update runway confirmation")
 	}
+	// A conflict or stale bay leaves the strip unchanged. Publish its
+	// persisted state to the requesting controller in either case.
 	shared.PublishStripUpdate(ctx, s.publisher, session, callsign)
 	return nil
 }
@@ -215,13 +195,20 @@ func (s *StripService) PropagateRunwayChange(ctx context.Context, session int32,
 			continue
 		}
 
-		if _, err := s.fieldStore.UpdateRunway(ctx, session, strip.Callsign, &newRunway, nil); err != nil {
+		affected, err := s.fieldStore.UpdateRunway(ctx, session, strip.Callsign, &newRunway, nil)
+		if err != nil {
 			slog.ErrorContext(ctx, "Failed to update auto-assigned runway on strip",
 				slog.String("callsign", strip.Callsign),
 				slog.String("old_runway", currentRunway),
 				slog.String("new_runway", newRunway),
 				slog.Any("error", err))
 			continue
+		}
+		if affected == 0 {
+			continue
+		}
+		if shared.IsRunwayBay(strip.Bay) {
+			shared.PublishStripUpdate(ctx, s.publisher, session, strip.Callsign)
 		}
 
 		if err := s.ReevaluatePdcInvalidValidation(ctx, session, strip.Callsign, true, false); err != nil {

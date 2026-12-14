@@ -34,6 +34,7 @@ func buildAssumeAfterMissedSvc(
 	t.Helper()
 
 	res := &missedAssumeResult{}
+	strip.Destination = "EKCH"
 
 	// Keep a mutable copy so SetNextAndPreviousOwners/SetPreviousOwners are visible on re-fetch.
 	cur := *strip
@@ -82,6 +83,11 @@ func buildAssumeAfterMissedSvc(
 	}
 
 	svc := newWorkflowTestService(stripRepo)
+	svc.SetSessionRepo(&testutil.MockSessionRepository{
+		GetByIDFn: func(context.Context, int32) (*models.Session, error) {
+			return &models.Session{ID: 1, Airport: "EKCH"}, nil
+		},
+	})
 	svc.SetFrontendHub(hub)
 	svc.SetCoordinationRepo(coordRepo)
 	svc.SetRouteRecalculator(routeRecalculator)

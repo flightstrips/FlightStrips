@@ -5,6 +5,8 @@ import (
 	"FlightStrips/internal/models"
 	"FlightStrips/internal/pdc/testdata"
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -27,6 +29,47 @@ func seedCoordinationAcceptance(t *testing.T) (*pgxpool.Pool, *stripRepository, 
 	outgoing, err := queries.CreateCoordination(t.Context(), database.CreateCoordinationParams{Session: session, StripID: strip.ID, FromPosition: "P", ToPosition: "Q"})
 	require.NoError(t, err)
 	return pool, repo, strip, coordinationToModel(incoming), coordinationToModel(outgoing)
+}
+
+func TestEsArrivalCoordinationMigrationAndReplacement(t *testing.T) {
+	pool, repo, strip, incoming, outgoing := seedCoordinationAcceptance(t)
+	ctx := t.Context()
+	// Recreate the pre-migration state with two ES handoffs at the same time
+	// alongside the existing FlightStrips transfers.
+	_, err := pool.Exec(ctx, "DROP INDEX idx_coordinations_es_arrival")
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO coordinations (session, strip_id, from_position, to_position, from_es)
+		VALUES ($1, $2, 'A', 'X', true), ($1, $2, 'A', 'P', true)`, strip.Session, strip.ID)
+	require.NoError(t, err)
+	migration, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "0068-es-arrival-coordination.sql"))
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, string(migration))
+	require.NoError(t, err)
+
+	coords := NewCoordinationRepository(pool)
+	pending, err := coords.ListBySession(ctx, strip.Session)
+	require.NoError(t, err)
+	require.Len(t, pending, 3)
+	require.Contains(t, pending, incoming)
+	require.Contains(t, pending, outgoing)
+	var old *models.Coordination
+	for _, coord := range pending {
+		if coord.FromEs {
+			old = coord
+		}
+	}
+	require.NotNil(t, old)
+	require.Equal(t, "P", old.ToPosition)
+
+	// Even a repeat to the same tower must invalidate the old row identity.
+	require.NoError(t, coords.Create(ctx, old))
+	accepted, err := repo.CommitStripAssumption(ctx, strip.Session, strip, old, "P", nil, nil)
+	require.NoError(t, err)
+	require.False(t, accepted)
+	pending, err = coords.ListBySession(ctx, strip.Session)
+	require.NoError(t, err)
+	require.Len(t, pending, 3)
+	require.NotContains(t, pending, old)
 }
 
 func TestAcceptCoordinationConsumesExactRowOnce(t *testing.T) {

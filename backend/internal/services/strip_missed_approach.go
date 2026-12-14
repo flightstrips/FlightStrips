@@ -10,12 +10,45 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 )
 
 func isMissedApproachReturn(fromPosition string, assumingPosition string) bool {
 	fromPos, fromErr := config.GetPositionBasedOnFrequency(fromPosition)
 	assumingPos, assumingErr := config.GetPositionBasedOnFrequency(assumingPosition)
 	return fromErr == nil && assumingErr == nil && fromPos.Section == "TWR" && assumingPos.Section == "APP"
+}
+
+// MissedApproach leaves the configured APP as recipient if nobody is online.
+// A configured alternative may subsequently take the tag in EuroScope.
+func (s *StripService) isMissedApproachFallbackTracker(ctx context.Context, session int32, strip *internalModels.Strip, coord *internalModels.Coordination, tracker *internalModels.Controller) (bool, error) {
+	if coord.FromEs || coord.IsTagRequest || strip.Bay != shared.BAY_AIRBORNE ||
+		strip.Owner == nil || *strip.Owner != coord.FromPosition || !shared.IsOperationalController(tracker) ||
+		!isMissedApproachReturn(coord.FromPosition, coord.ToPosition) {
+		return false, nil
+	}
+	primary, err := config.GetPositionBasedOnFrequency(coord.ToPosition)
+	if err != nil {
+		return false, nil
+	}
+	actual, err := config.GetPositionBasedOnFrequency(tracker.Position)
+	if err != nil || !slices.Contains(config.GetMissedApproachFallback(primary.Name), actual.Name) {
+		return false, nil
+	}
+	sess, err := s.getCachedSession(ctx, session)
+	if err != nil || sess == nil || !strings.EqualFold(strings.TrimSpace(strip.Destination), strings.TrimSpace(sess.Airport)) {
+		return false, err
+	}
+	controllers, err := s.controllerRepo.ListBySession(ctx, session)
+	if err != nil {
+		return false, err
+	}
+	for _, controller := range controllers {
+		if shared.IsOperationalController(controller) && controller.Position == coord.ToPosition {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // applyMissedApproachOwnerFix cleans up owners after a missed-approach assume:

@@ -192,8 +192,8 @@ func (s *StripService) AcceptCoordination(ctx context.Context, session int32, ca
 	return s.acceptCoordination(ctx, session, callsign, assumingPosition, nil)
 }
 
-// A validated coordination pins acceptance to that row; nil retains the public
-// lookup-based flow used by tracking-controller and automatic arrival callers.
+// Callers that already observed a handoff must pass it through so the commit
+// cannot consume a replacement. Only the public lookup-based API passes nil.
 func (s *StripService) acceptCoordination(ctx context.Context, session int32, callsign string, assumingPosition string, coordination *internalModels.Coordination) error {
 	if s.publisher == nil {
 		return errors.New("frontend hub not configured")
@@ -225,17 +225,63 @@ func (s *StripService) acceptCoordination(ctx context.Context, session int32, ca
 		}
 	}
 
-	previousOwners := append(slices.Clone(strip.PreviousOwners), coordination.FromPosition)
-	return s.commitStripAssumption(ctx, session, strip, coordination, assumingPosition, previousOwners, shouldRefreshRouteAfterCoordinationAssume(strip.Bay))
+	return s.commitCoordination(ctx, session, strip, coordination, assumingPosition, s.ownerStore.CommitStripAssumption)
 }
 
-func (s *StripService) commitStripAssumption(ctx context.Context, session int32, strip *internalModels.Strip, coordination *internalModels.Coordination, position string, previousOwners []string, refreshRoute bool) error {
+// A tracking report is only sent when the tracker changes. Retry one conflict
+// using the latest route, but never substitute another handoff for the original.
+func (s *StripService) acceptTrackedCoordination(ctx context.Context, session int32, strip *internalModels.Strip, coord *internalModels.Coordination, position string) error {
+	if s.publisher == nil {
+		return errors.New("frontend hub not configured")
+	}
+	if coord.StripID != strip.ID {
+		return shared.RejectAction("coordination does not target this strip")
+	}
+	commit := func(current *internalModels.Strip) error {
+		if current.IsValidationLocked() && helpers.ValueOrDefault(current.Owner) != "" {
+			return errors.New("strip is locked by an active validation")
+		}
+		return s.commitCoordination(ctx, session, current, coord, position, s.ownerStore.CommitTrackedStripAssumption)
+	}
+	conflict := commit(strip)
+	var rejected *shared.ActionRejection
+	if !errors.As(conflict, &rejected) {
+		return conflict
+	}
+
+	current, err := s.stripReader.GetByCallsign(ctx, session, strip.Callsign)
+	if err != nil {
+		return err
+	}
+	if current.ID != strip.ID || current.Bay != strip.Bay || current.TrackingController != strip.TrackingController ||
+		helpers.ValueOrDefault(current.Owner) != helpers.ValueOrDefault(strip.Owner) ||
+		current.Origin != strip.Origin || current.Destination != strip.Destination {
+		return conflict
+	}
+	pending, err := s.coordRepo.GetByStripID(ctx, session, strip.ID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if pending == nil || pending.ID != coord.ID || pending.FromPosition != coord.FromPosition || pending.ToPosition != coord.ToPosition {
+		return conflict
+	}
+	return commit(current)
+}
+
+type stripAssumptionCommit func(context.Context, int32, *internalModels.Strip, *internalModels.Coordination, string, []string, []string) (bool, error)
+
+func (s *StripService) commitCoordination(ctx context.Context, session int32, strip *internalModels.Strip, coord *internalModels.Coordination, position string, commit stripAssumptionCommit) error {
+	previousOwners := append(slices.Clone(strip.PreviousOwners), coord.FromPosition)
+	return s.commitStripAssumption(ctx, session, strip, coord, position, previousOwners, shouldRefreshRouteAfterCoordinationAssume(strip.Bay), commit)
+}
+
+func (s *StripService) commitStripAssumption(ctx context.Context, session int32, strip *internalModels.Strip, coordination *internalModels.Coordination, position string, previousOwners []string, refreshRoute bool, commit stripAssumptionCommit) error {
 	callsign := strip.Callsign
 	nextOwners := strip.NextOwners
 	if index := slices.Index(nextOwners, position); index >= 0 {
 		nextOwners = nextOwners[index+1:]
 	}
-	accepted, err := s.ownerStore.CommitStripAssumption(ctx, session, strip, coordination, position, nextOwners, previousOwners)
+	accepted, err := commit(ctx, session, strip, coordination, position, nextOwners, previousOwners)
 	if err != nil {
 		return err
 	}
@@ -500,7 +546,7 @@ func (s *StripService) autoAcceptPendingCoordination(ctx context.Context, sessio
 		return // no coordination pending
 	}
 
-	if err := s.AcceptCoordination(ctx, session, strip.Callsign, coordination.ToPosition); err != nil {
+	if err := s.acceptCoordination(ctx, session, strip.Callsign, coordination.ToPosition, coordination); err != nil {
 		slog.ErrorContext(ctx, "autoAcceptPendingCoordination: failed to accept", slog.String("callsign", strip.Callsign), slog.Any("error", err))
 		return
 	}
@@ -631,12 +677,21 @@ func (s *StripService) AssumeStripCoordination(ctx context.Context, session int3
 	}
 
 	if coordination != nil && coordination.ToPosition == position {
+		// Approach can also take a departure from Tower. Only a local arrival
+		// should return to FINAL when the frontend accepts first.
+		returnToFinal := false
+		if strip.Bay == shared.BAY_AIRBORNE && isMissedApproachReturn(coordination.FromPosition, position) {
+			sess, err := s.getCachedSession(ctx, session)
+			if err != nil {
+				return err
+			}
+			returnToFinal = sess != nil && strings.EqualFold(strings.TrimSpace(strip.Destination), strings.TrimSpace(sess.Airport))
+		}
 		if err := s.acceptCoordination(ctx, session, callsign, position, coordination); err != nil {
 			return err
 		}
 
-		// An APP assumption from TWR after a missed approach returns the strip to FINAL.
-		if strip.Bay == shared.BAY_AIRBORNE && isMissedApproachReturn(coordination.FromPosition, position) {
+		if returnToFinal {
 			if moveErr := s.MoveToBay(ctx, session, callsign, shared.BAY_FINAL, true); moveErr != nil {
 				slog.WarnContext(ctx, "missed approach assume: failed to auto-move strip to FINAL",
 					slog.String("callsign", callsign),
@@ -658,7 +713,7 @@ func (s *StripService) AssumeStripCoordination(ctx context.Context, session int3
 	}
 	// If a stale coordination targets a different position, consume that
 	// exact row together with the owner and route change.
-	return s.commitStripAssumption(ctx, session, strip, coordination, position, strip.PreviousOwners, true)
+	return s.commitStripAssumption(ctx, session, strip, coordination, position, strip.PreviousOwners, true, s.ownerStore.CommitStripAssumption)
 }
 
 // ForceAssumeStrip forcibly takes ownership of a strip, overriding any existing owner.

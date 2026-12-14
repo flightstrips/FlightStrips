@@ -24,6 +24,7 @@ type MockStripRepository struct {
 	GetBayFn                        func(ctx context.Context, session int32, callsign string) (string, error)
 	UpdateSequenceFn                func(ctx context.Context, session int32, callsign string, sequence int32) (int64, error)
 	UpdateBayAndSequenceFn          func(ctx context.Context, session int32, callsign string, bay string, sequence int32) (int64, error)
+	HideAcceptedAirborneStripFn     func(ctx context.Context, session int32, observed *models.Strip, owner, targetBay string, spacing int32) (*models.Strip, error)
 	UpdateSequenceBulkFn            func(ctx context.Context, session int32, callsigns []string, sequences []int32) error
 	RecalculateSequencesFn          func(ctx context.Context, session int32, bay string, spacing int32) error
 	ListSequencesFn                 func(ctx context.Context, session int32, bay string) ([]*models.StripSequence, error)
@@ -84,6 +85,10 @@ type MockStripRepository struct {
 	AcknowledgeValidationStatusFn   func(ctx context.Context, session int32, callsign string, activationKey, requestingPosition string) (int64, error)
 	ClearValidationStatusFn         func(ctx context.Context, session int32, callsign string) error
 	WithTxFn                        func(tx pgx.Tx) repository.StripRepository
+}
+
+func (m *MockStripRepository) CommitTrackedStripAssumption(ctx context.Context, session int32, strip *models.Strip, coordination *models.Coordination, owner string, next, previous []string) (bool, error) {
+	return m.CommitStripAssumption(ctx, session, strip, coordination, owner, next, previous)
 }
 
 func (m *MockStripRepository) CommitStripAssumption(ctx context.Context, session int32, strip *models.Strip, coordination *models.Coordination, owner string, next, previous []string) (bool, error) {
@@ -197,6 +202,13 @@ func (m *MockStripRepository) UpdateSequence(ctx context.Context, session int32,
 		panic("unexpected call to MockStripRepository.UpdateSequence")
 	}
 	return m.UpdateSequenceFn(ctx, session, callsign, sequence)
+}
+
+func (m *MockStripRepository) HideAcceptedAirborneStrip(ctx context.Context, session int32, observed *models.Strip, owner, targetBay string, spacing int32) (*models.Strip, error) {
+	if m.HideAcceptedAirborneStripFn == nil {
+		panic("unexpected call to MockStripRepository.HideAcceptedAirborneStrip")
+	}
+	return m.HideAcceptedAirborneStripFn(ctx, session, observed, owner, targetBay, spacing)
 }
 
 func (m *MockStripRepository) UpdateBayAndSequence(ctx context.Context, session int32, callsign string, bay string, sequence int32) (int64, error) {

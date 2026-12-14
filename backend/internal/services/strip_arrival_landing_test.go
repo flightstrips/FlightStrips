@@ -461,6 +461,7 @@ func TestHandleArrivalPositionUpdate_AutoAcceptsCoordinationOnTouchdown(t *testi
 	}
 	coord := &models.Coordination{
 		ID:           99,
+		StripID:      strip.ID,
 		FromPosition: fromPos,
 		ToPosition:   toPos,
 	}
@@ -516,6 +517,7 @@ func TestHandleArrivalPositionUpdate_AutoAcceptsEsArrivalCoordinationWithAssumeO
 	}
 	coord := &models.Coordination{
 		ID:           101,
+		StripID:      strip.ID,
 		FromPosition: fromPos,
 		ToPosition:   toPos,
 		FromEs:       true,

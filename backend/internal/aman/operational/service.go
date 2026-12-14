@@ -2234,9 +2234,12 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 				beforeRepair.Flights = slices.Clone(input.Flights)
 				baseline, baselinePromotions, baselineRepaired = result, promotions, maps.Clone(repaired)
 			}
-			if scope == nil && pass > 0 && deferDistantHoldingRepairs(*input, result, deferred) {
+			if scope == nil && pass > 0 && len(result.DistantHoldingRepairs) > 0 {
 				// Retry independent repairs from the original slots. A rejected
 				// release must not set the lower bound for its followers.
+				for _, id := range result.DistantHoldingRepairs {
+					deferred[id] = true
+				}
 				input.Flights = slices.Clone(beforeRepair.Flights)
 				clear(repaired)
 				maps.Copy(repaired, baselineRepaired)
@@ -2354,29 +2357,6 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 		changes.STAROrder = sequence.STAROrderDiagnostics(input, result)
 	}
 	return changes, true
-}
-
-// A small EAT correction must not send an aircraft to the far end of a
-// packed runway. Keep the existing plan with a visible conflict when there
-// is no nearby legal slot. The next reconciliation can retry after a vacancy.
-func deferDistantHoldingRepairs(input sequence.Input, result sequence.Result, deferred map[aman.Callsign]bool) bool {
-	times := make(map[aman.Callsign]time.Time, len(result.Entries))
-	for _, entry := range result.Entries {
-		times[entry.Callsign] = entry.Time
-	}
-	changed := false
-	for _, f := range input.Flights {
-		if !f.RepairHoldingOrder || f.CurrentSlot == nil || f.SlotNotBefore == nil || !times[f.Callsign].After(f.CurrentSlot.Time) {
-			continue
-		}
-		for _, policy := range input.Policies {
-			if policy.RunwayGroupID == f.RunwayGroupID && times[f.Callsign].After(policy.HoldingRepairLimit(*f.SlotNotBefore)) {
-				deferred[f.Callsign] = true
-				changed = true
-			}
-		}
-	}
-	return changed
 }
 
 // Re-run allocation with a release-derived lower bound when an automatic

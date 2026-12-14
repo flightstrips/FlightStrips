@@ -264,7 +264,8 @@ type Result struct {
 	Movements  []SlotMovement
 	Warnings   []Warning
 
-	retainedSpacing RetainedSpacing
+	DistantHoldingRepairs []aman.Callsign `json:"-"`
+	retainedSpacing       RetainedSpacing
 }
 
 // HasConflicts reports whether the result contains a blocking policy conflict.
@@ -399,6 +400,12 @@ func generate(input Input, promotions map[aman.Callsign]aman.Slot) (Result, erro
 				Time: entry.time, OperationalTETA: entry.flight.OperationalTETA,
 				WakeCategory: entry.flight.category, FreezeReason: entry.flight.FreezeReason,
 				Protected: entry.flight.FreezeReason != aman.FreezeNone || entry.flight.ProtectCurrentSlot, Reason: entry.reason,
+			}
+			if f := entry.flight; f.RepairHoldingOrder && f.SlotNotBefore != nil {
+				if slot := f.committedReservation(); slot != nil && entry.time.After(slot.Time) &&
+					entry.time.After(policies[groupID].holdingRepairLimit(entries[:index], f)) {
+					result.DistantHoldingRepairs = append(result.DistantHoldingRepairs, f.Callsign)
+				}
 			}
 			result.Entries = append(result.Entries, candidate)
 			for _, kind := range entry.flight.Operations {
@@ -1175,19 +1182,29 @@ func (p preparedPolicy) intervalAt(at time.Time) time.Duration {
 	return rateInterval(rate)
 }
 
-// HoldingRepairLimit allows one runway interval beyond the earliest
-// order-compatible landing, including whole-second target rounding.
-func (p Policy) HoldingRepairLimit(earliest time.Time) time.Time {
-	var effective RatePoint
-	for _, rate := range p.Rates {
-		if !rate.EffectiveAt.After(earliest) && rate.EffectiveAt.After(effective.EffectiveAt) {
-			effective = rate
+// Allow one interval of capacity wait after release order and mandatory
+// spacing. Unrelated traffic occupying the runway must not extend the limit.
+func (p preparedPolicy) holdingRepairLimit(prior []allocatedEntry, follower preparedFlight) time.Time {
+	earliest := *follower.SlotNotBefore
+	for {
+		bound := earliest
+		for _, entry := range prior {
+			leader := entry.flight
+			if leader.HoldingQueueTime == nil || !p.holdingOrderPrecedes(leader.Flight, follower.Flight) ||
+				p.AllowCrossFeederOvertake && leader.HoldingQueueID != follower.HoldingQueueID ||
+				orderPrecedes(follower, leader) {
+				continue
+			}
+			if minimum := entry.time.Add(requiredGap(p, leader, follower, earliest)); minimum.After(bound) {
+				bound = minimum
+			}
 		}
+		if bound.Equal(earliest) {
+			break
+		}
+		earliest = p.limitToNextRateChange(earliest, bound)
 	}
-	if effective.ArrivalsPerHour == 0 {
-		return earliest
-	}
-	return earliest.Add(rateInterval(effective.ArrivalsPerHour) + time.Second - time.Nanosecond).Truncate(time.Second)
+	return earliest.Add(p.intervalAt(earliest) + time.Second - time.Nanosecond).Truncate(time.Second)
 }
 
 func (p preparedPolicy) rateAt(at time.Time) uint32 {

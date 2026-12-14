@@ -40,6 +40,44 @@ func approachFixture(t *testing.T) (*Service, aman.AirportState, time.Time) {
 	return svc, state, at
 }
 
+func TestFMPMoveAdmitsClearedAircraftBeforeSettledHolder(t *testing.T) {
+	service, state, now := approachFixture(t)
+	state.Flights = state.Flights[:2]
+	settled, cleared := &state.Flights[0], &state.Flights[1]
+	start := now.Add(25 * time.Minute)
+	state.RunwayGroups[0].RateEffectiveAt = &start
+	settled.Slot.Time, cleared.Slot.Time = start, start.Add(90*time.Second)
+	hold := *settled.SelectedHolding
+	entered := settled.HoldingStack.FirstObservedAt
+	episode := aman.HoldingEpisodeID(settled.Callsign, hold, entered)
+	settled.HoldingEpisode = &aman.HoldingEpisode{ID: episode, HoldingID: hold, Fix: hold, StartedAt: &entered}
+	settled.HoldingStackReleaseOrder = &aman.HoldingStackReleaseOrder{EpisodeID: episode, Rank: 1}
+	cleared.SelectedSTARFamily, cleared.SelectedHolding, cleared.SelectedFeederFix = settled.SelectedSTARFamily, settled.SelectedHolding, settled.SelectedFeederFix
+	cleared.HoldingStack, cleared.HoldingReleaseBasis = nil, nil
+	cleared.HoldingClearance.Hold = hold
+	cleared.Prediction.HoldingFixETA, cleared.Prediction.RawTETA = &now, now.Add(12*time.Minute)
+
+	move, err := service.MoveFlight(aman.CommandContext{FMPAuthority: true, ReceivedAt: now}, aman.MoveFlightCommand{
+		Metadata: aman.CommandMetadata{CommandID: "cleared-first", ExpectedRevision: state.Revision},
+		Callsign: cleared.Callsign, BeforeCallsign: &settled.Callsign, RunwayGroupID: settled.Slot.RunwayGroupID,
+	})
+	require.NoError(t, err)
+	change, err := move(state)
+	require.NoError(t, err)
+	restored := cloneGapState(t, change.State)
+	require.Equal(t, 1, restored.Flights[1].Slot.Sequence)
+	require.Nil(t, restored.Flights[0].ApproachRelease)
+	require.Nil(t, restored.Flights[1].ApproachRelease)
+	at := now.Add(3 * time.Minute)
+	for i := range restored.Flights {
+		restored.Flights[i].LatestObservation.Surveillance.ObservedAt = &at
+	}
+	service.refreshApproachReleases(&restored, at)
+	require.NotNil(t, restored.Flights[1].ApproachRelease)
+	require.Equal(t, at, restored.Flights[1].ApproachRelease.ReleaseAt)
+	require.True(t, heldStackReleaseAt(restored.Flights[0]).After(at))
+}
+
 func TestApproachReleaseIntegrationPreservesSlotsAndPhysicalTransit(t *testing.T) {
 	svc, state, at := approachFixture(t)
 	svc.refreshHoldingPlans(&state)

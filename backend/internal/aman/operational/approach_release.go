@@ -105,15 +105,25 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 	input := release.Input{At: at, Policy: policy, WorkloadUnknown: s.tmaVolume == nil}
 	horizon := at.Add(time.Duration(policy.LookaheadSeconds) * time.Second)
 	manualGroups := manualHoldingGroups(*state)
+	// A move by an aircraft cleared to hold before joining the stack
+	// leaves the settled holders' ranks intact. Use the linked order for
+	// admission in that group only, without overriding other stack orders.
+	clearedGroups := make(map[aman.Callsign]bool)
+	for _, f := range state.Flights {
+		if group := manualGroups[f.Callsign]; group != "" && holdingStackID(f) == "" && operationalHoldingClearanceFix(f) != "" {
+			clearedGroups[group] = true
+		}
+	}
 	for _, f := range state.Flights {
 		traffic := release.Traffic{Callsign: f.Callsign, Active: f.State != aman.StateLanded && f.State != aman.StateRemoved && f.State != aman.StatePlanned,
 			STARFamily: f.STARFamilyIdentity(), FeederFix: stringValue(f.SelectedFeederFix), HoldingID: stringValue(f.SelectedHolding),
 			Reservation: f.ApproachRelease}
 		held := f.OnHoldingList(state.Airport)
 		traffic.Unlisted = !held
-		if order := aman.ActiveHoldingStackReleaseOrder(f); held && order != nil {
+		group := manualGroups[f.Callsign]
+		if order := aman.ActiveHoldingStackReleaseOrder(f); held && order != nil && !clearedGroups[group] {
 			traffic.HoldingStackRank = order.Rank
-		} else if group := manualGroups[f.Callsign]; group != "" {
+		} else if group != "" {
 			traffic.ManualHoldingGroup, traffic.HoldingStackRank = group, f.Slot.Sequence
 		}
 		if f.SelectedRunwayGroup != nil {

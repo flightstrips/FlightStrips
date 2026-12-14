@@ -160,3 +160,20 @@ test("dragged paper remains visible between Passive and Active", async ({context
   }
   expect(server.actions.map(action => action.bay)).toEqual(["ACTIVE", "PASSIVE_TOP"]);
 });
+
+test("paper proportions and bay icons survive resizing", async ({context}, info) => {
+  await setup(context);
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  for (const [width, height] of [[1920,1080], [1280,1024]]) {
+    await page.setViewportSize({width, height});
+    const paper = page.getByTestId("radis-strip-SAME123");
+    await expect(paper).toBeVisible();
+    const box = (await paper.boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(height * .079 + 1);
+    expect(box.width / box.height).toBeCloseTo(9, 1);
+    await expect(page.locator(".radis-heading-icons img")).toHaveCount(4);
+    await page.screenshot({path: info.outputPath(`radis-paper-${width}.png`)});
+  }
+});

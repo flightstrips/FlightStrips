@@ -2,8 +2,10 @@ name: Review policy
 
 on:
   pull_request_target:
-    branches: [main]
+    # Include non-main targets so unstacked PRs also receive a failing status.
     types: [opened, synchronize, reopened, closed, edited, ready_for_review, converted_to_draft]
+  issues:
+    types: [edited, deleted, transferred]
   workflow_run:
     workflows: [Review policy events, Release Please]
     types: [completed]
@@ -12,6 +14,7 @@ on:
     paths:
       - '.github/CODEOWNERS'
       - '.github/scripts/review-policy.cjs'
+      - '.github/scripts/pr-requirements.cjs'
       - '.github/workflows/review-policy*.yml'
   workflow_dispatch:
   schedule:
@@ -20,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  issues: read
   pull-requests: read
   checks: write
   statuses: write

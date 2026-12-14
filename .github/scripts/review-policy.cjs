@@ -1,3 +1,5 @@
+const { parseBody, checkRequirements } = require('./pr-requirements.cjs');
+
 const REVIEW_CHECK_NAME = 'Code owner review';
 const REVIEW_EVENTS_WORKFLOW = '.github/workflows/review-policy-events.yml';
 const RELEASE_BRANCH = 'release-please--branches--main';
@@ -100,7 +102,11 @@ function selectPulls(pulls, context) {
 
   const heads = new Set();
   const include = pr => { if (pr?.head?.sha) heads.add(pr.head.sha); };
-  if (context.eventName === 'pull_request_target') {
+  if (context.eventName === 'issues') {
+    const number = payload.issue?.number;
+    if (!number) throw new Error('Issue event is missing its issue number.');
+    pulls.filter(pr => parseBody(pr.body).issues.has(number)).forEach(include);
+  } else if (context.eventName === 'pull_request_target') {
     if (!payload.pull_request?.number) throw new Error('PR event is missing its pull request.');
     include(payload.pull_request);
     include(pulls.find(pr => pr.number === payload.pull_request.number));
@@ -141,14 +147,29 @@ async function run({ github, context, core }) {
   const repo = context.repo;
   const repository = `${repo.owner}/${repo.repo}`;
   const targetUrl = `${context.serverUrl || 'https://github.com'}/${repository}/actions/runs/${context.runId}`;
-  // Title/body edits do not affect ownership, approval or the PR's target.
+  // Body edits can add or remove a required section without changing the commit.
   if (context.eventName === 'pull_request_target' && context.payload?.action === 'edited' &&
-      !context.payload.changes?.base) return;
+      context.payload.changes?.title && !context.payload.changes.base && !context.payload.changes.body) return;
   const openPulls = await github.paginate(github.rest.pulls.list, {
     ...repo, state: 'open', per_page: 100,
   });
   const pulls = selectPulls(openPulls, context);
   core.info(`Refreshing ${pulls.length} of ${openPulls.length} open PRs (${context.eventName}).`);
+  const issues = new Map();
+  async function loadIssue(number) {
+    if (!issues.has(number)) {
+      try {
+        const { data } = await github.rest.issues.get({ ...repo, issue_number: number });
+        // A transferred issue can redirect to a different repository.
+        const local = data.repository_url?.toLowerCase().endsWith(`/repos/${repository.toLowerCase()}`);
+        issues.set(number, local ? data : null);
+      } catch (error) {
+        if (![404, 410].includes(error.status)) throw error;
+        issues.set(number, null);
+      }
+    }
+    return issues.get(number);
+  }
   // PR base.sha is the PR's recorded base, not necessarily today's main. Stacks
   // also target unmerged branches, so ownership always comes from trusted main.
   let ownershipPromise;
@@ -226,10 +247,12 @@ async function run({ github, context, core }) {
         const files = await github.paginate(github.rest.pulls.listFiles, {
           ...repo, pull_number: pr.number, per_page: 100,
         });
-        entries.push({
-          pr, metadataOnlyRelease: isReleasePullRequest(pr, repository) && releaseMetadataOnly(pr, files),
-          result: evaluate({ pr, ownership, reviews, files, repository }),
-        });
+        const metadataOnlyRelease = isReleasePullRequest(pr, repository) && releaseMetadataOnly(pr, files);
+        const approval = evaluate({ pr, ownership, reviews, files, repository });
+        const problem = !isReleasePullRequest(pr, repository) && await checkRequirements({ pr, files, loadIssue });
+        entries.push({ pr, metadataOnlyRelease, result: problem
+          ? { state: 'failure', description: `PR #${pr.number}: ${problem}` }
+          : approval });
       }
 
       // Recheck after API reads. Never publish success for a different revision
@@ -239,6 +262,9 @@ async function run({ github, context, core }) {
         const { data: latest } = await github.rest.pulls.get({ ...repo, pull_number: entry.pr.number });
         if (latest.state !== 'open' || latest.head.sha !== sha ||
             latest.base.ref !== entry.pr.base.ref || latest.base.sha !== entry.pr.base.sha ||
+            latest.body !== entry.pr.body || latest.stack?.id !== entry.pr.stack?.id ||
+            latest.stack?.base?.ref !== entry.pr.stack?.base?.ref ||
+            latest.stack?.position !== entry.pr.stack?.position ||
             currentMain.commit.sha !== ownershipSha) {
           entry.result = { state: 'failure', description: 'PR changed during evaluation; refresh the review policy.' };
           entry.metadataOnlyRelease = false;

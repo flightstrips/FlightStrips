@@ -1,0 +1,198 @@
+/**
+ * Animation clock for session playback.
+ *
+ * Deliberately framework-free: time advances outside React so that playing a
+ * session never re-renders component trees at frame rate. Consumers either
+ * subscribe to `onTick` (map/controller, throttled by themselves) or read
+ * low-frequency control state through `subscribe`/`getSnapshot`
+ * (useSyncExternalStore friendly).
+ */
+
+import { captureUsage } from "./analytics"
+
+export interface EngineState {
+  start: number
+  end: number
+  speed: number
+  playing: boolean
+  scrubbing: boolean
+}
+
+export interface EngineClock {
+  now: () => number
+  raf: (cb: () => void) => number
+  caf: (id: number) => void
+}
+
+const browserClock = (): EngineClock => ({
+  now: () => performance.now(),
+  raf: (cb) => requestAnimationFrame(() => cb()),
+  caf: (id) => cancelAnimationFrame(id),
+})
+
+/** Longest real-time gap (ms) applied in one frame; avoids a jump after a backgrounded tab. */
+const MAX_FRAME_MS = 250
+
+export class PlaybackEngine {
+  private _time = 0
+  private _state: EngineState = { start: 0, end: 0, speed: 1, playing: false, scrubbing: false }
+  private stateListeners = new Set<() => void>()
+  private tickListeners = new Set<(time: number) => void>()
+  private rafId: number | null = null
+  private last = 0
+  private resumeAfterScrub = false
+  private readonly clock: EngineClock
+
+  constructor(clock: EngineClock = browserClock()) {
+    this.clock = clock
+  }
+
+  get time(): number {
+    return this._time
+  }
+
+  /** Stable between control changes (not on time ticks). */
+  getSnapshot = (): EngineState => this._state
+
+  subscribe = (fn: () => void): (() => void) => {
+    this.stateListeners.add(fn)
+    return () => this.stateListeners.delete(fn)
+  }
+
+  onTick(fn: (time: number) => void): () => void {
+    this.tickListeners.add(fn)
+    return () => this.tickListeners.delete(fn)
+  }
+
+  /** Load a new timeline. Stops playback and rewinds to `time` (default start). */
+  setRange(start: number, end: number, time = start) {
+    this.stopLoop()
+    this.resumeAfterScrub = false
+    this._time = clamp(time, start, Math.max(start, end))
+    this.setState({ start, end: Math.max(start, end), playing: false, scrubbing: false })
+    this.emitTick()
+  }
+
+  /**
+   * Change the range WITHOUT interrupting playback: a running clock keeps running and the playhead keeps its place (clamped
+   * into the new range). Used when a mapping change moves where the audio lies on the radar clock (desktop recordings).
+   */
+  resizeRange(start: number, end: number) {
+    const e = Math.max(start, end)
+    if (start === this._state.start && e === this._state.end) return
+    const before = this._time
+    this._time = clamp(before, start, e)
+    this.setState({ start, end: e })
+    if (this._time !== before) this.emitTick()
+    // A playhead pushed to the end of a shrunken range ends playback exactly as reaching the end does.
+    if (this._state.playing && this._time >= e) this.pause()
+  }
+
+  play() {
+    const { playing, end } = this._state
+    if (playing) return
+    captureUsage("playback_started")
+    if (this._time >= end) this._time = this._state.start // replay from the top
+    this.setState({ playing: true })
+    if (!this._state.scrubbing) this.startLoop()
+    this.emitTick()
+  }
+
+  pause() {
+    if (!this._state.playing) return
+    this.stopLoop()
+    this.setState({ playing: false })
+  }
+
+  toggle() {
+    if (this._state.playing) this.pause()
+    else this.play()
+  }
+
+  seek(time: number) {
+    const t = clamp(time, this._state.start, this._state.end)
+    if (t === this._time) return
+    this._time = t
+    this.last = this.clock.now()
+    this.emitTick()
+  }
+
+  skip(deltaSeconds: number) {
+    this.seek(this._time + deltaSeconds)
+    // Skipping forward past the end while playing stops cleanly at the end.
+    if (this._state.playing && this._time >= this._state.end) this.pause()
+  }
+
+  setSpeed(speed: number) {
+    if (!(speed > 0) || speed === this._state.speed) return
+    this.setState({ speed })
+  }
+
+  /** Begin/continue scrubbing: clock detaches so the thumb is not fought by playback. */
+  scrub(time: number) {
+    if (!this._state.scrubbing) {
+      this.resumeAfterScrub = this._state.playing
+      this.stopLoop()
+      this.setState({ scrubbing: true })
+    }
+    this.seek(time)
+  }
+
+  /** Finish scrubbing; resumes playback if it was running before the scrub started. */
+  endScrub() {
+    if (!this._state.scrubbing) return
+    const resume = this.resumeAfterScrub
+    this.resumeAfterScrub = false
+    this.setState({ scrubbing: false, playing: resume && this._time < this._state.end })
+    if (this._state.playing) this.startLoop()
+  }
+
+  dispose() {
+    this.stopLoop()
+    this.stateListeners.clear()
+    this.tickListeners.clear()
+  }
+
+  // --- internals ---------------------------------------------------------
+
+  private setState(patch: Partial<EngineState>) {
+    this._state = { ...this._state, ...patch }
+    this.stateListeners.forEach((fn) => fn())
+  }
+
+  private emitTick() {
+    const t = this._time
+    this.tickListeners.forEach((fn) => fn(t))
+  }
+
+  private startLoop() {
+    if (this.rafId !== null) return
+    this.last = this.clock.now()
+    const frame = () => {
+      this.rafId = null
+      if (!this._state.playing || this._state.scrubbing) return
+      const now = this.clock.now()
+      const realMs = Math.min(MAX_FRAME_MS, Math.max(0, now - this.last))
+      this.last = now
+      this._time = Math.min(this._state.end, this._time + (realMs / 1000) * this._state.speed)
+      this.emitTick()
+      if (this._time >= this._state.end) {
+        this.setState({ playing: false })
+        return
+      }
+      this.rafId = this.clock.raf(frame)
+    }
+    this.rafId = this.clock.raf(frame)
+  }
+
+  private stopLoop() {
+    if (this.rafId !== null) {
+      this.clock.caf(this.rafId)
+      this.rafId = null
+    }
+  }
+}
+
+function clamp(v: number, lo: number, hi: number) {
+  return Math.min(hi, Math.max(lo, v))
+}

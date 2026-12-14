@@ -1,0 +1,31 @@
+node_modules
+dist
+.env
+.env.local
+.env.*.local
+*.txt
+!robots.txt
+*.log
+.DS_Store
+.vite
+*.tsbuildinfo
+coverage
+
+# EuroScope sector files (licensed, never commit)
+*.sct
+*.sct2
+*.ese
+*.rwy
+*.SCT
+*.ESE
+*.RWY
+
+# Wrangler local state
+.wrangler/
+
+# ESplayback Desktop (Tauri / Rust build output and generated schemas)
+src-tauri/target/
+src-tauri/gen/schemas/
+src-tauri/gen/android/
+src-tauri/gen/apple/
+src-tauri/WixTools/

@@ -1,0 +1,98 @@
+import { ChevronRight, Loader2, LogIn, RefreshCw } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { formatClock, formatCount, formatDuration } from "@/lib/format"
+import { useRecordingAuth } from "./auth"
+import type { ServerLibraryApi } from "./use-server-library"
+import { ServerUpload } from "./ServerUpload"
+
+export function ServerLibraryEntry({ onOpenLibrary }: { onOpenLibrary: () => void }) {
+  const auth = useRecordingAuth()
+  if (!auth.configured) return null
+  return (
+    <div className="space-y-2 border-t pt-4">
+      <h3 className="text-[13.5px] font-medium">FlightStrips sessions</h3>
+      <p className="text-xs text-muted-foreground">Radar traffic and strip activity saved automatically by your plugin.</p>
+      <Button size="sm" variant="outline" disabled={auth.loading} onClick={auth.accountKey ? onOpenLibrary : () => void auth.login()}>
+        {auth.loading ? <Loader2 className="animate-spin" /> : <LogIn />}
+        {auth.loading ? "Checking sign-in…" : auth.accountKey ? "View my server sessions" : "Sign in with VATSIM"}
+      </Button>
+      {auth.error && <p role="alert" className="text-xs text-destructive">{auth.error}</p>}
+    </div>
+  )
+}
+
+export function ServerLibraryPanel({ library, onOpen }: { library: ServerLibraryApi; onOpen: (id: string) => void }) {
+  const auth = useRecordingAuth()
+  if (!auth.configured) return null
+  return (
+    <section aria-labelledby="server-recordings-title" className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="server-recordings-title" className="text-[13.5px] font-medium">FlightStrips sessions</h2>
+        {auth.accountKey && (
+          <Button size="xs" variant="ghost" onClick={() => void library.refresh()} disabled={library.loading}>
+            <RefreshCw className={library.loading ? "animate-spin" : undefined} /> Refresh
+          </Button>
+        )}
+      </div>
+      {auth.loading ? (
+        <p role="status" className="text-sm text-muted-foreground">Checking VATSIM sign-in…</p>
+      ) : !auth.accountKey ? (
+        <>
+          <p className="text-sm text-muted-foreground">Sign in to replay the radar traffic and strip activity your FlightStrips plugin saved to the server.</p>
+          <Button size="sm" onClick={() => void auth.login()}><LogIn /> Sign in with VATSIM</Button>
+        </>
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-3 text-xs">
+            <p className="min-w-0 truncate text-muted-foreground" title={auth.name ?? undefined}>Signed in as {auth.name}</p>
+            <Button size="xs" variant="ghost" onClick={() => void auth.logout()}>Sign out</Button>
+          </div>
+          <p className="text-xs text-muted-foreground">Only your account can access these sessions. Refresh to see the latest saved data.</p>
+          {library.recordings === null && library.loading && <p role="status" className="text-sm text-muted-foreground">Loading your sessions…</p>}
+          {library.recordings?.length === 0 && (
+            <div className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-sm text-muted-foreground">
+              No sessions saved yet. Your updated FlightStrips plugin saves them while you control.
+            </div>
+          )}
+          {!!library.recordings?.length && (
+            <ul aria-label="Server sessions" className="space-y-1">
+              {library.recordings.map((recording) => (
+                <li key={recording.id}>
+                  <button
+                    type="button"
+                    onClick={() => onOpen(recording.id)}
+                    disabled={library.openingId !== null}
+                    aria-label={`Replay ${recording.name}`}
+                    className="flex w-full items-center gap-2 rounded-xl border px-3.5 py-3 text-left transition-colors duration-150 hover:bg-accent disabled:text-ink-off"
+                  >
+                    <span className="min-w-0 flex-1 space-y-0.5">
+                      <span className="block truncate text-[13.5px] font-medium">{recording.name}</span>
+                      <span className="tabular block text-xs text-muted-foreground">
+                        {new Date(recording.startedAt).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" })}
+                        {" · "}{formatClock(recording.startedAt / 1000)} UTC
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        {recording.status === "recording" ? "Saving" : recording.status === "interrupted" ? "Interrupted" : formatDuration(((recording.endedAt ?? recording.startedAt) - recording.startedAt) / 1000)}
+                        {" · "}{formatCount(recording.aircraftCount)} aircraft
+                      </span>
+                    </span>
+                    {library.openingId === recording.id ? <Loader2 className="size-4 shrink-0 animate-spin" aria-label="Opening recording" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {library.openingId && <Button size="sm" variant="outline" onClick={library.cancel}>Cancel opening</Button>}
+          {library.hasMore && <Button size="sm" variant="ghost" disabled={library.loading} onClick={library.loadMore}>Load older sessions</Button>}
+          <ServerUpload onUploaded={() => void library.refresh()} />
+        </>
+      )}
+      {(auth.error || library.error) && (
+        <div role="alert" className="space-y-2 text-sm text-destructive">
+          <p>{auth.error ?? library.error}</p>
+          {auth.accountKey && <Button size="xs" variant="outline" onClick={() => void auth.login()}>Sign in again</Button>}
+        </div>
+      )}
+    </section>
+  )
+}

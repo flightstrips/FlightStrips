@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest"
+import { getAircraftAtTime } from "@/core/playback"
+import { decodeRecording, decodeRecordingList } from "./decode"
+
+const start = Date.UTC(2026, 11, 14, 23, 59, 50)
+const point = (time: number, extra: Record<string, unknown> = {}) => ({
+  time, type: "position", callsign: "SAS123", data: { lat: 55.6, lon: 12.6, altitude: 10000, speed: 250, heading: 350, ...extra },
+})
+const recording = (events: unknown[]) => ({ version: 1, id: "recording-1", name: "EKDK_CTR", startedAt: start, endedAt: start + 120_000, events })
+
+describe("FlightStrips recording conversion", () => {
+  it("replays out-of-order uploads across midnight and keeps flight plan revisions at their recorded times", () => {
+    const result = decodeRecording(recording([
+      point(start + 20_000, { flightPlan: { aircraft: "A320", destination: "EKCH", route: "DCT NEW" }, pressureAltitude: 10100 }),
+      point(start, { flightPlan: { aircraft: "A320", destination: "EKCH", route: "DCT OLD" }, pressureAltitude: 10050 }),
+      { time: start + 10_000, type: "activity", callsign: "SAS123", data: { type: "bay", description: "Moved to taxi" } },
+    ]), "recording-1", "vatsim|123")
+    expect(result.startTime).toBe(86_390)
+    expect(result.endTime).toBe(86_510)
+    expect(result.tracks[0].points.map((p) => p.time)).toEqual([86_390, 86_410])
+    expect(result.activityEvents).toEqual([{ time: 86_400, type: "bay", callsign: "SAS123", description: "Moved to taxi" }])
+    expect(getAircraftAtTime(result, 86_395, false, 0)[0].flightPlan?.route).toBe("DCT OLD")
+    expect(getAircraftAtTime(result, 86_410, false, 0)[0].flightPlan?.route).toBe("DCT NEW")
+    expect(result.diagnostics.pressureAltitude).toEqual({ known: 2, unknown: 0 })
+  })
+
+  it("ends disconnected tracks, creates new connections, and never interpolates across missing batches", () => {
+    const result = decodeRecording(recording([
+      point(start),
+      { time: start + 5000, type: "disconnect", callsign: "SAS123", data: {} },
+      point(start + 10_000), point(start + 50_000),
+    ]), "recording-1", "a")
+    expect(result.tracks).toHaveLength(2)
+    expect(result.tracks[0].endTime).toBe(86_395)
+    expect(result.tracks[1].points[1].breakBefore).toBe(true)
+    expect(getAircraftAtTime(result, 86_397, true, 30)).toHaveLength(0)
+    expect(getAircraftAtTime(result, 86_435, true, 30)).toHaveLength(0)
+    expect(getAircraftAtTime(result, 86_440, true, 30)).toHaveLength(1)
+  })
+
+  it("skips invalid positions and unknown events, and merges equal-time reports without inventing motion", () => {
+    const result = decodeRecording(recording([
+      point(start, { lat: 100 }), point(start, { speed: undefined }),
+      point(start, { squawk: "7700", pressureAltitude: 10100 }), point(start, { heading: 360 }),
+      { time: start - 1000, type: "activity", data: { type: "bay", description: "Before recording" } },
+      { time: start, type: "future", data: {} },
+      { time: start, type: "activity", data: { description: "No type" } },
+    ]), "recording-1", "a")
+    expect(result.reportCount).toBe(1)
+    expect(result.tracks[0].points).toHaveLength(1)
+    expect(result.tracks[0].points[0].heading).toBe(0)
+    expect(result.diagnostics.pressureAltitude).toEqual({ known: 0, unknown: 1 })
+    expect(result.diagnostics.malformed).toBe(5)
+    expect(result.diagnostics.warnings).toContain("5 invalid recording events were skipped.")
+  })
+
+  it("uses separate playback identities for different accounts and rejects the wrong download", () => {
+    const data = recording([point(start)])
+    expect(decodeRecording(data, "recording-1", "a").id).not.toBe(decodeRecording(data, "recording-1", "b").id)
+    expect(() => decodeRecording(data, "another-id", "a")).toThrow("unreadable recording")
+    expect(() => decodeRecording({ ...data, version: 2 }, "recording-1", "a")).toThrow("unreadable recording")
+  })
+
+  it("accepts a recording still in progress and an activity-only recording", () => {
+    const result = decodeRecording({ ...recording([
+      { time: start + 30_000, type: "activity", data: { type: "runway", description: "Arrival runway changed to 22L" } },
+    ]), endedAt: null }, "recording-1", "a")
+    expect(result.endTime).toBe(86_420)
+    expect(result.tracks).toEqual([])
+    expect(result.activityEvents).toHaveLength(1)
+    expect(result.diagnostics.warnings).toContain("No radar position reports have been saved in this session.")
+  })
+
+  it("validates list counts and timestamps before presenting sessions", () => {
+    const item = { id: "a", name: "Session", startedAt: start, endedAt: null, status: "recording", aircraftCount: 2, eventCount: 10 }
+    expect(decodeRecordingList({ recordings: [item, { ...item, id: "b", startedAt: start + 1000 }] }).map((r) => r.id)).toEqual(["b", "a"])
+    expect(() => decodeRecordingList({ recordings: [{ ...item, aircraftCount: -1 }] })).toThrow("unreadable recording list")
+    expect(() => decodeRecordingList({ recordings: [{ ...item, endedAt: start - 1 }] })).toThrow("unreadable recording list")
+    expect(() => decodeRecordingList({})).toThrow("unreadable recording list")
+  })
+})

@@ -1,0 +1,97 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import { errorMessage } from "@/lib/errors"
+import { useRecordingAuth } from "./auth"
+import { fetchRecordingJson, fetchRecordingResponse } from "./api"
+import { decodeRecordingList } from "./decode"
+import { parseRecording } from "./parse"
+import type { ServerRecordingSummary } from "./types"
+
+interface LibraryState {
+  accountKey: string | null
+  recordings: ServerRecordingSummary[] | null
+  loading: boolean
+  openingId: string | null
+  error: string | null
+  hasMore: boolean
+}
+
+const empty: LibraryState = { accountKey: null, recordings: null, loading: false, openingId: null, error: null, hasMore: false }
+
+/** Results are bound to an account even during the render before its effect cleanup runs. */
+export function useServerLibrary(active: boolean) {
+  const auth = useRecordingAuth()
+  const [state, setState] = useState<LibraryState>(empty)
+  const account = useRef(auth.accountKey)
+  account.current = auth.accountKey
+  const listing = useRef<AbortController | null>(null)
+  const download = useRef<AbortController | null>(null)
+  const { accountKey, apiUrl, getToken } = auth
+  const stateRef = useRef(state)
+  stateRef.current = state
+
+  useEffect(() => {
+    setState({ ...empty, accountKey })
+    return () => {
+      listing.current?.abort()
+      download.current?.abort()
+    }
+  }, [accountKey])
+
+  const page = useCallback(async (offset: number) => {
+    if (!accountKey) return
+    listing.current?.abort()
+    const controller = new AbortController()
+    listing.current = controller
+    setState((old) => ({ ...(old.accountKey === accountKey ? old : empty), accountKey, loading: true, error: null }))
+    try {
+      const token = await getToken()
+      if (controller.signal.aborted || account.current !== accountKey) return
+      const recordings = decodeRecordingList(await fetchRecordingJson(apiUrl, offset ? `?limit=100&offset=${offset}` : "", token, controller.signal))
+      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({
+        ...old, recordings: offset ? [...new Map([...(old.recordings ?? []), ...recordings].map((recording) => [recording.id, recording])).values()] : recordings,
+        hasMore: recordings.length === 100, loading: false,
+      }))
+    } catch (error) {
+      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, loading: false, error: errorMessage(error, "Could not load server recordings. Try again.") }))
+    }
+  }, [accountKey, apiUrl, getToken])
+  const refresh = useCallback(() => page(0), [page])
+  const loadMore = useCallback(() => {
+    const current = stateRef.current
+    if (current.accountKey === accountKey && current.hasMore && !current.loading) void page(current.recordings?.length ?? 0)
+  }, [accountKey, page])
+
+  useEffect(() => {
+    if (active && accountKey) void refresh()
+  }, [active, accountKey, refresh])
+
+  const open = useCallback(async (id: string) => {
+    if (!accountKey) return
+    download.current?.abort()
+    const controller = new AbortController()
+    download.current = controller
+    setState((old) => ({ ...old, accountKey, openingId: id, error: null }))
+    try {
+      const token = await getToken()
+      if (controller.signal.aborted || account.current !== accountKey) return
+      const response = await fetchRecordingResponse(apiUrl, `/${encodeURIComponent(id)}`, token, controller.signal)
+      const data = await response.blob()
+      if (controller.signal.aborted || account.current !== accountKey) return
+      const session = await parseRecording(data, id, accountKey, controller.signal)
+      if (!controller.signal.aborted && account.current === accountKey) return session
+    } catch (error) {
+      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, error: errorMessage(error, "Could not open the server recording. Try again.") }))
+    } finally {
+      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, openingId: null }))
+    }
+  }, [accountKey, apiUrl, getToken])
+
+  const cancel = useCallback(() => {
+    download.current?.abort()
+    setState((old) => ({ ...old, openingId: null }))
+  }, [])
+
+  return { ...(state.accountKey === accountKey ? state : empty), refresh, loadMore, open, cancel }
+}
+
+export type ServerLibraryApi = ReturnType<typeof useServerLibrary>

@@ -39,6 +39,15 @@ jobs:
       run: npm test
     - name: build
       run: npm run build
+    - name: install playback dependencies
+      working-directory: ./frontend/playback
+      run: npm ci
+    - name: test playback
+      working-directory: ./frontend/playback
+      run: npm test
+    - name: build playback
+      working-directory: ./frontend/playback
+      run: npm run build
     - name: install Playwright browsers
       run: npx playwright install --with-deps chromium firefox
     - name: run browser visual tests

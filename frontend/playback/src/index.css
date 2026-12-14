@@ -1,0 +1,430 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/jetbrains-mono";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: 'Geist Variable', 'Inter', 'Segoe UI Variable Text', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    --color-warning: var(--warning);
+    --color-scope: var(--scope);
+    --color-live: var(--live);
+    --color-live-foreground: var(--live-foreground);
+    --color-sunken: var(--sunken);
+    --color-track: var(--track);
+    --color-chip: var(--chip);
+    --color-hover: var(--hover);
+    --color-segment: var(--segment);
+    --color-line-strong: var(--line-strong);
+    --color-ink-2: var(--ink-2);
+    --color-ink-4: var(--ink-4);
+    --color-ink-off: var(--ink-off);
+    --color-brand: var(--blue);
+    --color-brand-soft: var(--blue-soft);
+    --color-brand-ink: var(--blue-ink);
+    --color-ok: var(--green);
+    --color-ok-soft: var(--green-soft);
+    --color-warn-soft: var(--orange-soft);
+    --color-danger-soft: var(--red-soft);
+    --color-overlay: var(--overlay);
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    /* Radius scale of the Control Center look: tags 6, icon buttons and menu items 8, inputs 10, panels and menus 12, cards and dialogs 16. */
+    --radius-sm: 0.375rem;
+    --radius-md: 0.5rem;
+    --radius-lg: var(--radius);
+    --radius-xl: 0.75rem;
+    --radius-2xl: 1rem;
+    --radius-panel: 0.75rem;
+    --radius-card: 1rem;
+    --shadow-lift: var(--lift);
+}
+
+/* Control Center look, part 1: tokens. Light values come from the mockups; dark values are derived and were checked on screen here. */
+:root {
+    color-scheme: light;
+
+    --bg: #f3f2ef;
+    --surface: #ffffff;
+    --sunken: #f7f6f3;
+    --track: #efede8;
+    --chip: #e8e6e1;
+    --hover: #eae8e3;
+    --segment: #ffffff;
+
+    --line: #e7e5e0;
+    --line-strong: #d8d6d0;
+
+    --ink: #19191b;
+    --ink-2: #47474c;
+    --ink-3: #6b6b70;
+    --ink-4: #8f8d87;
+    --ink-off: #b5b3ad;
+    --on-ink: #ffffff;
+
+    --blue: #3a6bc5;
+    --blue-soft: #e9f0fb;
+    --blue-ink: #2b56a6;
+    --orange: #cf7f2e;
+    --orange-soft: #fbefe1;
+    --orange-ink: #8f5214;
+    --green: #1f7a4d;
+    --green-soft: #e4f3ea;
+    --red: #b23a2e;
+    --red-soft: #fbe9e6;
+
+    --selection: #cfddf5;
+    --overlay: rgb(25 25 27 / 0.4);
+    --lift: 0 1px 2px rgb(25 25 27 / 0.1);
+
+    /* Scope notation, not chrome: the map background and the green of the selected aircraft, its trail and blocked levels. */
+    --scope: #d9dee1;
+    --live: #0b7a43;
+    --live-foreground: #ffffff;
+}
+
+.dark {
+    color-scheme: dark;
+
+    --bg: #151514;
+    --surface: #1d1d1b;
+    --sunken: #191918;
+    --track: #242422;
+    --chip: #2e2e2b;
+    --hover: #1f1f1d;
+    /* The selected segment must sit above the track. The surface is darker than the track here, so dark gets its own value. */
+    --segment: #3a3a36;
+
+    --line: #2c2c29;
+    --line-strong: #3b3b37;
+
+    --ink: #f1f0ec;
+    --ink-2: #c5c4be;
+    --ink-3: #9b9a94;
+    --ink-4: #76756f;
+    --ink-off: #5a5955;
+    --on-ink: #19191b;
+
+    --blue: #6c96e2;
+    --blue-soft: #1d2a41;
+    --blue-ink: #a8c3f4;
+    --orange: #cf8d48;
+    --orange-soft: #382a1a;
+    --orange-ink: #ebbc85;
+    --green: #6bc495;
+    --green-soft: #173023;
+    --red: #ee8b7f;
+    --red-soft: #3a1e1a;
+
+    --selection: #2b3f63;
+    --overlay: rgb(0 0 0 / 0.55);
+    --lift: 0 1px 2px rgb(0 0 0 / 0.4);
+
+    --scope: #12161a;
+    --live: #22d07a;
+    --live-foreground: #04180d;
+}
+
+/* Part 2: the shadcn variables point at the tokens, so the dark theme needs no second mapping. */
+:root {
+    --radius: 0.625rem;
+    --background: var(--bg);
+    --foreground: var(--ink);
+    --card: var(--surface);
+    --card-foreground: var(--ink);
+    --popover: var(--surface);
+    --popover-foreground: var(--ink);
+    --primary: var(--ink);
+    --primary-foreground: var(--on-ink);
+    --secondary: var(--track);
+    --secondary-foreground: var(--ink);
+    --muted: var(--sunken);
+    --muted-foreground: var(--ink-3);
+    --accent: var(--track);
+    --accent-foreground: var(--ink);
+    --destructive: var(--red);
+    --warning: var(--orange-ink);
+    --border: var(--line);
+    --input: var(--line-strong);
+    --ring: var(--blue);
+    --chart-1: var(--blue);
+    --chart-2: var(--orange);
+    --chart-3: var(--ink-3);
+    --chart-4: var(--ink-4);
+    --chart-5: var(--line-strong);
+    --sidebar: var(--bg);
+    --sidebar-foreground: var(--ink-2);
+    --sidebar-primary: var(--ink);
+    --sidebar-primary-foreground: var(--on-ink);
+    --sidebar-accent: var(--hover);
+    --sidebar-accent-foreground: var(--ink);
+    --sidebar-border: var(--line);
+    --sidebar-ring: var(--blue);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+  html {
+    @apply font-sans;
+    }
+  /* One focus ring for the whole app: 2 px blue with a 2 px gap. Green is taken: on the scope it means "selected". */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    }
+  ::selection {
+    background: var(--selection);
+    }
+}
+
+html, body, #root {
+  height: 100%;
+}
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+  /* Dense tool: 13 px body where the framework sets 13.5, so the lists beside the scope keep their row counts. */
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Scope notation keeps the palette it was drawn with. The final approach view and the level grid of a hold window
+ * are read like the scope itself, so the chrome tokens above must not reach them: inside this class the old slate
+ * values apply, and green again means the selected aircraft.
+ */
+.scope-notation {
+  --foreground: #1a2024;
+  --muted-foreground: #46515a;
+  --card: #f3f5f6;
+  --card-foreground: #1a2024;
+  --muted: #d6dbde;
+  --accent: #cbd2d6;
+  --border: #aab3b9;
+  --input: #98a2a9;
+  --primary: var(--live);
+  --primary-foreground: var(--live-foreground);
+  --destructive: #bf2a1c;
+  --warning: #8a5a00;
+}
+.dark .scope-notation {
+  --foreground: #dfe3e6;
+  --muted-foreground: #b0b8bd;
+  --card: #2d3438;
+  --card-foreground: #dfe3e6;
+  --muted: #353c40;
+  --accent: #434b50;
+  --border: #4a5257;
+  --input: #58626a;
+  --destructive: #ff9f94;
+  --warning: #f5b82e;
+}
+
+/* MapLibre chrome restyled to sit quietly on the scope. */
+.maplibregl-map {
+  font-family: inherit;
+  background: var(--scope);
+}
+.maplibregl-ctrl-attrib {
+  background: color-mix(in srgb, var(--scope) 80%, transparent) !important;
+  color: var(--muted-foreground) !important;
+  font-size: 11.5px;
+}
+.maplibregl-ctrl-attrib a {
+  color: var(--foreground) !important;
+}
+.maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+.maplibregl-canvas:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+:root {
+  --sector-unconcerned: #98a3aa;
+  --sector-concerned: #a8e89f;
+  --sector-assumed: #ffffff;
+  --sector-transferred: #8ecbfa;
+  --sector-transfer-out: #ff9d47;
+  /* Final approach view: glide path blue and localizer tan, as in EuroScope's approach path window; manual separation set ring. */
+  --fap-glide: #6f93bd;
+  --fap-loc: #b39a74;
+  --fap-set: #5eb8ff;
+}
+/* Text drawn over grid lines and trails in the final approach view keeps a scope-coloured outline, like the map labels' halo. */
+.fap-halo {
+  paint-order: stroke;
+  stroke: var(--scope);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.aircraft-tags {
+  position: absolute;
+  inset: 0;
+  /* Keeps the extended label's z-index inside the map: it must not rise above panels floating over the map. */
+  isolation: isolate;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.aircraft-tag {
+  @apply font-mono;
+  position: absolute;
+  width: max-content;
+  visibility: hidden;
+  color: #e8edf0;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  /* Slashed zero, as on the scope: 0 and O must never be confused in callsigns, levels and squawks. */
+  font-feature-settings: "zero";
+  white-space: pre;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-shadow: -1px 0 #0b0e10, 1px 0 #0b0e10, 0 -1px #0b0e10, 0 1px 2px #0b0e10;
+}
+.aircraft-tag[data-visible] {
+  visibility: visible;
+  pointer-events: auto;
+  cursor: pointer;
+}
+/* Without sector states the selected label is green, as before. With them the label keeps its state colour. */
+.aircraft-tag[data-selected]:not([data-state]) {
+  color: #22d07a;
+}
+/* Flight sector state relative to the recording controller (TopSky manual, General 5.1.1). */
+.aircraft-tag[data-state="unconcerned"] {
+  color: var(--sector-unconcerned);
+}
+.aircraft-tag[data-state="concerned"] {
+  color: var(--sector-concerned);
+}
+.aircraft-tag[data-state="assumed"] {
+  color: var(--sector-assumed);
+}
+.aircraft-tag[data-state="transferred"] {
+  color: var(--sector-transferred);
+}
+/* Transfer in progress: only the callsign changes. Offered to us = assumed colour, offered by us = orange. */
+.aircraft-tag[data-transfer="in"] .aircraft-tag__callsign {
+  color: var(--sector-assumed);
+}
+.aircraft-tag[data-transfer="out"] .aircraft-tag__callsign,
+.aircraft-tag[data-transfer] .aircraft-tag__tracking {
+  color: var(--sector-transfer-out);
+}
+/* Extended label of the selected aircraft: backing box, unset fields show their name dimmed. */
+.aircraft-tag[data-extended] {
+  margin: -3px -6px;
+  padding: 3px 6px;
+  background: rgb(18 22 26 / 0.86);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12);
+  text-shadow: none;
+  z-index: 1;
+}
+/* Leader line from the selection ring to the box; its length and height are set by AircraftTags. */
+.aircraft-tag[data-extended]::before {
+  content: "";
+  position: absolute;
+  right: 100%;
+  top: var(--tag-leader-top);
+  width: var(--tag-leader-length);
+  border-top: 1px solid currentColor;
+  opacity: 0.85;
+}
+.aircraft-tag [data-unset] {
+  opacity: 0.45;
+}
+.aircraft-tag__tracking:not([hidden]) {
+  display: block;
+  opacity: 0.75;
+  font-weight: 500;
+}
+.aircraft-tag[data-transfer] .aircraft-tag__tracking {
+  opacity: 1;
+}
+.aircraft-tag__type {
+  font-size: 11px;
+  font-weight: 550;
+}
+.aircraft-tag__assigned:not([hidden]) {
+  display: flex;
+  gap: 1ch;
+}
+.aircraft-tag[data-dimmed] {
+  opacity: 0.3;
+}
+.aircraft-tag__header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 16px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.aircraft-tag__telemetry:not([hidden]) {
+  display: flex;
+  gap: 1ch;
+}
+.aircraft-tag__logo {
+  width: 16px;
+  height: 16px;
+  padding: 1px;
+  border-radius: 2px;
+  background: #edf0f2;
+  object-fit: contain;
+  opacity: 0;
+}
+.aircraft-tag__logo[data-loaded] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

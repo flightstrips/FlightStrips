@@ -1,0 +1,90 @@
+import { createContext, useCallback, useContext, useState, type PropsWithChildren } from "react"
+import { Auth0Provider, useAuth0 } from "@auth0/auth0-react"
+import { desktopAvailable } from "@/desktop/bridge"
+import { initAnalytics } from "@/lib/analytics"
+import { runtimeConfig } from "@/runtime-config"
+
+export interface RecordingAuth {
+  configured: boolean
+  loading: boolean
+  accountKey: string | null
+  name: string | null
+  error: string | null
+  apiUrl: string
+  login: () => Promise<void>
+  logout: () => Promise<void>
+  getToken: () => Promise<string>
+}
+
+const unavailable: RecordingAuth = {
+  configured: false, loading: false, accountKey: null, name: null, error: null, apiUrl: "",
+  login: async () => {}, logout: async () => {},
+  getToken: async () => { throw new Error("Server recordings are not configured.") },
+}
+const RecordingAuthContext = createContext<RecordingAuth>(unavailable)
+
+export function useRecordingAuth(): RecordingAuth {
+  return useContext(RecordingAuthContext)
+}
+
+const config = {
+  apiUrl: (runtimeConfig.apiUrl || import.meta.env.VITE_FLIGHTSTRIPS_API_URL || "").trim().replace(/\/+$/, ""),
+  domain: (runtimeConfig.authDomain || import.meta.env.VITE_FLIGHTSTRIPS_AUTH_DOMAIN || "").trim(),
+  clientId: (runtimeConfig.clientId || import.meta.env.VITE_FLIGHTSTRIPS_AUTH_CLIENT_ID || "").trim(),
+  audience: (runtimeConfig.audience || import.meta.env.VITE_FLIGHTSTRIPS_AUTH_AUDIENCE || "").trim(),
+  connection: (runtimeConfig.connection || import.meta.env.VITE_FLIGHTSTRIPS_AUTH_CONNECTION || "").trim(),
+}
+
+function AuthenticatedRecordings({ children }: PropsWithChildren) {
+  const { isLoading, isAuthenticated, user, error, loginWithRedirect, logout, getAccessTokenSilently } = useAuth0()
+  const [signingOut, setSigningOut] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const login = useCallback(async () => {
+    setActionError(null)
+    try { await loginWithRedirect() } catch { setActionError("VATSIM sign-in could not start. Try signing in again.") }
+  }, [loginWithRedirect])
+  const signOut = useCallback(async () => {
+    setSigningOut(true)
+    setActionError(null)
+    try { await logout({ logoutParams: { returnTo: window.location.origin + window.location.pathname } }) }
+    catch { setActionError("Sign-out could not finish. Close this tab to clear the open recording.") }
+  }, [logout])
+  const getToken = useCallback(async () => {
+    const token = await getAccessTokenSilently()
+    if (!token) throw new Error("Your sign-in has expired. Sign in with VATSIM again.")
+    return token
+  }, [getAccessTokenSilently])
+  const signedIn = isAuthenticated && !signingOut
+  return (
+    <RecordingAuthContext.Provider value={{
+      configured: true, loading: isLoading, accountKey: signedIn ? user?.sub ?? null : null,
+      name: signedIn ? user?.name ?? "VATSIM account" : null,
+      error: actionError ?? (error ? "VATSIM sign-in did not finish. Try signing in again." : null),
+      apiUrl: config.apiUrl, login, logout: signOut, getToken,
+    }}>
+      {children}
+    </RecordingAuthContext.Provider>
+  )
+}
+
+/** Local imports need no account. The native recorder keeps its existing local-only workflow. */
+export function RecordingAuthProvider({ children }: PropsWithChildren) {
+  if (desktopAvailable() || !config.apiUrl || !config.domain || !config.clientId || !config.audience || !config.connection) return children
+  return (
+    <Auth0Provider
+      domain={config.domain}
+      clientId={config.clientId}
+      authorizationParams={{
+        redirect_uri: window.location.origin + window.location.pathname,
+        scope: "openid profile", audience: config.audience, connection: config.connection,
+      }}
+      cacheLocation="memory"
+      onRedirectCallback={() => {
+        window.history.replaceState({}, document.title, window.location.pathname)
+        initAnalytics()
+      }}
+    >
+      <AuthenticatedRecordings>{children}</AuthenticatedRecordings>
+    </Auth0Provider>
+  )
+}

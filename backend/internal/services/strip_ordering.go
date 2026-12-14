@@ -145,6 +145,63 @@ func (s *StripService) nextSequenceAtEndOfBay(ctx context.Context, session int32
 	return order, nil
 }
 
+// nextSequenceForBayEntry returns the sequence for a strip entering bay: above
+// every strip already there when atTop, otherwise after them.
+func (s *StripService) nextSequenceForBayEntry(ctx context.Context, session int32, bay string, atTop bool) (int32, error) {
+	if !atTop {
+		return s.nextSequenceAtEndOfBay(ctx, session, bay)
+	}
+	if syncState := shared.GetSyncState(ctx); syncState != nil && syncState.ExistingStrips != nil {
+		found := false
+		var minInBay int32
+		for _, strip := range syncState.ExistingStrips {
+			if strip == nil || strip.Sequence == nil || strip.Bay != bay {
+				continue
+			}
+			if !found || *strip.Sequence < minInBay {
+				minInBay, found = *strip.Sequence, true
+			}
+		}
+		if !found {
+			return InitialOrderSpacing, nil
+		}
+		return minInBay - InitialOrderSpacing, nil
+	}
+	reader, ok := s.orderingStore.(interface {
+		GetMinSequenceInBay(context.Context, int32, string) (int32, error)
+	})
+	if !ok {
+		return 0, fmt.Errorf("strip ordering store cannot place a strip at the top of a bay")
+	}
+	minInBay, err := reader.GetMinSequenceInBay(ctx, session, bay)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get min sequence in bay: %w", err)
+	}
+	return minInBay - InitialOrderSpacing, nil
+}
+
+// persistBayEntry writes a strip entering its bay with a sequence computed under
+// the store's ordering lock. It reports false when the store has no such
+// operation, so the caller persists the precomputed sequence instead.
+func (s *StripService) persistBayEntry(ctx context.Context, strip *internalModels.Strip, create, atTop bool) (bool, error) {
+	if atTop {
+		store, ok := s.lifecycleStore.(interface {
+			PersistAtTopOfBay(context.Context, *internalModels.Strip, bool, int32) error
+		})
+		if !ok {
+			return false, nil
+		}
+		return true, store.PersistAtTopOfBay(ctx, strip, create, InitialOrderSpacing)
+	}
+	store, ok := s.lifecycleStore.(interface {
+		PersistAtEndOfBay(context.Context, *internalModels.Strip, bool, int32) error
+	})
+	if !ok {
+		return false, nil
+	}
+	return true, store.PersistAtEndOfBay(ctx, strip, create, InitialOrderSpacing)
+}
+
 type rwyArrRunwayStatusSetter interface {
 	SetRwyArrRunwayStatusOnEntry(ctx context.Context, session int32, callsign string) (int64, error)
 }

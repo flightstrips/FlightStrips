@@ -36,6 +36,12 @@ func (h radis) initial(origin string) string {
 	}
 	return h.settings.ArrivalInitialBay
 }
+
+// initialAtTop reports whether a newly admitted strip enters above the strips
+// already in its bay. Arrivals do, so departures are pushed below them.
+func (h radis) initialAtTop(origin string) bool {
+	return origin != h.airport
+}
 func (h radis) move(c Context, a Move) (Decision, error) {
 	states, ok := h.settings.BayGroundStates[a.Bay]
 	if !ok || a.Clearance || a.ConfirmedRemoval {
@@ -58,12 +64,17 @@ func (h radis) move(c Context, a Move) (Decision, error) {
 }
 func (h radis) Observe(c Context, o Observation) (Decision, error) {
 	bay := c.Strip.Bay
+	d := Decision{Bay: &bay}
 	if !c.Strip.Exists || !c.Strip.BoardMember {
-		bay = h.initial(o.Origin)
+		origin := o.Origin
+		if origin == "" {
+			origin = c.Strip.Origin
+		}
+		bay = h.initial(origin)
+		d.PlaceAtTop = h.initialAtTop(origin)
 	}
 	// ES observations update flight facts, never overwrite explicit board placement
 	// or echo a controller command back to ES.
-	d := Decision{Bay: &bay}
 	if o.Kind == FullFlight || o.Kind == Position {
 		d.Visibility = h.visibility(c, o)
 		// Only a flight departing this airport gets an ATD: arrivals and overflights
@@ -220,13 +231,13 @@ func (h radis) visibility(c Context, o Observation) *StripVisibility {
 }
 
 func (h radis) createLocal(c Context, r pkg.LocalStripCreation) (Decision, error) {
-	return Decision{Admission: &StripAdmission{Bay: h.initial(r.Origin), Annotations: pkg.StripAnnotations{Notes: r.Notes}}}, nil
+	return Decision{Admission: &StripAdmission{Bay: h.initial(r.Origin), AtTop: h.initialAtTop(r.Origin), Annotations: pkg.StripAnnotations{Notes: r.Notes}}}, nil
 }
 func (h radis) findConnected(c Context, r ConnectedFlightSearch) (Decision, error) {
 	return Decision{ConnectedFlights: &ConnectedFlightLookup{Airport: h.airport, Query: r.Query}}, nil
 }
 func (h radis) admitConnected(c Context, r pkg.ConnectedFlightCandidate) (Decision, error) {
-	return Decision{Admission: &StripAdmission{Bay: h.initial(r.Origin)}}, nil
+	return Decision{Admission: &StripAdmission{Bay: h.initial(r.Origin), AtTop: h.initialAtTop(r.Origin)}}, nil
 }
 func (h radis) remove(c Context, _ StripRemoval) (Decision, error) {
 	if c.Strip.RemovedAt != nil {

@@ -12,9 +12,10 @@ export type RADISFlightPlanMode = "clearance" | "view";
 
 // The EKCH flight-plan dialogue in RADIS boxes. In "clearance" mode it is the ATC
 // clearance window: CDM times beside EOBT, no arrival section, and ESC/CLD in
-// place of OK. RADIS has no clearance flag to set yet, so CLD stays disabled.
+// place of OK. CLD requests the clearance and initial altitude together.
 export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: FrontendStrip | undefined; onClose: () => void; edit: (strip: FrontendStrip, field: RADISEdit["field"], title: string, value: string) => void; mode?: RADISFlightPlanMode}) {
   const clearance = mode === "clearance";
+  const airport = useWebSocketStore(s => s.airport);
   const readOnly = useWebSocketStore(s => s.readOnly);
   const draftContext = useWebSocketStore(s => `${s.boardContext?.subscription_id ?? ""}:${s.boardContext?.transport_generation ?? ""}:${s.boardContext?.generation ?? ""}:${s.readOnly}`);
   const annotate = useWebSocketStore(s => s.annotateStrip);
@@ -46,7 +47,7 @@ export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: F
       </fieldset>
       {clearance ? <div className="radis-fpl-actions">
         <Button variant="darkaction" onClick={onClose}>ESC</Button>
-        <Button variant="darkaction" disabled>CLD</Button>
+        <Button variant="darkaction" disabled={readOnly || !strip.has_fp || strip.origin !== airport} onClick={() => {if (annotate(strip.callsign, "cld", "", true)) onClose();}}>CLD</Button>
       </div> : <>
       <fieldset className="radis-fpl-arrival"><legend>ARRIVAL</legend><div className="radis-fpl-grid">{field("ADEP", strip.origin)}{field("STAR", strip.star)}{field("RWY", strip.runway, "runway")}{field("ETA", strip.eldt)}{field("AOBT", strip.aobt)}</div></fieldset>
       <Button variant="darkaction" className="radis-fpl-dismiss" onClick={onClose}>OK</Button>

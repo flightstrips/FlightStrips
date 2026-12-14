@@ -205,6 +205,17 @@ func (r *stripRepository) UpdatePlanningBayAndSequence(ctx context.Context, sess
 	return result.RowsAffected(), nil
 }
 
+// UpdateBoardClearance changes the flag and paper together or rejects the stale edit.
+func (r *stripRepository) UpdateBoardClearance(ctx context.Context, session, id, version int32, cleared bool, state *models.StripBoardState) (bool, error) {
+	data, err := json.Marshal(state)
+	if err != nil {
+		return false, err
+	}
+	result, err := r.pool.Exec(ctx, `UPDATE strips SET cleared=$1, board_state=$2, version=version+1
+		WHERE session=$3 AND id=$4 AND version=$5`, cleared, data, session, id, version)
+	return result.RowsAffected() == 1, err
+}
+
 func (r *stripRepository) RestoreBoardEntry(ctx context.Context, session, id, version int32, bay string, atTop bool, ground *string, state *models.StripBoardState) (bool, error) {
 	data, err := json.Marshal(state)
 	if err != nil {

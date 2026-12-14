@@ -162,3 +162,73 @@ func TestRADISFeedFirstFlightAdmitsExistingPlanningIdentity(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "PASSIVE_TOP", current.Bay)
 }
+
+type failedClearanceBinding struct{ *testutil.MockCommandBinding }
+
+func (b *failedClearanceBinding) Send(es.OutgoingMessage) error {
+	return shared.RejectAction("plugin disconnected")
+}
+
+func TestRADISClearanceSyncsWithEuroScope(t *testing.T) {
+	pool, q := testdata.SetupTestDB(t)
+	ctx := t.Context()
+	registry := radisWorkflowFixtures(t)
+	repo := postgres.NewStripRepository(pool)
+	hub := &testutil.MockEuroscopeHub{}
+	s := NewStripService(repo, WithAirportWorkflows(registry), WithSessionReader(postgres.NewSessionRepository(pool)), WithStripEventPublisher(&productionWorkflowPublisher{}), WithControllerReader(postgres.NewControllerRepository(pool)), WithSectorOwnerRepository(postgres.NewSectorOwnerRepository(pool)), WithCoordinationStore(postgres.NewCoordinationRepository(pool)), WithEuroscopeCommander(hub))
+	require.NoError(t, q.InsertAirport(ctx, "EKBI"))
+	session, err := q.InsertSession(ctx, database.InsertSessionParams{Airport: "EKBI", Name: "LIVE"})
+	require.NoError(t, err)
+	require.NoError(t, s.SyncStrip(ctx, session, "MASTER", es.Strip{Callsign: "CLR1", Origin: "EKBI", Destination: "EKYT", HasFp: true, GroundState: es.GroundStateStartup, Position: &es.Position{Altitude: 100}}, "EKBI"))
+	bound, _ := registry.Lookup("EKBI")
+	read := func() *models.Strip {
+		v, err := repo.GetByCallsign(ctx, session, "CLR1")
+		require.NoError(t, err)
+		return v
+	}
+	revision := func() pkg.StripRevision {
+		v := read()
+		return pkg.StripRevision{StripID: v.ID, Version: v.Version, Definition: bound.Definition().Revision()}
+	}
+	binding := &testutil.MockCommandBinding{SessionID: session, CIDValue: "ONE"}
+	human, err := shared.WithHumanCommand(ctx, binding)
+	require.NoError(t, err)
+
+	failed, err := shared.WithHumanCommand(ctx, &failedClearanceBinding{binding})
+	require.NoError(t, err)
+	require.Error(t, s.AnnotateStrip(failed, session, "CLR1", "ONE", "EKBI", "", revision(), airportworkflow.StripAnnotation{Field: "cld", Enabled: true}))
+	// Match EKCH: surface the send failure and reconcile from the next EuroScope snapshot.
+	require.True(t, read().Cleared)
+	require.True(t, read().BoardState.Annotations.CLD)
+	require.Empty(t, binding.Sent())
+	require.NoError(t, s.SyncStrip(ctx, session, "MASTER", es.Strip{Callsign: "CLR1", Origin: "EKBI", Destination: "EKYT", HasFp: true, GroundState: es.GroundStateStartup, Position: &es.Position{Altitude: 100}}, "EKBI"))
+	require.False(t, read().Cleared)
+	require.False(t, read().BoardState.Annotations.CLD)
+
+	// CLD stores the mark and the flag, and tells EuroScope.
+	require.NoError(t, s.AnnotateStrip(human, session, "CLR1", "ONE", "EKBI", "", revision(), airportworkflow.StripAnnotation{Field: "cld", Enabled: true}))
+	require.True(t, read().Cleared)
+	require.True(t, read().BoardState.Annotations.CLD)
+	require.Equal(t, []es.OutgoingMessage{es.ClearedFlagEvent{Callsign: "CLR1", Cleared: true}, es.ClearedAltitudeEvent{Callsign: "CLR1", Altitude: 3000}}, binding.Sent())
+
+	// EuroScope echoing the flag back changes nothing, not even the version.
+	before := read().Version
+	require.NoError(t, s.UpdateClearedFlag(ctx, session, "CLR1", true))
+	require.Equal(t, before, read().Version)
+
+	// Unticking the flag in EuroScope clears the mark; ticking it sets it again.
+	require.NoError(t, s.UpdateClearedFlag(ctx, session, "CLR1", false))
+	require.False(t, read().BoardState.Annotations.CLD)
+	require.NoError(t, s.UpdateClearedFlag(ctx, session, "CLR1", true))
+	require.True(t, read().BoardState.Annotations.CLD)
+
+	// The bin withdraws the clearance on the board and in EuroScope.
+	require.NoError(t, s.RemoveStripBoardEntry(human, session, "CLR1", "ONE", "EKBI", "", revision()))
+	removed := read()
+	require.NotNil(t, removed.BoardState.RemovedAt)
+	require.False(t, removed.Cleared)
+	require.False(t, removed.BoardState.Annotations.CLD)
+	sent := binding.Sent()
+	require.Len(t, sent, 3)
+	require.Equal(t, es.ClearedFlagEvent{Callsign: "CLR1", Cleared: false}, sent[2])
+}

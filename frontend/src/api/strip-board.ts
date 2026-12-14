@@ -5,6 +5,7 @@ export interface StripAnnotations {
   review_required?: boolean;
   notes: string; deicing: boolean; rea: string | null; ata: string | null;
   atd: string; endurance_pob: string; qnh: string; rnav: string; taxi: string; vfr: boolean;
+  cld?: boolean;
   /** VA or CA in the HDG box in place of a heading. */
   heading_mark?: string;
   /** Departure point picked from the HDG box's POINT map, shown in the SID/POINT box. */

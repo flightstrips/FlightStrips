@@ -2049,6 +2049,26 @@
                     "default"
                   ],
                   "additionalProperties": false
+                },
+                "cld": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "boolean"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -2063,7 +2083,8 @@
                 "taxi",
                 "heading_mark",
                 "point",
-                "vfr"
+                "vfr",
+                "cld"
               ],
               "additionalProperties": false
             }

@@ -4,7 +4,7 @@ import type {FrontendStrip} from "@/api/models";
 import {RADISFlightPlan} from "./RADISFlightPlan";
 
 const state = vi.hoisted(() => ({
-  readOnly: false,
+  readOnly: false, airport: "EKBI",
   boardContext: null,
   boardDefinition: null,
   transitionAltitude: 5000,
@@ -40,7 +40,8 @@ it("opens as the ATC clearance window with ESC and CLD", () => {
   expect(screen.getByText("FLIGHT PLAN")).toBeInTheDocument();
   expect(screen.queryByText("ARRIVAL")).toBeNull();
   expect(screen.queryByRole("button", {name: "OK"})).toBeNull();
-  expect(screen.getByRole("button", {name: "CLD"})).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", {name: "ESC"}));
+  state.annotateStrip.mockReturnValue(true);
+  fireEvent.click(screen.getByRole("button", {name: "CLD"}));
+  expect(state.annotateStrip).toHaveBeenCalledWith("TEST1", "cld", "", true);
   expect(close).toHaveBeenCalledOnce();
 });

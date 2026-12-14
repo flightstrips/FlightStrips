@@ -13,14 +13,42 @@ vi.mock("@/store/store-hooks", () => ({
   useWebSocketStore: (selector: (value: typeof state) => unknown) => selector(state),
 }));
 
-function departure(overrides: Partial<FrontendStrip> = {}): FrontendStrip {
+function departure(overrides: Partial<FrontendStrip> = {}, cld = false): FrontendStrip {
   return {
     callsign: "SAS123", origin: "EKBI", destination: "EKCH", route: "N0450F240 DCT VEJLE DCT KOR", sid: "",
     star: "", requested_altitude: 24000, cleared_altitude: 5000, has_fp: true, flight_rules: "I",
-    board_state: {annotations: {notes: "", deicing: false, rea: null, ata: null, atd: "", endurance_pob: "", qnh: "", rnav: "", vfr: false}, removed_at: null, removal_reason: "", local: false},
+    board_state: {annotations: {notes: "", deicing: false, rea: null, ata: null, atd: "", endurance_pob: "", qnh: "", rnav: "", vfr: false, cld}, removed_at: null, removal_reason: "", local: false},
     ...overrides,
   } as FrontendStrip;
 }
+
+const sidPoint = () => screen.getByRole("button", {name: "SID/POINT SAS123", hidden: true}).textContent?.replace("SID/POINT", "");
+
+it("leaves the SID unwritten until CLD is pressed, but always shows the RFL", () => {
+  render(<RADISStripPreview strip={departure({sid: "ALS1B"})}/>);
+  expect(sidPoint()).toBe("");
+  expect(screen.getByText("RFL")).toBeInTheDocument();
+});
+
+it.each([false, true])("shows a departure point only with clearance (%s)", cleared => {
+  const strip = departure({sid: "ALS1B"}, cleared);
+  strip.board_state!.annotations.point = "GELBA";
+  render(<RADISStripPreview strip={strip}/>);
+  expect(sidPoint()).toBe(cleared ? "GELBA" : "");
+});
+
+it("writes the SID once cleared", () => {
+  render(<RADISStripPreview strip={departure({sid: "ALS1B"}, true)}/>);
+  expect(sidPoint()).toBe("ALS1B");
+  expect(screen.getByText("RFL")).toBeInTheDocument();
+  expect(screen.getByText("F240")).toBeInTheDocument();
+});
+
+it("writes the first filed waypoint when no SID is filed", () => {
+  render(<RADISStripPreview strip={departure({}, true)}/>);
+  expect(sidPoint()).toBe("VEJLE");
+});
+
 
 it("shrinks END/POB so endurance and persons on board both fit", () => {
   state.readOnly = true; // read-only shows END/POB without the reveal click

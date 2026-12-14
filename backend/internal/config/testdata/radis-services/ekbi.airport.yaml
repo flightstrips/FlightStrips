@@ -133,6 +133,14 @@ workflow:
       type: string
       scope: session
       default: ''
+    heading_mark:
+      type: string
+      scope: session
+      default: ''
+    point:
+      type: string
+      scope: session
+      default: ''
     vfr:
       type: boolean
       scope: session

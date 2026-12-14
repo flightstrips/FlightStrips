@@ -10,6 +10,11 @@ import (
 	"time"
 )
 
+var departurePoints = map[string]map[string]bool{
+	"EKBI": {"EPARA": true, "GELBA": true, "GIVNA": true, "ODNEV": true, "LOKSA": true, "UVINA": true},
+	"EKYT": {"GIPUG": true, "UPZIW": true, "BAKIT": true, "EWTIQ": true},
+}
+
 type radis struct {
 	airport                        string
 	latitude, longitude, elevation float64
@@ -193,6 +198,21 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 			return Decision{}, shared.RejectAction("taxi requires a ground strip in an active bay")
 		}
 		v.Taxi = a.Value
+	case "heading_mark":
+		// VA or CA in the HDG box instead of a heading; a new heading clears it.
+		if a.Value != "" && a.Value != "VA" && a.Value != "CA" {
+			return Decision{}, fmt.Errorf("invalid heading mark")
+		}
+		v.HeadingMark = a.Value
+	case "point":
+		// A departure point from the POINT map, such as "GELBA"; empty clears it.
+		if a.Value != "" && c.Strip.Origin == h.airport && !departurePoints[h.airport][a.Value] {
+			return Decision{}, fmt.Errorf("unavailable departure point")
+		}
+		if len(a.Value) > 8 || !regexp.MustCompile(`^[A-Z0-9]*$`).MatchString(a.Value) {
+			return Decision{}, fmt.Errorf("invalid departure point")
+		}
+		v.Point = a.Value
 	case "vfr":
 		v.VFR = a.Enabled
 	default:

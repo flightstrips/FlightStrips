@@ -176,3 +176,29 @@ func TestRegionalRADISATDOnlyStampsDepartures(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "1234", *d.ReconciledATD, "a circuit departs this airport")
 }
+
+func TestRegionalRADISHeadingMarkAcceptsOnlyVAOrCA(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	c := Context{Session: 1, Source: HumanSource, Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL", Bay: "ACTIVE"}}
+	for _, mark := range []string{"VA", "CA", ""} {
+		d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "heading_mark", Value: mark})
+		require.NoError(t, err)
+		require.Equal(t, mark, d.Annotations.HeadingMark)
+	}
+	_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "heading_mark", Value: "XX"})
+	require.Error(t, err)
+}
+
+func TestRegionalRADISPointAcceptsWaypointNames(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	c := Context{Session: 1, Source: HumanSource, Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL", Bay: "ACTIVE"}}
+	for _, point := range []string{"GELBA", "LOKSA", ""} {
+		d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "point", Value: point})
+		require.NoError(t, err)
+		require.Equal(t, point, d.Annotations.Point)
+	}
+	for _, point := range []string{"gelba", "TOOLONGPOINT", "GEL BA", "GIPUG", "KUDEV"} {
+		_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "point", Value: point})
+		require.Error(t, err, point)
+	}
+}

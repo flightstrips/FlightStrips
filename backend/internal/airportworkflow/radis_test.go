@@ -102,3 +102,35 @@ func TestRADISClearanceFollowsEuroScopeFlag(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, d.ReconciledCLD)
 }
+
+func TestRADISRunwayMarkBelongsToTheRunwayBay(t *testing.T) {
+	data, err := os.ReadFile("../config/testdata/radis-ekbi.yaml")
+	require.NoError(t, err)
+	defs, err := config.NewAirportRegistry(config.ProductionAirportCatalog(), []config.AirportInput{{Source: "synthetic-only", Reader: bytes.NewReader(data)}})
+	require.NoError(t, err)
+	definition, _ := defs.Lookup("EKBI")
+	b, err := Bind(definition, RADISDescriptor())
+	require.NoError(t, err)
+	c := Context{Session: 1, Source: HumanSource, Strip: Snapshot{Exists: true, BoardMember: true, Origin: "EKBI", Bay: "RUNWAY", EuroscopeSeen: true, HasFP: true}}
+
+	for _, mark := range []string{"GREEN", "RED"} {
+		d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "runway_mark", Value: mark})
+		require.NoError(t, err)
+		require.Equal(t, mark, d.Annotations.RunwayMark)
+	}
+	_, err = b.Action(c, "strip.annotate", StripAnnotation{Field: "runway_mark", Value: "BLUE"})
+	require.Error(t, err)
+	active := c
+	active.Strip.Bay = "ACTIVE"
+	_, err = b.Action(active, "strip.annotate", StripAnnotation{Field: "runway_mark", Value: "GREEN"})
+	require.Error(t, err, "only the RUNWAY bay has the mark")
+
+	// Leaving RUNWAY clears the mark; moves elsewhere leave annotations alone.
+	c.Strip.Annotations.RunwayMark = "RED"
+	d, err := b.Action(c, "strip.move", Move{Bay: "ACTIVE"})
+	require.NoError(t, err)
+	require.Empty(t, d.Annotations.RunwayMark)
+	d, err = b.Action(active, "strip.move", Move{Bay: "RUNWAY"})
+	require.NoError(t, err)
+	require.Nil(t, d.Annotations)
+}

@@ -121,3 +121,10 @@ func (s *StripService) reconcileBoardAnnotations(ctx context.Context, session in
 	}
 	return shared.RejectAction("strip board strip changed during annotation reconciliation; retry")
 }
+
+// applyMoveAnnotations stores the board annotations a move retires. Only the
+// runway mark is taken from the move's decision, so a concurrent edit to any
+// other annotation is kept.
+func (s *StripService) applyMoveAnnotations(ctx context.Context, session int32, callsign string, annotations pkg.StripAnnotations) error {
+	return s.reconcileBoardAnnotations(ctx, session, callsign, func(a *pkg.StripAnnotations) { a.RunwayMark = annotations.RunwayMark })
+}

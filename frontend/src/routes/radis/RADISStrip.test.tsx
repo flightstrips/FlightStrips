@@ -80,3 +80,32 @@ it("hides END/POB until clicked, then opens manual input on the next click", () 
   expect(edit).toHaveBeenCalledWith("endurance_pob", "Endurance / persons on board", "0430/144");
 });
 
+it("requests a server runway check and displays the shared result", () => {
+  const edit = vi.fn();
+  const live = (strip: FrontendStrip) => render(<DndContext><SortableContext items={[strip.callsign]}><RADISStrip strip={strip} edit={edit} open={vi.fn()} taxi={vi.fn()}/></SortableContext></DndContext>);
+  const rwy = () => screen.getByRole("button", {name: "RWY SAS123"});
+  state.annotateStrip.mockClear();
+  live(departure({bay: "RUNWAY", runway: "27"}));
+  fireEvent.click(rwy());
+  expect(state.annotateStrip).toHaveBeenLastCalledWith("SAS123", "runway_mark");
+  cleanup();
+  live(departure({bay: "RUNWAY", runway: "27"}));
+  fireEvent.click(rwy());
+  expect(state.annotateStrip).toHaveBeenLastCalledWith("SAS123", "runway_mark");
+  expect(edit).not.toHaveBeenCalled();
+  cleanup();
+
+  // The stored mark colours the box, but only while the strip is in RUNWAY.
+  const marked = (bay: string, mark: "RED" | "GREEN" = "RED") => departure({bay, board_state: {...departure().board_state!, annotations: {...departure().board_state!.annotations, runway_mark: mark}}});
+  live(marked("RUNWAY", "GREEN"));
+  expect(rwy().parentElement).toHaveClass("radis-runway-mark-green");
+  cleanup();
+  live(marked("RUNWAY"));
+  expect(rwy().parentElement).toHaveClass("radis-runway-mark-red");
+  cleanup();
+  live(marked("ACTIVE"));
+  expect(rwy().parentElement).not.toHaveClass("radis-runway-mark-red");
+  // Outside RUNWAY, RWY still edits the runway.
+  fireEvent.click(rwy());
+  expect(edit).toHaveBeenCalledWith("runway", "Runway", undefined);
+});

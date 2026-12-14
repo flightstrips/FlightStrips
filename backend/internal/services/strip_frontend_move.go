@@ -164,6 +164,12 @@ func (s *StripService) executeControllerWorkflow(ctx context.Context, session in
 	} else if s.publisher != nil {
 		shared.PublishStripUpdate(ctx, s.publisher, session, callsign)
 	}
+	// Board annotations the move retires (the RADIS runway mark on leaving RUNWAY).
+	if decision.Annotations != nil {
+		if err := s.applyMoveAnnotations(ctx, session, callsign, *decision.Annotations); err != nil {
+			return err
+		}
+	}
 
 	if clearing && targetBay == shared.BAY_CLEARED {
 		s.ClearMandatoryRouteCdm(ctx, session, callsign)

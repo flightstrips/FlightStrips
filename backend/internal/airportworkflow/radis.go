@@ -55,9 +55,16 @@ func (h radis) move(c Context, a Move) (Decision, error) {
 	if c.Strip.Bay == a.Bay {
 		return Decision{Bay: &a.Bay}, nil
 	}
+	// The runway mark belongs to the RUNWAY bay: leaving it clears the mark.
+	var annotations *pkg.StripAnnotations
+	if c.Strip.Bay == "RUNWAY" && c.Strip.Annotations.RunwayMark != "" {
+		v := c.Strip.Annotations
+		v.RunwayMark = ""
+		annotations = &v
+	}
 	if (c.Strip.Local || c.Strip.ManualAdmission) && !c.Strip.HasFP ||
 		c.Strip.RemovedAt != nil && (!c.Strip.EuroscopeSeen || !c.Strip.HasFP) {
-		return Decision{Bay: &a.Bay}, nil
+		return Decision{Bay: &a.Bay, Annotations: annotations}, nil
 	}
 	if !c.Strip.EuroscopeSeen || !c.Strip.HasFP {
 		return Decision{}, shared.RejectAction("an associated EuroScope flight is required for this bay effect")
@@ -66,7 +73,7 @@ func (h radis) move(c Context, a Move) (Decision, error) {
 	if c.Strip.Origin == h.airport {
 		state = states.Departure
 	}
-	return Decision{Bay: &a.Bay, GroundState: &state}, nil
+	return Decision{Bay: &a.Bay, GroundState: &state, Annotations: annotations}, nil
 }
 func (h radis) Observe(c Context, o Observation) (Decision, error) {
 	bay := c.Strip.Bay
@@ -223,6 +230,14 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 			return Decision{}, fmt.Errorf("invalid departure point")
 		}
 		v.Point = a.Value
+	case "runway_mark":
+		if c.Strip.Bay != "RUNWAY" {
+			return Decision{}, shared.RejectAction("the runway mark is only used in the RUNWAY bay")
+		}
+		if a.Value != "GREEN" && a.Value != "RED" {
+			return Decision{}, fmt.Errorf("invalid runway mark")
+		}
+		v.RunwayMark = a.Value
 	case "cld":
 		if c.Strip.Origin != h.airport || !c.Strip.EuroscopeSeen || !c.Strip.HasFP {
 			return Decision{}, shared.RejectAction("clearance requires an associated departure")

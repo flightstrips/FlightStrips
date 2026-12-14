@@ -102,6 +102,20 @@ func (s *StripService) AnnotateStrip(ctx context.Context, session int32, callsig
 	if strip.BoardState != nil && strip.BoardState.RemovedAt != nil {
 		return shared.RejectAction("restore the removed strip before editing")
 	}
+	// Clients request a check. Only visible members of this session count.
+	if edit.Field == "runway_mark" {
+		strips, err := s.stripReader.List(ctx, session)
+		if err != nil {
+			return err
+		}
+		edit.Value = "GREEN"
+		for _, other := range strips {
+			if other.ID != strip.ID && other.Bay == "RUNWAY" && other.BoardState != nil && other.BoardState.RemovedAt == nil {
+				edit.Value = "RED"
+				break
+			}
+		}
+	}
 	d, err := b.Action(airportworkflow.Context{Session: session, Source: airportworkflow.HumanSource, Strip: workflowSnapshot(strip), Now: s.boardTime()}, "strip.annotate", edit)
 	if err != nil {
 		return err

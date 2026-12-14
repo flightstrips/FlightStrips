@@ -143,6 +143,8 @@ func (s *StripService) reconcileStripVisibility(ctx context.Context, session int
 		state := *strip.BoardState
 		if d.ReconciledATD != nil {
 			state.Annotations.ATD = *d.ReconciledATD
+			// Airborne: the taxi routing no longer applies.
+			state.Annotations.Taxi = ""
 		}
 		if d.Visibility != nil && d.Visibility.Visible {
 			state.RemovedAt = nil

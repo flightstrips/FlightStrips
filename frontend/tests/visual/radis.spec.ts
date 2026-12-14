@@ -51,6 +51,7 @@ async function setup(context: BrowserContext) {
 
 test("RADIS host views share annotations and field results while retaining airport isolation", async ({context}, info) => {
   const server = await setup(context);
+  Object.assign(server.boards.get(1)!.board_state.annotations, {atd: "1205"});
   const a = await context.newPage(), b = await context.newPage(), other = await context.newPage();
   await Promise.all([a, b, other].map(p => p.goto("/visual-tests/airport-session-preview.html")));
   await a.getByRole("button", {name: /EKBI/}).click();
@@ -245,6 +246,36 @@ test("SID and RNAV use the EKCH picker with the runway's SIDs only", async ({con
   await picker.getByRole("button", {name: "OK", exact: true}).click();
   await expect.poll(() => server.actions.length).toBe(1);
   expect(server.actions[0]).toMatchObject({type: "update_strip_data", sid: "VEDAR1A", heading: 0});
+});
+
+test("on the ground in ACTIVE the HDG box opens the taxi map and carries the routing", async ({context}) => {
+  const server = await setup(context);
+  const departure = server.boards.get(1)!;
+  departure.bay = "ACTIVE";
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  const hdg = page.getByRole("button", {name: "HDG SAME123", exact: true});
+  await hdg.click();
+  const map = page.getByRole("dialog", {name: "Taxi · SAME123"});
+  await map.getByRole("button", {name: "F", exact: true}).click();
+  await expect(map).toHaveCount(0);
+  // A holding point holds short of the active departure runway.
+  await expect(hdg).toHaveText(/F HS 09/);
+  await page.getByTestId("radis-strip-SAME123").screenshot({path: test.info().outputPath("radis-taxi-holding.png")});
+  await hdg.click();
+  await expect(map.getByRole("button", {name: "F", exact: true})).toHaveAttribute("aria-pressed", "true");
+  await map.screenshot({path: test.info().outputPath("radis-taxi-map.png")});
+  await map.getByRole("button", {name: "K/N", exact: true}).click();
+  await expect(hdg).toHaveText(/K\/N/);
+  await page.getByTestId("radis-strip-SAME123").screenshot({path: test.info().outputPath("radis-taxi-routing.png")});
+  // Airborne (ATD stamped): the routing no longer shows and the box edits the heading.
+  departure.board_state.annotations.atd = "1234";
+  departure.version++;
+  server.emit(1);
+  await expect(hdg).not.toHaveText(/K\/N/);
+  await hdg.click();
+  await expect(page.getByRole("dialog", {name: "Route / heading"})).toBeVisible();
 });
 
 test("paper proportions and bay icons survive resizing", async ({context}, info) => {

@@ -31,9 +31,14 @@ test("RADIS production sessions converge through database, own-plugin commands a
     await note(b, "PRODUCTION SHARED NOTE");
     await expect(a.getByRole("button", {name: "Notes RADIS1", exact: true})).toHaveText("PRODUCTION SHARED NOTE");
     await expect(other.getByRole("button", {name: "Notes RADIS1", exact: true})).toHaveText("");
-    await b.getByRole("button", {name: "ALT FT RADIS1", exact: true}).click();
-    await b.getByRole("textbox", {name: "Cleared altitude (feet)", exact: true}).fill("3400");
+    // On the ground in an active bay the strip's ALT box opens the taxi map, so set
+    // the cleared altitude from the ATC clearance window instead.
+    await b.getByRole("button", {name: "ATC clearance RADIS1", exact: true}).click();
+    const clearance = b.getByRole("dialog", {name: /ATC clearance/});
+    await clearance.locator(".radis-fpl-field", {has: b.getByText("ALT", {exact: true})}).getByRole("button").click();
+    await b.getByRole("textbox", {name: "ALT", exact: true}).fill("3400");
     await b.getByRole("button", {name: "OK", exact: true}).click();
+    await clearance.getByRole("button", {name: "ESC", exact: true}).click();
     await expect(a.getByRole("button", {name: "ALT FT RADIS1", exact: true})).toContainText("F034");
     await expect(other.getByRole("button", {name: "ALT FT RADIS1", exact: true})).toContainText("A030");
     await expect.poll(async () => (await (await request.get(`${backend}/e2e/commands`)).json()).filter((c: {kind: string; token: string; airport: string}) => c.kind === "EVENT_CLEARED_ALTITUDE")).toEqual([expect.objectContaining({airport: "EKBI", token: "__TEST_FRONTEND_TOKEN__", callsign: "RADIS1"})]);
@@ -97,7 +102,11 @@ test("RADIS production sessions converge through database, own-plugin commands a
     await expect(b.getByRole("status").filter({hasText: "26 connected flights"})).toBeVisible();
     await b.getByRole("button", {name: /FIND23/}).click();
     await expect(strip(a,"FIND23")).toBeVisible();
-    await expect(a.getByRole("button", {name:"ALT FT FIND23",exact:true})).toBeDisabled();
+    // Without an associated EuroScope flight the cleared altitude cannot be edited.
+    await a.getByRole("button", {name: "ATC clearance FIND23", exact: true}).click();
+    const findClearance = a.getByRole("dialog", {name: /ATC clearance/});
+    await expect(findClearance.locator(".radis-fpl-field", {has: a.getByText("ALT", {exact: true})}).getByRole("button")).toBeDisabled();
+    await findClearance.getByRole("button", {name: "ESC", exact: true}).click();
     expect((await rows(request)).find(s => s.Callsign === "FIND23")?.FlightPlanEET).toBe("0130");
   });
   await test.step("pointer moves and reordering persist without ownership", async () => {

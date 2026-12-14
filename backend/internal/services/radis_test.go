@@ -99,6 +99,9 @@ func TestRADISProductionSharedStateOwnAuthorityAndIsolation(t *testing.T) {
 	require.NoError(t, s.MoveFrontendStrip(WithWorkflowRevision(twoCtx, WorkflowRevision{StripID: read().ID, Version: read().Version, Definition: bound.Definition().Revision()}), live, "SAME123", "RUNWAY", "TWO", "EKBI", "TWR", false, false))
 	require.Equal(t, []es.OutgoingMessage{es.GroundStateEvent{Callsign: "SAME123", GroundState: es.GroundStateLineup}}, two.Sent())
 	require.Empty(t, one.Sent())
+	require.NoError(t, s.AnnotateStrip(twoCtx, live, "SAME123", "TWO", "EKBI", "", revision(read()), airportworkflow.StripAnnotation{Field: "taxi", Value: "K/N"}))
+	current = read()
+	require.Equal(t, "K/N", current.BoardState.Annotations.Taxi)
 	// Full and incremental ES reconciliation preserve controller placement and annotations.
 	require.NoError(t, s.SyncStrip(ctx, live, "MASTER", es.Strip{Callsign: "SAME123", Origin: "EKBI", Destination: "EKYT", HasFp: true, GroundState: es.GroundStateTaxi, Position: &es.Position{Lat: 0, Lon: 0, Altitude: 100}}, "EKBI"))
 	require.NoError(t, s.UpdateGroundState(ctx, live, "SAME123", es.GroundStatePush, "EKBI"))

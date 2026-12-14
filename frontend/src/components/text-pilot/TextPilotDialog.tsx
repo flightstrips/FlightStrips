@@ -171,6 +171,13 @@ function Composer({ draft }: { draft: TextPilotDraft }) {
       position: "absolute", left: `${box.left/storyboard.width*100}%`, top: `${box.top/storyboard.height*100}%`,
       width: `${box.width/storyboard.width*100}%`, height: `${box.height/storyboard.height*100}%`, fontSize: box.fontSize ? `${box.fontSize/storyboard.width*100}cqw` : undefined, background: box.background, color: box.color, fontWeight: box.fontWeight,
     });
+    // The storyboard only places the preset stations, so an extra one shares the CONTACT row.
+    const extraPhrase = si && draft.extraStation ? phrases.find(p => p.id === `freq:${draft.extraStation?.frequency}`) : undefined;
+    const boxes = (storyboard.boxes as LayoutBox[]).flatMap(box => {
+      if (!extraPhrase || box.label !== "CONTACT") return [box];
+      const width = box.width * 0.475;
+      return [{ ...box, width }, { ...box, left: box.left + box.width - width, width, label: extraPhrase.label, phraseId: extraPhrase.id, fontSize: 20, fontWeight: 500, color: "#ffffff", background: "#7a766e" }];
+    });
     const normalized = (value: string | undefined) => (value ?? "").replace(/[\s.,]/g, "").toUpperCase();
     return <Dialog open onOpenChange={open => { if (!open && !pending) close(); }}>
       <DialogContent className={`fs-text-pilot-dialog fs-text-pilot-storyboard fs-text-pilot-dialog-${draft.variant} [&>button]:hidden`} style={{ width: `min(94vw, ${90*storyboard.width/storyboard.height}dvh)` }} onEscapeKeyDown={e => { if (pending) e.preventDefault(); }}>
@@ -178,8 +185,8 @@ function Composer({ draft }: { draft: TextPilotDraft }) {
           <div className="fs-text-pilot-frame" style={placement(storyboard.frame)} />
           {storyboard.dividers?.map((line, index) => <div key={`divider:${index}`} className="fs-text-pilot-divider" aria-hidden style={{ ...placement(line), background: "#000" }} />)}
           {!storyboard.boxes.some(box => box.label === "CALLSIGN") && <DialogTitle className="fs-text-pilot-stage-title">{draft.callsign} text message</DialogTitle>}
-          {storyboard.boxes.map((box, index) => {
-            const style = placement(box as LayoutBox);
+          {boxes.map((box, index) => {
+            const style = placement(box);
             if (box.label === "CALLSIGN") return <DialogTitle key={index} style={style} className="fs-text-pilot-stage-title">{draft.callsign}{draft.variant === "tower-out" ? <span className="sr-only"> text message</span> : " text message"}</DialogTitle>;
             if (box.label === "text field" || (box.label ?? "").startsWith("PUSH AND START APPROVED,")) return <textarea key={index} style={style} className="fs-text-pilot-stage-editor" aria-label="Text message" autoFocus value={text} disabled={controlsLocked} onChange={e => editText(e.target.value)} />;
             if (box.label === "ERASE") return <button key={index} style={style} className="fs-text-pilot-erase" disabled={controlsLocked} onClick={erase}>ERASE</button>;

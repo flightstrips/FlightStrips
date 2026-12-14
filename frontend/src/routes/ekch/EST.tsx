@@ -7,7 +7,9 @@ import EstStandCell from "@/components/est/EstStandCell";
 import EstStandMenu, { type EstMenuAnchor } from "@/components/est/EstStandMenu";
 import EstStandStatusDialog from "@/components/est/EstStandStatusDialog";
 import EstViewButtons from "@/components/est/EstViewButtons";
+import { ApronTaxiMapDialog } from "@/components/map-dialogs/ApronTaxiMapDialog";
 import { PushbackMapDialog } from "@/components/map-dialogs/PushbackMapDialog";
+import { extraTextStation, isTextPilot } from "@/lib/text-pilot";
 import { StripListPopup } from "@/components/StripListPopup.tsx";
 import { plannedDepartureSortModes } from "@/lib/stripSortModes";
 import { isActiveStripTransfer } from "@/components/strip/shared";
@@ -30,6 +32,11 @@ const COLOR_LABEL_DEFAULT = "#202020";
 type ActionOverride = {
   callsign: string;
   blinking: boolean;
+};
+
+type StandDialogTarget = {
+  callsign: string;
+  stand: string;
 };
 
 type ActionOverrideMap = Record<string, ActionOverride>;
@@ -111,6 +118,10 @@ export default function EST() {
   const pickupStrip = useWebSocketStore((state) => state.pickupStrip);
   const cdmDeicePlatformUpdate = useWebSocketStore((state) => state.cdmDeicePlatformUpdate);
   const startRequestAndTransfer = useWebSocketStore((state) => state.startRequestAndTransfer);
+  const prepareStartRequestTransfer = useWebSocketStore((state) => state.prepareStartRequestTransfer);
+  const assumeStripAndWait = useWebSocketStore((state) => state.assumeStripAndWait);
+  const controllers = useWebSocketStore((state) => state.controllers);
+  const openTextPilotMenu = useWebSocketStore((state) => state.openTextPilotMenu);
   const setStartReq = useWebSocketStore((state) => state.setStartReq);
   const toggleMarked = useWebSocketStore((state) => state.toggleMarked);
   const updateStrip = useWebSocketStore((state) => state.updateStrip);
@@ -136,7 +147,8 @@ export default function EST() {
     [strips, airport],
   );
   const [deIceOpen, setDeIceOpen] = useState(false);
-  const [pushbackCallsign, setPushbackCallsign] = useState<string | null>(null);
+  const [pushbackTarget, setPushbackTarget] = useState<StandDialogTarget | null>(null);
+  const [apronTaxiTarget, setApronTaxiTarget] = useState<StandDialogTarget | null>(null);
   const [flightPlanCallsign, setFlightPlanCallsign] = useState<string | null>(null);
   const [blockedStands, setBlockedStands] = useState<Record<string, true>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -149,6 +161,12 @@ export default function EST() {
   const [actionOverrides, updateActionOverrides] = useReducer(actionOverrideReducer, {});
   const [startTransferPending, setStartTransferPending] = useState(false);
   const boardFrameRef = useRef<HTMLDivElement>(null);
+  // Identifies the latest stand action, so a request resolving after it was dismissed opens nothing.
+  const standActionRef = useRef(0);
+
+  useEffect(() => () => {
+    standActionRef.current += 1;
+  }, []);
 
   useEffect(() => {
     const intervalId = window.setInterval(() => setNowMs(Date.now()), 30_000);
@@ -218,17 +236,31 @@ export default function EST() {
   const menuStrip = menuState ? stripByStand.get(menuState.stand) : undefined;
   const statusStrip = statusStand ? stripByStand.get(statusStand) : undefined;
   const visibleStands = useMemo(() => getEstStandsForView(boardView), [boardView]);
+
+  function beginStandAction() {
+    standActionRef.current += 1;
+    const action = standActionRef.current;
+    return () => standActionRef.current === action;
+  }
+
+  function dismissStandAction() {
+    standActionRef.current += 1;
+  }
+
   function closeMenu() {
+    dismissStandAction();
     setMenuState(null);
     setDeIceOpen(false);
   }
 
   function closeAllOverlays() {
+    dismissStandAction();
     setMenuState(null);
     setStatusStand(null);
     setStatusAnchor(null);
     setDeIceOpen(false);
-    setPushbackCallsign(null);
+    setPushbackTarget(null);
+    setApronTaxiTarget(null);
     setFlightPlanCallsign(null);
   }
 
@@ -237,7 +269,7 @@ export default function EST() {
     setBoardView(nextView);
   }
 
-  function setActionState(stand: string, strip: FrontendStrip, blinking = false) {
+  function setActionState(stand: string, strip: Pick<FrontendStrip, "callsign">, blinking = false) {
     updateActionOverrides({
       type: "set",
       stand,
@@ -268,6 +300,8 @@ export default function EST() {
   }
 
   function handleStandClick(stand: string, strip: FrontendStrip | undefined, element: HTMLButtonElement) {
+    dismissStandAction();
+
     if (!strip) {
       setStatusStand(stand);
       setStatusAnchor(toMenuAnchor(element));
@@ -304,11 +338,34 @@ export default function EST() {
       return;
     }
 
+    const { stand } = menuState;
+    const strip = menuStrip;
+    const isCurrent = beginStandAction();
     setStartTransferPending(true);
     try {
-      if (await startRequestAndTransfer(menuStrip.callsign)) {
-        setActionState(menuState.stand, menuStrip);
+      if (isTextPilot(strip)) {
+        // The SI message is the last contact with a text pilot, so the transfer is sent with it.
+        const target = await prepareStartRequestTransfer(strip.callsign);
+        if (!target || !isCurrent()) {
+          return;
+        }
         closeMenu();
+        openTextPilotMenu({
+          callsign: strip.callsign,
+          variant: "si",
+          initialSelected: [`freq:${target}`],
+          extraStation: extraTextStation(target, controllers),
+          startRequestTransfer: true,
+          onSubmitted: () => setActionState(stand, strip),
+        });
+        return;
+      }
+      if (await startRequestAndTransfer(strip.callsign)) {
+        setActionState(stand, strip);
+        // The transfer is sent either way, but a newer menu must stay open.
+        if (isCurrent()) {
+          closeMenu();
+        }
       }
     } finally {
       setStartTransferPending(false);
@@ -324,6 +381,17 @@ export default function EST() {
     closeMenu();
   }
 
+  // Text pilots are moved by the message's actions once it is sent, so the strip is only assumed here
+  // and the stand is highlighted by the map once the instruction is submitted.
+  async function assumeTextPilot(strip: FrontendStrip, stand: string, openMap: (target: StandDialogTarget) => void) {
+    closeMenu();
+    const isCurrent = beginStandAction();
+    if (!(await assumeStripAndWait(strip.callsign)) || !isCurrent()) {
+      return;
+    }
+    openMap({ callsign: strip.callsign, stand });
+  }
+
   function handlePush() {
     if (!menuStrip || !menuState) {
       return;
@@ -332,10 +400,14 @@ export default function EST() {
       closeMenu();
       return;
     }
+    if (isTextPilot(menuStrip)) {
+      void assumeTextPilot(menuStrip, menuState.stand, setPushbackTarget);
+      return;
+    }
 
     setActionState(menuState.stand, menuStrip);
     pickupStrip(menuStrip.callsign, Bay.Push);
-    setPushbackCallsign(menuStrip.callsign);
+    setPushbackTarget({ callsign: menuStrip.callsign, stand: menuState.stand });
     closeMenu();
   }
 
@@ -345,6 +417,10 @@ export default function EST() {
     }
     if (isActiveStripTransfer(stripTransfers[menuStrip.callsign])) {
       closeMenu();
+      return;
+    }
+    if (isTextPilot(menuStrip)) {
+      void assumeTextPilot(menuStrip, menuState.stand, setApronTaxiTarget);
       return;
     }
 
@@ -405,7 +481,7 @@ export default function EST() {
       clearBlockedStand(statusStand);
     }
     setStatusStand(null);
-    setMenuState(null);
+    closeMenu();
   }
 
   function handleCleared() {
@@ -424,7 +500,7 @@ export default function EST() {
 
     move(statusStrip.callsign, Bay.Hidden, false, true);
     setStatusStand(null);
-    setMenuState(null);
+    closeMenu();
   }
 
   function handlePlannedDeparture() {
@@ -617,14 +693,34 @@ export default function EST() {
       />
 
       <PushbackMapDialog
-        open={!!pushbackCallsign}
+        open={!!pushbackTarget}
         onOpenChange={(open) => {
           if (!open) {
-            setPushbackCallsign(null);
+            setPushbackTarget(null);
           }
         }}
-        callsign={pushbackCallsign ?? ""}
-        initialReleasePoint={strips.find((strip) => strip.callsign === pushbackCallsign)?.release_point}
+        onStripMoved={() => {
+          if (pushbackTarget) {
+            setActionState(pushbackTarget.stand, pushbackTarget);
+          }
+        }}
+        callsign={pushbackTarget?.callsign ?? ""}
+        initialReleasePoint={strips.find((strip) => strip.callsign === pushbackTarget?.callsign)?.release_point}
+      />
+
+      <ApronTaxiMapDialog
+        open={!!apronTaxiTarget}
+        onOpenChange={(open) => {
+          if (!open) {
+            setApronTaxiTarget(null);
+          }
+        }}
+        onStripMoved={() => {
+          if (apronTaxiTarget) {
+            setActionState(apronTaxiTarget.stand, apronTaxiTarget);
+          }
+        }}
+        callsign={apronTaxiTarget?.callsign ?? ""}
       />
 
       {flightPlanCallsign && (

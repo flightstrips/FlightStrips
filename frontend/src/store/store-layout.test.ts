@@ -371,6 +371,50 @@ describe("manual companion layout behavior", () => {
     });
   });
 
+  it("prepares an EST text-pilot transfer without sending it and applies the confirmed owner", async () => {
+    store.setState({
+      displayedLayout: "EST",
+      position: "EKCH_B_GND",
+      strips: [foreignStrip()],
+    });
+
+    const target = store.getState().prepareStartRequestTransfer("SAS123");
+    client._emit(EventType.FrontendCoordinationForceAssumeResult, {
+      type: EventType.FrontendCoordinationForceAssumeResult,
+      callsign: "SAS123",
+      request_id: "SAS123-1",
+      owner: "EKCH_B_GND",
+      next_owners: ["EKCH_C_GND"],
+    });
+
+    await expect(target).resolves.toBe("EKCH_C_GND");
+    expect(client.send).toHaveBeenCalledTimes(1);
+    expect(store.getState().strips[0].owner).toBe("EKCH_B_GND");
+    expect(store.getState().strips[0].next_controllers).toEqual(["EKCH_C_GND"]);
+  });
+
+  it("assumes a foreign strip and waits for the backend before resolving", async () => {
+    store.setState({ displayedLayout: "EST", position: "EKCH_B_GND", strips: [foreignStrip()] });
+
+    const assumed = store.getState().assumeStripAndWait("SAS123");
+    expect(client.send).toHaveBeenCalledWith({
+      type: ActionType.FrontendCoordinationForceAssumeRequest,
+      callsign: "SAS123",
+      request_id: "SAS123-1",
+    });
+    client._emit(EventType.FrontendCoordinationForceAssumeResult, {
+      type: EventType.FrontendCoordinationForceAssumeResult,
+      callsign: "SAS123",
+      request_id: "SAS123-1",
+      owner: "EKCH_B_GND",
+      next_owners: ["EKCH_C_GND"],
+    });
+
+    await expect(assumed).resolves.toBe(true);
+    await expect(store.getState().assumeStripAndWait("SAS123")).resolves.toBe(true);
+    expect(client.send).toHaveBeenCalledTimes(1);
+  });
+
   it("only rejects the matching pending force-assume transfer", async () => {
     const secondStrip = { ...foreignStrip(), callsign: "SAS456" };
     store.setState({

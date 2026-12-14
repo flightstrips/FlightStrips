@@ -40,6 +40,32 @@ func TestHoldingPriorityExchangesConsecutiveInboundSlotsDeterministically(t *tes
 	require.Equal(t, start.Add(26*time.Minute), input.Flights[0].CurrentSlot.Time, "generation must not mutate committed slots")
 }
 
+func TestHoldingExchangeUsesCurrentTransitBeforeFirstAllocation(t *testing.T) {
+	start := testTime()
+	entered, arriving := start.Add(-time.Minute), start.Add(5*time.Minute)
+	physical := start.Add(10 * time.Minute)
+	inbound := queueFlight("INBOUND", "A", physical, "M", 1, start.Add(20*time.Minute))
+	held := queueFlight("HELD", "A", physical, "M", 2, start.Add(23*time.Minute))
+	for _, f := range []*sequence.Flight{&inbound, &held} {
+		f.ProtectCurrentSlot, f.HoldingPriorityExchange = true, true
+		f.PromotionNotBefore, f.ArrivalQueueTime = &physical, &arriving
+	}
+	held.ActiveHoldingSince, held.HoldingQueueTime, held.HoldingQueueID, held.HoldingTransit = &entered, &entered, "ERNOV", 10*time.Minute
+	input := sequence.Input{Revision: 1, Policies: []sequence.Policy{simplePolicy("A", start, 20)}, Flights: []sequence.Flight{inbound, held}}
+	for _, elapsed := range []time.Duration{11 * time.Minute, 9 * time.Minute} {
+		now := start.Add(elapsed)
+		result, _, err := sequence.GenerateWithVacancyPromotions(input, nil, now)
+		require.NoError(t, err)
+		require.True(t, entryFor(t, result, held.Callsign).Time.After(now.Add(held.HoldingTransit)))
+		if elapsed == 11*time.Minute {
+			require.Equal(t, []aman.Callsign{"INBOUND", "HELD"}, entryIDs(result))
+		} else {
+			require.Equal(t, []aman.Callsign{"HELD", "INBOUND"}, entryIDs(result))
+		}
+		require.Equal(t, start.Add(10*time.Minute), *input.Flights[1].PromotionNotBefore)
+	}
+}
+
 func TestHoldingPriorityExchangeChecksWakeAndOtherHoldingReleases(t *testing.T) {
 	for _, scenario := range []string{"wake", "older release", "release reservation", "inbound cannot reach later slot", "local controller order"} {
 		t.Run(scenario, func(t *testing.T) {

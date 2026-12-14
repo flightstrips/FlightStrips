@@ -15,7 +15,7 @@ import (
 // Assigned slots and the normal release-order checks remain authoritative.
 func (s *Service) RefreshHoldingClearances(ctx context.Context, state *aman.AirportState, callsigns []aman.Callsign) {
 	now := s.holdingPlanTime(*state)
-	s.captureLegacyApproachReleases(state, now)
+	s.prepareApproachCommitments(state, now)
 	for _, callsign := range callsigns {
 		index := flightIndex(state.Flights, callsign)
 		if index < 0 {

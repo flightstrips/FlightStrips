@@ -300,6 +300,22 @@ func TestAMANRepositoryRestartsWithActiveRunwaySetAndDecodesLegacySelection(t *t
 	require.True(t, legacy.RunwayGroups[0].Selected, "legacy Selected remains the deterministic compatibility source")
 }
 
+func TestAMANRepositoryRetainsRateBoundaryAcrossRestart(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	state := amanState(1, "CID-RATE", "SAS101")
+	state.RunwayGroups[0].RateSchedule = []aman.RunwayGroupRatePoint{{
+		EffectiveAt: state.GeneratedAt, ArrivalsPerHour: 42,
+		RetainedSpacing: []aman.RetainedRateSpacing{{
+			Leader: "SAS101", Follower: "SAS102", LeadingAt: state.GeneratedAt, TrailingAt: state.GeneratedAt.Add(82 * time.Second), ArrivalsPerHour: 44,
+		}},
+	}}
+	_, err := NewAMANRepository(pool).Commit(t.Context(), aman.StateCommit{ExpectedRevision: 0, State: state})
+	require.NoError(t, err)
+	restored, err := NewAMANRepository(pool).LoadAirportState(t.Context(), state.Airport)
+	require.NoError(t, err)
+	require.Equal(t, state.RunwayGroups[0].RateSchedule, restored.RunwayGroups[0].RateSchedule)
+}
+
 func TestAMANRepositoryRestartsWithProtectedSameSTARWarning(t *testing.T) {
 	pool, _ := testdata.SetupTestDB(t)
 	ctx := context.Background()

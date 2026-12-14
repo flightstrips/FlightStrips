@@ -799,7 +799,7 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 	next.Authoritative = s.deps.Mode == aman.ModeAuthoritative
 	next.PolicyVersion = policyVersion
 	next.Flights = slices.Clone(current.Flights)
-	s.captureLegacyApproachReleases(&next, now)
+	s.prepareApproachCommitments(&next, now)
 	if !s.deps.DisablePredictionFiltering {
 		for i := range next.Flights {
 			next.Flights[i] = prediction.ExpireFilter(next.Flights[i], now)
@@ -1280,6 +1280,7 @@ func (s *Service) manuallyExcludedElsewhere(ctx context.Context, airport, callsi
 
 func (s *Service) reconcileFlightPrimary(ctx context.Context, state aman.AirportState, flight aman.AMANFlight, observation aman.FlightObservation, now time.Time) (aman.AMANFlight, error) {
 	discardAutomaticPreliminarySlot(&flight)
+	prediction.ReleaseTMAFreezeForHolding(&flight)
 	flight = s.captureLegacyApproachRelease(flight, now)
 	if previous := flight.LatestObservation; previous != nil {
 		incomingOwner, previousOwner := observationOwner(observation), observationOwner(*previous)
@@ -1819,6 +1820,7 @@ func (s *Service) applyProjectedPrediction(ctx context.Context, state aman.Airpo
 		aman.EndHoldingEpisodeFromObservation(&flight, predictionAt)
 	}
 	flight.HoldingStack = updateFlightHoldingStack(flight, projection, predictionAt)
+	prediction.ReleaseTMAFreezeForHolding(&flight)
 	flight.RouteProgress = projection.Progress
 	if !accepted {
 		return flight, nil
@@ -1859,6 +1861,8 @@ func (s *Service) applyProjectedPrediction(ctx context.Context, state aman.Airpo
 	// A confirmed downstream direct with publishable physical progress can
 	// supersede the holding journey; an unavailable route cannot.
 	if directChanged && flight.ActiveRouteFact.State == aman.RouteFactActive && raw.HoldingFixETA == nil && projection.HoldingCandidate == nil {
+		aman.EndHoldingEpisode(&flight, now)
+		flight.HoldingStack = nil
 		flight.HoldingReleaseBasis = nil
 	}
 	if err := s.captureHoldingReleaseBasis(ctx, &flight, projection, input); err != nil {
@@ -1965,7 +1969,8 @@ func capturePendingTMAFreeze(flight *aman.AMANFlight, now time.Time) {
 }
 
 func captureTMAFreeze(flight *aman.AMANFlight, capturedAt time.Time) bool {
-	if flight.FreezeReason != aman.FreezeNone || flight.Prediction == nil || isPreliminaryPrediction(flight.Prediction) || !flight.Prediction.Publishable || flight.Slot == nil {
+	if flight.FreezeReason != aman.FreezeNone || flight.Prediction == nil || isPreliminaryPrediction(flight.Prediction) || !flight.Prediction.Publishable || flight.Slot == nil ||
+		activeHoldingSince(*flight) != nil {
 		return false
 	}
 	frozenTETA, frozenSlot := flight.Prediction.OperationalTETA, *flight.Slot
@@ -2115,12 +2120,12 @@ type sequenceChanges struct {
 }
 
 func (s *Service) resequence(state *aman.AirportState, now time.Time) sequenceChanges {
-	s.captureLegacyApproachReleases(state, now)
+	s.prepareApproachCommitments(state, now)
 	return s.resequenceWithAcceptedReleases(state, now, "")
 }
 
 func (s *Service) resequencePreservingTMA(state *aman.AirportState, now time.Time, group aman.RunwayGroupID) sequenceChanges {
-	s.captureLegacyApproachReleases(state, now)
+	s.prepareApproachCommitments(state, now)
 	return s.resequenceWithAcceptedReleases(state, now, group)
 }
 
@@ -2507,7 +2512,7 @@ func vacancyPromotionAuditEntries(promotions sequenceChanges) []sequence.AuditEn
 
 func (s *Service) refreshHoldingPlans(state *aman.AirportState) {
 	at := s.holdingPlanTime(*state)
-	s.captureLegacyApproachReleases(state, at)
+	s.prepareApproachCommitments(state, at)
 	s.refreshHoldingPlanTimings(state)
 	s.refreshHoldingAdmissions(state, at)
 }
@@ -2799,7 +2804,7 @@ func sequenceInputWithAircraft(state aman.AirportState, config terminal.Configur
 			DemandArrivalAt:    aman.SequenceDemandArrivalAt(flight),
 			PromotionNotBefore: promotionNotBefore(flight),
 			UsePhysicalTimeForGaps: flight.DataStatus == aman.DataFresh && !retainedTimingUnavailable(flight) &&
-				!groundplanning.IsGround(flight) && containment != aman.TMAInside && flight.ApproachRelease == nil &&
+				!groundplanning.IsGround(flight) && (containment != aman.TMAInside || activeHoldingSince(flight) != nil) && flight.ApproachRelease == nil &&
 				flight.Prediction.OperationalReason != aman.OperationalReasonManualOverride &&
 				(flight.PredictionFilter == nil || !flight.PredictionFilter.Unreliable),
 			WakeCategory: sequence.WakeCategory(wakeCategory), STARFamily: flight.STARFamilyIdentity(),
@@ -2884,7 +2889,7 @@ func retainedTimingUnavailable(flight aman.AMANFlight) bool {
 }
 
 func holdingSlotProtected(flight aman.AMANFlight) bool {
-	return !isPreliminaryPrediction(flight.Prediction) && flight.Slot != nil && (holdingStackID(flight) != "" ||
+	return !isPreliminaryPrediction(flight.Prediction) && flight.Slot != nil && (holdingStackID(flight) != "" || aman.ActiveHoldingEpisode(flight) != nil ||
 		flight.HoldingClearance != nil && flight.HoldingClearance.HoldType == aman.HoldingClearanceEnroute && strings.TrimSpace(flight.HoldingClearance.Hold) != "")
 }
 

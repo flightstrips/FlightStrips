@@ -53,11 +53,40 @@ func checkAdjacentSpacing(policy preparedPolicy, leading, trailing allocatedEntr
 		warning.Code, warning.Severity = WarningExposedTMASpacing, SeverityDegraded
 		return warning, true
 	}
+	if retainsRateSpacing(policy, leading, trailing, spacing) {
+		return Warning{}, false
+	}
 	if spacing.SameSTAR > 0 && spacing.Actual < spacing.SameSTAR {
 		warning.Code = WarningProtectedSameSTAR
 		warning.STARFamily = trailing.flight.STARFamily
 	}
 	return warning, true
+}
+
+// Only an unchanged pair can keep its pre-reduction interval. A new
+// neighbour, a moved target or a wake conflict still needs normal validation.
+func retainsRateSpacing(policy preparedPolicy, leading, trailing allocatedEntry, spacing SpacingConflictDetails) bool {
+	a, b := committedSlotAt(leading), committedSlotAt(trailing)
+	if a == nil || b == nil || b.Sequence-a.Sequence != 1 || spacing.Actual < spacing.Wake ||
+		leading.flight.ExitedTMA || trailing.flight.ExitedTMA {
+		return false
+	}
+	rate := policy.ratePointAt(trailing.time)
+	prior := retainedPairRate(rate, leading.flight.Callsign, trailing.flight.Callsign, leading.time, trailing.time)
+	if prior <= rate.ArrivalsPerHour {
+		return false
+	}
+	policy.rates = []RatePoint{{EffectiveAt: rate.EffectiveAt, ArrivalsPerHour: prior}}
+	return !spacingBetween(policy, leading, trailing).violated()
+}
+
+func retainedPairRate(rate RatePoint, leader, follower aman.Callsign, a, b time.Time) uint32 {
+	for _, pair := range rate.RetainedSpacing {
+		if pair.Leader == leader && pair.Follower == follower && pair.LeadingAt.Equal(a) && pair.TrailingAt.Equal(b) {
+			return pair.ArrivalsPerHour
+		}
+	}
+	return rate.ArrivalsPerHour
 }
 
 func protectedReservation(flight Flight) *aman.Slot {
@@ -188,7 +217,7 @@ func committedTMAPair(leading, trailing allocatedEntry) bool {
 }
 
 func committedTMATarget(entry allocatedEntry) bool {
-	return !entry.flight.respaceHoldingTarget && entry.flight.inTerminalArea() && committedSlotAt(entry) != nil
+	return !entry.flight.respaceHoldingTarget && entry.flight.committedToApproach() && committedSlotAt(entry) != nil
 }
 
 func committedSlotAt(entry allocatedEntry) *aman.Slot {

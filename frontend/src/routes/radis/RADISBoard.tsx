@@ -13,7 +13,8 @@ import ATIS from "@/components/commandbar/ATIS";
 import Time from "@/components/Time";
 import {RADISEditDialog} from "./RADISEditDialog";
 import {RADISStrip, RADISStripPreview, type RADISEdit} from "./RADISStrip";
-import {RADISFlightPlan} from "./RADISFlightPlan";
+import {RADISFlightPlan, type RADISFlightPlanMode} from "./RADISFlightPlan";
+import {RADISSidRnavDialog} from "./RADISSidRnav";
 import {RADISCreationDialogs} from "./RADISCreationDialogs";
 import {RADIS_DELETE,RADISDeleteTarget,RADISRecovery} from "./RADISRecovery";
 import {RADISStandDialog} from "./RADISServices";
@@ -55,7 +56,8 @@ export default function RADISBoard() {
   const [standCallsign, setStandCallsign] = useState<string | null>(null);
   const [drawnStand, setDrawnStand] = useState<{callsign: string; revision?: StripRevision} | null>(null);
   const [menu, setMenu] = useState<RADISEdit | null>(null);
-  const [fpl, setFpl] = useState<string | null>(null);
+  const [sidPicker, setSidPicker] = useState<Pick<RADISEdit, "callsign" | "revision"> | null>(null);
+  const [fpl, setFpl] = useState<{callsign: string; mode: RADISFlightPlanMode} | null>(null);
   const [runwayHeight, setRunwayHeight] = useState(26);
   const runwayDrag = useRef({y: 0, height: 26});
   const wind = metar?.match(/\b(\d{3}|VRB)(\d{2})(?:G(\d{2}))?KT\b/);
@@ -65,8 +67,9 @@ export default function RADISBoard() {
   const [mouseSensor, touchSensor] = useStripSensors();
   const sensors = useSensors(mouseSensor, touchSensor, useSensor(KeyboardSensor, {coordinateGetter: sortableKeyboardCoordinates}));
   const byBay = (bay: string) => strips.filter(s => s.bay === bay && !s.board_state?.removed_at).sort((a, b) => a.sequence - b.sequence || (a.id ?? 0) - (b.id ?? 0));
-  const edit = (strip: FrontendStrip, field: RADISEdit["field"], title: string, value: string) => {if (field === "stand" && RADIS_DRAWN_STAND_AIRPORTS.has(airport)) {setFpl(null); setDrawnStand({callsign: strip.callsign, revision: stripRevision(strip, definition) ?? undefined});} else if (field === "stand" && definition?.capabilities.stands) {setFpl(null); setStandCallsign(strip.callsign);} else setMenu({callsign: strip.callsign, field, title, value,revision:stripRevision(strip,definition)??undefined});};
-  const selected = strips.find(s => s.callsign === fpl && !s.board_state?.removed_at);
+  const edit = (strip: FrontendStrip, field: RADISEdit["field"], title: string, value: string) => {if (field === "stand" && RADIS_DRAWN_STAND_AIRPORTS.has(airport)) {setFpl(null); setDrawnStand({callsign: strip.callsign, revision: stripRevision(strip, definition) ?? undefined});} else if (field === "stand" && definition?.capabilities.stands) {setFpl(null); setStandCallsign(strip.callsign);} else if (field === "sid") setSidPicker({callsign: strip.callsign, revision: stripRevision(strip, definition) ?? undefined}); else setMenu({callsign: strip.callsign, field, title, value,revision:stripRevision(strip,definition)??undefined});};
+  const selected = strips.find(s => s.callsign === fpl?.callsign && !s.board_state?.removed_at);
+  const sidPickerStrip = strips.find(s => s.callsign === sidPicker?.callsign && !s.board_state?.removed_at);
   const draggedStrip = drag && strips.find(s => s.callsign === drag.callsign && !s.board_state?.removed_at);
   // Which half of the strip under the pointer it is over, kept for every
   // move: moving within one strip changes no collision.
@@ -108,7 +111,7 @@ export default function RADISBoard() {
     else update(callsign, {[field]: ["altitude", "heading"].includes(field) ? Number(value) : value},menu.revision);
     setMenu(null);
   };
-  const renderBay = (bay: RADISBay) => {const list = byBay(bay); return <RADISBayPanel bay={bay} strips={list}>{list.map(strip => <RADISStrip key={strip.id ?? strip.callsign} strip={strip} open={() => setFpl(strip.callsign)} edit={(field, title, value) => edit(strip, field, title, value)}/>)}</RADISBayPanel>;};
+  const renderBay = (bay: RADISBay) => {const list = byBay(bay); return <RADISBayPanel bay={bay} strips={list}>{list.map(strip => <RADISStrip key={strip.id ?? strip.callsign} strip={strip} open={(mode = "view") => setFpl({callsign: strip.callsign, mode})} edit={(field, title, value) => edit(strip, field, title, value)}/>)}</RADISBayPanel>;};
   return <div className="radis-view" style={{"--radis-runway-height": `${runwayHeight}dvh`} as CSSProperties}>
     <DndContext
       sensors={sensors}
@@ -168,6 +171,7 @@ export default function RADISBoard() {
     })()}
     {recovery && <RADISRecovery close={()=>setRecovery(false)}/>}
     {creation && <RADISCreationDialogs mode={creation} close={()=>setCreation(null)}/>}
-    <RADISFlightPlan strip={selected} onClose={() => setFpl(null)} edit={edit}/>
+    <RADISFlightPlan strip={selected} mode={fpl?.mode} onClose={() => setFpl(null)} edit={edit}/>
+    {sidPickerStrip && <RADISSidRnavDialog key={sidPickerStrip.callsign} strip={sidPickerStrip} revision={sidPicker?.revision} close={() => setSidPicker(null)}/>}
   </div>;
 }

@@ -1,6 +1,15 @@
 -- name: CreateCoordination :one
 INSERT INTO coordinations (session, strip_id, from_position, to_position, from_es, es_handover_cid, is_tag_request)
-VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *;
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (session, strip_id) WHERE from_es DO UPDATE
+-- Give the replacement a fresh ID so a delayed accept cannot consume it.
+SET id = EXCLUDED.id,
+    from_position = EXCLUDED.from_position,
+    to_position = EXCLUDED.to_position,
+    coordinated_at = EXCLUDED.coordinated_at,
+    es_handover_cid = EXCLUDED.es_handover_cid,
+    is_tag_request = EXCLUDED.is_tag_request
+RETURNING *;
 
 -- name: ListCoordinationsBySession :many
 SELECT *

@@ -5,11 +5,214 @@ import (
 	"errors"
 	"testing"
 
+	"FlightStrips/internal/config"
 	"FlightStrips/internal/models"
+	"FlightStrips/internal/pdc/testdata"
+	"FlightStrips/internal/repository/postgres"
+	"FlightStrips/internal/shared"
 	"FlightStrips/internal/testutil"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 )
+
+func TestAssumeStripCoordination_LatestEsArrivalReplacesEarlierTowerTargets(t *testing.T) {
+	ctx := t.Context()
+	pool, queries := testdata.SetupTestDB(t)
+	session := testdata.SeedTestSessionNamedWithSectors(t, queries, "ARRIVAL", nil)
+	const callsign, final, tower = "SAS407", "120.205", "118.105"
+	testdata.SeedTestStrip(t, queries, session, callsign)
+	_, err := pool.Exec(ctx, `UPDATE strips SET origin='ESSA', destination='EKCH', bay=$1, owner=$2
+		WHERE session=$3 AND callsign=$4`, shared.BAY_FINAL, final, session, callsign)
+	require.NoError(t, err)
+
+	strips := postgres.NewStripRepository(pool)
+	coords := postgres.NewCoordinationRepository(pool)
+	es := &testutil.MockEuroscopeHub{}
+	svc := NewStripService(strips, WithCoordinationStore(coords),
+		WithStripEventPublisher(&testutil.MockFrontendHub{}), WithEuroscopeCommander(es))
+	for _, target := range []string{"118.580", "119.355", "118.580"} {
+		require.NoError(t, svc.CreateEsArrivalCoordination(ctx, session, callsign, "126.655", target, strPtr("old")))
+	}
+	require.NoError(t, svc.CreateEsArrivalCoordination(ctx, session, callsign, final, tower, strPtr("A_TWR")))
+
+	require.ErrorContains(t, svc.AssumeStripCoordination(ctx, session, callsign, "118.580"), "not transferred to you")
+	require.NoError(t, svc.AssumeStripCoordination(ctx, session, callsign, tower))
+	strip, err := strips.GetByCallsign(ctx, session, callsign)
+	require.NoError(t, err)
+	require.Equal(t, tower, *strip.Owner)
+	require.Equal(t, []string{final}, strip.PreviousOwners)
+	require.Equal(t, []testutil.AssumeOnlyCall{{Session: session, Cid: "A_TWR", Callsign: callsign}}, es.AssumeOnlys)
+	pending, err := coords.ListBySession(ctx, session)
+	require.NoError(t, err)
+	require.Empty(t, pending, "acceptance must not expose an older handoff")
+}
+
+func TestAutomaticAcceptancePreservesReplacedEsHandoff(t *testing.T) {
+	for _, trigger := range []string{"touchdown", "tracking change"} {
+		t.Run(trigger, func(t *testing.T) {
+			ctx := t.Context()
+			pool, queries := testdata.SetupTestDB(t)
+			session := testdata.SeedTestSessionNamedWithSectors(t, queries, "ARRIVAL", nil)
+			const callsign, final, towerA, towerB = "SAS407", "120.205", "118.105", "119.355"
+			testdata.SeedTestStrip(t, queries, session, callsign)
+			_, err := pool.Exec(ctx, `UPDATE strips SET origin='ESSA', destination='EKCH', bay=$1, owner=$2 WHERE session=$3 AND callsign=$4`,
+				shared.BAY_RWY_ARR, final, session, callsign)
+			require.NoError(t, err)
+			strips := postgres.NewStripRepository(pool)
+			strip, err := strips.GetByCallsign(ctx, session, callsign)
+			require.NoError(t, err)
+			coords := postgres.NewCoordinationRepository(pool)
+			handoff := models.Coordination{Session: session, StripID: strip.ID, FromEs: true,
+				FromPosition: final, ToPosition: towerA, EsHandoverCid: strPtr("old")}
+			require.NoError(t, coords.Create(ctx, &handoff))
+
+			// Replace A's handoff after the initial read, before acceptance commits.
+			store := &testutil.MockCoordinationRepository{
+				GetByStripIDFn: func(ctx context.Context, session, id int32) (*models.Coordination, error) {
+					observed, err := coords.GetByStripID(ctx, session, id)
+					require.NoError(t, err)
+					if observed.ToPosition == towerA {
+						handoff.ToPosition, handoff.EsHandoverCid = towerB, strPtr("new")
+						require.NoError(t, coords.Create(ctx, &handoff))
+					}
+					return observed, nil
+				},
+			}
+			controllers := &testutil.MockControllerRepository{
+				GetByCallsignFn: func(_ context.Context, _ int32, callsign string) (*models.Controller, error) {
+					if callsign == "EKCH_D_TWR" {
+						return &models.Controller{Position: towerB}, nil
+					}
+					return &models.Controller{Position: towerA}, nil
+				},
+			}
+			hub, es := &testutil.MockFrontendHub{}, &testutil.MockEuroscopeHub{}
+			svc := NewStripService(strips, WithCoordinationStore(store), WithControllerReader(controllers),
+				WithStripEventPublisher(hub), WithEuroscopeCommander(es))
+			if trigger == "touchdown" {
+				svc.autoAcceptPendingCoordination(ctx, session, strip)
+			} else {
+				require.NoError(t, svc.HandleTrackingControllerChanged(ctx, session, callsign, "EKCH_A_TWR"))
+				// A repeated report from A now sees B's handoff on its first read.
+				require.NoError(t, svc.HandleTrackingControllerChanged(ctx, session, callsign, "EKCH_A_TWR"))
+			}
+			current, err := strips.GetByCallsign(ctx, session, callsign)
+			require.NoError(t, err)
+			require.Equal(t, final, *current.Owner)
+			pending, err := coords.GetByStripID(ctx, session, strip.ID)
+			require.NoError(t, err)
+			require.Equal(t, towerB, pending.ToPosition)
+			require.Empty(t, hub.CoordinationAssumes)
+			require.Empty(t, hub.OwnersUpdates)
+			require.Empty(t, es.AssumeOnlys)
+
+			require.NoError(t, svc.HandleTrackingControllerChanged(ctx, session, callsign, "EKCH_D_TWR"))
+			current, err = strips.GetByCallsign(ctx, session, callsign)
+			require.NoError(t, err)
+			require.Equal(t, towerB, *current.Owner)
+			_, err = coords.GetByStripID(ctx, session, strip.ID)
+			require.ErrorIs(t, err, pgx.ErrNoRows)
+		})
+	}
+}
+
+func TestTrackingAirborneAfterFrontendAssume(t *testing.T) {
+	t.Cleanup(config.SetPositionsForTest([]config.Position{
+		{Name: "EKCH_A_TWR", Frequency: "118.105", Section: "TWR"},
+		{Name: "EKCH_W_APP", Frequency: "119.805", Section: "APP"},
+		{Name: "EKCH_K_DEP", Frequency: "124.980", Section: "DEP"},
+		{Name: "EKDK_B_CTR", Frequency: "121.380", Section: "CTR"},
+	}))
+	for _, tc := range []struct {
+		name        string
+		target      string
+		tracker     string
+		arrival     bool
+		replacement bool
+		retracked   bool
+		wantBay     string
+	}{
+		{name: "accepted by tracker", target: "121.380", tracker: "EKDK_B_CTR", wantBay: shared.BAY_HIDDEN_DEP},
+		{name: "accepted by approach", target: "119.805", tracker: "EKCH_W_APP", wantBay: shared.BAY_HIDDEN_DEP},
+		{name: "transferred again", target: "119.805", tracker: "EKCH_W_APP", replacement: true, wantBay: shared.BAY_AIRBORNE},
+		{name: "tracker changed", target: "119.805", tracker: "EKCH_W_APP", retracked: true, wantBay: shared.BAY_AIRBORNE},
+		{name: "missed approach DEP fallback", target: "124.980", tracker: "EKCH_K_DEP", arrival: true, wantBay: shared.BAY_ARR_HIDDEN},
+		{name: "missed approach CTR fallback", target: "121.380", tracker: "EKDK_B_CTR", arrival: true, wantBay: shared.BAY_ARR_HIDDEN},
+		{name: "missed approach transferred again", target: "124.980", tracker: "EKCH_K_DEP", arrival: true, replacement: true, wantBay: shared.BAY_AIRBORNE},
+		{name: "missed approach accepted by APP", target: "119.805", tracker: "EKCH_W_APP", arrival: true, wantBay: shared.BAY_FINAL},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			pool, queries := testdata.SetupTestDB(t)
+			session := testdata.SeedTestSessionNamedWithSectors(t, queries, "AIRBORNE", nil)
+			const callsign, tower = "SAS123", "118.105"
+			testdata.SeedTestStrip(t, queries, session, callsign)
+			origin, destination := "EKCH", "ESSA"
+			if tc.arrival {
+				origin, destination = destination, origin
+			}
+			_, err := pool.Exec(ctx, `UPDATE strips SET bay=$1, owner=$2, origin=$3, destination=$4 WHERE session=$5 AND callsign=$6`,
+				shared.BAY_AIRBORNE, tower, origin, destination, session, callsign)
+			require.NoError(t, err)
+			strips := postgres.NewStripRepository(pool)
+			coords := postgres.NewCoordinationRepository(pool)
+			hub := &testutil.MockFrontendHub{}
+			sessions := postgres.NewSessionRepository(pool)
+			frontend := NewStripService(strips, WithCoordinationStore(coords), WithSessionReader(sessions), WithStripEventPublisher(hub))
+			require.NoError(t, frontend.CreateCoordinationTransfer(ctx, session, callsign, tower, tc.target))
+
+			// Let the frontend win after tracking reads the handoff but before it commits.
+			store := &testutil.MockCoordinationRepository{
+				GetByStripIDFn: func(ctx context.Context, session, id int32) (*models.Coordination, error) {
+					observed, err := coords.GetByStripID(ctx, session, id)
+					if err == nil && observed.ToPosition == tc.target {
+						require.NoError(t, frontend.AssumeStripCoordination(ctx, session, callsign, tc.target))
+						if tc.replacement {
+							require.NoError(t, frontend.CreateCoordinationTransfer(ctx, session, callsign, tc.target, "121.380"))
+						}
+						if tc.retracked {
+							_, err := strips.UpdateTrackingController(ctx, session, callsign, "EKDK_B_CTR")
+							require.NoError(t, err)
+						}
+					}
+					return observed, err
+				},
+			}
+			controllers := &testutil.MockControllerRepository{
+				GetByCallsignFn: func(context.Context, int32, string) (*models.Controller, error) {
+					return &models.Controller{Position: tc.target}, nil
+				},
+			}
+			tracking := NewStripService(strips, WithCoordinationStore(store), WithControllerReader(controllers),
+				WithSessionReader(sessions), WithStripEventPublisher(hub))
+			require.NoError(t, tracking.HandleTrackingControllerChanged(ctx, session, callsign, tc.tracker))
+			current, err := strips.GetByCallsign(ctx, session, callsign)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantBay, current.Bay)
+			require.Equal(t, tc.target, *current.Owner)
+			if tc.wantBay == shared.BAY_FINAL {
+				require.NotContains(t, current.PreviousOwners, tower)
+			} else {
+				require.Equal(t, []string{tower}, current.PreviousOwners)
+			}
+			require.Len(t, hub.CoordinationAssumes, 1)
+			pending, err := coords.GetByStripID(ctx, session, current.ID)
+			if tc.replacement {
+				require.NoError(t, err)
+				require.Equal(t, "121.380", pending.ToPosition)
+			} else {
+				require.ErrorIs(t, err, pgx.ErrNoRows)
+			}
+			if tc.wantBay != shared.BAY_AIRBORNE {
+				require.Len(t, hub.BayEvents, 1)
+				require.Equal(t, tc.wantBay, hub.BayEvents[0].Bay)
+				require.Equal(t, *current.Sequence, hub.BayEvents[0].Sequence)
+			} else {
+				require.Empty(t, hub.BayEvents)
+			}
+		})
+	}
+}
 
 func TestAssumeStripCoordination_CompletedAssumptionDoesNotTouchNewCoordination(t *testing.T) {
 	for _, pending := range []string{"none", "outgoing", "tag request"} {

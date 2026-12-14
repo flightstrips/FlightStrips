@@ -29,6 +29,7 @@ type StripReader interface {
 }
 
 type StripOrderingStore interface {
+	HideAcceptedAirborneStrip(ctx context.Context, session int32, observed *internalModels.Strip, owner, targetBay string, spacing int32) (*internalModels.Strip, error)
 	UpdateBayAndSequence(ctx context.Context, session int32, callsign string, bay string, sequence int32) (int64, error)
 	UpdateSequenceBulk(ctx context.Context, session int32, callsigns []string, sequences []int32) error
 	RecalculateSequences(ctx context.Context, session int32, bay string, spacing int32) error
@@ -66,6 +67,7 @@ type StripFieldStore interface {
 
 type StripOwnerStore interface {
 	CommitStripAssumption(ctx context.Context, session int32, strip *internalModels.Strip, coordination *internalModels.Coordination, owner string, nextOwners, previousOwners []string) (bool, error)
+	CommitTrackedStripAssumption(ctx context.Context, session int32, strip *internalModels.Strip, coordination *internalModels.Coordination, owner string, nextOwners, previousOwners []string) (bool, error)
 	SetOwner(ctx context.Context, session int32, callsign string, owner *string, version int32) (int64, error)
 	SetPreviousOwners(ctx context.Context, session int32, callsign string, previousOwners []string) error
 	SetNextAndPreviousOwners(ctx context.Context, session int32, callsign string, nextOwners []string, previousOwners []string) error

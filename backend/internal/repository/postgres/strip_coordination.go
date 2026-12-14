@@ -1,17 +1,65 @@
 package postgres
 
 import (
+	"FlightStrips/internal/database"
 	"FlightStrips/internal/models"
+	"FlightStrips/internal/shared"
 	"context"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
 )
 
+// HideAcceptedAirborneStrip finishes a tracking change when the frontend won the
+// assumption. A nil strip means the handoff or flight has since changed.
+func (r *stripRepository) HideAcceptedAirborneStrip(ctx context.Context, session int32, observed *models.Strip, owner, targetBay string, spacing int32) (*models.Strip, error) {
+	var current *models.Strip
+	order, err := r.appendToBay(ctx, session, observed.Callsign, targetBay, spacing, func(q *database.Queries) error {
+		row, err := q.LockStrip(ctx, database.LockStripParams{Session: session, Callsign: observed.Callsign})
+		if err != nil {
+			return err
+		}
+		if row.ID != observed.ID || row.Bay != shared.BAY_AIRBORNE || row.Owner == nil || *row.Owner != owner ||
+			row.TrackingController != observed.TrackingController || row.Origin != observed.Origin || row.Destination != observed.Destination {
+			return pgx.ErrNoRows
+		}
+		// Check after acquiring the strip lock. The foreign key blocks new
+		// coordination inserts until the bay and sequence have committed.
+		_, err = q.GetCoordinationByStripID(ctx, database.GetCoordinationByStripIDParams{Session: session, StripID: row.ID})
+		if err == nil {
+			return pgx.ErrNoRows
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		current, err = stripToModel(row)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	current.Bay, current.Sequence = targetBay, &order
+	current.Version++
+	return current, nil
+}
+
 // CommitStripAssumption changes the owner and route in one transaction. It
 // consumes the selected coordination when present and requires the strip to
 // still have no coordination for a direct assumption.
 func (r *stripRepository) CommitStripAssumption(ctx context.Context, session int32, strip *models.Strip, coordination *models.Coordination, owner string, nextOwners, previousOwners []string) (bool, error) {
+	return r.commitStripAssumption(ctx, session, strip, coordination, owner, nextOwners, previousOwners, nil)
+}
+
+// Tracking reports do not increment the strip version. Check the reporting
+// controller under the same lock as the handoff, including on a retry.
+func (r *stripRepository) CommitTrackedStripAssumption(ctx context.Context, session int32, strip *models.Strip, coordination *models.Coordination, owner string, nextOwners, previousOwners []string) (bool, error) {
+	return r.commitStripAssumption(ctx, session, strip, coordination, owner, nextOwners, previousOwners, &strip.TrackingController)
+}
+
+func (r *stripRepository) commitStripAssumption(ctx context.Context, session int32, strip *models.Strip, coordination *models.Coordination, owner string, nextOwners, previousOwners []string, tracker *string) (bool, error) {
 	next, err := marshalOwners(nextOwners)
 	if err != nil {
 		return false, err
@@ -41,7 +89,8 @@ func (r *stripRepository) CommitStripAssumption(ctx context.Context, session int
 		WHERE session=$1 AND id=$2
 		AND COALESCE(NULLIF(next_owners, 'null'::jsonb), '[]'::jsonb)=$3::jsonb
 		AND COALESCE(NULLIF(previous_owners, 'null'::jsonb), '[]'::jsonb)=$4::jsonb
-		FOR UPDATE`, session, strip.ID, observedNext, observedPrevious).Scan(&version)
+		AND ($5::varchar IS NULL OR (tracking_controller=$5 AND owner IS NOT DISTINCT FROM $6::varchar AND bay=$7))
+		FOR UPDATE`, session, strip.ID, observedNext, observedPrevious, tracker, strip.Owner, strip.Bay).Scan(&version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

@@ -431,24 +431,32 @@ func (s *StripService) HandleTrackingControllerChanged(ctx context.Context, sess
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	hasCoordination := err == nil
-
-	if hasCoordination && assumingPosition == coordination.FromPosition {
-		// The FROM controller assumed the tag to initiate the handover to the TO controller.
-		// Don't move or accept yet — wait for the TO controller to assume.
-		return nil
-	}
-
-	// Capture FromPosition before AcceptCoordination deletes the coordination record.
 	coordFromPosition := ""
-	if hasCoordination {
+	acceptanceRejected := false
+	if err == nil && coordination != nil {
+		// The sender may assume the tag to initiate the handover.
+		if assumingPosition == coordination.FromPosition {
+			return nil
+		}
+		if assumingPosition != coordination.ToPosition && (coordination.FromEs || assumingPosition != "") {
+			allowed, err := s.isMissedApproachFallbackTracker(ctx, session, strip, coordination, assumingController)
+			if err != nil || !allowed {
+				return err
+			}
+		}
 		coordFromPosition = coordination.FromPosition
-	}
-
-	// Accepting: either the TO controller assumed, or there is no coordination.
-	if hasCoordination && assumingPosition != "" {
-		if err := s.AcceptCoordination(ctx, session, callsign, assumingPosition); err != nil {
-			slog.ErrorContext(ctx, "Failed to accept coordination on tracking controller change", slog.String("callsign", callsign), slog.Any("error", err))
+		if assumingPosition != "" {
+			if err := s.acceptTrackedCoordination(ctx, session, strip, coordination, assumingPosition); err != nil {
+				var rejected *shared.ActionRejection
+				if !errors.As(err, &rejected) {
+					slog.ErrorContext(ctx, "Failed to accept coordination on tracking controller change", slog.String("callsign", callsign), slog.Any("error", err))
+					return nil
+				}
+				if coordination.FromEs || coordination.IsTagRequest || coordination.ToPosition != assumingPosition {
+					return nil
+				}
+				acceptanceRejected = true
+			}
 		}
 	}
 
@@ -480,7 +488,20 @@ func (s *StripService) HandleTrackingControllerChanged(ctx context.Context, sess
 	if targetBay == shared.BAY_ARR_HIDDEN && coordFromPosition != "" && isMissedApproachReturn(coordFromPosition, assumingPosition) {
 		targetBay = shared.BAY_FINAL
 	}
-
+	if acceptanceRejected {
+		// The frontend handles FINAL itself. Tracking still needs to hide
+		// completed departures and arrivals accepted by fallback controllers.
+		if targetBay != shared.BAY_HIDDEN_DEP && targetBay != shared.BAY_ARR_HIDDEN {
+			return nil
+		}
+		hidden, err := s.orderingStore.HideAcceptedAirborneStrip(ctx, session, strip, assumingPosition, targetBay, InitialOrderSpacing)
+		if err != nil || hidden == nil {
+			return err
+		}
+		s.cacheStrip(ctx, hidden)
+		s.sendStripUpdate(session, callsign, *hidden.Sequence, hidden.Bay)
+		return s.applyBayChangeEffects(ctx, session, callsign, strip.Bay, hidden.Bay, true)
+	}
 	count, err := s.fieldStore.UpdateBay(ctx, session, callsign, targetBay, nil)
 	if err != nil {
 		return err

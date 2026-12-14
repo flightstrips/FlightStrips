@@ -1535,6 +1535,10 @@ func (r *stripRepository) UpdateAircraftPositionAndAppendBay(ctx context.Context
 }
 
 func (r *stripRepository) AppendToBay(ctx context.Context, session int32, callsign, bay string, spacing int32) (int32, error) {
+	return r.appendToBay(ctx, session, callsign, bay, spacing, nil)
+}
+
+func (r *stripRepository) appendToBay(ctx context.Context, session int32, callsign, bay string, spacing int32, guard func(*database.Queries) error) (int32, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return 0, err
@@ -1544,6 +1548,11 @@ func (r *stripRepository) AppendToBay(ctx context.Context, session int32, callsi
 		return 0, err
 	}
 	q := r.queries.WithTx(tx)
+	if guard != nil {
+		if err := guard(q); err != nil {
+			return 0, err
+		}
+	}
 	sequence, err := q.GetMaxSequenceInBayUnified(ctx, database.GetMaxSequenceInBayUnifiedParams{Session: session, Bay: bay})
 	if err != nil {
 		return 0, err

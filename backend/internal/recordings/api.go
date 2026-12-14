@@ -1,0 +1,196 @@
+package recordings
+
+import (
+	"FlightStrips/internal/shared"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+type Archive interface {
+	List(context.Context, string) ([]Summary, error)
+	Download(context.Context, string, string) (Download, error)
+	Append(context.Context, string, string, int64, Batch) error
+	Import(context.Context, string, string, Import) error
+}
+type API struct {
+	auth  shared.AuthenticationService
+	store Archive
+}
+
+func NewAPI(auth shared.AuthenticationService, store Archive) *API { return &API{auth, store} }
+func (a *API) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /recordings", a.list)
+	mux.HandleFunc("GET /recordings/{id}", a.download)
+	mux.HandleFunc("PUT /recordings/{id}/batches/{sequence}", a.append)
+	mux.HandleFunc("POST /recordings/imports/{id}", a.importRecording)
+}
+func strictJSON(raw []byte, target any) error {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(target); err != nil {
+		return err
+	}
+	if err := d.Decode(new(any)); err != io.EOF {
+		return errors.New("expected one JSON object")
+	}
+	return nil
+}
+func (a *API) owner(w http.ResponseWriter, r *http.Request) (string, bool) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Type", "application/json")
+	parts := strings.Fields(r.Header.Get("Authorization"))
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		http.Error(w, "unauthorized", 401)
+		return "", false
+	}
+	user, err := a.auth.Validate(parts[1])
+	if err != nil || user.GetCid() == "" {
+		http.Error(w, "unauthorized", 401)
+		return "", false
+	}
+	return user.GetCid(), true
+}
+func (a *API) list(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.owner(w, r)
+	if !ok {
+		return
+	}
+	limit, offset := 100, 0
+	for key, target := range map[string]*int{"limit": &limit, "offset": &offset} {
+		if values, exists := r.URL.Query()[key]; exists {
+			if len(values) != 1 {
+				http.Error(w, "invalid "+key, 400)
+				return
+			}
+			value, err := strconv.Atoi(values[0])
+			if err != nil || value < 0 || (key == "limit" && (value == 0 || value > 100)) || (key == "offset" && value > 1000000) {
+				http.Error(w, "invalid "+key, 400)
+				return
+			}
+			*target = value
+		}
+	}
+	var recordings []Summary
+	var err error
+	if paged, ok := a.store.(interface {
+		ListPage(context.Context, string, int, int) ([]Summary, error)
+	}); ok {
+		recordings, err = paged.ListPage(r.Context(), owner, limit, offset)
+	} else {
+		recordings, err = a.store.List(r.Context(), owner)
+	}
+	if apiError(w, err) {
+		return
+	}
+	if recordings == nil {
+		recordings = []Summary{}
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"recordings": recordings})
+}
+
+func (a *API) importRecording(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.owner(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "invalid recording id", 400)
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxImportBytes))
+	if err != nil {
+		http.Error(w, "upload exceeds 64 MiB request limit", 413)
+		return
+	}
+	var upload Import
+	if err = strictJSON(raw, &upload); err != nil {
+		http.Error(w, "invalid upload JSON: "+err.Error(), 400)
+		return
+	}
+	if apiError(w, upload.validate(time.Now())) {
+		return
+	}
+	if apiError(w, a.store.Import(r.Context(), owner, id.String(), upload)) {
+		return
+	}
+	w.Header().Set("Location", "/api/recordings/"+id.String())
+	w.WriteHeader(http.StatusNoContent)
+}
+func (a *API) download(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.owner(w, r)
+	if !ok {
+		return
+	}
+	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	recording, err := a.store.Download(r.Context(), owner, r.PathValue("id"))
+	if apiError(w, err) {
+		return
+	}
+	_ = json.NewEncoder(w).Encode(recording)
+}
+func (a *API) append(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.owner(w, r)
+	if !ok {
+		return
+	}
+	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
+		http.Error(w, "invalid id", 400)
+		return
+	}
+	sequence, err := strconv.ParseInt(r.PathValue("sequence"), 10, 64)
+	if err != nil || sequence < 0 {
+		http.Error(w, "invalid sequence", 400)
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
+	if err != nil {
+		http.Error(w, "batch too large", 413)
+		return
+	}
+	var batch Batch
+	if err = strictJSON(raw, &batch); err == nil {
+		err = batch.validate(time.Now())
+	}
+	if err != nil {
+		http.Error(w, "invalid recording batch", 400)
+		return
+	}
+	if apiError(w, a.store.Append(r.Context(), owner, r.PathValue("id"), sequence, batch)) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+func apiError(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		return false
+	}
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		http.Error(w, "not found", 404)
+	case errors.Is(err, ErrConflict):
+		http.Error(w, "recording conflict: this id already contains different data", 409)
+	case errors.Is(err, ErrInvalid):
+		http.Error(w, err.Error(), 400)
+	case errors.Is(err, ErrTooLarge):
+		http.Error(w, err.Error(), 413)
+	default:
+		slog.Error("Recording archive operation failed", "error", err)
+		http.Error(w, "recording unavailable", 503)
+	}
+	return true
+}

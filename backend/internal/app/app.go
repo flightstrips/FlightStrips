@@ -24,6 +24,7 @@ import (
 	"FlightStrips/internal/navigation"
 	"FlightStrips/internal/pdc"
 	"FlightStrips/internal/pilot"
+	"FlightStrips/internal/recordings"
 	"FlightStrips/internal/repository"
 	"FlightStrips/internal/repository/postgres"
 	"FlightStrips/internal/sat"
@@ -413,6 +414,12 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 		return nil, err
 	}
 	frontendHub := realtime.frontend
+	recordingStore := recordings.NewStore(dbpool)
+	recordingStore.SetSnapshotProvider(func(ctx context.Context, request recordings.SnapshotRequest) (pkgFrontend.InitialEvent, []pkgFrontend.OutgoingMessage, error) {
+		return frontendHub.BuildRecordingSnapshot(ctx, frontend.InitialSnapshotRequest{SessionID: request.SessionID, Position: request.Position, Airport: request.Airport, Callsign: request.Callsign, UserCID: request.UserCID, ReadOnly: true})
+	})
+	frontendHub.SetRecordingSink(recordingStore.RecordAccepted)
+	frontendHub.SetRecordingSnapshotSink(recordingStore.RecordBoardAdmission)
 	frontendHub.SetStandCapabilities(satGraph.stands)
 	if amanCoordination != nil {
 		amanCoordination.SetClearanceNotifier(frontendHub.RefreshAMANCoordination)
@@ -724,6 +731,7 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 		amanRuntime:              amanRuntime,
 		amanArrivalETA:           amanArrivalETA,
 		handler: buildHandler(buildHandlerConfig{
+			recordingsAPI: recordings.NewAPI(authService, recordingStore),
 			weatherPoller: metarPoller,
 			amanRuntime:   amanRuntime,
 			now:           satNow,
@@ -1236,6 +1244,7 @@ func configureCDM(
 }
 
 type buildHandlerConfig struct {
+	recordingsAPI              *recordings.API
 	weatherPoller              *metar.Poller
 	amanRuntime                *aman.Runtime
 	now                        func() time.Time
@@ -1286,6 +1295,9 @@ func buildHandler(cfg buildHandlerConfig) http.Handler {
 	}
 
 	apiMux := http.NewServeMux()
+	if cfg.recordingsAPI != nil {
+		cfg.recordingsAPI.RegisterRoutes(apiMux)
+	}
 	if cfg.weatherPoller != nil {
 		metar.RegisterRoutes(apiMux, cfg.authService, cfg.weatherPoller)
 	}

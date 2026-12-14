@@ -6,6 +6,38 @@
 #include "Logger.hpp"
 
 namespace FlightStrips::http {
+    HttpResponse Http::PutJson(const std::string& url, const std::string& body,
+                              const std::string& bearer, const std::atomic_bool& stop) {
+        const auto curl = curl_easy_init();
+        if (!curl) return {-1, "curl initialization failed"};
+        const auto authorization = "Authorization: Bearer " + bearer;
+        auto* headers = curl_slist_append(nullptr, "Content-Type: application/json");
+        headers = curl_slist_append(headers, authorization.c_str());
+        std::string content;
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "PUT");
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, WriteCallback);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &content);
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, GetUserAgent());
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &stop);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION,
+            +[](void* data, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> int {
+                return static_cast<const std::atomic_bool*>(data)->load() ? 1 : 0;
+            });
+        const auto result = curl_easy_perform(curl);
+        long status = 0;
+        if (result == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+        curl_slist_free_all(headers);
+        curl_easy_cleanup(curl);
+        return {result == CURLE_OK ? static_cast<int>(status) : -1, std::move(content)};
+    }
     const char* Http::GetUserAgent() {
         static const std::string userAgent = "FlightStripsPlugin/" + std::string(PLUGIN_VERSION);
         return userAgent.c_str();

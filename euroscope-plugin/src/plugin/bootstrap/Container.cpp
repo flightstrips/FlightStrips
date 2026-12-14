@@ -1,4 +1,5 @@
 #include "Container.h"
+#include "recordings/RecordingService.h"
 #include "vacs/VacsService.h"
 #include "plugin/FlightStripsPlugin.h"
 #include "filesystem/FileSystem.h"

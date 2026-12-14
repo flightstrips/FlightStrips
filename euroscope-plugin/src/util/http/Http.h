@@ -1,4 +1,6 @@
 #pragma once
+#include <atomic>
+#include <string>
 
 namespace FlightStrips::http {
 
@@ -12,6 +14,9 @@ namespace FlightStrips::http {
   public:
     static HttpResponse PostUrlEncoded(const std::string& url, const std::string& params);
     static HttpResponse Get(const std::string& url);
+    // Must run on a worker. Does not follow redirects with bearer credentials.
+    static HttpResponse PutJson(const std::string& url, const std::string& body,
+                                const std::string& bearer, const std::atomic_bool& stop);
     static bool DownloadFile(const std::string& url, const std::string& outputPath);
 
   private:

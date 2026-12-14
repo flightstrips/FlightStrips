@@ -71,6 +71,7 @@ namespace FlightStrips::authentication {
     }
 
     std::string AuthenticationService::GetAccessToken() const {
+        const std::lock_guard lock(accessTokenMutex);
         return accessToken;
     }
 
@@ -133,11 +134,11 @@ namespace FlightStrips::authentication {
 
     void AuthenticationService::LoadFromConfig() {
         auto token = this->userConfig->GetToken();
-        accessToken = token.accessToken;
+        { const std::lock_guard lock(accessTokenMutex); accessToken = token.accessToken; }
         refreshToken = token.refreshToken;
         expirationTime = token.expiry;
 
-        if (accessToken.empty() || refreshToken.empty()) return;
+        if (GetAccessToken().empty() || refreshToken.empty()) return;
 
         const auto parsed_id_token = GetTokenPayload(token.idToken);
         if (parsed_id_token.has_value()) {
@@ -227,7 +228,7 @@ namespace FlightStrips::authentication {
     }
 
     void AuthenticationService::HandleRefreshFailure(const std::string& reason) {
-        if (!IsExpired() && !accessToken.empty()) {
+        if (!IsExpired() && !GetAccessToken().empty()) {
             state = AUTHENTICATED;
             nextRefreshAttempt = std::chrono::steady_clock::now() + std::chrono::seconds(REFRESH_RETRY_DELAY_SECONDS);
             Logger::Warning(
@@ -243,7 +244,7 @@ namespace FlightStrips::authentication {
 
     void AuthenticationService::ClearAuthentication(const std::string& reason) {
         Logger::Warning("Clearing authentication state: {}", reason);
-        accessToken = "";
+        { const std::lock_guard lock(accessTokenMutex); accessToken = ""; }
         refreshToken = "";
         expirationTime = 0;
         name = "";
@@ -283,7 +284,7 @@ namespace FlightStrips::authentication {
             userConfig->SetToken(token);
             authEventHandlers->OnTokenUpdate(access_token);
 
-            this->accessToken = access_token;
+            { const std::lock_guard lock(accessTokenMutex); this->accessToken = access_token; }
             this->refreshToken = refresh_token;
             this->name = id_token_payload.value()["name"];
             this->expirationTime = exp;

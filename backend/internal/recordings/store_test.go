@@ -1,0 +1,124 @@
+package recordings
+
+import (
+	"FlightStrips/internal/pdc/testdata"
+	fe "FlightStrips/pkg/events/frontend"
+	"context"
+	"encoding/json"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/require"
+)
+
+func TestPostgresDurabilityIdempotencyAndLifecycle(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	batch := validBatch()
+	require.NoError(t, batch.validate(time.Now()))
+	var group sync.WaitGroup
+	failures := make(chan error, 8)
+	for range 8 {
+		group.Go(func() { failures <- store.Append(ctx, "1234567", recordingID, 0, batch) })
+	}
+	group.Wait()
+	close(failures)
+	for err := range failures {
+		require.NoError(t, err)
+	}
+	// New Store instance reads committed PostgreSQL data without memory state.
+	store = NewStore(pool)
+	download, err := store.Download(ctx, "1234567", recordingID)
+	require.NoError(t, err)
+	require.Len(t, download.Events, 1)
+	_, err = store.Download(ctx, "7654321", recordingID)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	require.ErrorIs(t, store.Append(ctx, "7654321", recordingID, 0, batch), pgx.ErrNoRows)
+	changed := batch
+	changed.Events = append([]Event{}, batch.Events...)
+	changed.Events[0].Callsign = "OTHER1"
+	require.ErrorIs(t, store.Append(ctx, "1234567", recordingID, 0, changed), ErrConflict)
+	require.ErrorIs(t, store.Append(ctx, "1234567", recordingID, 2, batch), ErrConflict)
+	ended := batch.StartedAt + 500
+	final := batch
+	final.Events = nil
+	final.EndedAt = &ended
+	require.NoError(t, store.Append(ctx, "1234567", recordingID, 1, final))
+	require.NoError(t, store.Append(ctx, "1234567", recordingID, 1, final))
+	require.ErrorIs(t, store.Append(ctx, "1234567", recordingID, 2, batch), ErrConflict)
+	list, err := store.List(ctx, "1234567")
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	require.Equal(t, int64(1), list[0].AircraftCount)
+	require.Equal(t, int64(1), list[0].EventCount)
+	require.Equal(t, "complete", list[0].Status)
+	other, err := store.List(ctx, "7654321")
+	require.NoError(t, err)
+	require.Empty(t, other)
+}
+func TestPostgresAcceptedActivityScopeAndPrivacy(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	store.SetSnapshotProvider(sampleSnapshot)
+	_, err := pool.Exec(ctx, `INSERT INTO airports(name) VALUES('EKCH') ON CONFLICT DO NOTHING`)
+	require.NoError(t, err)
+	var live, exercise int32
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO sessions(name,airport) VALUES('LIVE','EKCH') RETURNING id`).Scan(&live))
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO sessions(name,airport) VALUES('SWEATBOX','EKCH') RETURNING id`).Scan(&exercise))
+	_, err = pool.Exec(ctx, `INSERT INTO controllers(session,callsign,position,cid,observer,last_seen_euroscope) VALUES($1,'EKCH_A_APP','APP','1234567',false,now()),($2,'EKCH_A_APP','APP','1234567',false,now())`, live, exercise)
+	require.NoError(t, err)
+	batch := validBatch()
+	event := fe.ClearedAltitudeEvent{Callsign: "SAS123", Altitude: 8000}
+	require.NoError(t, store.RecordAccepted(ctx, exercise, event))
+	require.NoError(t, store.RecordAccepted(ctx, live, event))
+	// Activity committed before the initial HTTP request is still in the
+	// authenticated owner's time window when its delayed batch arrives.
+	batch.CapturedThrough = time.Now().UnixMilli()
+	require.NoError(t, store.Append(ctx, "1234567", recordingID, 0, batch))
+	// Unknown/auth/private event types never enter the archive.
+	require.NoError(t, store.RecordAccepted(ctx, live, rawMessage{kind: fe.SendPrivateMessage, payload: `{"message":"PRIVATE SECRET"}`}))
+	require.NoError(t, store.RecordAccepted(ctx, live, rawMessage{kind: fe.Token, payload: `{"token":"PRIVATE TOKEN"}`}))
+	heartbeat := batch
+	heartbeat.Events = nil
+	heartbeat.CapturedThrough = time.Now().UnixMilli()
+	require.NoError(t, store.Append(ctx, "1234567", recordingID, 1, heartbeat))
+	download, err := store.Download(ctx, "1234567", recordingID)
+	require.NoError(t, err)
+	require.Len(t, download.Events, 3) // position, initial snapshot and accepted live change
+	raw, _ := json.Marshal(download)
+	require.NotContains(t, string(raw), "PRIVATE")
+	require.NotContains(t, string(raw), "1234567")
+	require.Contains(t, string(raw), "cleared_altitude")
+	_, err = pool.Exec(ctx, `UPDATE controller_recordings SET updated_at=now()-interval '3 minutes' WHERE id=$1`, recordingID)
+	require.NoError(t, err)
+	list, err := store.List(ctx, "1234567")
+	require.NoError(t, err)
+	require.Equal(t, "interrupted", list[0].Status)
+	// Airport session deletion leaves the owner's archive intact.
+	_, err = pool.Exec(ctx, `DELETE FROM sessions WHERE id=$1`, live)
+	require.NoError(t, err)
+	download, err = NewStore(pool).Download(ctx, "1234567", recordingID)
+	require.NoError(t, err)
+	require.Len(t, download.Events, 3)
+}
+
+type rawMessage struct {
+	kind    fe.EventType
+	payload string
+}
+
+func (m rawMessage) GetType() fe.EventType    { return m.kind }
+func (m rawMessage) Marshal() ([]byte, error) { return []byte(m.payload), nil }
+func TestOperationalSanitization(t *testing.T) {
+	_, accepted := OperationalEvent(fe.AMANStateEvent{Version: 1}, time.Now())
+	require.True(t, accepted, "real AMAN replacement publications must be archived")
+	event, ok := OperationalEvent(rawMessage{kind: fe.StripUpdate, payload: `{"callsign":"SAS123","cid":"1234567","nested":{"access_token":"SECRET","authorization":"SECRET","owner_cid":"1234567","ground_state":"TAXI"}}`}, time.Now())
+	require.True(t, ok)
+	require.Contains(t, string(event.Data), "TAXI")
+	require.NotContains(t, string(event.Data), "SECRET")
+	require.NotContains(t, string(event.Data), "1234567")
+}

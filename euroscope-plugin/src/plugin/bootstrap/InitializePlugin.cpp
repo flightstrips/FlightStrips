@@ -1,4 +1,5 @@
 #include "InitializePlugin.h"
+#include "recordings/RecordingService.h"
 #include "vacs/VacsService.h"
 #include "vacs/VacsRelay.h"
 
@@ -91,6 +92,14 @@ namespace FlightStrips {
             this->container->appConfig->GetBaseUrl(), this->container->appConfig->GetApiEnabled(),
             this->container->authenticationService, this->container->plugin,
             this->container->connectionEventHandlers, this->container->messageHandlers);
+        this->container->recordingService = std::make_shared<recordings::RecordingService>(
+            this->container->plugin, this->container->authenticationService,
+            this->container->appConfig->GetBaseUrl(),
+            this->container->filesystem->GetLocalFilePath("session-recordings"),
+            this->container->appConfig->GetApiEnabled());
+        this->container->timedEventHandlers->RegisterHandler(this->container->recordingService);
+        this->container->unfilteredRadarTargetEventHandlers->RegisterHandler(this->container->recordingService);
+        this->container->unfilteredFlightPlanEventHandlers->RegisterHandler(this->container->recordingService);
         const auto weakWebSocket = std::weak_ptr<websocket::WebSocketService>(this->container->webSocketService);
         this->container->messageHandlers->RegisterHandler(std::make_shared<vacs::VacsRelay>(this->container->vacsService, weakWebSocket));
         const auto weakPlugin = std::weak_ptr<FlightStripsPlugin>(this->container->plugin);
@@ -250,6 +259,8 @@ namespace FlightStrips {
     }
 
     void InitializePlugin::EuroScopeCleanup() {
+        this->container->recordingService->Stop();
+        this->container->recordingService.reset();
         this->container->vacsService->Stop();
         this->container->vacsService.reset();
         this->container->controllerEventHandlers->Clear();

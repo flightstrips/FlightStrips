@@ -66,7 +66,9 @@ func (h radis) Observe(c Context, o Observation) (Decision, error) {
 	d := Decision{Bay: &bay}
 	if o.Kind == FullFlight || o.Kind == Position {
 		d.Visibility = h.visibility(c, o)
-		if h.settings.AutomaticATDAGLFT != nil && c.Strip.BoardMember && c.Strip.RemovedAt == nil && !c.Strip.ATDManual && c.Strip.Annotations.ATD == "" && !c.Now.IsZero() && float64(o.Altitude)-h.elevation >= float64(*h.settings.AutomaticATDAGLFT) {
+		// Only a flight departing this airport gets an ATD: arrivals and overflights
+		// are already airborne when they reach the board.
+		if h.settings.AutomaticATDAGLFT != nil && c.Strip.Origin == h.airport && c.Strip.BoardMember && c.Strip.RemovedAt == nil && !c.Strip.ATDManual && c.Strip.Annotations.ATD == "" && !c.Now.IsZero() && float64(o.Altitude)-h.elevation >= float64(*h.settings.AutomaticATDAGLFT) {
 			stamp := c.Now.UTC().Format("1504")
 			d.ReconciledATD = &stamp
 		}

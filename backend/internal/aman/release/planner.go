@@ -39,6 +39,9 @@ type Traffic struct {
 	Transit, MinimumSpacing, BusySpacing                      time.Duration
 	Reservation                                               *aman.ApproachReleaseReservation
 	PredictedApproachEntry                                    *time.Time
+	// Flights outside the holding list still contribute to approach workload,
+	// physical stream spacing and guidance previews. They cannot join the queue.
+	Unlisted bool
 	// Settled release order within the flight's confirmed holding stack.
 	HoldingStackRank int
 	// Only flights linked by the same controller instruction exchange positions.
@@ -324,6 +327,9 @@ func plan(input Input, previewHorizon time.Duration) Result {
 		progressed := false
 		var sweep []Traffic
 		for _, flight := range traffic {
+			if flight.Unlisted && previewHorizon == 0 {
+				continue
+			}
 			if !flight.Active || !flight.Eligible || flight.Unknown || flight.InApproach || considered[flight.Callsign] || reservations[flight.Callsign] != nil && !reservations[flight.Callsign].ReleaseAt.After(input.At) {
 				continue
 			}
@@ -333,8 +339,11 @@ func plan(input Input, previewHorizon time.Duration) Result {
 					reservations[older.Callsign] != nil || older.PredictedStreamPassage != nil {
 					continue
 				}
-				// Preserve known queue order. If an unheld leader lost its timing,
-				// its earlier runway slot still protects it in this stream.
+				// A route forecast is not a predecessor of a listed holder.
+				// Previews still account for other traffic on the same stream.
+				if older.Unlisted && !flight.Unlisted {
+					continue
+				}
 				if queuePrecedes(older, flight, queueEntries) && (older.Eligible || !older.EntryAt.IsZero()) ||
 					older.Unknown && older.EntryAt.IsZero() && !older.InApproach && !older.SlotAt.IsZero() && older.SlotAt.Before(flight.SlotAt) {
 					olderPending = true

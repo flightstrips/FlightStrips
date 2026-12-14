@@ -36,7 +36,7 @@ func (s *Service) RebuildArrivalSequence(ctx context.Context, auth aman.CommandC
 					return sequence.CommandChange{}, err
 				}
 			}
-			if aman.ActiveHoldingEpisode(*f) == nil && (f.HoldingEpisode == nil || f.HoldingEpisode.PendingAt != nil && f.HoldingEpisode.StartedAt == nil && f.HoldingEpisode.EndedAt == nil) && f.HoldingStack != nil && f.HoldingStack.Confirmed && f.SelectedHolding != nil {
+			if f.OnHoldingList(state.Airport) && aman.ActiveHoldingEpisode(*f) == nil && (f.HoldingEpisode == nil || f.HoldingEpisode.PendingAt != nil && f.HoldingEpisode.StartedAt == nil && f.HoldingEpisode.EndedAt == nil) && f.HoldingStack != nil && f.HoldingStack.Confirmed && f.SelectedHolding != nil {
 				at := f.HoldingStack.CandidateObservedAt
 				if !at.IsZero() && !at.After(auth.ReceivedAt) {
 					fix := *f.SelectedHolding
@@ -52,7 +52,7 @@ func (s *Service) RebuildArrivalSequence(ctx context.Context, auth aman.CommandC
 				}
 			}
 			resetRebuiltTiming(f)
-			tma[f.Callsign] = rebuildTMATraffic(*f, auth.ReceivedAt)
+			tma[f.Callsign] = rebuildTMATraffic(*f, state.Airport, auth.ReceivedAt)
 			if !tma[f.Callsign] && f.State != aman.StatePlanned && f.State != aman.StateLanded && f.State != aman.StateRemoved && f.SequenceDisposition.Participates() &&
 				(retainedTimingUnavailable(*f) || !currentRebuildPrediction(*f, auth.ReceivedAt) || f.Prediction.RawTETA.IsZero()) {
 				f.Prediction = nil
@@ -97,7 +97,7 @@ func (s *Service) RebuildArrivalSequence(ctx context.Context, auth aman.CommandC
 			if floor := auth.ReceivedAt.Add(time.Second); floor.After(f.OperationalTETA) {
 				f.OperationalTETA = floor
 			}
-			if e := aman.ActiveHoldingEpisode(source); e != nil {
+			if e := aman.ActiveHoldingEpisode(source); source.OnHoldingList(state.Airport) && e != nil {
 				f.HoldingStartedAt = e.StartedAt
 				f.HoldingStackID = e.HoldingID
 				if source.HoldingClearance != nil && source.HoldingClearance.ClearedAltitude != nil && source.DataStatus == aman.DataFresh {
@@ -230,10 +230,10 @@ func (s *Service) RebuildArrivalSequence(ctx context.Context, auth aman.CommandC
 // Aircraft already in approach receive the immediate TMA landing queue.
 // A published holding pattern can lie inside the TMA; actual holding evidence
 // keeps those aircraft in the rebuild's release queue.
-func rebuildTMATraffic(f aman.AMANFlight, at time.Time) bool {
+func rebuildTMATraffic(f aman.AMANFlight, airport string, at time.Time) bool {
 	return f.TMAEntry != nil && f.TMAEntry.LastContainment == aman.TMAInside &&
 		!f.TMAEntry.LastObservedAt.After(at) &&
-		aman.ConfirmedActiveHoldingSince(f) == nil
+		(!f.OnHoldingList(airport) || aman.ConfirmedActiveHoldingSince(f) == nil)
 }
 
 func inputFor(input sequence.Input, id aman.Callsign) sequence.Flight {
@@ -305,6 +305,11 @@ func refreshRebuiltTiming(flight *aman.AMANFlight, before aman.AMANFlight, input
 func invalidateHoldingRebuild(state *aman.AirportState, id aman.Callsign) {
 	index := flightIndex(state.Flights, id)
 	if index < 0 {
+		return
+	}
+	if !state.Flights[index].OnHoldingList(state.Airport) {
+		state.Flights[index].HoldingStackReleaseOrder = nil
+		state.Flights[index].HoldingReleaseReservation = nil
 		return
 	}
 	if episode := aman.ActiveHoldingEpisode(state.Flights[index]); episode != nil {

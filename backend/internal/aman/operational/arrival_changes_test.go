@@ -213,6 +213,8 @@ func TestSTARReassignmentRebuildsProgressAndPreservesProtectionUnlessHoldingOccu
 			if occupied {
 				leader := gapCommandFlight("LEADER", "ARRIVAL-22", now.Add(15*time.Minute), 1, aman.StateStable, aman.FreezeNone)
 				leader.SelectedFeeder, leader.SelectedSTARFamily, leader.SelectedHolding = stringPointer("TESPI"), stringPointer("TESPI"), stringPointer("TESPI-HOLD")
+				observation.HoldingClearance = &aman.HoldingClearance{Hold: "HOLD", HoldType: aman.HoldingClearanceEnroute, ObservedAt: now}
+				leader.LatestObservation = &aman.FlightObservation{Destination: state.Airport}
 				leader.HoldingClearance = &aman.HoldingClearance{Hold: "HOLD", HoldType: aman.HoldingClearanceEnroute, ObservedAt: now.Add(-time.Minute)}
 				leader.HoldingStack = &aman.HoldingStackState{HoldingID: "TESPI-HOLD", FirstObservedAt: now.Add(-time.Minute), Confirmed: true}
 				leader.Prediction.HoldingFixETA = timePointer(now.Add(-time.Minute))

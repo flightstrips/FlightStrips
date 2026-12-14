@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNewSTARArrivalsDoNotJumpRunwayHoldsWithApproachReleaseEnabled(t *testing.T) {
+func TestClearedSTARArrivalsDoNotJumpRunwayHoldsWithApproachReleaseEnabled(t *testing.T) {
 	now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	group := aman.RunwayGroupID("ARRIVAL-22")
 	service := &Service{deps: Dependencies{Terminal: terminal.Configuration{
@@ -29,6 +29,7 @@ func TestNewSTARArrivalsDoNotJumpRunwayHoldsWithApproachReleaseEnabled(t *testin
 	}
 	for pass := 0; pass < 3; pass++ {
 		incoming := operationalFlight(fmt.Sprintf("NEW%d", pass), group, "ERNOV", "M", now.Add(15*time.Minute))
+		clearForTestHold(&incoming, state.Airport, "ERNOV")
 		incoming.Prediction.RawTETA, incoming.Prediction.GeneratedAt = now.Add(15*time.Minute), now
 		state.Flights = append(state.Flights, incoming)
 		service.resequence(&state, now)
@@ -108,14 +109,15 @@ func TestIndependentHoldingFillsSTARSpacingGapWithoutMissingEATs(t *testing.T) {
 
 func TestForecastOrderChangeKeepsCommittedHoldingReleases(t *testing.T) {
 	service, state, now := holdingOrderRepairFixture(aman.FreezeSuperstable)
-	// One occupied hold activates the queue for the entire STAR. Two inbound
-	// flights have been sequenced behind it, but neither has reached the fix.
+	// Both inbound flights are cleared to hold but neither has reached the fix.
 	first := &state.Flights[1]
 	first.HoldingStack = nil
 	first.Slot.Time, first.FrozenSlot.Time = now.Add(23*time.Minute), now.Add(23*time.Minute)
 	first.Prediction.HoldingFixETA = timePointer(now.Add(2 * time.Minute))
 	first.Prediction.RawTETA = now.Add(12 * time.Minute)
 	later := gapCommandFlight("LATER", first.Slot.RunwayGroupID, now.Add(45*time.Minute), 3, aman.StateStable, aman.FreezeManual)
+	later.LatestObservation = groundPriorityObservation(later.Callsign, now)
+	clearForTestHold(&later, state.Airport, first.HoldingClearance.Hold)
 	later.SelectedHolding, later.SelectedFeeder = first.SelectedHolding, first.SelectedFeeder
 	later.Prediction.GeneratedAt = now
 	later.Prediction.HoldingFixETA = timePointer(now.Add(2*time.Minute + time.Second))

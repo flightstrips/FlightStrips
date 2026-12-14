@@ -70,7 +70,11 @@ func TestAMANStateConsumerContract(t *testing.T) {
 	altitude, speed := 10000, 200.0
 	recovery.Flights[0].LatestObservation = &aman.FlightObservation{Callsign: recovery.Flights[0].Callsign, Origin: "ESSA", Destination: recovery.Airport, ReconciledAt: recovery.GeneratedAt, SourceStatus: aman.DataFresh, Surveillance: &aman.SurveillanceFact{ObservedAt: &recovery.GeneratedAt, AltitudeFeet: &altitude, GroundspeedKnots: &speed, LatitudeDegrees: 56, LongitudeDegrees: 12}}
 	add("star_recovery_fresh_surveillance", recovery, goldenAMANHealth())
-	add("ground_forecast_with_spacing_conflict", groundForecastSpacingConflictState(), goldenAMANHealth())
+	ground := groundForecastSpacingConflictState()
+	add("ground_forecast_with_spacing_conflict", ground, goldenAMANHealth())
+	ground.Revision++
+	ground.Flights[0].ReplaceHoldingClearance(&aman.HoldingClearance{ObservedAt: ground.GeneratedAt.Add(-time.Second)})
+	add("ground_forecast_after_hold_cancellation", ground, goldenAMANHealth())
 
 	// Reproduce the observations immediately before the reported 19:04 CET
 	// outage with the production filter, then publish its resulting warning.
@@ -242,6 +246,10 @@ func groundForecastSpacingConflictState() aman.AirportState {
 	state.RunwayGroups[0].SequenceWarnings = []aman.RunwayGroupSequenceWarning{{Code: "protected_same_star_spacing",
 		Callsign: "CONFLICT-B", RelatedCallsign: "CONFLICT-A", STARFamily: "TESPI"}}
 	held := &state.Flights[0]
+	held.LatestObservation = &aman.FlightObservation{Callsign: held.Callsign, Origin: "ESSA", Destination: state.Airport,
+		Provider: aman.ObservationProviderEuroScope, SourceStatus: aman.DataFresh, ReconciledAt: now}
+	held.HoldingClearance = &aman.HoldingClearance{HoldType: aman.HoldingClearanceEnroute,
+		Hold: *held.SelectedHolding, ObservedAt: now.Add(-time.Minute)}
 	held.HoldingStack = &aman.HoldingStackState{HoldingID: *held.SelectedHolding, Confirmed: true,
 		FirstObservedAt: now.Add(-time.Minute), CandidateObservedAt: now, ConsecutiveObservations: 2}
 	for index, id := range []aman.Callsign{"CONFLICT-A", "CONFLICT-B"} {

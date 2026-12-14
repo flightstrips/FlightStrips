@@ -6,11 +6,109 @@ import (
 	"time"
 
 	"FlightStrips/internal/aman"
+	"FlightStrips/internal/aman/holdingclearance"
 	"FlightStrips/internal/aman/navdata"
 	"FlightStrips/internal/aman/trajectory"
 	"FlightStrips/internal/models"
 	"github.com/stretchr/testify/require"
 )
+
+func TestReleasedAircraftStaysOutOfOccupiedHoldingQueue(t *testing.T) {
+	for _, freeze := range []aman.FreezeReason{aman.FreezeNone, aman.FreezeSuperstable} {
+		t.Run(string(freeze), func(t *testing.T) {
+			service, state, now := holdingOrderRepairFixture(freeze)
+			holder, released := &state.Flights[0], &state.Flights[1]
+			holder.Slot.Time = now.Add(45 * time.Minute)
+			holder.FrozenSlot.Time = holder.Slot.Time
+			holder.Slot.Sequence, holder.FrozenSlot.Sequence = 2, 2
+			released.Slot.Sequence = 1
+			if released.FrozenSlot != nil {
+				released.Prediction.OperationalReason = aman.OperationalReasonSuperstableFreeze
+				released.FrozenSlot.Sequence = 1
+			}
+			target, estimate := released.Slot.Time, released.Prediction.OperationalTETA
+			released.Prediction.RawTETA = target.Add(10 * time.Second)
+			clearance := *released.HoldingClearance
+			released.ReplaceHoldingClearance(&aman.HoldingClearance{ObservedAt: now.Add(-time.Second)})
+			released.Prediction.InputObservedAt = now
+			list := holdingclearance.BuildReadModel(state)
+			require.Len(t, list.Entries, 1)
+			require.Equal(t, holder.Callsign, list.Entries[0].Callsign)
+
+			for range 2 {
+				state = cloneGapState(t, state)
+				service.resequence(&state, now)
+				got := state.Flights[1]
+				require.Equal(t, target, got.Slot.Time)
+				require.Equal(t, estimate, got.Prediction.OperationalTETA)
+				require.Equal(t, freeze, got.FreezeReason)
+				require.Nil(t, got.Prediction.HoldingPlanBlockedBy)
+				require.Equal(t, now.Add(45*time.Minute), state.Flights[0].Slot.Time)
+			}
+			clearance.ObservedAt = now
+			state.Flights[1].ReplaceHoldingClearance(&clearance)
+			require.Len(t, holdingclearance.BuildReadModel(state).Entries, 2)
+			service.resequence(&state, now)
+			require.True(t, state.Flights[1].Slot.Time.After(state.Flights[0].Slot.Time))
+		})
+	}
+}
+
+func TestManualHoldingGroupsExcludeReleasedAircraft(t *testing.T) {
+	_, state, now := holdingOrderRepairFixture(aman.FreezeNone)
+	first, second := &state.Flights[0], &state.Flights[1]
+	first.ManualPosition = &aman.ManualSequencePosition{BeforeCallsign: second.Callsign}
+	third := operationalFlight("THIRD", first.Slot.RunwayGroupID, "TESPI", "M", now)
+	third.SelectedHolding = first.SelectedHolding
+	third.Prediction.HoldingFixETA = &now
+	first.ManualPosition.HoldingPeers = []aman.Callsign{third.Callsign}
+	third.Slot = &aman.Slot{RunwayGroupID: first.Slot.RunwayGroupID, Sequence: 3}
+	state.Flights = append(state.Flights, third)
+	require.Equal(t, map[aman.Callsign]aman.Callsign{first.Callsign: first.Callsign, second.Callsign: first.Callsign}, manualHoldingGroups(state))
+	for _, index := range []int{0, 1} {
+		updated := cloneGapState(t, state)
+		updated.Flights[index].ReplaceHoldingClearance(&aman.HoldingClearance{ObservedAt: now})
+		require.Empty(t, manualHoldingGroups(updated), "a manual runway relationship with an unlisted flight cannot rank the hold")
+		require.Equal(t, first.ManualPosition, updated.Flights[0].ManualPosition)
+	}
+}
+
+func TestReleasedAircraftDoesNotBlockApproachOffer(t *testing.T) {
+	service, state, now := approachFixture(t)
+	state.Flights = state.Flights[:2]
+	leader, follower := &state.Flights[0], &state.Flights[1]
+	leader.SelectedHolding, leader.SelectedSTARFamily, leader.SelectedFeederFix = follower.SelectedHolding, follower.SelectedSTARFamily, follower.SelectedFeederFix
+	leader.HoldingClearance.Hold, leader.HoldingStack.HoldingID = *follower.SelectedHolding, *follower.SelectedHolding
+	leader.ReplaceHoldingClearance(&aman.HoldingClearance{ObservedAt: now.Add(-time.Second)})
+	leader.HoldingStack.FirstObservedAt = now.Add(-10 * time.Minute)
+	leader.Prediction.InputObservedAt = now
+	leader.Prediction.HoldingFixETA = timePointer(now.Add(-6 * time.Minute))
+	leader.Prediction.RawTETA = now.Add(6 * time.Minute)
+	leader.Slot.Time = now.Add(40 * time.Minute)
+	leader.TMAEntry = &aman.TMAEntryState{LastContainment: aman.TMAInside, LastObservedAt: now}
+	follower.Slot.Time = now.Add(17 * time.Minute)
+
+	service.refreshHoldingPlans(&state)
+	require.NotNil(t, leader.Prediction.HoldingPlan, "the route still crosses the fix")
+	require.Nil(t, leader.ApproachRelease)
+	require.Equal(t, 1, state.ReleaseBuffer.InApproach)
+	require.NotNil(t, follower.ApproachRelease)
+	require.Equal(t, now, follower.ApproachRelease.ReleaseAt)
+}
+
+func TestStaleHoldingConflictExpiresWhenBlockerLeavesList(t *testing.T) {
+	service, state, now := holdingOrderRepairFixture(aman.FreezeManual)
+	service.refreshHoldingPlans(&state)
+	require.NotNil(t, state.Flights[1].Prediction.HoldingPlanBlockedBy)
+	plan := state.Flights[1].Prediction.HoldingPlan
+	state.Flights[1].DataStatus = aman.DataStale
+	state.Flights[0].ReplaceHoldingClearance(&aman.HoldingClearance{ObservedAt: now})
+	state = cloneGapState(t, state)
+	service.refreshHoldingPlans(&state)
+	require.Equal(t, plan, state.Flights[1].Prediction.HoldingPlan)
+	require.Nil(t, state.Flights[1].Prediction.HoldingPlanBlockedBy)
+	require.Empty(t, holdingclearance.BuildReadModel(state).Warnings)
+}
 
 func TestBlankStripSnapshotsPreservePhysicalHolding(t *testing.T) {
 	base := time.Date(2026, time.October, 5, 19, 0, 0, 0, time.UTC)
@@ -40,7 +138,7 @@ func TestBlankStripSnapshotsPreservePhysicalHolding(t *testing.T) {
 			require.True(t, flight.HoldingStack.Confirmed)
 			require.Equal(t, base, flight.HoldingStack.FirstObservedAt)
 			require.Equal(t, hold, holdingStackID(flight))
-			require.Equal(t, &base, holdingQueueTime(flight, []aman.AMANFlight{flight}))
+			require.Nil(t, holdingQueueTime(flight, "EKCH"), "physical tracking alone does not grant a place in holding order")
 
 			flight.ReplaceHoldingClearance(&aman.HoldingClearance{Hold: fix, HoldType: aman.HoldingClearanceEnroute, ObservedAt: base.Add(3 * time.Minute)})
 			canceledAt := base.Add(4 * time.Minute)
@@ -56,7 +154,8 @@ func TestBlankStripSnapshotsPreservePhysicalHolding(t *testing.T) {
 			require.Equal(t, &canceledAt, flight.HoldingClearanceCanceledAt, "blank snapshots retain the original cancellation time")
 			require.True(t, flight.HoldingStack.Confirmed, "fresh positions can confirm a new physical holding episode")
 			require.Equal(t, hold, holdingStackID(flight))
-			require.Equal(t, base.Add(5*time.Minute), *holdingQueueTime(flight, []aman.AMANFlight{flight}))
+			require.Equal(t, base.Add(5*time.Minute), flight.HoldingStack.FirstObservedAt)
+			require.Nil(t, holdingQueueTime(flight, "EKCH"), "new radar evidence cannot restore a cancelled clearance")
 		})
 	}
 }
@@ -149,7 +248,7 @@ func TestCanceledHoldingWithStalePositionDoesNotBlockOtherReleases(t *testing.T)
 				state.Flights = append(state.Flights, flight)
 			}
 			(&Service{}).refreshHoldingPlans(&state)
-			require.Nil(t, holdingQueueTime(state.Flights[0], state.Flights))
+			require.Nil(t, holdingQueueTime(state.Flights[0], state.Airport))
 			require.Empty(t, holdingStackID(state.Flights[0]))
 			require.Nil(t, activeHoldingSince(state.Flights[0]))
 			for i := 1; i < len(state.Flights); i++ {
@@ -160,7 +259,9 @@ func TestCanceledHoldingWithStalePositionDoesNotBlockOtherReleases(t *testing.T)
 			// A fresh position after cancellation may establish physical holding
 			// again. Data loss alone must never be treated as cancellation.
 			state.Flights[0].Prediction.InputObservedAt = base.Add(2 * time.Minute)
-			require.NotNil(t, holdingQueueTime(state.Flights[0], state.Flights))
+			require.Nil(t, holdingQueueTime(state.Flights[0], state.Airport), "fresh positions do not put a released flight back on the list")
+			(&Service{}).refreshHoldingPlans(&state)
+			require.Nil(t, state.Flights[1].Prediction.HoldingPlanBlockedBy, "a released predecessor cannot block a listed aircraft")
 			state.Flights[0].ReplaceHoldingClearance(&aman.HoldingClearance{Hold: fix, HoldType: aman.HoldingClearanceEnroute, ObservedAt: base.Add(time.Minute)})
 			state.Flights[0].Prediction.InputObservedAt = base
 			(&Service{}).refreshHoldingPlans(&state)

@@ -53,7 +53,7 @@ func (s *Service) settledHoldingStackOrders(state aman.AirportState, now time.Ti
 	families := make(map[string]string)
 	for _, flight := range state.Flights {
 		family := strings.ToUpper(strings.TrimSpace(explicitSTARFamily(flight.SelectedSTARFamily)))
-		if episode := aman.ActiveHoldingEpisode(flight); episode != nil && enabled[family] && flight.SequenceDisposition.Participates() {
+		if episode := aman.ActiveHoldingEpisode(flight); flight.OnHoldingList(state.Airport) && episode != nil && enabled[family] && flight.SequenceDisposition.Participates() {
 			families[episode.HoldingID] = family
 		}
 	}
@@ -64,7 +64,7 @@ func (s *Service) settledHoldingStackOrders(state aman.AirportState, now time.Ti
 	stacks := make(map[string][]holdingStackMember, len(families))
 	for index, flight := range state.Flights {
 		episode := aman.ActiveHoldingEpisode(flight)
-		if episode == nil || families[episode.HoldingID] == "" || !flight.SequenceDisposition.Participates() {
+		if !flight.OnHoldingList(state.Airport) || episode == nil || families[episode.HoldingID] == "" || !flight.SequenceDisposition.Participates() {
 			continue
 		}
 		family := strings.ToUpper(strings.TrimSpace(explicitSTARFamily(flight.SelectedSTARFamily)))
@@ -75,7 +75,7 @@ func (s *Service) settledHoldingStackOrders(state aman.AirportState, now time.Ti
 			!sequenceEligible(flight) || flight.Slot == nil || releaseAt.IsZero() ||
 			holdingTransit(flight) <= 0 || retainedTimingUnavailable(flight) ||
 			!fixed && flight.PendingHoldingLevel != nil && now.Before(flight.PendingHoldingLevel.ChangedAt.Add(holdingLevelSettleDelay)) ||
-			holdingQueueTime(flight, state.Flights) == nil {
+			holdingQueueTime(flight, state.Airport) == nil {
 			delete(families, episode.HoldingID)
 			continue
 		}

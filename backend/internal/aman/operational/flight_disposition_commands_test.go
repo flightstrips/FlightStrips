@@ -358,6 +358,7 @@ func dispositionHeldTMAFlight(callsign aman.Callsign, group aman.RunwayGroupID, 
 	const transit = 5 * time.Minute
 	fix := "OLPIB"
 	f.SelectedHolding = &fix
+	f.HoldingClearance = &aman.HoldingClearance{Hold: fix, HoldType: aman.HoldingClearanceEnroute, ObservedAt: entered}
 	f.HoldingStack = &aman.HoldingStackState{
 		HoldingID: fix, Confirmed: true, FirstObservedAt: entered, CandidateObservedAt: now, ConsecutiveObservations: 2,
 	}

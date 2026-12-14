@@ -349,6 +349,9 @@ func TestSyncCdmData_RecoversPendingRequestAfterRemoteClear(t *testing.T) {
 		GetCdmDataFn: func(context.Context, int32) ([]*models.CdmDataRow, error) {
 			return []*models.CdmDataRow{{Callsign: callsign, Data: stored.Clone()}}, nil
 		},
+		GetCdmDataForCallsignFn: func(context.Context, int32, string) (*models.CdmData, error) {
+			return stored.Clone(), nil
+		},
 		GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
 			return &models.Strip{Callsign: callsign, Origin: "EKCH", Runway: testStringPtr("22R"), CdmData: stored.Clone()}, nil
 		},

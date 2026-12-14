@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -168,9 +170,26 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 		return err
 	}
 
+	// One flight's failed export must not keep the rest of the airport from
+	// receiving network CTOTs. Failures are collected and returned at the end.
+	var flightErrors []error
+	failedCallsigns := make(map[string]struct{})
+	viffUnavailable := false
+	importedAfterFailure := false
 	for _, row := range newData {
 		flight, ok := lookup[row.Callsign]
 		if !ok {
+			continue
+		}
+
+		if viffUnavailable {
+			// The response is already local, so keep importing without sending
+			// more requests to an API that is down or rate limiting.
+			needsRecalculate, err := c.importNetworkCtot(ctx, session.ID, row)
+			if err != nil {
+				return errors.Join(append(flightErrors, err)...)
+			}
+			importedAfterFailure = importedAfterFailure || needsRecalculate
 			continue
 		}
 
@@ -184,7 +203,23 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 					continue
 				}
 			}
-			return fmt.Errorf("sync CDM flight %s: %w", row.Callsign, err)
+			flightErrors = append(flightErrors, fmt.Errorf("sync CDM flight %s: %w", row.Callsign, err))
+			failedCallsigns[row.Callsign] = struct{}{}
+			if ctx.Err() != nil {
+				return errors.Join(flightErrors...)
+			}
+			viffUnavailable = isViffUnavailable(err)
+			if _, err := c.importNetworkCtot(ctx, session.ID, row); err != nil {
+				return errors.Join(append(flightErrors, err)...)
+			}
+			// The failed attempt may have saved a CTOT or TOBT, or recalculated
+			// the airport, before it stopped.
+			importedAfterFailure = true
+			lookup, err = c.loadCdmLookup(ctx, session.ID)
+			if err != nil {
+				return errors.Join(append(flightErrors, err)...)
+			}
+			continue
 		}
 		if recalculatedAirport {
 			// RecalculateAirport can update every departure. Refresh the complete
@@ -198,11 +233,21 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 		}
 	}
 
+	if importedAfterFailure {
+		s.TriggerRecalculate(ctx, session.ID, airport)
+	}
+	if viffUnavailable {
+		return errors.Join(flightErrors...)
+	}
+
 	// A READY export can fail before the flight appears in vIFF's airport
 	// response. Retry from local pending state rather than depending on that
 	// response to contain the callsign.
 	readyPendingCallsigns := make([]string, 0)
 	for callsign, flight := range lookup {
+		if _, failed := failedCallsigns[callsign]; failed {
+			continue
+		}
 		if flight != nil && flight.ReadySyncPending {
 			readyPendingCallsigns = append(readyPendingCallsigns, callsign)
 		}
@@ -230,7 +275,13 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 		}
 		shouldRecalculate := flight.NeedsLocalRecalculation()
 		if err := s.actionService.completeReadyViffSync(ctx, session.ID, strip, flight, shouldRecalculate); err != nil {
-			return err
+			flightErrors = append(flightErrors, fmt.Errorf("retry READY for CDM flight %s: %w", callsign, err))
+			if ctx.Err() != nil || isViffUnavailable(err) {
+				return errors.Join(flightErrors...)
+			}
+			// The airport may have been recalculated before the export failed.
+			readyRecalculatedAirport = readyRecalculatedAirport || shouldRecalculate
+			continue
 		}
 		readyRecalculatedAirport = readyRecalculatedAirport ||
 			(shouldRecalculate && s.sequenceService != nil && strings.TrimSpace(strip.Origin) != "")
@@ -274,7 +325,37 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 		}
 	}
 
-	return nil
+	return errors.Join(flightErrors...)
+}
+
+// importNetworkCtot applies only the CTOT and regulation from a vIFF row. It
+// makes no vIFF request and leaves any TOBT request for the next full sync.
+func (c *SyncService) importNetworkCtot(ctx context.Context, session int32, row IFPSData) (bool, error) {
+	flight, err := c.service.stripRepo.GetCdmDataForCallsign(ctx, session, row.Callsign)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("import CTOT for CDM flight %s: %w", row.Callsign, err)
+	}
+	row.CDMData.ReqTOBT = ""
+	nextCtot, nextCtotSource := effectiveIfpsCtotAndSource(row, flight)
+	_, needsRecalculate, err := c.service.mergeMasterViffFlight(ctx, session, row.Callsign, flight, row, nextCtot, nextCtotSource)
+	if err != nil {
+		return false, fmt.Errorf("import CTOT for CDM flight %s: %w", row.Callsign, err)
+	}
+	return needsRecalculate, nil
+}
+
+// isViffUnavailable separates an API-wide failure from one that concerns a
+// single flight, such as a rejected update or expired controller authority.
+func isViffUnavailable(err error) bool {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.StatusCode == http.StatusTooManyRequests || apiErr.StatusCode >= http.StatusInternalServerError
+	}
+	var transportErr *url.Error
+	return errors.As(err, &transportErr)
 }
 
 func (c *SyncService) loadCdmLookup(ctx context.Context, session int32) (map[string]*models.CdmData, error) {

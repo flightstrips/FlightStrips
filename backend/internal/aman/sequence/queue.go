@@ -67,6 +67,18 @@ func GenerateWithVacancyPromotions(input Input, offers []aman.QueueOffer, at tim
 	if err != nil {
 		return Result{}, nil, err
 	}
+	// The initial allocation can already exchange a holder with an inbound.
+	// An old fix ETA must not allow release before the current time.
+	input.Flights = slices.Clone(input.Flights)
+	for i := range input.Flights {
+		f := &input.Flights[i]
+		if f.ActiveHoldingSince != nil && f.HoldingTransit > 0 && f.PromotionNotBefore != nil {
+			earliest := at.Add(f.HoldingTransit + time.Second)
+			if f.PromotionNotBefore.Before(earliest) {
+				f.PromotionNotBefore = &earliest
+			}
+		}
+	}
 	baseline, err := generate(input, nil)
 	if err != nil {
 		return baseline, nil, err

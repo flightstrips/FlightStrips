@@ -47,6 +47,59 @@ func TestNewArrivalsFollowOccupiedHolds(t *testing.T) {
 	}
 }
 
+func TestRateReductionPreservesOnlyFeasibleIndependentPositions(t *testing.T) {
+	for _, scenario := range []string{"independent", "same STAR", "same hold", "release order", "manual position", "wake", "policy disabled"} {
+		t.Run(scenario, func(t *testing.T) {
+			start := testTime()
+			policy := continuousCPHPolicy(start)
+			policy.Rates[0].ArrivalsPerHour = 44
+			policy.AllowCrossFeederOvertake = scenario != "policy disabled"
+			lead := queueFlight("LEAD", "A", start, "M", 1, start)
+			lead.TMAContainment = aman.TMAInside
+			target := start.Add(82 * time.Second)
+			inbound := queueFlight("INBOUND", "A", target, "M", 2, target)
+			inbound.STARFamily, inbound.HoldingQueueID = "TESPI", "HOLD-A"
+			inbound.ProtectCurrentSlot, inbound.ArrivalQueueTime = true, &start
+			heldAt := target.Add(2 * time.Minute)
+			held := flight("HELD", "A", heldAt, "M")
+			held.CurrentSlot, held.TMAContainment = slot(heldAt, "A", 3), aman.TMAOutside
+			held.STARFamily, held.HoldingQueueID = "MONAK", "HOLD-B"
+			entered := start.Add(-time.Minute)
+			held.ActiveHoldingSince, held.HoldingQueueTime = &entered, &entered
+			want := heldAt.Add(86 * time.Second)
+			switch scenario {
+			case "independent":
+				want = start.Add(86 * time.Second)
+			case "same STAR":
+				inbound.STARFamily = held.STARFamily
+			case "same hold":
+				inbound.HoldingQueueID = held.HoldingQueueID
+			case "release order":
+				first, second := 1, 2
+				held.ReleaseRank, inbound.ReleaseRank = &first, &second
+			case "manual position":
+				inbound.ManualPosition = &aman.ManualSequencePosition{AfterCallsign: held.Callsign}
+			case "wake":
+				// H to M requires 120s. The old position fits exactly, the
+				// shifted position would leave only 116s before the hold.
+				inbound.WakeCategory = "H"
+			}
+			input := sequence.Input{Revision: 7, Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{held, inbound, lead}}
+			decision, err := sequence.ApplyRate(input, sequence.SetRateCommand{
+				Metadata:      aman.CommandMetadata{CommandID: "reduce", ExpectedRevision: 7},
+				RunwayGroupID: "A", ArrivalsPerHour: 42, EffectiveAt: start,
+				HoldingSlotNotBefore: map[aman.Callsign]time.Time{},
+			})
+			require.NoError(t, err)
+			require.Empty(t, decision.RateReplanDeferred)
+			require.False(t, decision.Candidate.HasConflicts())
+			require.Equal(t, start, entryFor(t, decision.Candidate, lead.Callsign).Time)
+			require.Equal(t, want, entryFor(t, decision.Candidate, inbound.Callsign).Time)
+			require.Equal(t, heldAt, entryFor(t, decision.Candidate, held.Callsign).Time)
+		})
+	}
+}
+
 func TestCrossFeederOvertakeRequiresEvidenceOfUnusedCapacity(t *testing.T) {
 	for _, test := range []struct {
 		name     string

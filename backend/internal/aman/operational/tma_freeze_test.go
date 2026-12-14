@@ -34,6 +34,47 @@ func TestTMAFreezeCapturesFirstFreshOutsideToInsideEdgeOnce(t *testing.T) {
 	require.Equal(t, base.Add(21*time.Minute), flight.FrozenSlot.Time)
 }
 
+func TestERNOVHoldingDefersTMAFreezeUntilReleaseInsideVolume(t *testing.T) {
+	base := time.Date(2026, 12, 14, 20, 0, 0, 0, time.UTC)
+	service := testTMAService(t)
+	for _, evidence := range []string{"stack", "episode", "clearance only"} {
+		t.Run(evidence, func(t *testing.T) {
+			flight := testTMAFlight(base)
+			hold := "EKCH-ERNOV-PRIMARY"
+			flight.SelectedHolding, flight.State, flight.DataStatus = &hold, aman.StateStable, aman.DataFresh
+			flight.HoldingClearance = &aman.HoldingClearance{Hold: "ERNOV", HoldType: aman.HoldingClearanceEnroute, ObservedAt: base}
+			flight.Prediction.HoldingFixETA = &base
+			switch evidence {
+			case "stack":
+				flight.HoldingStack = &aman.HoldingStackState{HoldingID: hold, Confirmed: true, FirstObservedAt: base}
+			case "episode":
+				flight.HoldingEpisode = &aman.HoldingEpisode{HoldingID: hold, Fix: "ERNOV", StartedAt: &base}
+				flight.Prediction.HoldingFixETA = nil
+			}
+			require.Empty(t, service.observeTMAEntry(&flight, tmaObservation(base, 1, 3, 10000), base))
+			inside := base.Add(time.Second)
+			require.Empty(t, service.observeTMAEntry(&flight, tmaObservation(inside, 1, 1, 10000), inside))
+			require.Equal(t, aman.TMAInside, flight.TMAEntry.LastContainment)
+			if evidence == "clearance only" {
+				require.Equal(t, aman.FreezeTMA, flight.FreezeReason)
+				return
+			}
+			require.Equal(t, aman.FreezeNone, flight.FreezeReason)
+			capturePendingTMAFreeze(&flight, inside)
+			require.Nil(t, flight.FrozenSlot)
+			require.False(t, rebuildTMATraffic(flight, inside))
+
+			released := inside.Add(time.Minute)
+			flight.ReplaceHoldingClearanceAt(&aman.HoldingClearance{ObservedAt: released}, released)
+			flight.Slot.Time = base.Add(24 * time.Minute)
+			require.Empty(t, service.observeTMAEntry(&flight, tmaObservation(released, 1, 1, 10000), released))
+			require.Equal(t, aman.FreezeTMA, flight.FreezeReason)
+			require.Equal(t, flight.Slot.Time, flight.FrozenSlot.Time)
+			require.Equal(t, released, *flight.FrozenAt)
+		})
+	}
+}
+
 func TestTMAFreezeDefersCaptureUntilPredictionAndSlotExist(t *testing.T) {
 	base := time.Date(2026, time.September, 11, 12, 0, 0, 0, time.UTC)
 	service := testTMAService(t)

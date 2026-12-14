@@ -233,7 +233,7 @@ func (s *Service) RebuildArrivalSequence(ctx context.Context, auth aman.CommandC
 func rebuildTMATraffic(f aman.AMANFlight, at time.Time) bool {
 	return f.TMAEntry != nil && f.TMAEntry.LastContainment == aman.TMAInside &&
 		!f.TMAEntry.LastObservedAt.After(at) &&
-		aman.ActiveHoldingEpisode(f) == nil && aman.ConfirmedActiveHoldingSince(f) == nil
+		aman.ConfirmedActiveHoldingSince(f) == nil
 }
 
 func inputFor(input sequence.Input, id aman.Callsign) sequence.Flight {
@@ -276,7 +276,7 @@ func refreshRebuiltTiming(flight *aman.AMANFlight, before aman.AMANFlight, input
 	}
 	reason := aman.OperationalReasonPredicted
 	freeze := aman.FreezeNone
-	if input.RebuildTMA || before.FreezeReason == aman.FreezeTMA {
+	if (input.RebuildTMA || before.FreezeReason == aman.FreezeTMA) && activeHoldingSince(*flight) == nil {
 		freeze, reason = aman.FreezeTMA, aman.OperationalReasonTMAFreeze
 	} else if before.FreezeReason == aman.FreezeSuperstable {
 		freeze, reason = aman.FreezeSuperstable, aman.OperationalReasonSuperstableFreeze

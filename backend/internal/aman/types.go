@@ -1009,6 +1009,15 @@ type RunwayGroupRatePoint struct {
 	// ReplanFromRate is the previous rate when the reduced rate is already
 	// saved but its slot replan has yet to commit.
 	ReplanFromRate uint32 `json:",omitempty"`
+	// Keep the former rate only for unchanged pairs through the last
+	// committed approach. Successive reductions can preserve different rates.
+	RetainedSpacing []RetainedRateSpacing `json:",omitempty"`
+}
+
+type RetainedRateSpacing struct {
+	Leader, Follower      Callsign
+	LeadingAt, TrailingAt time.Time
+	ArrivalsPerHour       uint32
 }
 
 type SameSTARSpacingPolicy struct {
@@ -2259,6 +2268,18 @@ func (s AirportState) Validate() error {
 			}
 			if err := requireUTCTime("runway group scheduled rate effective at", rate.EffectiveAt); err != nil {
 				return err
+			}
+			for _, retained := range rate.RetainedSpacing {
+				if retained.ArrivalsPerHour <= rate.ArrivalsPerHour || retained.TrailingAt.Before(rate.EffectiveAt) ||
+					retained.Leader == "" || retained.Follower == "" || retained.Leader == retained.Follower || !retained.TrailingAt.After(retained.LeadingAt) {
+					return invalid("retained spacing requires an ordered pair and a higher prior rate")
+				}
+				if err := requireUTCTime("retained leading slot", retained.LeadingAt); err != nil {
+					return err
+				}
+				if err := requireUTCTime("retained trailing slot", retained.TrailingAt); err != nil {
+					return err
+				}
 			}
 			if index > 0 && !rate.EffectiveAt.After(group.RateSchedule[index-1].EffectiveAt) {
 				return invalid("runway group rate schedule must be strictly ordered")

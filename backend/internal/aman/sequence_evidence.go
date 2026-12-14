@@ -25,6 +25,11 @@ func ConfirmedActiveHoldingSince(flight AMANFlight) *time.Time {
 	if stack == nil || !stack.Confirmed || stack.HoldingID == "" || stack.FirstObservedAt.IsZero() ||
 		flight.SelectedHolding == nil || stack.HoldingID != *flight.SelectedHolding ||
 		flight.Prediction == nil || flight.Prediction.HoldingFixETA == nil {
+		// An observed episode can outlive a temporarily unavailable stack
+		// projection. A pending entry or clearance alone is insufficient.
+		if episode := ActiveHoldingEpisode(flight); episode != nil {
+			return episode.StartedAt
+		}
 		return nil
 	}
 	if canceled := flight.HoldingClearanceCanceledAt; canceled != nil {

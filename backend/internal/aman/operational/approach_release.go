@@ -2,6 +2,7 @@ package operational
 
 import (
 	"FlightStrips/internal/aman"
+	"FlightStrips/internal/aman/prediction"
 	"FlightStrips/internal/aman/release"
 	"fmt"
 	"sort"
@@ -9,12 +10,12 @@ import (
 	"time"
 )
 
-func (s *Service) captureLegacyApproachReleases(state *aman.AirportState, at time.Time) {
-	if at.IsZero() {
-		return
-	}
+func (s *Service) prepareApproachCommitments(state *aman.AirportState, at time.Time) {
 	for i := range state.Flights {
-		state.Flights[i] = s.captureLegacyApproachRelease(state.Flights[i], at)
+		prediction.ReleaseTMAFreezeForHolding(&state.Flights[i])
+		if !at.IsZero() {
+			state.Flights[i] = s.captureLegacyApproachRelease(state.Flights[i], at)
+		}
 	}
 }
 

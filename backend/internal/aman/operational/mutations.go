@@ -37,7 +37,7 @@ func (s *Service) RecomputeFlight(ctx context.Context, auth aman.CommandContext,
 			return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "AMAN flight observation is not current"}
 		}
 		state.Flights = slices.Clone(state.Flights)
-		s.captureLegacyApproachReleases(&state, auth.ReceivedAt)
+		s.prepareApproachCommitments(&state, auth.ReceivedAt)
 		updated, err := s.reconcileFlight(withPredictionRefresh(ctx), state, state.Flights[index], observation, auth.ReceivedAt)
 		if err != nil {
 			return sequence.CommandChange{}, err
@@ -500,7 +500,7 @@ func (s *Service) SetHoldingEATWriteback(auth aman.CommandContext, command aman.
 func (s *Service) SetRate(auth aman.CommandContext, command aman.SetRateCommand) (sequence.CommandMutation, error) {
 	return func(state aman.AirportState) (sequence.CommandChange, error) {
 		state.Flights = slices.Clone(state.Flights)
-		s.captureLegacyApproachReleases(&state, auth.ReceivedAt)
+		s.prepareApproachCommitments(&state, auth.ReceivedAt)
 		decision, err := sequence.ApplyRate(s.sequenceInput(state), sequence.SetRateCommand{
 			Metadata: command.Metadata, RunwayGroupID: command.RunwayGroupID, ArrivalsPerHour: command.ArrivalsPerHour,
 			EffectiveAt: command.EffectiveAt, HoldingSlotNotBefore: holdingRateBounds(state, command.RunwayGroupID, auth.ReceivedAt),

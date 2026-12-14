@@ -261,11 +261,15 @@ func (s *FrontendStripUpdateService) handleRunwayUpdate(ctx context.Context, req
 	if err := shared.DispatchEuroscopeCommand(ctx, s.euroscopeSender, req.Session, req.Cid, euroscope.AircraftRunwayEvent{Callsign: req.Event.Callsign, Runway: *req.Event.Runway}, func() { s.euroscopeSender.SendRunway(req.Session, req.Cid, req.Event.Callsign, *req.Event.Runway) }); err != nil {
 		return err
 	}
-	if _, err := s.stripRepo.UpdateRunway(ctx, req.Session, req.Event.Callsign, req.Event.Runway, nil); err != nil {
+	affected, err := s.stripRepo.UpdateRunway(ctx, req.Session, req.Event.Callsign, req.Event.Runway, nil)
+	if err != nil || affected == 0 {
 		return err
 	}
 	if err := s.stripRepo.AppendControllerModifiedField(ctx, req.Session, req.Event.Callsign, "runway"); err != nil {
 		return err
+	}
+	if shared.IsRunwayBay(strip.Bay) {
+		shared.PublishStripUpdate(ctx, s.stripUpdatePublisher, req.Session, req.Event.Callsign)
 	}
 	if s.pdcReevaluator != nil {
 		if err := s.pdcReevaluator.ReevaluatePdcInvalidValidation(ctx, req.Session, req.Event.Callsign, true, false); err != nil {

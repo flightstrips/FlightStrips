@@ -446,6 +446,13 @@ func (r *stripRepository) SetHasFP(ctx context.Context, session int32, callsign 
 
 // Update updates an existing strip and records its persisted ID and version.
 func (r *stripRepository) Update(ctx context.Context, strip *models.Strip) (int64, error) {
+	if shared.IsRunwayBay(strip.Bay) {
+		return r.updateRunwayStrip(ctx, strip)
+	}
+	return updateStrip(ctx, r.queries, strip)
+}
+
+func updateStrip(ctx context.Context, q *database.Queries, strip *models.Strip) (int64, error) {
 	cdmData, err := marshalCdmData(strip.CdmData)
 	if err != nil {
 		return 0, err
@@ -540,7 +547,7 @@ func (r *stripRepository) Update(ctx context.Context, strip *models.Strip) (int6
 		}
 		params.SyncRestart = shared.StripSyncLifecycleRestart(ctx)
 	}
-	updated, err := r.queries.UpdateStrip(ctx, params)
+	updated, err := q.UpdateStrip(ctx, params)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
@@ -861,15 +868,6 @@ RETURNING *`, heading, callsign, session, version)
 func (r *stripRepository) UpdateStand(ctx context.Context, session int32, callsign string, stand *string, version *int32) (int64, error) {
 	return r.queries.UpdateStripStandByID(ctx, database.UpdateStripStandByIDParams{
 		Stand:    stand,
-		Callsign: callsign,
-		Session:  session,
-		Version:  version,
-	})
-}
-
-func (r *stripRepository) UpdateRunway(ctx context.Context, session int32, callsign string, runway *string, version *int32) (int64, error) {
-	return r.queries.UpdateStripRunwayByID(ctx, database.UpdateStripRunwayByIDParams{
-		Runway:   runway,
 		Callsign: callsign,
 		Session:  session,
 		Version:  version,
@@ -1290,77 +1288,9 @@ func (r *stripRepository) RemoveUnexpectedChangeField(ctx context.Context, sessi
 	})
 }
 
-// UpdateRunwayClearance moves a strip from DEPART to RWY_DEP (if applicable) and sets runway_cleared = true.
-// It also auto-confirms (runway_confirmed = true) if no other confirmed strips exist in the session.
-func (r *stripRepository) UpdateRunwayClearance(ctx context.Context, session int32, callsign string) (int64, error) {
-	return r.queries.UpdateRunwayClearance(ctx, database.UpdateRunwayClearanceParams{
-		Callsign: callsign,
-		Session:  session,
-	})
-}
-
-// UpdateRunwayConfirmation marks a strip as runway-confirmed (green indicator).
-func (r *stripRepository) UpdateRunwayConfirmation(ctx context.Context, session int32, callsign string) (int64, error) {
-	return r.queries.UpdateRunwayConfirmation(ctx, database.UpdateRunwayConfirmationParams{
-		Callsign: callsign,
-		Session:  session,
-	})
-}
-
-// UpdateArrivalRunwayConfirmation serializes arrivals within a session so only
-// one RWY ARR strip can be green, even when confirmations reach different
-// backend processes at the same time.
-func (r *stripRepository) UpdateArrivalRunwayConfirmation(ctx context.Context, session int32, callsign string) (int64, error) {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	var lockedSession int32
-	if err := tx.QueryRow(ctx, `SELECT id FROM sessions WHERE id = $1 FOR UPDATE`, session).Scan(&lockedSession); err != nil {
-		return 0, err
-	}
-
-	var anotherConfirmed bool
-	if err := tx.QueryRow(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM strips
-			WHERE session = $1 AND callsign <> $2 AND bay = 'RWY_ARR'
-			  AND runway_cleared AND runway_confirmed
-		)`, session, callsign).Scan(&anotherConfirmed); err != nil {
-		return 0, err
-	}
-	if anotherConfirmed {
-		if err := tx.Commit(ctx); err != nil {
-			return 0, err
-		}
-		return 0, nil
-	}
-
-	tag, err := tx.Exec(ctx, `
-		UPDATE strips
-		SET runway_confirmed = true, runway_cleared = true, version = version + 1
-		WHERE session = $1 AND callsign = $2 AND bay = 'RWY_ARR'`, session, callsign)
-	if err != nil {
-		return 0, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return 0, err
-	}
-	return tag.RowsAffected(), nil
-}
-
 // ResetRunwayClearance clears runway_cleared back to false (e.g. when a strip is moved backward from rwy-dep).
 func (r *stripRepository) ResetRunwayClearance(ctx context.Context, session int32, callsign string) (int64, error) {
 	return r.queries.ResetRunwayClearance(ctx, database.ResetRunwayClearanceParams{
-		Callsign: callsign,
-		Session:  session,
-	})
-}
-
-func (r *stripRepository) SetRwyArrRunwayStatusOnEntry(ctx context.Context, session int32, callsign string) (int64, error) {
-	return r.queries.SetRwyArrRunwayStatusOnEntry(ctx, database.SetRwyArrRunwayStatusOnEntryParams{
 		Callsign: callsign,
 		Session:  session,
 	})
@@ -1578,7 +1508,7 @@ func (r *stripRepository) PersistAtEndOfBay(ctx context.Context, strip *models.S
 	seq += spacing
 	updated := *strip
 	updated.Sequence = &seq
-	bound := &stripRepository{queries: q}
+	bound := &stripRepository{db: tx, queries: q}
 	if create {
 		err = bound.Create(ctx, &updated)
 	} else {
@@ -1596,43 +1526,6 @@ func (r *stripRepository) PersistAtEndOfBay(ctx context.Context, strip *models.S
 	}
 	*strip = updated
 	return nil
-}
-
-func (r *stripRepository) UpdateRunwayClearanceAtEndOfBay(ctx context.Context, session int32, callsign string, spacing int32) (int64, error) {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback(ctx)
-	if _, err = tx.Exec(ctx, "SELECT id FROM sessions WHERE id=$1 FOR UPDATE", session); err != nil {
-		return 0, err
-	}
-	q := r.queries.WithTx(tx)
-	before, err := q.GetStrip(ctx, database.GetStripParams{Session: session, Callsign: callsign})
-	if err != nil {
-		return 0, err
-	}
-	n, err := q.UpdateRunwayClearance(ctx, database.UpdateRunwayClearanceParams{Session: session, Callsign: callsign})
-	if err != nil {
-		return 0, err
-	}
-	bay := before.Bay
-	switch bay {
-	case "TAXI_LWR":
-		bay = "DEPART"
-	case "FINAL":
-		bay = "RWY_ARR"
-	}
-	if bay != before.Bay {
-		seq, err := q.GetMaxSequenceInBayUnified(ctx, database.GetMaxSequenceInBayUnifiedParams{Session: session, Bay: bay})
-		if err != nil {
-			return 0, err
-		}
-		if _, err = q.UpdateStripBayAndSequence(ctx, database.UpdateStripBayAndSequenceParams{Session: session, Callsign: callsign, Bay: bay, Sequence: seq + spacing}); err != nil {
-			return 0, err
-		}
-	}
-	return n, tx.Commit(ctx)
 }
 
 func (r *stripRepository) UpdateFsScratchPad(ctx context.Context, session int32, callsign, text string) (int64, error) {

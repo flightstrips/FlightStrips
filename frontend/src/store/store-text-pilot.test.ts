@@ -59,11 +59,14 @@ describe("frequency message requests", () => {
     expect(client.send).not.toHaveBeenCalled();
     expect(store.getState().strips[0].bay).toBe(Bay.NotCleared);
   });
-  it("prepares an owned text arrival runway action without an optimistic confirmation", async () => {
+  it.each([true, false])("uses the backend confirmation (%s) for text arrivals even with another green strip", async confirmed => {
     store.setState({
       position: "118.105",
       airport: "EKCH",
-      strips: [{ callsign: "SAS123", communication_type: CommunicationType.Text, bay: Bay.RwyArr, owner: "118.105", origin: "EKBI", destination: "EKCH", runway_cleared: true, runway_confirmed: false }] as FrontendStrip[],
+      strips: [
+        { callsign: "SAS123", communication_type: CommunicationType.Text, bay: Bay.RwyArr, owner: "118.105", origin: "EKBI", destination: "EKCH", runway_cleared: true, runway_confirmed: false },
+        { callsign: "SAS456", bay: Bay.RwyArr, runway_cleared: true, runway_confirmed: true },
+      ] as FrontendStrip[],
     });
     store.getState().runwayConfirmation("SAS123");
     expect(client.send).toHaveBeenCalledWith(expect.objectContaining({
@@ -72,17 +75,14 @@ describe("frequency message requests", () => {
       actions: [{ type: ActionType.FrontendRunwayConfirmation, callsign: "SAS123" }],
     }));
     expect(store.getState().strips[0].runway_confirmed).toBe(false);
-    result({ prepared: true, runway_confirmed: true });
+    result({ prepared: true, runway_confirmed: confirmed });
     await Promise.resolve();
-    expect(store.getState().textPilotDraft).toMatchObject({ callsign: "SAS123", variant: "runway", confirmed: true, arrival: true });
+    expect(store.getState().textPilotDraft).toMatchObject({ callsign: "SAS123", variant: "runway", confirmed, arrival: true });
   });
-  it.each(["different owner", "another green arrival"])("blocks text runway preparation for %s", reason => {
+  it("blocks text runway preparation for a different owner", () => {
     store.setState({
       position: "118.105",
-      strips: [
-        { callsign: "SAS123", communication_type: CommunicationType.Text, bay: Bay.RwyArr, owner: reason === "different owner" ? "121.905" : "118.105" } as FrontendStrip,
-        ...(reason === "another green arrival" ? [{ callsign: "SAS456", bay: Bay.RwyArr, runway_cleared: true, runway_confirmed: true } as FrontendStrip] : []),
-      ],
+      strips: [{ callsign: "SAS123", communication_type: CommunicationType.Text, bay: Bay.RwyArr, owner: "121.905" } as FrontendStrip],
     });
     store.getState().runwayConfirmation("SAS123");
     expect(client.send).not.toHaveBeenCalled();

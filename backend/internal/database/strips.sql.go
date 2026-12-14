@@ -695,6 +695,50 @@ func (q *Queries) InsertStrip(ctx context.Context, arg InsertStripParams) (Inser
 	return i, err
 }
 
+const listRunwayTraffic = `-- name: ListRunwayTraffic :many
+SELECT bay, runway, runway_cleared, runway_confirmed
+FROM strips
+WHERE session = $1 AND callsign <> $2 AND bay = ANY($3::varchar[])
+`
+
+type ListRunwayTrafficParams struct {
+	Session  int32
+	Callsign string
+	Bays     []string
+}
+
+type ListRunwayTrafficRow struct {
+	Bay             string
+	Runway          *string
+	RunwayCleared   bool
+	RunwayConfirmed bool
+}
+
+func (q *Queries) ListRunwayTraffic(ctx context.Context, arg ListRunwayTrafficParams) ([]ListRunwayTrafficRow, error) {
+	rows, err := q.db.Query(ctx, listRunwayTraffic, arg.Session, arg.Callsign, arg.Bays)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRunwayTrafficRow
+	for rows.Next() {
+		var i ListRunwayTrafficRow
+		if err := rows.Scan(
+			&i.Bay,
+			&i.Runway,
+			&i.RunwayCleared,
+			&i.RunwayConfirmed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStripSequences = `-- name: ListStripSequences :many
 SELECT callsign, sequence
 FROM strips
@@ -1254,40 +1298,6 @@ func (q *Queries) SetRouteState(ctx context.Context, arg SetRouteStateParams) er
 	return err
 }
 
-const setRwyArrRunwayStatusOnEntry = `-- name: SetRwyArrRunwayStatusOnEntry :execrows
-UPDATE strips AS arriving
-SET runway_cleared = true,
-    runway_confirmed = NOT EXISTS (
-      SELECT 1
-      FROM strips AS other
-      WHERE other.session = arriving.session
-        AND other.callsign <> arriving.callsign
-        AND other.bay = 'RWY_ARR'
-    ) AND NOT EXISTS (
-      SELECT 1
-      FROM tactical_strips AS tactical
-      WHERE tactical.session_id = arriving.session
-        AND tactical.bay = 'RWY_ARR'
-    ),
-    version = version + 1
-WHERE arriving.callsign = $1
-  AND arriving.session = $2
-  AND arriving.bay = 'RWY_ARR'
-`
-
-type SetRwyArrRunwayStatusOnEntryParams struct {
-	Callsign string
-	Session  int32
-}
-
-func (q *Queries) SetRwyArrRunwayStatusOnEntry(ctx context.Context, arg SetRwyArrRunwayStatusOnEntryParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setRwyArrRunwayStatusOnEntry, arg.Callsign, arg.Session)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const setStripOwner = `-- name: SetStripOwner :execrows
 UPDATE strips
 SET owner   = $1::varchar,
@@ -1336,53 +1346,32 @@ func (q *Queries) UpdateReleasePoint(ctx context.Context, arg UpdateReleasePoint
 
 const updateRunwayClearance = `-- name: UpdateRunwayClearance :execrows
 UPDATE strips
-SET bay            = CASE
-                       WHEN bay = 'TAXI_LWR' THEN 'DEPART'
-                       WHEN bay = 'FINAL'    THEN 'RWY_ARR'
-                       ELSE bay
-                     END,
-    runway_cleared    = true,
-    runway_confirmed  = NOT EXISTS (
-                          SELECT 1
-                          FROM strips AS s2
-                          WHERE s2.session = $2
-                            AND s2.callsign != $1
-                            AND s2.runway_confirmed = true
-                            AND s2.bay IN ('DEPART', 'RWY_ARR')
-                            AND s2.runway = (SELECT s3.runway FROM strips s3 WHERE s3.callsign = $1 AND s3.session = $2)
-                        ),
-    version        = version + 1
+SET bay = $3,
+    sequence = $4,
+    runway_cleared = $5,
+    runway_confirmed = $6,
+    version = version + 1
 WHERE callsign = $1 AND session = $2
 `
 
 type UpdateRunwayClearanceParams struct {
-	Callsign string
-	Session  int32
+	Callsign        string
+	Session         int32
+	Bay             string
+	Sequence        *int32
+	RunwayCleared   bool
+	RunwayConfirmed bool
 }
 
 func (q *Queries) UpdateRunwayClearance(ctx context.Context, arg UpdateRunwayClearanceParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateRunwayClearance, arg.Callsign, arg.Session)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const updateRunwayConfirmation = `-- name: UpdateRunwayConfirmation :execrows
-UPDATE strips
-SET runway_confirmed = true,
-    runway_cleared   = CASE WHEN bay = 'RWY_ARR' THEN true ELSE runway_cleared END,
-    version          = version + 1
-WHERE callsign = $1 AND session = $2
-`
-
-type UpdateRunwayConfirmationParams struct {
-	Callsign string
-	Session  int32
-}
-
-func (q *Queries) UpdateRunwayConfirmation(ctx context.Context, arg UpdateRunwayConfirmationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateRunwayConfirmation, arg.Callsign, arg.Session)
+	result, err := q.db.Exec(ctx, updateRunwayClearance,
+		arg.Callsign,
+		arg.Session,
+		arg.Bay,
+		arg.Sequence,
+		arg.RunwayCleared,
+		arg.RunwayConfirmed,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -2159,16 +2148,18 @@ func (q *Queries) UpdateStripRequestedAltitudeByID(ctx context.Context, arg Upda
 
 const updateStripRunwayByID = `-- name: UpdateStripRunwayByID :execrows
 UPDATE strips
-SET runway  = $1,
+SET runway = $1,
+    runway_confirmed = $4,
     version = version + 1
-WHERE callsign = $2 AND session = $3 AND (version = $4 OR $4 IS NULL)
+WHERE callsign = $2 AND session = $3 AND (version = $5 OR $5 IS NULL)
 `
 
 type UpdateStripRunwayByIDParams struct {
-	Runway   *string
-	Callsign string
-	Session  int32
-	Version  *int32
+	Runway          *string
+	Callsign        string
+	Session         int32
+	RunwayConfirmed bool
+	Version         *int32
 }
 
 func (q *Queries) UpdateStripRunwayByID(ctx context.Context, arg UpdateStripRunwayByIDParams) (int64, error) {
@@ -2176,6 +2167,7 @@ func (q *Queries) UpdateStripRunwayByID(ctx context.Context, arg UpdateStripRunw
 		arg.Runway,
 		arg.Callsign,
 		arg.Session,
+		arg.RunwayConfirmed,
 		arg.Version,
 	)
 	if err != nil {

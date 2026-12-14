@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ActionType, Bay, type FrontendStrip, type TacticalStrip } from "@/api/models";
+import { ActionType, Bay, EventType, type FrontendStrip, type TacticalStrip } from "@/api/models";
 import type { WebSocketClient } from "@/api/websocket";
 import { createWebSocketStore, type WebSocketState } from "./store";
 
 describe("runway clearance actions", () => {
+  const handlers = new Map<EventType, (event: unknown) => void>();
   const client = {
     send: vi.fn(),
-    on: vi.fn(),
+    on: vi.fn((type, handler) => handlers.set(type, handler)),
   };
+  const receiveStrip = (strip: FrontendStrip) =>
+    handlers.get(EventType.FrontendStripUpdate)!({ ...strip, type: EventType.FrontendStripUpdate });
   const store = createWebSocketStore(client as unknown as WebSocketClient);
 
   const makeStrip = (callsign: string, bay: Bay, cleared = false, confirmed = false) =>
@@ -24,63 +27,59 @@ describe("runway clearance actions", () => {
     } as Partial<WebSocketState>);
   });
 
-  it("marks entry green when RWY ARR is empty", () => {
-    store.setState({ strips: [makeStrip("FIRST", Bay.Final)] });
+  it.each([true, false])("moves a strip immediately and waits for the server to set confirmed=%s", confirmed => {
+    store.setState({
+      strips: [makeStrip("FIRST", Bay.Final)],
+      tacticalStrips: [{ id: 42, bay: Bay.RwyArr } as TacticalStrip],
+    });
 
     store.getState().move("FIRST", Bay.RwyArr);
 
-    expect(store.getState().strips[0]).toMatchObject({
-      bay: Bay.RwyArr,
-      runway_cleared: true,
-      runway_confirmed: true,
-    });
+    expect(client.send).toHaveBeenCalledWith(expect.objectContaining({ type: ActionType.FrontendMove, callsign: "FIRST" }));
+    expect(store.getState().strips[0]).toMatchObject({ bay: Bay.RwyArr, runway_cleared: false, runway_confirmed: false });
+    receiveStrip(makeStrip("FIRST", Bay.RwyArr, true, confirmed));
+    expect(store.getState().strips[0]).toMatchObject({ runway_cleared: true, runway_confirmed: confirmed });
   });
 
-  it("marks entry red when a flight or tactical strip already occupies RWY ARR", () => {
-    store.setState({
-      strips: [makeStrip("FIRST", Bay.RwyArr, true, true), makeStrip("SECOND", Bay.Final)],
-    });
+  it.each([
+    [Bay.Final, Bay.RwyArr, true],
+    [Bay.TaxiLwr, Bay.Depart, false],
+  ] as const)("waits for the server's clearance and placement from %s", (from, to, confirmed) => {
+    const strip = makeStrip("FIRST", from);
+    store.setState({ strips: [strip] });
 
-    store.getState().move("SECOND", Bay.RwyArr);
-    expect(store.getState().strips[1]).toMatchObject({ runway_cleared: true, runway_confirmed: false });
+    store.getState().runwayClearance("FIRST");
 
-    store.setState({
-      strips: [makeStrip("THIRD", Bay.Final)],
-      tacticalStrips: [{ id: 42, bay: Bay.RwyArr } as TacticalStrip],
-    });
-    store.getState().move("THIRD", Bay.RwyArr);
-    expect(store.getState().strips[0]).toMatchObject({ runway_cleared: true, runway_confirmed: false });
+    expect(client.send).toHaveBeenCalledWith({ type: ActionType.FrontendRunwayClearance, callsign: "FIRST" });
+    expect(store.getState().strips[0]).toEqual(strip);
+    receiveStrip(makeStrip("FIRST", to, true, confirmed));
+    expect(store.getState().strips[0]).toMatchObject({ bay: to, runway_cleared: true, runway_confirmed: confirmed });
   });
 
-  it("blocks red-to-green while another strip is green and allows it after clearance is removed", () => {
-    store.setState({
-      strips: [makeStrip("FIRST", Bay.RwyArr, true, true), makeStrip("SECOND", Bay.RwyArr, true)],
-    });
+  it.each([Bay.RwyArr, Bay.Depart])("sends confirmation in %s even with another green strip", bay => {
+    store.setState({ strips: [makeStrip("FIRST", bay, true, true), makeStrip("SECOND", bay, true)] });
 
     store.getState().runwayConfirmation("SECOND");
-    expect(client.send).not.toHaveBeenCalled();
+
+    expect(client.send).toHaveBeenCalledWith({ type: ActionType.FrontendRunwayConfirmation, callsign: "SECOND" });
     expect(store.getState().strips[1].runway_confirmed).toBe(false);
-
-    store.setState({
-      strips: [makeStrip("FIRST", Bay.RwyArr), makeStrip("SECOND", Bay.RwyArr, true)],
-    });
-    store.getState().runwayConfirmation("SECOND");
-    expect(client.send).toHaveBeenCalledWith({
-      type: ActionType.FrontendRunwayConfirmation,
-      callsign: "SECOND",
-    });
-    expect(store.getState().strips[1].runway_confirmed).toBe(true);
+    receiveStrip(makeStrip("SECOND", bay, true, false));
+    expect(store.getState().strips[1].runway_confirmed).toBe(false);
   });
 
-  it("clears green status when the runway field is toggled off", () => {
+  it("waits for strip updates when resetting and restoring a landing clearance", () => {
     store.setState({ strips: [makeStrip("FIRST", Bay.RwyArr, true, true)] });
 
     store.getState().resetRunwayClearance("FIRST");
+    expect(client.send).toHaveBeenCalledWith({ type: ActionType.FrontendResetRunwayClearance, callsign: "FIRST" });
+    expect(store.getState().strips[0].runway_confirmed).toBe(true);
+    receiveStrip(makeStrip("FIRST", Bay.RwyArr));
 
-    expect(store.getState().strips[0]).toMatchObject({
-      runway_cleared: false,
-      runway_confirmed: false,
-    });
+    store.getState().runwayConfirmation("FIRST");
+    expect(client.send).toHaveBeenLastCalledWith({ type: ActionType.FrontendRunwayConfirmation, callsign: "FIRST" });
+    expect(store.getState().strips[0]).toMatchObject({ runway_cleared: false, runway_confirmed: false });
+    receiveStrip(makeStrip("FIRST", Bay.RwyArr, true, true));
+    expect(store.getState().strips[0]).toMatchObject({ runway_cleared: true, runway_confirmed: true });
   });
 
   it("blocks RWY ARR clearance changes for non-owning controllers", () => {
@@ -122,34 +121,4 @@ describe("runway clearance actions", () => {
     expect(store.getState().strips[0].bay).toBe(Bay.RwyArr);
   });
 
-  it("restores landing clearance after toggling green off", () => {
-    store.setState({ strips: [makeStrip("FIRST", Bay.RwyArr, true, true)] });
-
-    store.getState().resetRunwayClearance("FIRST");
-    store.getState().runwayConfirmation("FIRST");
-
-    expect(client.send).toHaveBeenLastCalledWith({
-      type: ActionType.FrontendRunwayConfirmation,
-      callsign: "FIRST",
-    });
-    expect(store.getState().strips[0]).toMatchObject({
-      bay: Bay.RwyArr,
-      runway_cleared: true,
-      runway_confirmed: true,
-    });
-  });
-
-  it("does not restore landing clearance while another RWY ARR strip is green", () => {
-    store.setState({
-      strips: [makeStrip("FIRST", Bay.RwyArr), makeStrip("SECOND", Bay.RwyArr, true, true)],
-    });
-
-    store.getState().runwayConfirmation("FIRST");
-
-    expect(client.send).not.toHaveBeenCalled();
-    expect(store.getState().strips[0]).toMatchObject({
-      runway_cleared: false,
-      runway_confirmed: false,
-    });
-  });
 });

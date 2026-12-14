@@ -119,7 +119,7 @@ func TestRADISRecoveryWaitsUntilConfiguredRemovalBoundsClear(t *testing.T) {
 
 func TestRegionalRADISATDUsesAGLAndRetainsManualOverrides(t *testing.T) {
 	b := regionalWorkflow(t, "EKBI")
-	c := Context{Session: 1, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EGLL", Destination: "EKBI", Bay: "ACTIVE"}}
+	c := Context{Session: 1, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL", Bay: "ACTIVE"}}
 	for _, altitude := range []int32{746, 747} {
 		d, err := b.Observe(c, Observation{Kind: Position, Altitude: altitude})
 		require.NoError(t, err)
@@ -145,4 +145,18 @@ func TestRegionalRADISATDUsesAGLAndRetainsManualOverrides(t *testing.T) {
 	c.Source = HumanSource
 	stamp := "1234"
 	require.Error(t, b.Validate(c, Decision{ReconciledATD: &stamp}), "controller actions cannot spoof observations")
+}
+
+func TestRegionalRADISATDOnlyStampsDepartures(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	for _, route := range [][2]string{{"EGLL", "EKBI"}, {"EGLL", "ESSA"}} {
+		c := Context{Session: 1, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: route[0], Destination: route[1], Bay: "ACTIVE"}}
+		d, err := b.Observe(c, Observation{Kind: Position, Altitude: 3000})
+		require.NoError(t, err)
+		require.Nil(t, d.ReconciledATD, "%s-%s is already airborne when it reaches the board", route[0], route[1])
+	}
+	c := Context{Session: 1, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EKBI", Bay: "ACTIVE"}}
+	d, err := b.Observe(c, Observation{Kind: Position, Altitude: 3000})
+	require.NoError(t, err)
+	require.Equal(t, "1234", *d.ReconciledATD, "a circuit departs this airport")
 }

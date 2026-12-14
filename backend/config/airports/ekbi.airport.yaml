@@ -145,6 +145,7 @@ workflow:
         arrival: PARK
     admission_distance_nm: 150
     departure_admission_agl_ft: 12753
+    arrival_admission_min_altitude_ft: 3500
     removal_distance_nm: null
     departure_removal_agl_ft: null
     automatic_atd_agl_ft: 500

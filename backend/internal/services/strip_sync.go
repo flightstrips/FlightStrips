@@ -30,10 +30,26 @@ var errStripSyncSuperseded = errors.New("full-sync write superseded by a replace
 // SyncStrip creates or updates a strip from an EuroScope sync/strip-update event.
 // The strip parameter must be of type euroscope.Strip.
 func (s *StripService) SyncStrip(ctx context.Context, session int32, cid string, strip interface{}, airport string) error {
+	_, err := s.SyncStripAdmission(ctx, session, cid, strip, airport)
+	return err
+}
+
+// SyncStripAdmission is SyncStrip that also reports whether the airport
+// workflow admitted the strip. A declined strip is not on the board, so the
+// caller must re-evaluate the next update even if only its position changed.
+func (s *StripService) SyncStripAdmission(ctx context.Context, session int32, cid string, strip interface{}, airport string) (bool, error) {
 	esStrip, ok := strip.(euroscope.Strip)
 	if !ok {
-		return fmt.Errorf("SyncStrip: unexpected strip type %T", strip)
+		return false, fmt.Errorf("SyncStrip: unexpected strip type %T", strip)
 	}
+	err := s.syncAdmittedStrip(ctx, session, cid, esStrip, airport)
+	if errors.Is(err, errWorkflowNotAdmitted) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *StripService) syncAdmittedStrip(ctx context.Context, session int32, cid string, esStrip euroscope.Strip, airport string) error {
 	firstEuroscopeObservation := true
 	if syncState := shared.GetSyncState(ctx); syncState != nil && syncState.ExistingStrips != nil {
 		if existing := syncState.ExistingStrips[esStrip.Callsign]; existing != nil {
@@ -45,7 +61,7 @@ func (s *StripService) SyncStrip(ctx context.Context, session int32, cid string,
 	superseded := false
 	if err := s.syncEuroscopeStrip(ctx, session, cid, esStrip, airport); err != nil {
 		if errors.Is(err, errWorkflowNotAdmitted) {
-			return nil
+			return err
 		}
 		if !errors.Is(err, errStripSyncSuperseded) {
 			return err

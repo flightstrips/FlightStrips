@@ -96,6 +96,11 @@ func TestRegionalRADISPersistsATDAndManualAdmissionWithRealDefinitions(t *testin
 				event := es.Strip{Callsign: callsign, Origin: origin, Destination: destination, Runway: geo.Runways[0], HasFp: true, Position: &es.Position{Lat: geo.Latitude, Lon: geo.Longitude, Altitude: int32(geo.ElevationFT) + 499}}
 				if !departure {
 					event.ClearedAltitude = 9000
+					admitted, err := s.SyncStripAdmission(ctx, session, "MASTER", event, airport)
+					require.NoError(t, err)
+					require.False(t, admitted, "arrivals below the 3500 ft admission floor stay off the board")
+					// Admission at the floor must not stamp an arrival as departed.
+					event.Position.Altitude = 3500
 				}
 				require.NoError(t, s.SyncStrip(ctx, session, "MASTER", event, airport))
 				if departure {

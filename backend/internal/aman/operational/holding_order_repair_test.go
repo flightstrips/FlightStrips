@@ -144,6 +144,38 @@ func TestForecastOrderChangeKeepsCommittedHoldingReleases(t *testing.T) {
 	}
 }
 
+func TestHoldingRepairAllowsMandatoryWakeSpacing(t *testing.T) {
+	service, state, now := holdingOrderRepairFixture(aman.FreezeSuperstable)
+	state.RunwayGroups[0].ActiveRatePerHour = 40
+	state.RunwayGroups[0].RateEffectiveAt = timePointer(now.Add(18 * time.Minute))
+	leader, follower := &state.Flights[0], &state.Flights[1]
+	leader.LatestObservation.WakeCategory = stringPointer("J")
+	follower.Prediction.RawTETA = follower.Prediction.HoldingFixETA.Add(10 * time.Minute)
+	follower.Slot.Time, follower.FrozenSlot.Time = now.Add(18*time.Minute), now.Add(18*time.Minute)
+	leader.Slot.Sequence, leader.FrozenSlot.Sequence = 2, 2
+	follower.Slot.Sequence, follower.FrozenSlot.Sequence = 1, 1
+	// +21 satisfies release order but J to M requires +23 even on an empty runway.
+	for _, wait := range []time.Duration{0, 90 * time.Second, 91 * time.Second} {
+		t.Run(wait.String(), func(t *testing.T) {
+			trial := cloneGapState(t, state)
+			earliest := now.Add(23 * time.Minute)
+			if wait > 0 {
+				trial.RunwayGroups[0].Gaps = []aman.RunwayGap{{ID: "busy", Start: earliest, End: earliest.Add(wait)}}
+			}
+			service.resequence(&trial, now)
+			got := trial.Flights[1]
+			if wait > 90*time.Second {
+				require.Equal(t, follower.Slot.Time, got.Slot.Time)
+				require.Equal(t, &leader.Callsign, got.Prediction.HoldingPlanBlockedBy)
+				return
+			}
+			require.Equal(t, earliest.Add(wait), got.Slot.Time)
+			require.Equal(t, now.Add(13*time.Minute+wait), got.Prediction.HoldingPlan.ApproachReleaseTime)
+			require.Nil(t, got.Prediction.HoldingPlanBlockedBy)
+		})
+	}
+}
+
 func TestHoldingRepairDoesNotSendAReleaseToTheBackOfABusyRunway(t *testing.T) {
 	service, state, now := holdingOrderRepairFixture(aman.FreezeSuperstable)
 	// The leader releases at +10. The next EAT needs to move from +7 to

@@ -99,6 +99,16 @@ func (h radis) Observe(c Context, o Observation) (Decision, error) {
 	if o.Kind == FullFlight || o.Kind == ClearedFlag {
 		d.ReconciledCleared = &o.Cleared
 	}
+	// A clearance-flag change in EuroScope sets or clears the CLD mark. Full-flight
+	// snapshots do not, so a stale snapshot cannot undo a CLD just pressed.
+	if o.Kind == ClearedFlag && c.Strip.BoardMember && c.Strip.Origin == h.airport {
+		if c.Strip.Annotations.CLD != o.Cleared {
+			d.ReconciledCLD = &o.Cleared
+		} else if c.Strip.Cleared == o.Cleared {
+			// The echo of our own CLD/bin command: nothing to store, no version bump.
+			d.Ignore = true
+		}
+	}
 	return d, nil
 }
 func (h radis) Lifecycle(c Context, l Lifecycle) (LifecycleDecision, error) {
@@ -213,6 +223,13 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 			return Decision{}, fmt.Errorf("invalid departure point")
 		}
 		v.Point = a.Value
+	case "cld":
+		if c.Strip.Origin != h.airport || !c.Strip.EuroscopeSeen || !c.Strip.HasFP {
+			return Decision{}, shared.RejectAction("clearance requires an associated departure")
+		}
+		// CLD is the ATC clearance: it also sets EuroScope's clearance flag.
+		v.CLD = a.Enabled
+		return Decision{Annotations: &v, Cleared: &a.Enabled}, nil
 	case "vfr":
 		v.VFR = a.Enabled
 	default:
@@ -270,7 +287,14 @@ func (h radis) remove(c Context, _ StripRemoval) (Decision, error) {
 	if c.Strip.RemovedAt != nil {
 		return Decision{}, nil
 	}
-	return Decision{Visibility: &StripVisibility{Reason: "manual"}}, nil
+	d := Decision{Visibility: &StripVisibility{Reason: "manual"}}
+	// Binning a strip withdraws its clearance: the CLD mark and EuroScope's flag.
+	if c.Strip.Origin == h.airport && (c.Strip.Annotations.CLD || c.Strip.Cleared) {
+		v, cleared := c.Strip.Annotations, false
+		v.CLD = false
+		d.Annotations, d.Cleared = &v, &cleared
+	}
+	return d, nil
 }
 func (h radis) restore(c Context, _ StripRestoration) (Decision, error) {
 	if c.Strip.RemovedAt == nil {

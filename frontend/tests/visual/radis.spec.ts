@@ -288,8 +288,7 @@ test("the document icon opens the ATC clearance window", async ({context}) => {
   expect((await dialog.boundingBox())!.width).toBeCloseTo(1000, -1);
   for (const label of ["EXTERNAL REMARKS", "INTERNAL REMARKS"]) await expect(dialog.getByText(label, {exact: true})).toBeVisible();
   await dialog.screenshot({path: test.info().outputPath("radis-clearance.png")});
-  await expect(dialog.getByRole("button", {name: "CLD", exact: true})).toBeDisabled();
-  await dialog.getByRole("button", {name: "ESC", exact: true}).click();
+  await dialog.getByRole("button", {name: "CLD", exact: true}).click();
   await expect(dialog).toHaveCount(0);
 });
 

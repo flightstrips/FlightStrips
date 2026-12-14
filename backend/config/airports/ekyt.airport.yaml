@@ -199,6 +199,10 @@ workflow:
       type: boolean
       scope: session
       default: false
+    cld:
+      type: boolean
+      scope: session
+      default: false
 services:
   cdm:
     availability: disabled

@@ -106,7 +106,7 @@ func (s *StripService) AnnotateStrip(ctx context.Context, session int32, callsig
 	if err != nil {
 		return err
 	}
-	return s.applyStripBoardDecision(ctx, session, strip, d)
+	return s.applyStripBoardDecisionWithClearance(ctx, session, cid, b, strip, d)
 }
 func (s *StripService) persistStripBoardState(ctx context.Context, session int32, strip *models.Strip, state *models.StripBoardState) error {
 	store, ok := s.stripReader.(stripBoardStore)
@@ -148,10 +148,19 @@ func (s *StripService) initializeStripBoardState(ctx context.Context, session in
 			return err
 		}
 		if strip.BoardState != nil {
-			return nil
+			if strip.Origin != airport || strip.BoardState.Annotations.CLD == strip.Cleared {
+				return nil
+			}
+			state := *strip.BoardState
+			state.Annotations.CLD = strip.Cleared
+			updated, err := s.commitStripVisibility(ctx, session, strip, &state)
+			if err != nil || updated {
+				return err
+			}
+			continue
 		}
 		created := s.boardTime()
-		annotations := s.initialBoardAnnotations(b, strip.Callsign, helpers.ValueOrDefault(strip.AircraftType), s.filedEndurance(ctx, session, strip.Callsign, strip.Origin, strip.Destination), pkg.StripAnnotations{})
+		annotations := s.initialBoardAnnotations(b, strip.Callsign, helpers.ValueOrDefault(strip.AircraftType), s.filedEndurance(ctx, session, strip.Callsign, strip.Origin, strip.Destination), pkg.StripAnnotations{CLD: strip.Origin == airport && strip.Cleared})
 		updated, err := store.UpdateStripBoardState(ctx, session, strip.ID, strip.Version, &models.StripBoardState{CreatedAt: &created, Annotations: annotations})
 		if err != nil {
 			return err

@@ -183,6 +183,25 @@ async function run({ github, context, core }) {
     }
     return { sha: branch.commit.sha, ownership: parseOwnership(Buffer.from(file.content, 'base64').toString('utf8')) };
   })();
+  function sameStack(a, b) {
+    return a?.id === b?.id && a?.base?.ref === b?.base?.ref && a?.position === b?.position;
+  }
+  // GitHub includes native stack metadata in pulls.list but can omit it
+  // in pulls.get. Only combine snapshots of the same layer and target.
+  async function readPull(number, listed) {
+    const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: number });
+    if (pr.base.ref === 'main') return pr;
+    if (!listed) {
+      const candidates = await github.paginate(github.rest.pulls.list, {
+        ...repo, state: 'open', base: pr.base.ref, per_page: 100,
+      });
+      listed = candidates.find(candidate => candidate.number === number);
+    }
+    if (!listed || listed.head.sha !== pr.head.sha || listed.base.ref !== pr.base.ref ||
+        listed.base.sha !== pr.base.sha || listed.body !== pr.body ||
+        (pr.stack && !sameStack(pr.stack, listed.stack))) return null;
+    return { ...pr, stack: listed.stack };
+  }
   const heads = new Map();
   for (const pr of pulls) {
     if (!heads.has(pr.head.sha)) heads.set(pr.head.sha, []);
@@ -234,9 +253,9 @@ async function run({ github, context, core }) {
       const { ownership, sha: ownershipSha } = await loadOwnership();
       const entries = [];
       for (const listed of listedPulls) {
-        const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: listed.number });
-        if (pr.state !== 'open' || pr.head.sha !== sha) {
-          entries.push({ pr, metadataOnlyRelease: false, result: {
+        const pr = await readPull(listed.number, listed);
+        if (!pr || pr.state !== 'open' || pr.head.sha !== sha) {
+          entries.push({ pr: listed, metadataOnlyRelease: false, result: {
             state: 'failure', description: 'PR changed during evaluation; refresh the review policy.',
           } });
           continue;
@@ -259,12 +278,10 @@ async function run({ github, context, core }) {
       // or target branch from the one whose reviews were evaluated.
       const { data: currentMain } = await github.rest.repos.getBranch({ ...repo, branch: 'main' });
       for (const entry of entries) {
-        const { data: latest } = await github.rest.pulls.get({ ...repo, pull_number: entry.pr.number });
-        if (latest.state !== 'open' || latest.head.sha !== sha ||
+        const latest = await readPull(entry.pr.number);
+        if (!latest || latest.state !== 'open' || latest.head.sha !== sha ||
             latest.base.ref !== entry.pr.base.ref || latest.base.sha !== entry.pr.base.sha ||
-            latest.body !== entry.pr.body || latest.stack?.id !== entry.pr.stack?.id ||
-            latest.stack?.base?.ref !== entry.pr.stack?.base?.ref ||
-            latest.stack?.position !== entry.pr.stack?.position ||
+            latest.body !== entry.pr.body || !sameStack(latest.stack, entry.pr.stack) ||
             currentMain.commit.sha !== ownershipSha) {
           entry.result = { state: 'failure', description: 'PR changed during evaluation; refresh the review policy.' };
           entry.metadataOnlyRelease = false;

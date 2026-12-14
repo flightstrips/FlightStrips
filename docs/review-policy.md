@@ -122,7 +122,11 @@ The required check belongs in the `main` ruleset only. GitHub's native stacks
 inherit their stack base's branch protections and required checks at every
 layer; workflows filtered to `main` also run for each layer of a stack based on
 `main`. The script lists all open PRs without a `base=main` filter so event routing
-can find each layer and PRs sharing its head. Each PR's changed-file list is used
+can find each layer and PRs sharing its head. GitHub can omit stack membership
+from an individual PR response. For non-main targets, the check takes membership
+from the open PR list and lists the target branch's PRs again before publishing.
+The same PR, head, target and stack membership must still match.
+Each PR's changed-file list is used
 independently, with ownership taken from trusted `main`.
 
 See [GitHub's stack rules and Actions behavior](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests).

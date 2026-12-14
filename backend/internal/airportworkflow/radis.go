@@ -101,7 +101,12 @@ func (h radis) Lifecycle(c Context, l Lifecycle) (LifecycleDecision, error) {
 	}
 	relevant := l.Origin == h.airport || l.Destination == h.airport
 	distance := RADISDistanceNM(h.latitude, h.longitude, l.Latitude, l.Longitude)
-	admit := relevant && distance <= h.settings.AdmissionDistanceNM && (l.Origin != h.airport || float64(l.Altitude)-h.elevation <= float64(h.settings.DepartureAdmissionAGLFT))
+	admit := relevant && distance <= h.settings.AdmissionDistanceNM
+	if l.Origin == h.airport {
+		admit = admit && float64(l.Altitude)-h.elevation <= float64(h.settings.DepartureAdmissionAGLFT)
+	} else if h.settings.ArrivalAdmissionMinAltitudeFT != nil {
+		admit = admit && l.Altitude >= *h.settings.ArrivalAdmissionMinAltitudeFT
+	}
 	bay := h.initial(l.Origin)
 	return LifecycleDecision{Admit: admit, Bay: &bay}, nil
 }

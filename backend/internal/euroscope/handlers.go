@@ -498,6 +498,12 @@ func handleSync(ctx context.Context, client *Client, message Message) error {
 	return nil
 }
 
+// stripAdmissionSyncer is implemented by strip services that report whether the
+// airport workflow admitted a synced strip.
+type stripAdmissionSyncer interface {
+	SyncStripAdmission(ctx context.Context, session int32, cid string, strip interface{}, airport string) (bool, error)
+}
+
 func handleStripUpdateEvent(ctx context.Context, client *Client, message Message) error {
 	ctx = shared.WithStripSyncController(ctx, client.GetCallsign())
 	var event euroscope.StripUpdateEvent
@@ -522,9 +528,21 @@ func handleStripUpdateEvent(ctx context.Context, client *Client, message Message
 	recoveredFromDisconnect := client.hub.cancelAircraftDisconnect(client.session, strip.Callsign)
 	processLock := client.positionProcessLock(strip.Callsign)
 	processLock.Lock()
-	err := client.hub.stripService.SyncStrip(ctx, client.session, client.GetCid(), *strip, client.airport)
+	admitted := true
+	var err error
+	if syncer, ok := client.hub.stripService.(stripAdmissionSyncer); ok {
+		admitted, err = syncer.SyncStripAdmission(ctx, client.session, client.GetCid(), *strip, client.airport)
+	} else {
+		err = client.hub.stripService.SyncStrip(ctx, client.session, client.GetCid(), *strip, client.airport)
+	}
+	// Caching a declined strip would route its later updates down the
+	// position-only path, which never re-runs admission: an arrival first seen
+	// outside the admission range would never reach the board.
 	if err == nil {
-		client.rememberOperationalStrip(*strip)
+		client.recordAdmission(*strip, admitted)
+		if admitted {
+			client.rememberOperationalStrip(*strip)
+		}
 	}
 	processLock.Unlock()
 	if err != nil {

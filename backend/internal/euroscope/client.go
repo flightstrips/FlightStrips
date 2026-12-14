@@ -68,6 +68,7 @@ type Client struct {
 
 	flightPlanCacheMu     sync.Mutex
 	positionProcessLocks  map[string]*sync.Mutex
+	declinedStrips        map[string]*eventseuroscope.Strip
 	stripUpdateCache      map[string]eventseuroscope.Strip
 	assignedSquawkCache   map[string]string
 	positionUpdateCache   map[string]cachedAircraftPosition
@@ -407,6 +408,23 @@ func (c *Client) hasCachedOperationalStrip(strip eventseuroscope.Strip) bool {
 	return ok && proto.Equal(&cached, &normalized)
 }
 
+// Position messages contain no flight plan. Retain the latest declined plan
+// until it can be admitted, a flight disconnects or the master changes.
+func (c *Client) recordAdmission(strip eventseuroscope.Strip, admitted bool) {
+	c.flightPlanCacheMu.Lock()
+	defer c.flightPlanCacheMu.Unlock()
+	key := flightPlanCacheKey(strip.Callsign)
+	if admitted {
+		delete(c.declinedStrips, key)
+		return
+	}
+	delete(c.stripUpdateCache, key)
+	if c.declinedStrips == nil {
+		c.declinedStrips = make(map[string]*eventseuroscope.Strip)
+	}
+	c.declinedStrips[key] = proto.Clone(&strip).(*eventseuroscope.Strip)
+}
+
 func (c *Client) rememberOperationalStrip(strip eventseuroscope.Strip) {
 	c.flightPlanCacheMu.Lock()
 	defer c.flightPlanCacheMu.Unlock()
@@ -456,6 +474,7 @@ func (c *Client) resetObservationCaches() {
 	}
 	c.pendingPositions = nil
 	c.stripUpdateCache = nil
+	c.declinedStrips = nil
 	c.assignedSquawkCache = nil
 	c.positionUpdateCache = nil
 }
@@ -473,6 +492,7 @@ func (c *Client) forgetFlightPlanCache(callsign string) {
 		pending.timer.Stop()
 		delete(c.pendingPositions, key)
 	}
+	delete(c.declinedStrips, key)
 	delete(c.stripUpdateCache, key)
 	delete(c.assignedSquawkCache, key)
 	delete(c.positionUpdateCache, key)
@@ -516,10 +536,21 @@ func (c *Client) processAircraftPosition(ctx context.Context, callsign string, p
 		pending.timer.Stop()
 		delete(c.pendingPositions, key)
 	}
+	declined := c.declinedStrips[key]
 	c.flightPlanCacheMu.Unlock()
 
 	recoveredFromDisconnect := c.hub.cancelAircraftDisconnect(c.session, callsign)
-	if err := c.hub.stripService.UpdateAircraftPosition(
+	if syncer, ok := c.hub.stripService.(stripAdmissionSyncer); ok && declined != nil {
+		strip := proto.Clone(declined).(*eventseuroscope.Strip)
+		strip.Position = &eventseuroscope.Position{Lat: position.lat, Lon: position.lon, Altitude: position.altitude}
+		ctx = shared.WithStripSyncController(shared.WithoutPositionBatching(ctx), c.GetCallsign())
+		admitted, err := syncer.SyncStripAdmission(ctx, c.session, c.GetCid(), *strip, c.airport)
+		if err != nil || !admitted {
+			return err
+		}
+		c.recordAdmission(*strip, true)
+		c.rememberOperationalStrip(*strip)
+	} else if err := c.hub.stripService.UpdateAircraftPosition(
 		ctx, c.session, callsign, position.lat, position.lon, position.altitude, c.airport,
 	); err != nil {
 		return err

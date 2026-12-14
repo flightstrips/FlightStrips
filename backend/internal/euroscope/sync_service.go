@@ -520,9 +520,22 @@ func (s *EuroscopeSyncService) syncStripsFromEvent(ctx context.Context, request 
 			}
 		}()
 	}
+	runtime, _ := s.runtime.(euroscopeSyncHubRuntime)
+	syncer, reportsAdmission := s.stripService.(stripAdmissionSyncer)
+	if reportsAdmission && runtime.client != nil {
+		runtime.client.flightPlanCacheMu.Lock()
+		runtime.client.declinedStrips = nil
+		runtime.client.flightPlanCacheMu.Unlock()
+	}
 	for _, strip := range strips {
 		recoveredFromPendingDisconnect := s.runtime != nil && s.runtime.CancelAircraftDisconnect(request.Session, strip.Callsign)
-		if err := s.stripService.SyncStrip(ctx, request.Session, request.CID, strip, request.Airport); err != nil {
+		if reportsAdmission && runtime.client != nil {
+			admitted, err := syncer.SyncStripAdmission(ctx, request.Session, request.CID, strip, request.Airport)
+			if err != nil {
+				return err
+			}
+			runtime.client.recordAdmission(strip, admitted)
+		} else if err := s.stripService.SyncStrip(ctx, request.Session, request.CID, strip, request.Airport); err != nil {
 			return err
 		}
 		if recoveredFromPendingDisconnect {

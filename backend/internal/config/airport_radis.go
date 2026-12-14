@@ -12,11 +12,15 @@ type RADISSettings struct {
 	BayGroundStates          map[string]RADISBayStates `yaml:"bay_ground_states"`
 	AdmissionDistanceNM      float64                   `yaml:"admission_distance_nm"`
 	DepartureAdmissionAGLFT  int32                     `yaml:"departure_admission_agl_ft"`
-	RemovalDistanceNM        *float64                  `yaml:"removal_distance_nm"`
-	DepartureRemovalAGLFT    *int32                    `yaml:"departure_removal_agl_ft"`
-	AutomaticATDAGLFT        *int32                    `yaml:"automatic_atd_agl_ft,omitempty"`
-	RecoverySeconds          int                       `yaml:"recovery_seconds"`
-	TimestampSemantics       string                    `yaml:"timestamp_semantics"`
+	// ArrivalAdmissionMinAltitudeFT is the altitude (ft, as reported by
+	// EuroScope) an arrival must be at or above to be admitted automatically.
+	// Nil admits arrivals at any altitude.
+	ArrivalAdmissionMinAltitudeFT *int32   `yaml:"arrival_admission_min_altitude_ft,omitempty"`
+	RemovalDistanceNM             *float64 `yaml:"removal_distance_nm"`
+	DepartureRemovalAGLFT         *int32   `yaml:"departure_removal_agl_ft"`
+	AutomaticATDAGLFT             *int32   `yaml:"automatic_atd_agl_ft,omitempty"`
+	RecoverySeconds               int      `yaml:"recovery_seconds"`
+	TimestampSemantics            string   `yaml:"timestamp_semantics"`
 }
 
 type RADISBayStates struct {

@@ -50,7 +50,8 @@ func (h radis) move(c Context, a Move) (Decision, error) {
 	if c.Strip.Bay == a.Bay {
 		return Decision{Bay: &a.Bay}, nil
 	}
-	if c.Strip.Local && !c.Strip.HasFP {
+	if (c.Strip.Local || c.Strip.ManualAdmission) && !c.Strip.HasFP ||
+		c.Strip.RemovedAt != nil && (!c.Strip.EuroscopeSeen || !c.Strip.HasFP) {
 		return Decision{Bay: &a.Bay}, nil
 	}
 	if !c.Strip.EuroscopeSeen || !c.Strip.HasFP {
@@ -237,6 +238,12 @@ func (h radis) findConnected(c Context, r ConnectedFlightSearch) (Decision, erro
 	return Decision{ConnectedFlights: &ConnectedFlightLookup{Airport: h.airport, Query: r.Query}}, nil
 }
 func (h radis) admitConnected(c Context, r pkg.ConnectedFlightCandidate) (Decision, error) {
+	if r.TargetBay != "" {
+		if r.TargetBay != "ACTIVE" || r.Origin == h.airport || r.Destination != h.airport {
+			return Decision{}, shared.RejectAction("only arrivals may join ACTIVE from the flight list")
+		}
+		return Decision{Admission: &StripAdmission{Bay: "ACTIVE", AtTop: true}}, nil
+	}
 	return Decision{Admission: &StripAdmission{Bay: h.initial(r.Origin), AtTop: h.initialAtTop(r.Origin)}}, nil
 }
 func (h radis) remove(c Context, _ StripRemoval) (Decision, error) {
@@ -249,8 +256,7 @@ func (h radis) restore(c Context, _ StripRestoration) (Decision, error) {
 	if c.Strip.RemovedAt == nil {
 		return Decision{}, nil
 	}
-	if c.Now.Before(*c.Strip.RemovedAt) || !c.Now.Before(c.Strip.RemovedAt.Add(time.Duration(h.settings.RecoverySeconds)*time.Second)) {
-		return Decision{}, shared.RejectAction("airport strip recovery period has expired")
-	}
+	// A controller may restore a removed strip at any time. The recovery window
+	// only limits automatic reappearance (see visibility).
 	return Decision{Visibility: &StripVisibility{Visible: true}}, nil
 }

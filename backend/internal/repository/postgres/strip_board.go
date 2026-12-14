@@ -204,3 +204,34 @@ func (r *stripRepository) UpdatePlanningBayAndSequence(ctx context.Context, sess
 	}
 	return result.RowsAffected(), nil
 }
+
+func (r *stripRepository) RestoreBoardEntry(ctx context.Context, session, id, version int32, bay string, atTop bool, ground *string, state *models.StripBoardState) (bool, error) {
+	data, err := json.Marshal(state)
+	if err != nil {
+		return false, err
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "SELECT id FROM sessions WHERE id=$1 FOR UPDATE", session); err != nil {
+		return false, err
+	}
+	var seq int32
+	if atTop {
+		seq, err = topSequenceInBay(ctx, tx, session, bay, 1000)
+	} else {
+		seq, err = r.queries.WithTx(tx).GetMaxSequenceInBay(ctx, database.GetMaxSequenceInBayParams{Session: session, Bay: bay})
+		seq += 1000
+	}
+	if err != nil {
+		return false, err
+	}
+	result, err := tx.Exec(ctx, `UPDATE strips SET board_state=$1,bay=$2,sequence=$3,state=COALESCE($4,state),version=version+1
+		WHERE session=$5 AND id=$6 AND version=$7`, data, bay, seq, ground, session, id, version)
+	if err != nil || result.RowsAffected() != 1 {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}

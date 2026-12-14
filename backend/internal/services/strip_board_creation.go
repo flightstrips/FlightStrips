@@ -162,7 +162,9 @@ func (s *StripService) AdmitConnectedFlight(ctx context.Context, session int32, 
 	if !ok || !airportConnectedFlight(f, airport) || f.CID != selection.CID || !f.LogonTime.Equal(selection.LogonTime) || f.FlightPlan.Revision != selection.SourceRevision {
 		return shared.RejectAction("connected flight changed; repeat FIND")
 	}
-	decision, err := b.Action(airportworkflow.Context{Session: session, Source: airportworkflow.HumanSource, Now: s.boardTime()}, "strip.admit-connected", connectedFlightCandidate(f))
+	candidate := connectedFlightCandidate(f)
+	candidate.TargetBay = selection.TargetBay
+	decision, err := b.Action(airportworkflow.Context{Session: session, Source: airportworkflow.HumanSource, Now: s.boardTime()}, "strip.admit-connected", candidate)
 	if err != nil {
 		return err
 	}

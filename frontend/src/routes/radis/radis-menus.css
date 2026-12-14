@@ -1,0 +1,38 @@
+/* Heading markers that open the flight list (tray) and NEW (aircraft). */
+button.radis-heading-icon { padding: 0; cursor: pointer; }
+button.radis-heading-icon:hover:not(:disabled) { filter: brightness(1.12); }
+button.radis-heading-icon:disabled { cursor: default; opacity: .5; }
+button.radis-heading-icon:focus-visible { outline: 2px solid var(--color-strip-selection); outline-offset: -2px; }
+
+/* NEW: the flight-plan sheet with typed fields in the boxes of the buttons. */
+.radis-fpl.radis-fpl-new .radis-fpl-field input, .radis-fpl.radis-fpl-new .radis-fpl-field textarea { width: 100%; border: 1px solid #555; border-radius: 0; background: #ededed; height: 4.9457cqw; padding: 0 .4cqw; color: black; text-align: center; font: 600 2.8951cqw/1 RadisRubik, sans-serif; }
+.radis-fpl.radis-fpl-new .radis-fpl-route textarea { height: 7.7672cqw; padding: .3cqw; resize: none; font-size: 1.6888cqw; font-weight: 400; }
+.radis-fpl.radis-fpl-new .radis-fpl-notes input { text-align: left; font-size: 1.6888cqw; font-weight: 400; }
+.radis-fpl.radis-fpl-new .radis-fpl-field input:focus-visible, .radis-fpl.radis-fpl-new .radis-fpl-field textarea:focus-visible, .radis-fpl.radis-fpl-new .radis-fpl-field select:focus-visible { outline: 2px solid var(--color-strip-selection); outline-offset: -2px; }
+.radis-fpl.radis-fpl-new .radis-fpl-field select { background: #ededed; }
+.radis-fpl.radis-fpl-new .radis-fpl-actions button:disabled { opacity: .5; }
+
+/* Flight list rows: the small paper strip. The row is only its three boxes,
+   each drawn by its own stroke, so the strip ends where the strokes do. */
+.radis-list-rows { gap: 4px; background: #D5D5D5; }
+.radis-list-strip { container-type: inline-size; flex: none; display: grid; grid-template-columns: 415fr 72fr 30fr; gap: 0; width: 100%; aspect-ratio: 542 / 60; padding: 0; background: none; border: 0; color: black; text-align: left; cursor: pointer; }
+.radis-list-strip > span { min-width: 0; min-height: 0; border: .45cqw solid black; background: white; }
+.radis-list-strip:hover:not(:disabled) > span { filter: brightness(.96); }
+.radis-list-strip:focus-visible { outline: 2px solid var(--color-strip-selection); outline-offset: 1px; }
+.radis-list-strip:disabled { cursor: default; }
+.radis-list-callsign { display: flex; align-items: center; justify-content: space-between; gap: 1cqw; padding: 0 1.5cqw; font-family: RadisMplus, sans-serif; }
+.radis-list-callsign strong { font-size: 5.2cqw; font-weight: 700; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.radis-list-callsign small { flex: none; font: 700 2.2cqw/1 RadisRubik, sans-serif; letter-spacing: .02em; }
+.radis-list-direction { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.radis-list-direction > span { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .2cqw; }
+.radis-list-direction img { height: 4.4cqw; width: auto; object-fit: contain; }
+.radis-list-direction strong { font: 700 3.6cqw/1 RadisRubik, sans-serif; }
+.radis-list-date { display: grid; place-items: center; writing-mode: vertical-rl; transform: rotate(180deg); font: 700 1.5cqw/1 RadisRubik, sans-serif; white-space: nowrap; overflow: hidden; }
+/* A removed strip is greyed until it is restored, a connected flight not on the board is paler. */
+.radis-list-removed > span { background: #b3b3b3; }
+.radis-list-removed:disabled .radis-list-callsign strong { text-decoration: line-through; }
+.radis-list-connected > span { background: #ededed; }
+
+/* The EKCH sort dialogue. */
+.radis-list-sort > button { height: 55px; width: 210px; color: black; font: 700 28px var(--font-bay); box-shadow: 0 4px 4px rgba(0,0,0,.25); border: none; cursor: pointer; }
+.radis-list-sort-dark { width: 99px; height: 55px; background: #3F3F3F; color: white; font: 700 28px var(--font-bay); box-shadow: 0 4px 4px rgba(0,0,0,.25); border: none; cursor: pointer; }

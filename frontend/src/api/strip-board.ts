@@ -34,6 +34,7 @@ export interface LocalStripCreation {
  registration:string; requested_altitude:number; runway:string; notes:string;
 }
 export interface ConnectedFlightCandidate {
+  target_bay?: "ACTIVE";
  callsign:string;cid:string;logon_time:string;source_revision:string;origin:string;destination:string;aircraft_type:string;
 }
 export interface StripCreateLocalEvent extends LocalStripCreation {type:"strip.create-local";definition_revision:string}
@@ -41,4 +42,4 @@ export interface FindConnectedFlightsEvent {type:"flight.find-connected";definit
 export interface StripAdmitConnectedEvent {type:"strip.admit-connected";definition_revision:string;flight:ConnectedFlightCandidate}
 export interface ConnectedFlightSearchResult {type:import("./models").EventType.FrontendConnectedFlightResults;request_id:string;flights:ConnectedFlightCandidate[]}
 
-export interface StripVisibilityEvent extends StripRevision {type:"strip.remove"|"strip.restore";callsign:string}
+export interface StripVisibilityEvent extends StripRevision {type:"strip.remove"|"strip.restore";callsign:string;target_bay?:"ACTIVE"|"PASSIVE_TOP"}

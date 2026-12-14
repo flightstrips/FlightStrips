@@ -232,3 +232,41 @@ func TestRADISClearanceSyncsWithEuroScope(t *testing.T) {
 	require.Len(t, sent, 3)
 	require.Equal(t, es.ClearedFlagEvent{Callsign: "CLR1", Cleared: false}, sent[2])
 }
+
+func TestRADISRunwayMarkClearsWhenLeavingRunway(t *testing.T) {
+	pool, q := testdata.SetupTestDB(t)
+	ctx := t.Context()
+	registry := radisWorkflowFixtures(t)
+	repo := postgres.NewStripRepository(pool)
+	s := NewStripService(repo, WithAirportWorkflows(registry), WithSessionReader(postgres.NewSessionRepository(pool)), WithStripEventPublisher(&productionWorkflowPublisher{}), WithControllerReader(postgres.NewControllerRepository(pool)), WithSectorOwnerRepository(postgres.NewSectorOwnerRepository(pool)), WithCoordinationStore(postgres.NewCoordinationRepository(pool)), WithEuroscopeCommander(&testutil.MockEuroscopeHub{}))
+	require.NoError(t, q.InsertAirport(ctx, "EKBI"))
+	session, err := q.InsertSession(ctx, database.InsertSessionParams{Airport: "EKBI", Name: "LIVE"})
+	require.NoError(t, err)
+	require.NoError(t, s.SyncStrip(ctx, session, "MASTER", es.Strip{Callsign: "RWY1", Origin: "EKBI", Destination: "EKYT", HasFp: true, GroundState: es.GroundStateTaxi, Position: &es.Position{Altitude: 100}}, "EKBI"))
+	bound, _ := registry.Lookup("EKBI")
+	read := func() *models.Strip {
+		v, err := repo.GetByCallsign(ctx, session, "RWY1")
+		require.NoError(t, err)
+		return v
+	}
+	human, err := shared.WithHumanCommand(ctx, &testutil.MockCommandBinding{SessionID: session, CIDValue: "ONE"})
+	require.NoError(t, err)
+	move := func(bay string) {
+		v := read()
+		require.NoError(t, s.MoveFrontendStrip(WithWorkflowRevision(human, WorkflowRevision{StripID: v.ID, Version: v.Version, Definition: bound.Definition().Revision()}), session, "RWY1", bay, "ONE", "EKBI", "TWR", false, false))
+	}
+	move("RUNWAY")
+	v := read()
+	require.NoError(t, s.AnnotateStrip(human, session, "RWY1", "ONE", "EKBI", "", pkg.StripRevision{StripID: v.ID, Version: v.Version, Definition: bound.Definition().Revision()}, airportworkflow.StripAnnotation{Field: "runway_mark", Value: "GREEN"}))
+	require.Equal(t, "GREEN", read().BoardState.Annotations.RunwayMark)
+	require.NoError(t, s.SyncStrip(ctx, session, "MASTER", es.Strip{Callsign: "RWY2", Origin: "EKBI", Destination: "EKYT", HasFp: true, Position: &es.Position{Altitude: 100}}, "EKBI"))
+	other, err := repo.GetByCallsign(ctx, session, "RWY2")
+	require.NoError(t, err)
+	require.NoError(t, s.MoveFrontendStrip(WithWorkflowRevision(human, WorkflowRevision{StripID: other.ID, Version: other.Version, Definition: bound.Definition().Revision()}), session, "RWY2", "RUNWAY", "ONE", "EKBI", "TWR", false, false))
+	v = read()
+	require.NoError(t, s.AnnotateStrip(human, session, "RWY1", "ONE", "EKBI", "", pkg.StripRevision{StripID: v.ID, Version: v.Version, Definition: bound.Definition().Revision()}, airportworkflow.StripAnnotation{Field: "runway_mark", Value: "GREEN"}))
+	require.Equal(t, "RED", read().BoardState.Annotations.RunwayMark, "a client cannot choose the mark")
+	move("ACTIVE")
+	require.Equal(t, "ACTIVE", read().Bay)
+	require.Empty(t, read().BoardState.Annotations.RunwayMark)
+}

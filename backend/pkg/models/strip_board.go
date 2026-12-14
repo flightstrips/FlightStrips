@@ -17,6 +17,7 @@ type StripAnnotations struct {
 	Taxi           string  `json:"taxi"`
 	VFR            bool    `json:"vfr"`
 	CLD bool `json:"cld"`
+	RunwayMark string `json:"runway_mark"`
 	// HeadingMark is VA or CA written in the HDG box in place of a heading.
 	HeadingMark string `json:"heading_mark"`
 	// Point is a departure point picked from the HDG box's POINT map. It is

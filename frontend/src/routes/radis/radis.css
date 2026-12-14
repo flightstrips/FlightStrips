@@ -248,3 +248,6 @@
 /* ATC clearance window: ESC left and CLD right, sized like the OK button, as on EKCH. */
 .radis-fpl-actions { display: flex; justify-content: space-between; margin-top: 1.5682cqw; }
 .radis-fpl .radis-fpl-actions button { width: 12.485cqw; height: 6.9964cqw; padding: 0; font-size: 3.8601cqw; font-weight: 600; box-shadow: -2px -2px #eee, 2px 2px 3px #999; }
+
+.radis-runway-mark-green { background: #70ED45; }
+.radis-runway-mark-red { background: #F43A3A; }

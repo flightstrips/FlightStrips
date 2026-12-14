@@ -106,6 +106,10 @@ func handleMove(ctx context.Context, client *Client, message Message) error {
 		orderingVersion = move.Revision.Version
 		if before.Bay != move.Bay {
 			orderingVersion += 2
+			if before.Bay == "RUNWAY" && before.BoardState != nil && before.BoardState.Annotations.RunwayMark != "" {
+				// Retiring a runway mark consumes one additional board revision.
+				orderingVersion++
+			}
 		}
 		ctx = services.WithWorkflowRevision(ctx, services.WorkflowRevision{StripID: move.Revision.StripID, Version: move.Revision.Version, Definition: move.Revision.Definition})
 	}

@@ -2069,6 +2069,26 @@
                     "default"
                   ],
                   "additionalProperties": false
+                },
+                "runway_mark": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -2084,7 +2104,8 @@
                 "heading_mark",
                 "point",
                 "vfr",
-                "cld"
+                "cld",
+                "runway_mark"
               ],
               "additionalProperties": false
             }

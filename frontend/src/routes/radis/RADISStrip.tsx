@@ -120,6 +120,9 @@ function RADISStripPaper({strip, open, edit, taxi, sortable}: {
   const value = (label: string, content: string | number, onClick?: () => void, es = false, showLabel = false, fit = false) => <button type="button" aria-label={`${label} ${strip.callsign}`} disabled={!onClick || readOnly || (es && !strip.has_fp)} onClick={onClick} className={`radis-cell-button ${showLabel ? "radis-labelled-cell" : ""}`}><small className={showLabel ? undefined : "sr-only"}>{label}</small><strong style={fit ? fitFontSize(String(content ?? "")) : undefined}>{content || ""}</strong></button>;
   // The lateral and vertical boxes edit the clearance in the air, and on the ground
   // open the taxi map (active bays) or the flight plan (passive bays).
+  const runwayBay = strip.bay === "RUNWAY";
+  const runwayMark = runwayBay ? a?.runway_mark ?? "" : "";
+  const checkRunway = () => annotate(strip.callsign, "runway_mark");
   const instruction = radisInstruction(strip, airport);
   const clearance = instruction === "edit";
   // On the ground the HDG box carries the taxi routing; it clears when airborne.
@@ -134,7 +137,7 @@ function RADISStripPaper({strip, open, edit, taxi, sortable}: {
       <div className="radis-route-airports"><span>{strip.origin}</span><small>{routePoints.map((point, index) => <span key={index}>{point}</span>)}</small><span>{strip.destination}</span></div>
       <div className="radis-aircraft-line"><span>{strip.aircraft_type}</span><span>{strip.aircraft_category}</span><button disabled={readOnly || !strip.has_fp} onClick={() => edit?.("assigned_squawk", "Squawk", strip.assigned_squawk)} aria-label={`Squawk ${strip.callsign}`}>{strip.assigned_squawk}</button></div>
     </StripCell>
-    <SplitStripCell borderColor={border} top={value("RWY", strip.runway, () => edit?.("runway", "Runway", strip.runway), true)} bottom={value("QNH", a?.qnh?.replace(/^Q/, "") ?? "", stampQNH)}/>
+    <SplitStripCell borderColor={border} topClassName={runwayMark ? `radis-runway-mark radis-runway-mark-${runwayMark.toLowerCase()}` : undefined} top={runwayBay ? value("RWY", strip.runway, checkRunway) : value("RWY", strip.runway, () => edit?.("runway", "Runway", strip.runway), true)} bottom={value("QNH", a?.qnh?.replace(/^Q/, "") ?? "", stampQNH)}/>
     <SplitStripCell borderColor={border} className="radis-clearance-cell" topClassName="radis-sid-slot" bottomClassName="radis-hdg-slot" top={value("SID/POINT", dep ? (a?.cld ? a.point || clearedSidOrPoint(strip, true) : "") : a?.point || strip.sid, instruct(() => edit?.("sid", "SID", strip.sid)), clearance)} bottom={value("HDG", taxiLabel || a?.heading_mark || (strip.heading ? String(strip.heading).padStart(3, "0") : ""), instruct(() => edit?.("route_heading", "Route / heading", strip.heading ? String(strip.heading) : strip.route)), clearance)}/>
     <StripCell borderColor={border} className="radis-altitude-cell">
       <button type="button" className="radis-altitude-button" aria-label={`ALT FT ${strip.callsign}`} disabled={readOnly || (clearance && !strip.has_fp)} onClick={instruct(() => edit?.("altitude", "Cleared altitude (feet)", String(strip.cleared_altitude)))}>

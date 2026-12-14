@@ -148,9 +148,11 @@ func TestGroundPriorityExplainsUnavailableCapacityWithoutKeepingOldTime(t *testi
 func forecastHold(callsign, hold string, group aman.RunwayGroupID, at, now time.Time) aman.AMANFlight {
 	entered := now.Add(-time.Minute)
 	return aman.AMANFlight{Callsign: callsign, State: aman.StateStable, DataStatus: aman.DataFresh, SelectedRunwayGroup: &group,
-		Slot:         &aman.Slot{Time: at, RunwayGroupID: group, Sequence: 1},
-		HoldingStack: &aman.HoldingStackState{HoldingID: hold, Confirmed: true, FirstObservedAt: entered},
-		Prediction:   &aman.Prediction{OperationalTETA: at.Add(-5 * time.Minute), Publishable: true, HoldingFixETA: &entered}}
+		Slot:              &aman.Slot{Time: at, RunwayGroupID: group, Sequence: 1},
+		LatestObservation: &aman.FlightObservation{Callsign: callsign},
+		HoldingClearance:  &aman.HoldingClearance{Hold: hold, HoldType: aman.HoldingClearanceEnroute, ObservedAt: entered},
+		HoldingStack:      &aman.HoldingStackState{HoldingID: hold, Confirmed: true, FirstObservedAt: entered},
+		Prediction:        &aman.Prediction{OperationalTETA: at.Add(-5 * time.Minute), Publishable: true, HoldingFixETA: &entered}}
 }
 
 func forecastEntries(model ReadModel) map[string]Flight {

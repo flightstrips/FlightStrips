@@ -38,6 +38,26 @@ func TestSeparateManualPairsOnlyExchangeTheirOwnQueuePositions(t *testing.T) {
 	}
 }
 
+func TestUnlistedFlightKeepsStreamSpacingWithoutJoiningHoldingOrder(t *testing.T) {
+	in := fixture(2)
+	leader, holder := &in.Traffic[0], &in.Traffic[1]
+	leader.Unlisted = true
+	leader.EntryAt = in.At.Add(-2 * time.Minute)
+	leader.HoldingID = holder.HoldingID
+	out := Plan(in)
+	require.Nil(t, out.Decisions[0].Reservation)
+	require.NotNil(t, out.Decisions[1].Reservation)
+	require.Equal(t, in.At, out.Decisions[1].Reservation.ReleaseAt)
+
+	// A prior accepted release still consumes capacity and sets stream spacing.
+	leader.Reservation = &aman.ApproachReleaseReservation{ReleaseAt: in.At, HoldingID: leader.HoldingID, Episode: leader.Episode}
+	out = Plan(in)
+	require.NotNil(t, out.Decisions[0].Reservation)
+	require.NotNil(t, out.Decisions[1].Reservation)
+	require.Equal(t, in.At.Add(90*time.Second), out.Decisions[1].Reservation.ReleaseAt)
+	require.Equal(t, 2, out.Buffer.Reserved)
+}
+
 func TestRankedStackReleaseOrderWithInterleavedUnrankedTraffic(t *testing.T) {
 	for _, middleHold := range []string{"TIDVU", "OTHER-HOLD"} {
 		t.Run(middleHold, func(t *testing.T) {

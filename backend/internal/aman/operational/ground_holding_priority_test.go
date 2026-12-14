@@ -143,6 +143,7 @@ func groundPriorityHold(callsign, holding string, group aman.RunwayGroupID, now,
 	flight.LatestObservation = groundPriorityObservation(callsign, now)
 	flight.SelectedHolding = &holding
 	entered := now.Add(-time.Minute)
+	flight.HoldingClearance = &aman.HoldingClearance{Hold: holding, HoldType: aman.HoldingClearanceEnroute, ObservedAt: entered}
 	flight.HoldingStack = &aman.HoldingStackState{HoldingID: holding, Confirmed: true, FirstObservedAt: entered, CandidateObservedAt: now, ConsecutiveObservations: 2}
 	flight.Prediction.HoldingFixETA = &entered
 	flight.Prediction.GeneratedAt, flight.Prediction.InputObservedAt = now, now

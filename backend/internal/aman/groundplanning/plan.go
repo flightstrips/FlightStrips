@@ -37,7 +37,7 @@ func Floor(state aman.AirportState, flight aman.AMANFlight) time.Time {
 	group := runwayGroup(state, flight)
 	var floor time.Time
 	for _, held := range state.Flights {
-		if runwayGroup(state, held) != group || group == "" {
+		if runwayGroup(state, held) != group || group == "" || !held.OnHoldingList(state.Airport) {
 			continue
 		}
 		if at, ok := HoldingAt(held); ok && at.After(floor) {
@@ -194,8 +194,12 @@ func ProjectionInput(state aman.AirportState) sequence.Input {
 		if at.IsZero() {
 			continue
 		}
+		var activeSince *time.Time
+		if flight.OnHoldingList(state.Airport) {
+			activeSince = aman.ConfirmedActiveHoldingSince(flight)
+		}
 		input.Flights = append(input.Flights, sequence.Flight{Callsign: flight.Callsign, State: flight.State, RunwayGroupID: runwayGroup(state, flight),
-			DemandArrivalAt: aman.SequenceDemandArrivalAt(flight), ActiveHoldingSince: aman.ConfirmedActiveHoldingSince(flight),
+			DemandArrivalAt: aman.SequenceDemandArrivalAt(flight), ActiveHoldingSince: activeSince,
 			OperationalTETA: at, CurrentSlot: flight.Slot, FreezeReason: aman.FreezeNone, WakeCategory: wakeCategory(flight), STARFamily: flight.STARFamilyIdentity()})
 	}
 	return input

@@ -239,7 +239,7 @@ func TestResequencePersistsAndResolvesProtectedSameSTARWarnings(t *testing.T) {
 	spacing := &aman.SameSTARSpacingPolicy{Enabled: true, ActivationRatePerHour: 20, MinimumEmptySlots: 1}
 	effective := start
 	service := &Service{deps: Dependencies{Terminal: terminal.Configuration{RunwayGroups: []terminal.RunwayGroup{{ID: group}}}}}
-	state := aman.AirportState{RunwayGroups: []aman.RunwayGroupPolicy{{ID: group, ActiveRatePerHour: 20, RateEffectiveAt: &effective, SameSTARSpacing: spacing}}}
+	state := aman.AirportState{Airport: "EKCH", RunwayGroups: []aman.RunwayGroupPolicy{{ID: group, ActiveRatePerHour: 20, RateEffectiveAt: &effective, SameSTARSpacing: spacing}}}
 	state.Flights = []aman.AMANFlight{
 		protectedOperationalFlight("LEAD", group, "MONAK", "M", start, 1, aman.FreezeManual),
 		protectedOperationalFlight("TRAIL", group, "MONAK", "M", start.Add(3*time.Minute), 2, aman.FreezeManual),
@@ -544,11 +544,12 @@ func TestRoutineResequenceRetainsStableAndHoldingTargetsAcrossDriftAndReplay(t *
 		assigned := aman.Slot{Time: start.Add(3 * time.Minute), RunwayGroupID: group, Sequence: 1, Revision: 7, Reason: "committed"}
 		flight.Slot = &assigned
 		if lifecycle == aman.StateUnstable {
+			clearForTestHold(&flight, "EKCH", "MONAK")
 			flight.SelectedHolding = &holding
 			flight.HoldingStack = &aman.HoldingStackState{HoldingID: holding, FirstObservedAt: start.Add(-time.Minute), CandidateObservedAt: start, Confirmed: true}
 			flight.Prediction.HoldingFixETA = &start
 		}
-		state := aman.AirportState{Revision: 7, RunwayGroups: []aman.RunwayGroupPolicy{{ID: group, ActiveRatePerHour: 20, RateEffectiveAt: &start}}, Flights: []aman.AMANFlight{flight}}
+		state := aman.AirportState{Airport: "EKCH", Revision: 7, RunwayGroups: []aman.RunwayGroupPolicy{{ID: group, ActiveRatePerHour: 20, RateEffectiveAt: &start}}, Flights: []aman.AMANFlight{flight}}
 		for pass := 0; pass < 3; pass++ {
 			persisted, err := json.Marshal(state)
 			require.NoError(t, err)
@@ -685,6 +686,7 @@ func TestResequenceRepairsCommittedHoldingReleaseOrder(t *testing.T) {
 	older.Slot = &aman.Slot{Time: start.Add(20 * time.Minute), RunwayGroupID: group, Sequence: 2, Revision: 7, Reason: "captured"}
 	older.FrozenSlot = older.Slot
 	older.SelectedHolding = &holding
+	clearForTestHold(&older, "EKCH", "MONAK")
 	older.HoldingStack = &aman.HoldingStackState{HoldingID: holding, FirstObservedAt: start.Add(-10 * time.Minute), CandidateObservedAt: start, Confirmed: true}
 	olderEntry := start.Add(-10 * time.Minute)
 	older.Prediction.RawTETA, older.Prediction.HoldingFixETA = start, &olderEntry
@@ -692,6 +694,7 @@ func TestResequenceRepairsCommittedHoldingReleaseOrder(t *testing.T) {
 	newer.State = aman.StateStable
 	newer.Slot = &aman.Slot{Time: start.Add(24 * time.Minute), RunwayGroupID: group, Sequence: 3, Revision: 7, Reason: "rate_wtc"}
 	newer.SelectedHolding = &holding
+	clearForTestHold(&newer, "EKCH", "MONAK")
 	newer.HoldingStack = &aman.HoldingStackState{HoldingID: holding, FirstObservedAt: start.Add(-5 * time.Minute), CandidateObservedAt: start, Confirmed: true}
 	newerEntry := start.Add(-5 * time.Minute)
 	newer.Prediction.RawTETA, newer.Prediction.HoldingFixETA = start.Add(12*time.Minute), &newerEntry
@@ -699,6 +702,7 @@ func TestResequenceRepairsCommittedHoldingReleaseOrder(t *testing.T) {
 	last.State = aman.StateStable
 	last.Slot = &aman.Slot{Time: start.Add(27 * time.Minute), RunwayGroupID: group, Sequence: 4, Revision: 7, Reason: "rate_wtc"}
 	last.SelectedHolding = &holding
+	clearForTestHold(&last, "EKCH", "MONAK")
 	last.HoldingStack = &aman.HoldingStackState{HoldingID: holding, FirstObservedAt: start.Add(-3 * time.Minute), CandidateObservedAt: start, Confirmed: true}
 	lastEntry := start.Add(-3 * time.Minute)
 	last.Prediction.RawTETA, last.Prediction.HoldingFixETA = start.Add(15*time.Minute), &lastEntry
@@ -723,7 +727,7 @@ func TestResequenceRepairsCommittedHoldingReleaseOrder(t *testing.T) {
 	require.Equal(t, start.Add(10*time.Minute), state.Flights[1].Prediction.HoldingPlan.ApproachReleaseTime)
 }
 
-func TestIncomingFlightShowsLossBeforeJoiningOccupiedHold(t *testing.T) {
+func TestClearedInboundShowsLossBeforeJoiningOccupiedHold(t *testing.T) {
 	start := time.Date(2026, time.July, 23, 12, 0, 0, 0, time.UTC)
 	group, holding := aman.RunwayGroupID("ARRIVAL-22"), "MONAK-HOLD"
 	service := &Service{deps: Dependencies{Terminal: terminal.Configuration{RunwayGroups: []terminal.RunwayGroup{{ID: group}}}}}
@@ -732,11 +736,13 @@ func TestIncomingFlightShowsLossBeforeJoiningOccupiedHold(t *testing.T) {
 	older.Slot = &aman.Slot{Time: start.Add(20 * time.Minute), RunwayGroupID: group, Sequence: 1, Revision: 7}
 	older.FrozenSlot = older.Slot
 	older.SelectedHolding = &holding
+	clearForTestHold(&older, "EKCH", "MONAK")
 	older.HoldingStack = &aman.HoldingStackState{HoldingID: holding, FirstObservedAt: start.Add(-10 * time.Minute), CandidateObservedAt: start, Confirmed: true}
 	olderEntry := start.Add(-10 * time.Minute)
 	older.Prediction.RawTETA, older.Prediction.HoldingFixETA = start, &olderEntry
 	incoming := operationalFlight("INCOMING", group, "MONAK", "M", start.Add(25*time.Minute))
 	incoming.SelectedHolding = &holding
+	clearForTestHold(&incoming, "EKCH", "MONAK")
 	incomingEntry := start.Add(5 * time.Minute)
 	incoming.Prediction.GeneratedAt = start
 	incoming.Prediction.RawTETA, incoming.Prediction.HoldingFixETA = start.Add(25*time.Minute), &incomingEntry
@@ -755,7 +761,7 @@ func TestIncomingFlightShowsLossBeforeJoiningOccupiedHold(t *testing.T) {
 	require.Equal(t, start.Add(10*time.Minute), state.Flights[1].Prediction.HoldingPlan.ApproachReleaseTime)
 }
 
-func TestIncomingFlightCannotPassAnOccupiedHoldOnAnotherSTAR(t *testing.T) {
+func TestUnlistedArrivalDoesNotWaitForHoldingOrderOnAnotherSTAR(t *testing.T) {
 	start := time.Date(2026, time.October, 4, 12, 0, 0, 0, time.UTC)
 	group, occupiedHold, incomingHold := aman.RunwayGroupID("ARRIVAL-22"), "MONAK-HOLD", "TESPI-HOLD"
 	service := &Service{deps: Dependencies{Terminal: terminal.Configuration{RunwayGroups: []terminal.RunwayGroup{{ID: group}}}}}
@@ -764,6 +770,7 @@ func TestIncomingFlightCannotPassAnOccupiedHoldOnAnotherSTAR(t *testing.T) {
 			older := operationalFlight("HOLDING", group, "MONAK", "M", start.Add(20*time.Minute))
 			older.Prediction.RawTETA = older.Prediction.OperationalTETA
 			older.SelectedHolding = &occupiedHold
+			clearForTestHold(&older, "EKCH", "MONAK")
 			entered := start.Add(-5 * time.Minute)
 			older.HoldingStack = &aman.HoldingStackState{HoldingID: occupiedHold, FirstObservedAt: entered, CandidateObservedAt: start, Confirmed: true}
 			older.Prediction.HoldingFixETA = &entered
@@ -779,7 +786,7 @@ func TestIncomingFlightCannotPassAnOccupiedHoldOnAnotherSTAR(t *testing.T) {
 				entry := start.Add(5 * time.Minute)
 				incoming.Prediction.HoldingFixETA = &entry
 			}
-			state := aman.AirportState{Revision: 7, GeneratedAt: start,
+			state := aman.AirportState{Airport: "EKCH", Revision: 7, GeneratedAt: start,
 				RunwayGroups: []aman.RunwayGroupPolicy{{ID: group, ActiveRatePerHour: 20, RateEffectiveAt: &start}},
 				Flights:      []aman.AMANFlight{incoming, older}}
 			service.resequence(&state, start)
@@ -788,7 +795,7 @@ func TestIncomingFlightCannotPassAnOccupiedHoldOnAnotherSTAR(t *testing.T) {
 				olderSlot = start.Add(21 * time.Minute)
 			}
 			require.Equal(t, olderSlot, state.Flights[1].Slot.Time)
-			require.Equal(t, olderSlot.Add(3*time.Minute), state.Flights[0].Slot.Time, "later arrivals follow the occupied hold across STARs and without a selected hold")
+			require.Equal(t, start.Add(12*time.Minute), state.Flights[0].Slot.Time, "an unlisted arrival does not wait behind an occupied hold")
 			// Once the inbound aircraft has a Stable target, discovering the
 			// older hold later cannot take that target away from its controller.
 			incoming.State = aman.StateStable
@@ -800,12 +807,13 @@ func TestIncomingFlightCannotPassAnOccupiedHoldOnAnotherSTAR(t *testing.T) {
 	}
 }
 
-func TestUnslottedHoldingFlightPrecedesNewIncomingFlight(t *testing.T) {
+func TestUnslottedHoldingFlightPrecedesClearedInbound(t *testing.T) {
 	start := time.Date(2026, time.July, 23, 12, 0, 0, 0, time.UTC)
 	group, holding := aman.RunwayGroupID("ARRIVAL-22"), "MONAK-HOLD"
 	service := &Service{deps: Dependencies{Terminal: terminal.Configuration{RunwayGroups: []terminal.RunwayGroup{{ID: group}}}}}
 	older := operationalFlight("HOLDING", group, "MONAK", "M", start.Add(20*time.Minute))
 	older.SelectedHolding = &holding
+	clearForTestHold(&older, "EKCH", "MONAK")
 	older.HoldingStack = &aman.HoldingStackState{HoldingID: holding, FirstObservedAt: start.Add(-5 * time.Minute), CandidateObservedAt: start, Confirmed: true}
 	olderEntry := start.Add(10 * time.Minute)
 	// Keep a real minute of holding in the fixture; an exact free-flight
@@ -813,6 +821,7 @@ func TestUnslottedHoldingFlightPrecedesNewIncomingFlight(t *testing.T) {
 	older.Prediction.RawTETA, older.Prediction.HoldingFixETA = start.Add(19*time.Minute), &olderEntry
 	incoming := operationalFlight("INCOMING", group, "MONAK", "M", start.Add(18*time.Minute))
 	incoming.SelectedHolding = &holding
+	clearForTestHold(&incoming, "EKCH", "MONAK")
 	incomingEntry := start.Add(5 * time.Minute)
 	incoming.Prediction.GeneratedAt = start
 	incoming.Prediction.RawTETA, incoming.Prediction.HoldingFixETA = start.Add(18*time.Minute), &incomingEntry
@@ -833,7 +842,7 @@ func TestUnslottedHoldingFlightPrecedesNewIncomingFlight(t *testing.T) {
 	require.Equal(t, start.Add(12*time.Minute), state.Flights[0].Prediction.HoldingPlan.ApproachReleaseTime)
 }
 
-func TestIncomingFlightShowsLossAcrossRunwayGroupsSharingHold(t *testing.T) {
+func TestClearedInboundShowsLossAcrossRunwayGroupsSharingHold(t *testing.T) {
 	start := time.Date(2026, time.July, 23, 12, 0, 0, 0, time.UTC)
 	left, right, holding := aman.RunwayGroupID("ARRIVAL-22L"), aman.RunwayGroupID("ARRIVAL-22R"), "EKCH-OLPIB-PRIMARY-LOW"
 	service := &Service{deps: Dependencies{Terminal: terminal.Configuration{RunwayGroups: []terminal.RunwayGroup{{ID: left}, {ID: right}}}}}
@@ -842,16 +851,19 @@ func TestIncomingFlightShowsLossAcrossRunwayGroupsSharingHold(t *testing.T) {
 	older.Slot = &aman.Slot{Time: start.Add(20 * time.Minute), RunwayGroupID: left, Sequence: 1, Revision: 7}
 	older.FrozenSlot = older.Slot
 	older.SelectedHolding = &holding
+	clearForTestHold(&older, "EKCH", "OLPIB")
 	older.HoldingStack = &aman.HoldingStackState{HoldingID: holding, FirstObservedAt: start.Add(-10 * time.Minute), CandidateObservedAt: start, Confirmed: true}
 	olderEntry := start
 	older.Prediction.RawTETA, older.Prediction.HoldingFixETA = start.Add(10*time.Minute), &olderEntry
 	incoming := operationalFlight("INCOMING", right, "MONAK", "M", start.Add(18*time.Minute))
 	incoming.SelectedHolding = &holding
+	clearForTestHold(&incoming, "EKCH", "OLPIB")
 	incomingEntry := start.Add(5 * time.Minute)
 	incoming.Prediction.GeneratedAt = start
 	incoming.Prediction.RawTETA, incoming.Prediction.HoldingFixETA = start.Add(18*time.Minute), &incomingEntry
 	last := operationalFlight("LAST", left, "MONAK", "M", start.Add(22*time.Minute))
 	last.SelectedHolding = &holding
+	clearForTestHold(&last, "EKCH", "OLPIB")
 	lastEntry := start.Add(6 * time.Minute)
 	last.Prediction.GeneratedAt = start
 	last.Prediction.RawTETA, last.Prediction.HoldingFixETA = start.Add(22*time.Minute), &lastEntry
@@ -889,6 +901,7 @@ func TestProtectedHoldConflictRetainsEATAndReportsOrder(t *testing.T) {
 	older := operationalFlight("OLDER", group, "MONAK", "M", start)
 	older.Slot = &aman.Slot{Time: start.Add(20 * time.Minute), RunwayGroupID: group}
 	older.SelectedHolding = &holding
+	clearForTestHold(&older, "EKCH", "MONAK")
 	older.HoldingStack = &aman.HoldingStackState{HoldingID: holding, FirstObservedAt: start.Add(-10 * time.Minute), Confirmed: true}
 	olderEntry := start.Add(-10 * time.Minute)
 	older.Prediction.RawTETA, older.Prediction.HoldingFixETA = start, &olderEntry
@@ -896,10 +909,11 @@ func TestProtectedHoldConflictRetainsEATAndReportsOrder(t *testing.T) {
 	newer.FreezeReason = aman.FreezeManual
 	newer.Slot = &aman.Slot{Time: start.Add(24 * time.Minute), RunwayGroupID: group}
 	newer.SelectedHolding = &holding
+	clearForTestHold(&newer, "EKCH", "MONAK")
 	newer.HoldingStack = &aman.HoldingStackState{HoldingID: holding, FirstObservedAt: start.Add(-5 * time.Minute), Confirmed: true}
 	newerEntry := start.Add(-5 * time.Minute)
 	newer.Prediction.RawTETA, newer.Prediction.HoldingFixETA = start.Add(12*time.Minute), &newerEntry
-	state := aman.AirportState{Flights: []aman.AMANFlight{newer, older}}
+	state := aman.AirportState{Airport: "EKCH", Flights: []aman.AMANFlight{newer, older}}
 
 	(&Service{}).refreshHoldingPlans(&state)
 
@@ -921,17 +935,19 @@ func TestRemovedHoldingFlightDoesNotSuppressActiveReleasePlan(t *testing.T) {
 	group, holding := aman.RunwayGroupID("ARRIVAL-22"), "MONAK-HOLD"
 	removed := operationalFlight("REMOVED", group, "MONAK", "M", start)
 	removed.State = aman.StateRemoved
+	clearForTestHold(&removed, "EKCH", "MONAK")
 	removed.SelectedHolding = &holding
 	removedEntry := start.Add(-10 * time.Minute)
 	removed.Prediction.GeneratedAt = removedEntry
 	removed.Prediction.RawTETA, removed.Prediction.HoldingFixETA = start, &removedEntry
 	active := operationalFlight("ACTIVE", group, "MONAK", "M", start.Add(15*time.Minute))
 	active.SelectedHolding = &holding
+	clearForTestHold(&active, "EKCH", "MONAK")
 	active.HoldingStack = &aman.HoldingStackState{HoldingID: holding, FirstObservedAt: start, CandidateObservedAt: start, Confirmed: true}
 	activeEntry := start
 	active.Prediction.RawTETA, active.Prediction.HoldingFixETA = start.Add(15*time.Minute), &activeEntry
 	active.Slot = &aman.Slot{Time: start.Add(25 * time.Minute), RunwayGroupID: group}
-	state := aman.AirportState{Flights: []aman.AMANFlight{removed, active}}
+	state := aman.AirportState{Airport: "EKCH", Flights: []aman.AMANFlight{removed, active}}
 
 	(&Service{}).refreshHoldingPlans(&state)
 
@@ -955,7 +971,7 @@ func TestUnclearedTrafficPastHoldingFixDoesNotSuppressClearedEAT(t *testing.T) {
 	cleared.Slot = &aman.Slot{Time: start.Add(45 * time.Minute), RunwayGroupID: group}
 	state := aman.AirportState{Flights: []aman.AMANFlight{passed, cleared}}
 	(&Service{}).refreshHoldingPlans(&state)
-	require.Nil(t, holdingQueueTime(state.Flights[0], state.Flights))
+	require.Nil(t, holdingQueueTime(state.Flights[0], state.Airport))
 	require.NotNil(t, state.Flights[1].Prediction.HoldingPlan)
 	require.Equal(t, start.Add(25*time.Minute), state.Flights[1].Prediction.HoldingPlan.ApproachReleaseTime)
 	require.Equal(t, cleared.Slot, state.Flights[1].Slot, "display repair must preserve the assigned slot")
@@ -3090,8 +3106,14 @@ func requireDomainClass(t *testing.T, err error, class aman.ErrorClass) {
 	require.Equal(t, class, domain.Class)
 }
 
+func clearForTestHold(f *aman.AMANFlight, airport, fix string) {
+	f.LatestObservation.Destination = airport
+	f.HoldingClearance = &aman.HoldingClearance{Hold: fix, HoldType: aman.HoldingClearanceEnroute}
+}
+
 func confirmSpacingHolding(flight *aman.AMANFlight, at time.Time) {
 	id := "MONAK"
+	clearForTestHold(flight, "EKCH", id)
 	flight.SelectedHolding = &id
 	flight.HoldingStack = &aman.HoldingStackState{HoldingID: id, Confirmed: true, FirstObservedAt: at}
 	flight.Prediction.HoldingFixETA = &at

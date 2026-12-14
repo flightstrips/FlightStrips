@@ -378,7 +378,7 @@ func TestAcceptedEATSurvivesInfeasibleFreshHoldingPlan(t *testing.T) {
 			f := &state.Flights[0]
 			entry := at.Add(-4 * time.Minute)
 			f.Prediction.HoldingPlan = &aman.HoldingPlan{HoldingEntryTime: entry, ApproachReleaseTime: at, ExpectedHoldingDuration: 4 * time.Minute, PostHoldingTransit: 12 * time.Minute}
-			*f = svc.captureLegacyApproachRelease(*f, at)
+			*f = svc.captureLegacyApproachRelease(*f, state.Airport, at)
 			if basis {
 				f.HoldingReleaseBasis.PostHoldingTransit = 20 * time.Minute
 			} else {

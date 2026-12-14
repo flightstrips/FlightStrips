@@ -196,6 +196,7 @@ func TestCreateRunwayGapMovesStableAndHoldingSlotsAndKeepsNewTargets(t *testing.
 		gapCommandFlight("TRAILING", "north", now.Add(2*time.Minute), 4, aman.StateStable, aman.FreezeNone),
 		gapCommandFlight("OTHER_RUNWAY", "south", now, 1, aman.StateStable, aman.FreezeNone),
 	}
+	state.Flights[2].LatestObservation = groundPriorityObservation(state.Flights[2].Callsign, now)
 	state.Flights[2].HoldingClearance = &aman.HoldingClearance{Hold: "MONAK", HoldType: aman.HoldingClearanceEnroute, ObservedAt: now}
 	input := (&Service{}).sequenceInput(state)
 	for _, flight := range input.Flights {
@@ -310,6 +311,7 @@ func TestRemoveRunwayGapImmediatelyPromotesStableAndHoldingTargets(t *testing.T)
 			target.Slot.Time = now.Add(6 * time.Minute)
 			if holding {
 				target.State = aman.StateUnstable
+				target.LatestObservation = groundPriorityObservation(target.Callsign, now)
 				target.HoldingClearance = &aman.HoldingClearance{Hold: "MONAK", HoldType: aman.HoldingClearanceEnroute, ObservedAt: now}
 			}
 			state.Flights = []aman.AMANFlight{lead, target}

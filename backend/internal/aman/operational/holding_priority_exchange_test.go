@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNewInboundCannotJumpHoldsAfterRebuild(t *testing.T) {
+func TestClearedInboundCannotJumpHoldsAfterRebuild(t *testing.T) {
 	service, state, now := rebuildApproachStackFixture(t)
 	mutation, err := service.RebuildArrivalSequence(context.Background(), aman.CommandContext{Role: "EKDK_FMP", ReceivedAt: now},
 		aman.RebuildArrivalSequenceCommand{Metadata: aman.CommandMetadata{CommandID: "rebuild", ExpectedRevision: state.Revision}})
@@ -22,6 +22,7 @@ func TestNewInboundCannotJumpHoldsAfterRebuild(t *testing.T) {
 	got := change.State
 	group, hold := *got.Flights[0].SelectedRunwayGroup, "OTHER-HOLD"
 	incoming := operationalFlight("AUA460", group, "OTHER", "M", now.Add(12*time.Minute))
+	clearForTestHold(&incoming, got.Airport, "OTHER")
 	incoming.DataStatus, incoming.SelectedHolding = aman.DataFresh, &hold
 	entry := now.Add(6 * time.Minute)
 	incoming.Prediction.RawTETA, incoming.Prediction.HoldingFixETA = incoming.Prediction.OperationalTETA, &entry
@@ -43,6 +44,7 @@ func TestHeldAircraftTakesReachableInboundSlot(t *testing.T) {
 					service, state, now := holdingPriorityExchangeFixture()
 					if sameHold {
 						state.Flights[0].SelectedHolding = state.Flights[1].SelectedHolding
+						state.Flights[0].HoldingClearance.Hold = "ROSBI"
 					}
 					if stable {
 						state.Flights[0].State = aman.StateStable
@@ -74,11 +76,13 @@ func holdingPriorityExchangeFixture() (*Service, aman.AirportState, time.Time) {
 	group, incomingHold, occupiedHold := aman.RunwayGroupID("ARRIVAL-04L"), "MONAK-HOLD", "ROSBI-HOLD"
 	entry, incomingEntry := now.Add(-10*time.Minute), now.Add(10*time.Minute)
 	incoming := operationalFlight("AUA460", group, "MONAK", "M", now.Add(20*time.Minute))
+	clearForTestHold(&incoming, "EKCH", "MONAK")
 	incoming.DataStatus, incoming.SelectedHolding = aman.DataFresh, &incomingHold
 	incoming.Prediction.RawTETA, incoming.Prediction.GeneratedAt, incoming.Prediction.HoldingFixETA = incoming.Prediction.OperationalTETA, now, &incomingEntry
 	incoming.Slot = &aman.Slot{Time: now.Add(20 * time.Minute), RunwayGroupID: group, Sequence: 1, Revision: 7, Reason: "rate_wtc"}
 	held := operationalFlight("SAS891", group, "TESPI", "M", now.Add(52*time.Minute))
 	held.DataStatus, held.SelectedHolding = aman.DataFresh, &occupiedHold
+	held.LatestObservation.Destination = "EKCH"
 	held.HoldingClearance = &aman.HoldingClearance{Hold: "ROSBI", HoldType: aman.HoldingClearanceEnroute, ObservedAt: entry}
 	held.HoldingStack = &aman.HoldingStackState{HoldingID: occupiedHold, Confirmed: true, FirstObservedAt: entry, CandidateObservedAt: now}
 	held.Prediction.RawTETA, held.Prediction.GeneratedAt, held.Prediction.HoldingFixETA = now.Add(10*time.Minute), now, &now
@@ -107,6 +111,23 @@ func TestConfirmedHoldInsideTMAKeepsRoutineHoldingPriority(t *testing.T) {
 		require.Equal(t, now.Add(11*time.Minute), state.Flights[1].Prediction.HoldingPlan.ApproachReleaseTime)
 		require.Nil(t, state.Flights[1].Prediction.HoldingPlanBlockedBy)
 	})
+}
+
+func TestUnlistedAircraftCannotTakePartInHoldingPriorityExchange(t *testing.T) {
+	for _, index := range []int{0, 1} {
+		service, state, now := holdingPriorityExchangeFixture()
+		state.Flights[0].State = aman.StateStable
+		state.Flights[index].ReplaceHoldingClearance(&aman.HoldingClearance{ObservedAt: now.Add(-time.Second)})
+		state.Flights[index].Prediction.InputObservedAt = now
+		input := service.sequenceInput(state).Flights[index]
+		require.Empty(t, input.HoldingStackID)
+		require.Nil(t, input.HoldingQueueTime)
+		require.Nil(t, input.ActiveHoldingSince)
+		require.Nil(t, input.ArrivalQueueTime)
+		require.False(t, input.HoldingPriorityExchange)
+		service.resequence(&state, now)
+		require.Equal(t, now.Add(20*time.Minute), state.Flights[0].Slot.Time)
+	}
 }
 
 func TestHoldingPriorityRetainsOperationalCommitments(t *testing.T) {

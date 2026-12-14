@@ -26,18 +26,12 @@ type Entry struct {
 }
 
 func BuildReadModel(state aman.AirportState) ReadModel {
-	airport := strings.ToUpper(strings.TrimSpace(state.Airport))
 	result := ReadModel{Entries: make([]Entry, 0)}
 	for _, flight := range state.Flights {
-		if flight.State == aman.StateRemoved || flight.State == aman.StateLanded {
+		if !flight.OnHoldingList(state.Airport) {
 			continue
 		}
 		clearance := flight.HoldingClearance
-		if clearance == nil || clearance.Hold == "" || clearance.HoldType != aman.HoldingClearanceEnroute ||
-			flight.LatestObservation == nil || strings.ToUpper(strings.TrimSpace(flight.LatestObservation.Destination)) != airport {
-			continue
-		}
-
 		entry := Entry{
 			Callsign: flight.Callsign, Holding: clearance.Hold,
 			ClearedAltitude: cloneAltitude(clearance.ClearedAltitude), SourceStatus: flight.DataStatus,

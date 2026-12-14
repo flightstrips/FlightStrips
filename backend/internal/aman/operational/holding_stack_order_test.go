@@ -108,6 +108,27 @@ func TestTIDVUResequencesExistingStackLowestFirst(t *testing.T) {
 	}
 }
 
+func TestCommandOnUnlistedAircraftPreservesListedStackOrder(t *testing.T) {
+	service, state, now := denseHoldingStackFixture(t, "ARRIVAL-22L", "LUGAS-HOLD", "")
+	service.resequence(&state, now.Add(holdingLevelSettleDelay))
+	before := cloneGapState(t, state)
+	// A new radar-only episode at the same fix must not link this arrival
+	// to the listed pair when an FMP changes its runway position.
+	other := &state.Flights[2]
+	other.SelectedHolding = state.Flights[0].SelectedHolding
+	other.HoldingEpisode = &aman.HoldingEpisode{ID: "radar", HoldingID: *other.SelectedHolding, StartedAt: &now}
+	require.NotNil(t, aman.ActiveHoldingEpisode(*other))
+	require.False(t, other.OnHoldingList(state.Airport))
+	invalidateHoldingRebuild(&state, other.Callsign)
+	for i := range state.Flights[:2] {
+		require.NotNil(t, before.Flights[i].HoldingStackReleaseOrder)
+		require.Equal(t, before.Flights[i].HoldingStackReleaseOrder, state.Flights[i].HoldingStackReleaseOrder)
+	}
+	invalidateHoldingRebuild(&state, state.Flights[0].Callsign)
+	require.Nil(t, state.Flights[0].HoldingStackReleaseOrder)
+	require.Nil(t, state.Flights[1].HoldingStackReleaseOrder)
+}
+
 func TestHoldingStackRecognizesExistingLowestFirstEATs(t *testing.T) {
 	service, state, now := denseHoldingStackFixture(t, "ARRIVAL-22L", "LUGAS-HOLD", "")
 	upper, lower := &state.Flights[0], &state.Flights[1]

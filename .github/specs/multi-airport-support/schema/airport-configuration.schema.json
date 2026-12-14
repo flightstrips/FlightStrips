@@ -2034,6 +2034,26 @@
                   ],
                   "additionalProperties": false
                 },
+                "approach": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
                 "vfr": {
                   "type": "object",
                   "properties": {

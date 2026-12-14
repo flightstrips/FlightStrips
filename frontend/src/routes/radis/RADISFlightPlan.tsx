@@ -4,6 +4,7 @@ import {useWebSocketStore} from "@/store/store-hooks";
 import {Dialog, DialogContent, DialogTitle} from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
 import {RADISServices} from "./RADISServices";
+import {RADIS_APPROACHES, radisApproach} from "./radisApproaches";
 import {deriveRnavCapability} from "@/lib/rnav";
 import type {RADISEdit} from "./RADISStrip";
 import {formatAltitude} from "@/lib/utils";
@@ -14,8 +15,11 @@ export type RADISFlightPlanMode = "clearance" | "view";
 // clearance window: CDM times beside EOBT, no arrival section, and ESC/CLD in
 // place of OK. CLD requests the clearance and initial altitude together.
 export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: FrontendStrip | undefined; onClose: () => void; edit: (strip: FrontendStrip, field: RADISEdit["field"], title: string, value: string) => void; mode?: RADISFlightPlanMode}) {
-  const clearance = mode === "clearance";
+
   const airport = useWebSocketStore(s => s.airport);
+  const departure = strip?.origin === airport;
+  const approaches = RADIS_APPROACHES[airport.toUpperCase()] ?? [];
+  const clearance = mode === "clearance" && departure;
   const readOnly = useWebSocketStore(s => s.readOnly);
   const draftContext = useWebSocketStore(s => `${s.boardContext?.subscription_id ?? ""}:${s.boardContext?.transport_generation ?? ""}:${s.boardContext?.generation ?? ""}:${s.readOnly}`);
   const annotate = useWebSocketStore(s => s.annotateStrip);
@@ -24,7 +28,7 @@ export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: F
   const showRequestedFlightLevel = !strip?.requested_altitude || strip.requested_altitude > transitionAltitude;
   const clearedAltitude = strip?.cleared_altitude;
   const clearedAltitudeDisplay = !clearedAltitude ? "" : clearedAltitude % 100 ? String(clearedAltitude) : formatAltitude(clearedAltitude, transitionAltitude).replace(/^FL(\d+)$/, (_, level: string) => `FL${level.padStart(3, "0")}`);
-  const field = (label: string, content: string | number | undefined, action?: RADISEdit["field"], display = content) => <label className="radis-fpl-field"><span>{label}</span><button type="button" disabled={!action || readOnly || (action !== "notes" && !strip?.has_fp)} onClick={() => strip && action && edit(strip, action, label, String(content ?? ""))}>{display || ""}</button></label>;
+  const field = (label: string, content: string | number | undefined, action?: RADISEdit["field"], display = content) => <label className="radis-fpl-field"><span>{label}</span><button type="button" disabled={!action || readOnly || (action !== "notes" && action !== "approach" && !strip?.has_fp)} onClick={() => strip && action && edit(strip, action, label, String(content ?? ""))}>{display || ""}</button></label>;
   return <Dialog open={!!strip} onOpenChange={open => !open && onClose()}><DialogContent className={`radis-dialog radis-fpl ${clearance ? "radis-fpl-clearance-window" : ""}`}><DialogTitle className="sr-only">{clearance ? "ATC clearance" : "Flight plan"} · {strip?.callsign}</DialogTitle>{strip && <>
     <div className="radis-fpl-sheet">
       <fieldset className="radis-fpl-departure"><legend>{clearance ? "FLIGHT PLAN" : "DEPARTURE"}</legend>
@@ -49,10 +53,10 @@ export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: F
         <Button variant="darkaction" onClick={onClose}>ESC</Button>
         <Button variant="darkaction" disabled={readOnly || !strip.has_fp || strip.origin !== airport} onClick={() => {if (annotate(strip.callsign, "cld", "", true)) onClose();}}>CLD</Button>
       </div> : <>
-      <fieldset className="radis-fpl-arrival"><legend>ARRIVAL</legend><div className="radis-fpl-grid">{field("ADEP", strip.origin)}{field("STAR", strip.star)}{field("RWY", strip.runway, "runway")}{field("ETA", strip.eldt)}{field("AOBT", strip.aobt)}</div></fieldset>
+      <fieldset className="radis-fpl-arrival"><legend>ARRIVAL</legend><div className="radis-fpl-grid">{field("ADEP", strip.origin)}{departure ? field("STAR", strip.star) : field("STAR", strip.board_state?.annotations.approach ?? "", approaches.length ? "approach" : undefined, radisApproach(airport, strip.board_state?.annotations.approach))}{field("RWY", strip.runway, "runway")}{field("ETA", strip.eldt)}{field("AOBT", strip.aobt)}</div></fieldset>
       <Button variant="darkaction" className="radis-fpl-dismiss" onClick={onClose}>OK</Button>
       </>}
     </div>
-    {!clearance && capabilities?.text_pilot && <RADISServices key={`${strip.id}:${strip.version}:${strip.tobt ?? ""}:${draftContext}`} strip={strip} close={onClose}/>}
+    {!clearance && departure && capabilities?.text_pilot && <RADISServices key={`${strip.id}:${strip.version}:${strip.tobt ?? ""}:${draftContext}`} strip={strip} close={onClose}/>}
   </>}</DialogContent></Dialog>;
 }

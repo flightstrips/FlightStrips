@@ -157,3 +157,21 @@ it("writes a departure's CTOT in the top margin above the stand", () => {
   live(departure({origin: "EKCH", destination: "EKBI", ctot: "1245"}));
   expect(screen.queryByLabelText("CTOT SAS123")).toBeNull();
 });
+
+it("gives an arrival the flight plan and the POINT map instead of the clearance window and SID menu", () => {
+  const edit = vi.fn();
+  const open = vi.fn();
+  const live = (strip: FrontendStrip) => render(<DndContext><SortableContext items={[strip.callsign]}><RADISStrip strip={strip} edit={edit} open={open} taxi={vi.fn()}/></SortableContext></DndContext>);
+  // Airborne: an arrival before its ATA, a departure after its ATD.
+  live(departure({origin: "EHAM", destination: "EKBI", bay: "PASSIVE_TOP"}));
+  fireEvent.click(screen.getByRole("button", {name: "Arrival flight plan SAS123"}));
+  expect(open).toHaveBeenLastCalledWith("view");
+  fireEvent.click(screen.getByRole("button", {name: "SID/POINT SAS123"}));
+  expect(edit).toHaveBeenLastCalledWith("point", "Point", "");
+  cleanup();
+  live(departure({sid: "ALS1B", bay: "PASSIVE_TOP", board_state: {...departure().board_state!, annotations: {...departure().board_state!.annotations, atd: "1200"}}}));
+  fireEvent.click(screen.getByRole("button", {name: "ATC clearance SAS123"}));
+  expect(open).toHaveBeenLastCalledWith("clearance");
+  fireEvent.click(screen.getByRole("button", {name: "SID/POINT SAS123"}));
+  expect(edit).toHaveBeenLastCalledWith("sid", "SID", "ALS1B");
+});

@@ -135,7 +135,7 @@ export default function RADISBoard() {
     const {callsign, field} = menu;
     const value = selectedValue ?? menu.value;
     if ((field === "heading" || field === "route_heading") && (value === "VA" || value === "CA")) finishEdit(annotate(callsign, "heading_mark", value, false, menu.revision));
-    else if (["notes", "atd", "endurance_pob"].includes(field)) finishEdit(annotate(callsign, field as keyof StripAnnotations, value,false,menu.revision));
+    else if (["notes", "atd", "endurance_pob", "approach"].includes(field)) finishEdit(annotate(callsign, field as keyof StripAnnotations, value,false,menu.revision));
     else if (field === "route_heading") finishEdit(update(callsign, /^\d{1,3}$/.test(value) ? {heading: Number(value)} : {route: value.toUpperCase()},menu.revision));
     else finishEdit(update(callsign, {[field]: ["altitude", "heading"].includes(field) ? Number(value) : value},menu.revision));
   };

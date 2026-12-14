@@ -7,6 +7,7 @@ import type {RADISEdit} from "./RADISStrip";
 import {RADISRunwayMap} from "./RADISRunwayMap";
 import {RADISPointMap} from "./RADISPointMap";
 import type {RADISPoint} from "./radisPoints";
+import {RADIS_APPROACHES, radisApproach} from "./radisApproaches";
 import "./radis-heading-menu.css";
 
 const ALTITUDES = [1500, 2500, 3000, 4000, 5000, 7000];
@@ -25,10 +26,10 @@ export function RADISEditDialog({menu, setMenu, submit, point, points = []}: {
   points?: RADISPoint[];
 }) {
   const readOnly = useWebSocketStore(s => s.readOnly);
-  const airport = useWebSocketStore(s => s.airport);
   const runways = useWebSocketStore(s => s.boardDefinition?.runways);
   const sids = useWebSocketStore(s => s.availableSids);
   const transitionAltitude = useWebSocketStore(s => s.transitionAltitude);
+  const airport = useWebSocketStore(s => s.airport);
   const [customEntry, setCustomEntry] = useState(false);
   const [pointMap, setPointMap] = useState(false);
   // The heading menu's text field starts empty: the strip's current routing or heading is not copied in.
@@ -50,11 +51,25 @@ export function RADISEditDialog({menu, setMenu, submit, point, points = []}: {
   const close = () => {setCustomEntry(false); setMenu(null);};
   const input = <><label className="sr-only" htmlFor="radis-menu-value">{menu?.title}</label><input id="radis-menu-value" autoFocus={!altitude && !heading} inputMode={altitude || keypad || eobt || field === "heading" ? "numeric" : "text"} value={((altitude || heading) && selectedPreset && !customEntry) || (heading && menu?.value === "0") ? "" : menu?.value ?? ""} onChange={e => setValue(e.target.value)} disabled={readOnly}/></>;
 
-  if (heading && pointMap) {
+  if (field === "approach") {
+    const approaches = RADIS_APPROACHES[airport.toUpperCase()] ?? [];
+    const current = radisApproach(airport, menu?.value);
+    return <Dialog open={!!menu} onOpenChange={open => !open && close()}>
+      <DialogContent className="radis-dialog radis-edit-dialog radis-edit-text">
+        <DialogTitle className="sr-only">Approach type</DialogTitle>
+        <div className="radis-edit-panel">
+          <div className="radis-menu-presets">{approaches.map(value => <Button key={value} variant="trf" type="button" aria-pressed={current === value} disabled={readOnly} onClick={() => choose(value)}>{value}</Button>)}</div>
+          <div className="radis-dialog-actions"><Button variant="darkaction" type="button" onClick={close}>ESC</Button></div>
+        </div>
+      </DialogContent>
+    </Dialog>;
+  }
+
+  if ((heading && pointMap) || field === "point") {
     return <Dialog open={!!menu} onOpenChange={open => !open && close()}>
       <DialogContent className="radis-dialog radis-edit-dialog radis-point-menu">
-        <DialogTitle className="sr-only">Departure point</DialogTitle>
-        <RADISPointMap points={points} disabled={readOnly} choose={name => {if (!readOnly) point?.(name);}} close={() => setPointMap(false)}/>
+        <DialogTitle className="sr-only">{field === "point" ? "Point" : "Departure point"}</DialogTitle>
+        <RADISPointMap allowCustom={field === "point"} points={points} disabled={readOnly} choose={name => {if (!readOnly) point?.(name);}} close={field === "point" ? close : () => setPointMap(false)}/>
       </DialogContent>
     </Dialog>;
   }

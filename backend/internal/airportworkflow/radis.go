@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -154,6 +155,12 @@ func RADISDistanceNM(lat1, lon1, lat2, lon2 float64) float64 {
 	return 3440.065 * 2 * math.Asin(math.Sqrt(math.Min(1, math.Max(0, a))))
 }
 
+// The approach types offered in each airport's flight-plan STAR box, default first.
+var radisApproaches = map[string][]string{
+	"EKBI": {"ILS-Z", "ILS-Y", "RNP", "LOC"},
+	"EKYT": {"ILS", "RNP", "LOC"},
+}
+
 func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 	v := c.Strip.Annotations
 	stamp := func() *string {
@@ -223,6 +230,9 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 		v.HeadingMark = a.Value
 	case "point":
 		// A departure point from the POINT map, such as "GELBA"; empty clears it.
+		if h.airport == "EKYT" && (a.Value == "TOSVO" || a.Value == "KUDEV") {
+			return Decision{}, shared.RejectAction("point unavailable")
+		}
 		if a.Value != "" && c.Strip.Origin == h.airport && !departurePoints[h.airport][a.Value] {
 			return Decision{}, fmt.Errorf("unavailable departure point")
 		}
@@ -245,6 +255,15 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 		// CLD is the ATC clearance: it also sets EuroScope's clearance flag.
 		v.CLD = a.Enabled
 		return Decision{Annotations: &v, Cleared: &a.Enabled}, nil
+	case "approach":
+		if c.Strip.Origin == h.airport || c.Strip.Destination != h.airport {
+			return Decision{}, shared.RejectAction("approach requires an arrival")
+		}
+		// The approach type in the flight plan's STAR box; empty is the airport default.
+		if a.Value != "" && !slices.Contains(radisApproaches[h.airport], a.Value) {
+			return Decision{}, fmt.Errorf("invalid approach type")
+		}
+		v.Approach = a.Value
 	case "vfr":
 		v.VFR = a.Enabled
 	default:

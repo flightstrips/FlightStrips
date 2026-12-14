@@ -134,6 +134,10 @@ workflow:
       type: string
       scope: session
       default: ''
+    approach:
+      type: string
+      scope: session
+      default: ''
     vfr:
       type: boolean
       scope: session

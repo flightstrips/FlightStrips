@@ -204,3 +204,32 @@ func TestRegionalRADISPointAcceptsWaypointNames(t *testing.T) {
 		require.Error(t, err, point)
 	}
 }
+
+func TestRegionalRADISApproachAcceptsOnlyTheAirportsTypes(t *testing.T) {
+	for airport, approaches := range map[string][2][]string{
+		"EKBI": {{"ILS-Z", "ILS-Y", "RNP", "LOC", ""}, {"ILS", "VOR"}},
+		"EKYT": {{"ILS", "RNP", "LOC", ""}, {"ILS-Z", "ILS-Y"}},
+	} {
+		b := regionalWorkflow(t, airport)
+		c := Context{Session: 1, Source: HumanSource, Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EGLL", Destination: airport, Bay: "PASSIVE_TOP"}}
+		if airport == "EKYT" {
+			_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "point", Value: "TOSVO"})
+			require.Error(t, err)
+		}
+		_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "point", Value: "CUSTOM"})
+		require.NoError(t, err)
+		dep := c
+		dep.Strip.Origin, dep.Strip.Destination = airport, "EGLL"
+		_, err = b.Action(dep, "strip.annotate", StripAnnotation{Field: "approach", Value: "RNP"})
+		require.Error(t, err)
+		for _, approach := range approaches[0] {
+			d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "approach", Value: approach})
+			require.NoError(t, err, "%s %s", airport, approach)
+			require.Equal(t, approach, d.Annotations.Approach)
+		}
+		for _, approach := range approaches[1] {
+			_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "approach", Value: approach})
+			require.Error(t, err, "%s %s", airport, approach)
+		}
+	}
+}

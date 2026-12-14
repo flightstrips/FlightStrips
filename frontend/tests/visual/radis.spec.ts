@@ -408,3 +408,43 @@ test("END/POB fits endurance and persons on board inside its paper cell", async 
   await cell.click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
+
+test("EKYT arrival point and approach are shared and survive a reload", async ({context}, info) => {
+  await setup(context);
+  const page = await context.newPage(), peer = await context.newPage();
+  const join = async (p: typeof page) => {
+    await p.goto("/visual-tests/airport-session-preview.html");
+    await p.getByRole("button", {name: /EKYT/}).click();
+    await expect(p.getByTestId("radis-strip-SAME123")).toBeVisible();
+  };
+  await Promise.all([join(page), join(peer)]);
+  await page.getByRole("button", {name: "SID/POINT SAME123"}).click();
+  const point = page.getByRole("dialog", {name: "Point", exact: true});
+  await point.getByLabel("Custom point").fill("TOSVO");
+  await expect(point.getByRole("button", {name: "OK"})).toBeDisabled();
+  await point.getByLabel("Custom point").fill("VEJLE");
+  await point.screenshot({path: info.outputPath("arrival-point.png")});
+  await point.getByRole("button", {name: "OK"}).click();
+  await expect(peer.getByRole("button", {name: "SID/POINT SAME123"})).toContainText("VEJLE");
+  const plan = async (p: typeof page) => {
+    await p.getByRole("button", {name: "Arrival flight plan SAME123"}).click();
+    return p.getByRole("dialog", {name: /Flight plan/});
+  };
+  const sheet = await plan(page);
+  await expect(sheet.getByRole("button", {name: "OK"})).toBeVisible();
+  await expect(sheet.getByRole("button", {name: "STAR", exact: true})).toHaveText("ILS");
+  await sheet.getByRole("button", {name: "STAR", exact: true}).click();
+  await page.getByRole("button", {name: "RNP", exact: true}).click();
+  const other = await plan(peer);
+  await expect(other.getByRole("button", {name: "STAR", exact: true})).toHaveText("RNP");
+  await other.screenshot({path: info.outputPath("arrival-plan.png")});
+  await other.getByRole("button", {name: "OK", exact: true}).click();
+  await expect(other).toHaveCount(0);
+  await peer.reload();
+  const chooser = peer.getByRole("button", {name: /EKYT/});
+  const restored = peer.getByTestId("radis-strip-SAME123");
+  await expect(chooser.or(restored).first()).toBeVisible();
+  if (!await restored.isVisible()) await chooser.click();
+  await expect(peer.getByRole("button", {name: "SID/POINT SAME123"})).toContainText("VEJLE");
+  await expect((await plan(peer)).getByRole("button", {name: "STAR", exact: true})).toHaveText("RNP");
+});

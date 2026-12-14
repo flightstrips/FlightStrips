@@ -1,10 +1,14 @@
 # Pull request and code owner review policy
 
-The required `Code owner review` status checks both the PR requirements below
-and ownership. The change takes effect when the policy lands on `main`. The
-push refreshes existing PRs too, including drafts, owner-authored changes,
-Dependabot updates and individual stack layers. The only exception to the
-description requirements is a [verified Release Please PR](#release-prs).
+The review policy publishes two required commit statuses.
+
+- `Code owner review` checks file ownership and approval of the latest commit.
+- `PR requirements` checks the PR description, linked issues and native stack
+  membership. A missing `Closes` line fails this check even when ownership passes.
+
+Policy changes on `main` refresh existing PRs too, including drafts,
+owner-authored changes, Dependabot updates and individual stack layers.
+Only [verified Release Please PRs](#release-prs) skip the description requirements.
 
 ## PR requirements
 
@@ -30,7 +34,7 @@ description requirements is a [verified Release Please PR](#release-prs).
    rooted at `main`. The status checks GitHub's stack metadata. If the stack was
    linked after submission, refresh the policy as described below.
 
-The status reports the first failing requirement. Edit the PR body or linked
+The `PR requirements` status reports the first failing requirement. Edit the PR body or linked
 issue to refresh the result. A policy failure stays on the commit even when
 the job publishing statuses succeeds. Repository rulesets determine which
 branches require the status. A failing status alone cannot prevent a direct
@@ -89,7 +93,8 @@ open PRs. Status writers share one concurrency group with `queue: max`, so pendi
 targeted events for different PRs do not replace one another. GitHub allows up to
 100 pending runs; the hourly fallback reconciles missed events.
 See [GitHub's concurrency queue documentation](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
-PRs sharing a commit must all satisfy policy before the shared status can pass.
+For each status, all PRs sharing a commit must pass that check. For example,
+approval updates the ownership result even while a linked issue is incomplete.
 The workflow reads only the latest status per context through the combined-status
 endpoint, avoiding pagination through historical decisions. It publishes a
 commit status only when its decision or explanation changes. New commits start
@@ -105,20 +110,21 @@ missing approvals fail only the affected PR's `Code owner review` check, not the
 batch job running on another PR. Technical API failures still fail the updater
 job and the affected PR's check.
 
-The owner result is a commit status rather than an API-created Actions check run.
-It is independent of workflow check-suite association, event eligibility, and
-canceled runs, including on stack layers. Its Details link opens the workflow
-run that last changed the decision.
+Both commit statuses are independent of workflow check-suite association,
+event eligibility and canceled runs, including on stack layers. Each Details
+link opens the workflow run that last changed that decision. An issue API
+outage affects `PR requirements`, and a review API outage affects `Code owner
+review`. Failures reading shared data can affect both.
 
 The workflows use the built-in `GITHUB_TOKEN` to read issues and PR data and publish statuses
 (`statuses: write`) and release CI skip checks (`checks: write`).
 No custom GitHub App, secrets, variables, or deployment environment are needed.
-The required check uses the shared GitHub Actions identity and is intended for
+The required checks use the shared GitHub Actions identity and are intended for
 trusted collaborators who do not deliberately spoof workflow check results.
 
 ## Stacked PRs
 
-The required check belongs in the `main` ruleset only. GitHub's native stacks
+Both required checks belong in the `main` ruleset only. GitHub's native stacks
 inherit their stack base's branch protections and required checks at every
 layer; workflows filtered to `main` also run for each layer of a stack based on
 `main`. The script lists all open PRs without a `base=main` filter so event routing
@@ -168,11 +174,14 @@ builds and publishing in `release-please.yml` still run after the release is mer
 
 ## Enable enforcement
 
-1. Merge these workflows into `main`. The main-push run creates the checks on
-   existing open PRs, including release PRs. The workflow can also be run manually.
-2. In the [main ruleset](https://github.com/flightstrips/FlightStrips/rules/300063),
-   add `Code owner review` from **GitHub Actions** as a required check once it has
-   been reported. For API configuration, its `integration_id` is `15368`.
+1. In the [main ruleset](https://github.com/flightstrips/FlightStrips/rules/300063),
+   require both `Code owner review` and `PR requirements` from **GitHub Actions**
+   (integration ID `15368`). Keep the existing owner check required throughout
+   the transition from the combined check.
+2. Immediately run `Review policy` manually on the reviewed revision to populate
+   both statuses on open PRs. New heads will wait for this status until the
+   updated policy lands on `main`. Verify both checks on the policy PR before
+   merging. The push to `main` refreshes all open PRs again.
 3. Keep the existing AMAN and E2E required checks, required PRs, and conversation
    resolution. Set native required approvals to zero, code-owner review disabled,
    and last-push approval disabled so owner-authored PRs use the custom exemption.

@@ -183,6 +183,7 @@ function mockGitHub({ prs = [makePr()], reviews = [], files = [sourceFile], chec
   const checkRuns = checks.map(check => ({ head_sha: head, ...check }));
   const statusHistory = statuses.map(status => ({ sha: head, context: REVIEW_CHECK_NAME, ...status }));
   const reviewWrites = [];
+  const requirementWrites = [];
   const contentReads = [];
   const pagination = [];
   const prReads = [];
@@ -236,7 +237,11 @@ function mockGitHub({ prs = [makePr()], reviews = [], files = [sourceFile], chec
         assert.ok(args.description.length <= 140);
         const status = { ...args, id: statusHistory.length + 1 };
         statusHistory.unshift(status);
-        reviewWrites.push(status);
+        if (status.context === REVIEW_CHECK_NAME) reviewWrites.push(status);
+        else {
+          assert.equal(status.context, 'PR requirements');
+          requirementWrites.push(status);
+        }
         return { data: status };
       },
     },
@@ -269,6 +274,8 @@ function mockGitHub({ prs = [makePr()], reviews = [], files = [sourceFile], chec
   return {
     github, context, core, createdChecks, checkRuns, statusHistory, reviewWrites, contentReads, pagination, prReads, failures,
     latest(sha = head) { return statusHistory.find(status => status.sha === sha && status.context === REVIEW_CHECK_NAME); },
+    requirementWrites,
+    requirements(sha = head) { return statusHistory.find(status => status.sha === sha && status.context === 'PR requirements'); },
   };
 }
 
@@ -277,6 +284,7 @@ test('bot release metadata skips required builds but still requires current owne
   const mock = mockGitHub({ prs: [release()], files: [{ filename: 'backend/version.txt', status: 'modified' }], reviews: () => reviews });
   await run(mock);
   assert.equal(mock.latest().state, 'failure');
+  assert.equal(mock.requirements().state, 'success');
   assert.deepEqual(mock.createdChecks.map(check => check.name), ['AMAN publisher-consumer contract', 'Running-system E2E']);
   assert.ok(mock.createdChecks.every(check => check.head_sha === head && check.conclusion === 'skipped'));
   reviews = [review('APPROVED')];
@@ -308,6 +316,7 @@ test('each stack layer receives its own status; missing approval elsewhere does 
   const mock = mockGitHub({ prs, reviews: number => number === 2 ? [review('APPROVED', prs[1].head.sha)] : [] });
   await run(mock);
   assert.deepEqual(prs.map(pr => mock.latest(pr.head.sha).state), ['success', 'success', 'failure']);
+  assert.deepEqual(prs.map(pr => mock.requirements(pr.head.sha).state), ['success', 'success', 'success']);
   assert.equal(mock.createdChecks.length, 0, 'Owner results must not inherit an Actions check suite');
   assert.equal(mock.pagination.find(args => args.state === 'open').base, undefined);
   assert.equal(mock.contentReads.length, 1);
@@ -322,7 +331,8 @@ test('native stack membership comes from the PR list when details omit it', asyn
   ]) {
     const mock = mockGitHub({ prs: [{ ...layer, stack: membership }], getPr: () => layer });
     await run(mock);
-    assert.equal(mock.latest().state, expected);
+    assert.equal(mock.requirements().state, expected);
+    assert.equal(mock.latest().state, 'success');
     assert.equal(mock.failures.length, 0);
   }
 });
@@ -341,14 +351,16 @@ test('a stale listing cannot authorize a different or detached stack layer', asy
       return layer;
     } });
     await run(mock);
-    assert.equal(mock.latest().state, 'failure');
-    assert.match(mock.latest().description, /changed during evaluation/);
+    assert.equal(mock.requirements().state, 'failure');
+    assert.match(mock.requirements().description, /changed during evaluation/);
+    assert.equal(mock.latest().state, 'body' in change || 'stack' in change ? 'success' : 'failure');
     assert.equal(mock.failures.length, 0);
   }
   const conflict = mockGitHub({ prs: [{ ...layer, stack }],
     getPr: () => ({ ...layer, stack: { ...stack, id: 456 } }) });
   await run(conflict);
-  assert.equal(conflict.latest().state, 'failure');
+  assert.equal(conflict.latest().state, 'success');
+  assert.equal(conflict.requirements().state, 'failure');
 });
 
 test('event and scheduled refreshes update approvals and dismissals without redundant status history', async () => {
@@ -376,6 +388,69 @@ test('event and scheduled refreshes update approvals and dismissals without redu
   }
 });
 
+test('a missing Closes reference never masks an approval or its revocation', async () => {
+  const pr = makePr({ body: body.replace('Closes #42', '') });
+  let reviews = [];
+  const mock = mockGitHub({ prs: [pr], reviews: () => reviews });
+  mock.context.eventName = 'workflow_run';
+  mock.context.payload = { workflow_run: { name: 'Review policy events', pull_requests: [pr] } };
+  for (const [decision, expected] of [
+    [null, 'failure'], ['APPROVED', 'success'], ['DISMISSED', 'failure'],
+    ['APPROVED', 'success'], ['CHANGES_REQUESTED', 'failure'],
+  ]) {
+    if (decision) reviews.push(review(decision));
+    await run(mock);
+    assert.equal(mock.latest().state, expected);
+    assert.equal(mock.requirements().state, 'failure');
+    assert.match(mock.requirements().description, /PR #1028: Add a standalone Closes/);
+  }
+  assert.deepEqual(mock.requirementWrites.map(status => status.state), ['pending', 'failure']);
+  assert.equal(mock.failures.length, 0);
+});
+
+test('shared heads aggregate failures for each policy independently', async () => {
+  const author = makePr({ number: 1, user: { login: owner }, body: null });
+  const mock = mockGitHub({ prs: [author, makePr({ number: 2 })] });
+  await run(mock);
+  assert.equal(mock.latest().state, 'failure');
+  assert.equal(mock.requirements().state, 'failure');
+  assert.match(mock.requirements().description, /PR #1:/);
+  author.body = body;
+  await run(mock);
+  assert.equal(mock.latest().state, 'failure');
+  assert.equal(mock.requirements().state, 'success');
+  assert.deepEqual(mock.reviewWrites.map(status => status.state), ['pending', 'failure']);
+});
+
+test('a failed revocation cannot be followed by approval of the other check', async () => {
+  const mock = mockGitHub({ prs: [makePr({ body: null })], reviews: [review('APPROVED')],
+    statuses: [{ state: 'failure' }, { context: 'PR requirements', state: 'success' }],
+    statusError: (operation, status) => {
+      if (status.context === 'PR requirements') throw new Error('Write failed');
+    },
+  });
+  await run(mock);
+  assert.equal(mock.latest().state, 'error');
+  assert.ok(mock.reviewWrites.every(status => status.state !== 'success'));
+  assert.ok(mock.failures.length > 0);
+});
+
+test('incomplete file lists cannot verify ownership or visual requirements', async () => {
+  const mock = mockGitHub({ prs: [makePr({ changed_files: 2, user: { login: owner } })] });
+  await run(mock);
+  assert.equal(mock.latest().state, 'failure');
+  assert.equal(mock.requirements().state, 'failure');
+  assert.match(mock.requirements().description, /visual verification/);
+});
+
+test('review API errors leave valid PR requirements intact', async () => {
+  const mock = mockGitHub({ reviewError: true });
+  await run(mock);
+  assert.equal(mock.latest().state, 'error');
+  assert.equal(mock.requirements().state, 'success');
+  assert.equal(mock.failures.length, 1);
+});
+
 test('600 global refreshes do not exhaust the 1,000-status per-commit limit', async () => {
   const mock = mockGitHub({ reviews: [review('APPROVED')] });
   for (let refresh = 0; refresh < 600; refresh++) {
@@ -383,6 +458,7 @@ test('600 global refreshes do not exhaust the 1,000-status per-commit limit', as
     await run(mock);
   }
   assert.deepEqual(mock.reviewWrites.map(status => status.state), ['pending', 'success']);
+  assert.deepEqual(mock.requirementWrites.map(status => status.state), ['pending', 'success']);
   assert.equal(mock.createdChecks.length, 0);
   assert.equal(mock.failures.length, 0);
 });
@@ -417,6 +493,7 @@ test('a new head receives a separate status without moving old results', async (
   assert.equal(mock.latest(head).state, 'success');
   assert.equal(mock.latest(prs[0].head.sha).state, 'success');
   assert.deepEqual(mock.reviewWrites.map(status => status.sha), [head, head, prs[0].head.sha, prs[0].head.sha]);
+  assert.deepEqual(mock.requirementWrites.map(status => status.sha), [head, head, prs[0].head.sha, prs[0].head.sha]);
 });
 
 test('lookup and publication failures are isolated to their commit', async () => {
@@ -467,7 +544,8 @@ test('changes to main, head, target or PR state during evaluation cannot receive
     let reads = 0;
     const mock = mockGitHub({ reviews: [review('APPROVED')], getPr: () => ++reads === 1 ? initial : latest });
     await run(mock);
-    assert.equal(mock.latest().state, 'failure');
+    assert.equal(mock.requirements().state, 'failure');
+    assert.equal(mock.latest().state, latest.body !== initial.body || latest.stack ? 'success' : 'failure');
   }
   let reads = 0;
   const mock = mockGitHub({ reviews: [review('APPROVED')], getMain: () => ({ commit: { sha: ++reads === 1 ? mainHead : 'new-main' } }) });
@@ -711,7 +789,8 @@ test('body and issue edits revoke and restore success even for owners and shared
   for (const [value, expected] of [[body, 'success'], [null, 'failure'], [body, 'success']]) {
     pr.body = value;
     await run(mock);
-    assert.equal(mock.latest().state, expected);
+    assert.equal(mock.requirements().state, expected);
+    assert.equal(mock.latest().state, 'success');
   }
   mock.context.eventName = 'issues';
   mock.context.payload = { action: 'edited', issue };
@@ -719,7 +798,8 @@ test('body and issue edits revoke and restore success even for owners and shared
     { ...issue, repository_url: 'https://api.github.com/repos/other/project' }, issue]) {
     linked = data;
     await run(mock);
-    assert.equal(mock.latest().state, data === issue ? 'success' : 'failure');
+    assert.equal(mock.requirements().state, data === issue ? 'success' : 'failure');
+    assert.equal(mock.latest().state, 'success');
   }
   assert.equal(mock.latest('unrelated'), undefined);
   assert.ok(mock.prReads.includes(other.number));
@@ -731,7 +811,8 @@ test('missing issues fail policy and API outages revoke success as errors', asyn
     const mock = mockGitHub({ statuses: [{ state: 'success' }], reviews: [review('APPROVED')] });
     mock.github.rest.issues.get = async () => { throw Object.assign(new Error('Unavailable'), { status }); };
     await run(mock);
-    assert.equal(mock.latest().state, status === 500 ? 'error' : 'failure');
+    assert.equal(mock.requirements().state, status === 500 ? 'error' : 'failure');
+    assert.equal(mock.latest().state, 'success');
     assert.equal(mock.failures.length, status === 500 ? 1 : 0);
   }
 });
@@ -766,11 +847,13 @@ test('nested combined-status pages preserve an existing decision beyond the firs
   const mock = mockGitHub({ reviews: [review('APPROVED')], statuses: [
     ...Array.from({ length: 101 }, (_, i) => ({ context: `Other check ${i}`, state: 'success' })),
     { state: 'success', description },
+    { context: 'PR requirements', state: 'success', description: 'PR requirements satisfied.' },
   ] });
   await run(mock);
   await run(mock);
   assert.equal(mock.latest().description, description);
   assert.equal(mock.reviewWrites.length, 0, 'Unchanged nested statuses must not produce pending/final pairs');
+  assert.equal(mock.requirementWrites.length, 0);
   assert.equal(mock.failures.length, 0);
 });
 

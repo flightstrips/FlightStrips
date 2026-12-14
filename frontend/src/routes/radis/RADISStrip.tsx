@@ -17,7 +17,7 @@ import viewIcon from "./assets/view.svg";
 
 import {ctotPhase, offBlockDue, stripTaxiMinutes} from "./ctot";
 import {clearedSidOrPoint} from "./clearance";
-export type RADISEdit = {revision?:StripRevision;callsign: string; field: keyof StripFieldEdit | "route_heading" | "notes" | "atd" | "endurance_pob"; title: string; value: string};
+export type RADISEdit = {revision?:StripRevision;callsign: string; field: keyof StripFieldEdit | "route_heading" | "point" | "approach" | "notes" | "atd" | "endurance_pob"; title: string; value: string};
 const border = "#404040";
 
 // RADIS paper notation preserves exact feet when the value is not a whole
@@ -148,14 +148,14 @@ function RADISStripPaper({strip, open, edit, taxi, sortable}: {
   const instruct = (editClearance: () => void) => instruction === "taxi" ? () => taxi?.() : instruction === "flight-plan" ? () => open?.() : editClearance;
   const stampQNH = () => {const qnh = metar?.match(/\bQ\d{4}\b/)?.[0]; if (qnh) annotate(strip.callsign, "qnh", qnh);};
   return <article ref={setNodeRef} className={`radis-strip ${circuit ? "radis-circuit-strip" : ""} ${isDragging ? "is-dragging" : ""}`} style={{transform: CSS.Transform.toString(transform ?? null), transition}} {...pointerListeners} data-testid={sortable ? `radis-strip-${strip.callsign}` : undefined} data-strip-version={strip.version}>
-    <div className="radis-strip-view"><button type="button" onClick={() => open?.("clearance")} disabled={!open} aria-label={`ATC clearance ${strip.callsign}`} className="radis-clearance-button"><img src={viewIcon} alt=""/></button></div>
+    <div className="radis-strip-view"><button type="button" onClick={() => open?.(dep ? "clearance" : "view")} disabled={!open} aria-label={`${dep ? "ATC clearance" : "Arrival flight plan"} ${strip.callsign}`} className="radis-clearance-button"><img src={viewIcon} alt=""/></button></div>
     <StripCell borderColor={border} className="radis-callsign">
       <button type="button" onClick={() => open?.()} className="radis-callsign-title" aria-label={`Flight plan ${strip.callsign}`}>{strip.callsign}</button>
       <div className="radis-route-airports"><span>{strip.origin}</span><small>{routePoints.map((point, index) => <span key={index}>{point}</span>)}</small><span>{strip.destination}</span></div>
       <div className="radis-aircraft-line"><span>{strip.aircraft_type}</span><span>{strip.aircraft_category}</span><button disabled={readOnly || !strip.has_fp} onClick={() => edit?.("assigned_squawk", "Squawk", strip.assigned_squawk)} aria-label={`Squawk ${strip.callsign}`}>{strip.assigned_squawk}</button></div>
     </StripCell>
     <SplitStripCell borderColor={border} topClassName={runwayMark ? `radis-runway-mark radis-runway-mark-${runwayMark.toLowerCase()}` : undefined} top={runwayBay ? value("RWY", strip.runway, checkRunway) : value("RWY", strip.runway, () => edit?.("runway", "Runway", strip.runway), true)} bottom={value("QNH", a?.qnh?.replace(/^Q/, "") ?? "", stampQNH)}/>
-    <SplitStripCell borderColor={border} className="radis-clearance-cell" topClassName="radis-sid-slot" bottomClassName="radis-hdg-slot" top={value("SID/POINT", dep ? (a?.cld ? a.point || clearedSidOrPoint(strip, true) : "") : a?.point || strip.sid, instruct(() => edit?.("sid", "SID", strip.sid)), clearance)} bottom={value("HDG", taxiLabel || a?.heading_mark || (strip.heading ? String(strip.heading).padStart(3, "0") : ""), instruct(() => edit?.("route_heading", "Route / heading", strip.heading ? String(strip.heading) : strip.route)), clearance)}/>
+    <SplitStripCell borderColor={border} className="radis-clearance-cell" topClassName="radis-sid-slot" bottomClassName="radis-hdg-slot" top={value("SID/POINT", dep ? (a?.cld ? a.point || clearedSidOrPoint(strip, true) : "") : a?.point || strip.sid, instruct(() => dep ? edit?.("sid", "SID", strip.sid) : edit?.("point", "Point", a?.point ?? "")), clearance && dep)} bottom={value("HDG", taxiLabel || a?.heading_mark || (strip.heading ? String(strip.heading).padStart(3, "0") : ""), instruct(() => edit?.("route_heading", "Route / heading", strip.heading ? String(strip.heading) : strip.route)), clearance)}/>
     <StripCell borderColor={border} className="radis-altitude-cell">
       <button type="button" className="radis-altitude-button" aria-label={`ALT FT ${strip.callsign}`} disabled={readOnly || (clearance && !strip.has_fp)} onClick={instruct(() => edit?.("altitude", "Cleared altitude (feet)", String(strip.cleared_altitude)))}>
         {dep && !!strip.requested_altitude && <span className="radis-requested-altitude">{!vfr && <small>RFL</small>}<strong>{paperAltitude(strip.requested_altitude, transitionAltitude)}</strong></span>}

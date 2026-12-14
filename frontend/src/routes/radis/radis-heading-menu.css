@@ -26,6 +26,8 @@
 .radis-point-map .radis-point { width: 12.03cqw; height: 7.46cqw; transform: translate(-50%, -50%); background: #d6d6d6; color: black; }
 .radis-point-map .radis-point:disabled { opacity: 1; color: #0008; }
 .radis-point-map .radis-point.radis-point-locked { background: #c2c2c2; color: #0006; box-shadow: none; cursor: not-allowed; }
+.radis-point-map .radis-point-ok { left: 34.41%; top: 84.43%; width: 12.03cqw; height: 8.14cqw; background: #3f3f3f; color: white; font-size: 2.8cqw; }
+.radis-point-menu .radis-point-map input.radis-point-input { position: absolute; box-sizing: border-box; left: 47.8%; top: 84.43%; width: 25.42cqw; height: 8.14cqw; padding: 0 1cqw; border: 1px solid #393939; border-radius: 0; background: white; color: black; font: 700 2.8cqw/1 RadisRubik, sans-serif; text-align: center; text-transform: uppercase; }
 .radis-point-map .radis-point-esc { left: 74.58%; top: 84.43%; width: 20.34cqw; height: 8.14cqw; background: #3f3f3f; color: white; font-size: 2.8cqw; }
 .radis-point-map .radis-point-erase { left: 5.08%; top: 84.43%; width: 20.34cqw; height: 8.14cqw; background: #3f3f3f; color: white; font-size: 2.8cqw; }
 .radis-heading-menu .radis-heading-panel button:focus-visible,

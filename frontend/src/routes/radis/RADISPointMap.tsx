@@ -1,3 +1,4 @@
+import {useState} from "react";
 import {Button} from "@/components/ui/button";
 import type {RADISPoint} from "./radisPoints";
 
@@ -7,12 +8,17 @@ const HEIGHT = 533;
 
 const percent = (value: number, total: number) => `${value / total * 100}%`;
 
-export function RADISPointMap({points, disabled, choose, close}: {
+export function RADISPointMap({points, disabled, choose, close, allowCustom}: {
+  allowCustom: boolean;
   points: RADISPoint[];
   disabled: boolean;
   choose: (point: string) => void;
   close: () => void;
 }) {
+  // A point that is not on the map is typed in and written with OK.
+  const [custom, setCustom] = useState("");
+  const customPoint = custom.trim().toUpperCase();
+  const valid = !!customPoint && !points.some(p => p.locked && p.name === customPoint);
   return <div className="radis-point-map">
     <div className="radis-point-panel"/>
     <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden="true">
@@ -22,6 +28,10 @@ export function RADISPointMap({points, disabled, choose, close}: {
     </svg>
     {points.map(({name, x, y, locked}) => <Button key={name} variant="trf" type="button" className={locked ? "radis-point radis-point-locked" : "radis-point"}
       style={{left: percent(x, WIDTH), top: percent(y, HEIGHT)}} disabled={disabled || locked} onClick={() => choose(name)}>{name}</Button>)}
+    {allowCustom && <form className="radis-point-custom" onSubmit={e => {e.preventDefault(); if (!disabled && valid) choose(customPoint);}}>
+      <Button variant="darkaction" type="submit" className="radis-point-ok" disabled={disabled || !valid}>OK</Button>
+      <input aria-label="Custom point" className="radis-point-input" autoComplete="off" maxLength={8} value={custom} disabled={disabled} onChange={e => setCustom(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}/>
+    </form>}
     <Button variant="darkaction" type="button" className="radis-point-erase" disabled={disabled} onClick={() => choose("")}>ERASE</Button>
     <Button variant="darkaction" type="button" className="radis-point-esc" onClick={close}>ESC</Button>
   </div>;

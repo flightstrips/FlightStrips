@@ -119,10 +119,13 @@ type Flight struct {
 	// original reservation, including an explicit absence of one.
 	priorCommittedSlot    *aman.Slot
 	usePriorCommittedSlot bool
-	TMAContainment        aman.TMAContainment
-	ExitedTMA             bool
-	PreserveTMASlot       bool
-	respaceHoldingTarget  bool
+	reorderTarget         time.Time
+	// Server-authorized automatic recapture during an FMP move or swap.
+	AllowSuperstableRespace bool `json:"-"`
+	TMAContainment          aman.TMAContainment
+	ExitedTMA               bool
+	PreserveTMASlot         bool
+	respaceHoldingTarget    bool
 	// ReportedTMASpacingLeader keeps an exposed pair visible on later revisions.
 	ReportedTMASpacingLeader aman.Callsign `json:",omitempty"`
 	HoldingStackID           string
@@ -334,6 +337,7 @@ func (p preparedSTARFamilyPolicies) holdingSequencePolicyFor(selectedSTARFamily 
 
 type preparedFlight struct {
 	Flight
+	manualInsertion       bool
 	category              WakeCategory
 	known                 bool
 	stableOrder           *int
@@ -801,6 +805,14 @@ func orderFlightsByPrecedence(flights []preparedFlight, includeAutomaticSTAR boo
 }
 
 func findCandidate(policy preparedPolicy, entries []allocatedEntry, flight preparedFlight) (time.Time, error) {
+	if !flight.reorderTarget.IsZero() {
+		// Start at the requested position without changing the prediction
+		// carried by the allocated entry or the committed flight.
+		flight.OperationalTETA = flight.reorderTarget
+		if flight.SlotNotBefore == nil || flight.reorderTarget.After(*flight.SlotNotBefore) {
+			flight.SlotNotBefore = &flight.reorderTarget
+		}
+	}
 	lower := flight.OperationalTETA.Add(-policy.EarlyTolerance)
 	if flight.SlotNotBefore != nil && lower.Before(*flight.SlotNotBefore) {
 		lower = *flight.SlotNotBefore
@@ -964,7 +976,12 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 	for i := range entries {
 		entry := &entries[i]
 		older := &entry.flight
-		if !policy.holdingOrderPrecedes(older.Flight, flight.Flight) ||
+		// In the same hold the controller's new leader still needs a
+		// distinct release minute, even when it joined the queue later.
+		manualLeader := older.HoldingQueueID != "" && older.HoldingQueueID == flight.HoldingQueueID &&
+			older.HoldingQueueTime != nil && flight.HoldingQueueTime != nil &&
+			(older.manualInsertion || flight.manualInsertion || positionPrecedes(*older, *flight) || orderBefore(flight.ManualOrder, older.ManualOrder))
+		if (!manualLeader && !policy.holdingOrderPrecedes(older.Flight, flight.Flight)) ||
 			canFillHoldingGap(policy, entries, *entry, *flight, candidate, candidateIndex) {
 			continue
 		}
@@ -973,14 +990,14 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 		// impose the opposite holding order retroactively and deadlock both
 		// aircraft. Fresh automatic inbound timing must follow the occupied
 		// hold rather than turn its earlier reservation into a queue jump.
-		if !flight.HoldingPriorityExchange && flight.stableOrder != nil && flight.CurrentSlot != nil && older.CurrentSlot != nil &&
+		if !manualLeader && !flight.HoldingPriorityExchange && flight.stableOrder != nil && flight.CurrentSlot != nil && older.CurrentSlot != nil &&
 			candidate.Before(flight.CurrentSlot.Time) && flight.CurrentSlot.Time.Before(older.CurrentSlot.Time) &&
 			flight.CurrentSlot.Sequence < older.CurrentSlot.Sequence {
 			continue
 		}
 		// An explicit controller order overrides automatic holding priority;
 		// the protected slot and runway separation checks still apply.
-		if (flight.ReleaseRank == nil || older.ReleaseRank == nil) &&
+		if !manualLeader && (flight.ReleaseRank == nil || older.ReleaseRank == nil) &&
 			(orderPrecedes(*flight, *older) || (flight.ManualOrder != nil && (older.ManualOrder == nil || *flight.ManualOrder < *older.ManualOrder))) {
 			continue
 		}
@@ -1135,6 +1152,21 @@ func (p preparedPolicy) intervalAt(at time.Time) time.Duration {
 		return 0
 	}
 	return rateInterval(rate)
+}
+
+// HoldingRepairLimit allows one runway interval beyond the earliest
+// order-compatible landing, including whole-second target rounding.
+func (p Policy) HoldingRepairLimit(earliest time.Time) time.Time {
+	var effective RatePoint
+	for _, rate := range p.Rates {
+		if !rate.EffectiveAt.After(earliest) && rate.EffectiveAt.After(effective.EffectiveAt) {
+			effective = rate
+		}
+	}
+	if effective.ArrivalsPerHour == 0 {
+		return earliest
+	}
+	return earliest.Add(rateInterval(effective.ArrivalsPerHour) + time.Second - time.Nanosecond).Truncate(time.Second)
 }
 
 func (p preparedPolicy) rateAt(at time.Time) uint32 {

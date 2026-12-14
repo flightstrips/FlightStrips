@@ -1051,6 +1051,9 @@ func (s TMAEntryState) Validate() error {
 type ManualSequencePosition struct {
 	AfterCallsign  Callsign
 	BeforeCallsign Callsign
+	// Preserve the committed relative order with crossed members of the
+	// same hold, even when the runway neighbours belong to another stream.
+	HoldingPeers []Callsign `json:",omitempty"`
 }
 
 // AMANFlight is the persisted aggregate shape. All operational TETA, state,

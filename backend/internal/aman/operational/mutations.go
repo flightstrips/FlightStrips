@@ -60,7 +60,7 @@ func (s *Service) RecomputeFlight(ctx context.Context, auth aman.CommandContext,
 // go-around detection until a new physical prediction is established.
 const DefaultGoAroundDelay = 10 * time.Minute
 
-func (s *Service) MoveFlight(_ aman.CommandContext, command aman.MoveFlightCommand) (sequence.CommandMutation, error) {
+func (s *Service) MoveFlight(auth aman.CommandContext, command aman.MoveFlightCommand) (sequence.CommandMutation, error) {
 	return func(state aman.AirportState) (sequence.CommandChange, error) {
 		index := flightIndex(state.Flights, command.Callsign)
 		if index < 0 {
@@ -68,7 +68,7 @@ func (s *Service) MoveFlight(_ aman.CommandContext, command aman.MoveFlightComma
 		}
 		state.Flights = append([]aman.AMANFlight(nil), state.Flights...)
 		invalidateHoldingRebuild(&state, command.Callsign)
-		decision, err := sequence.ApplyMove(s.sequenceInput(state), sequence.MoveFlightCommand{Metadata: command.Metadata, Callsign: command.Callsign, RunwayGroupID: command.RunwayGroupID, BeforeCallsign: command.BeforeCallsign, AfterCallsign: command.AfterCallsign})
+		decision, err := sequence.ApplyMove(s.reorderInput(state, auth), sequence.MoveFlightCommand{Metadata: command.Metadata, Callsign: command.Callsign, RunwayGroupID: command.RunwayGroupID, BeforeCallsign: command.BeforeCallsign, AfterCallsign: command.AfterCallsign})
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}

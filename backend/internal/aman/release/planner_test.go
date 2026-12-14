@@ -23,6 +23,21 @@ func fixture(n int) Input {
 	return in
 }
 
+func TestSeparateManualPairsOnlyExchangeTheirOwnQueuePositions(t *testing.T) {
+	in := fixture(4)
+	for i, f := range []int{0, 2, 1, 3} {
+		flight := &in.Traffic[f]
+		flight.HoldingID, flight.STARFamily = "TIDVU", "TIDVU"
+		flight.EntryAt = in.At.Add(time.Duration(i-4) * time.Minute)
+		flight.ManualHoldingGroup = []string{"A", "A", "C", "C"}[f]
+		flight.HoldingStackRank = []int{2, 1, 4, 3}[f]
+	}
+	entries := queueEntryTimes(in.Traffic)
+	for i, f := range []int{1, 3, 0, 2} {
+		require.Equal(t, in.At.Add(time.Duration(i-4)*time.Minute), entries[in.Traffic[f].Callsign])
+	}
+}
+
 func TestRankedStackReleaseOrderWithInterleavedUnrankedTraffic(t *testing.T) {
 	for _, middleHold := range []string{"TIDVU", "OTHER-HOLD"} {
 		t.Run(middleHold, func(t *testing.T) {

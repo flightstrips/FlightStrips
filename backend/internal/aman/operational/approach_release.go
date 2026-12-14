@@ -49,6 +49,49 @@ func (s *Service) captureLegacyApproachRelease(f aman.AMANFlight, at time.Time) 
 	return f
 }
 
+// Only exchange the queue positions of aircraft linked by the command.
+// Other holders keep their entry order even if their landing slots conflict.
+func manualHoldingGroups(flights []aman.AMANFlight) map[aman.Callsign]aman.Callsign {
+	links := make(map[aman.Callsign][]aman.Callsign)
+	for _, f := range flights {
+		if f.ManualPosition == nil || f.Slot == nil || !f.SequenceDisposition.Participates() || holdingQueueTime(f, flights) == nil {
+			continue
+		}
+		peers := []aman.Callsign{f.ManualPosition.AfterCallsign, f.ManualPosition.BeforeCallsign}
+		for _, id := range append(peers, f.ManualPosition.HoldingPeers...) {
+			if id == "" {
+				continue
+			}
+			if i := flightIndex(flights, id); i >= 0 {
+				other := flights[i]
+				if other.Slot != nil && other.Slot.RunwayGroupID == f.Slot.RunwayGroupID &&
+					other.SequenceDisposition.Participates() && holdingQueueID(other) == holdingQueueID(f) && holdingQueueTime(other, flights) != nil {
+					links[f.Callsign] = append(links[f.Callsign], id)
+					links[id] = append(links[id], f.Callsign)
+				}
+			}
+		}
+	}
+	// Separate instructions in the same hold only rank their own members.
+	groups := make(map[aman.Callsign]aman.Callsign, len(links))
+	var visit func(aman.Callsign, aman.Callsign)
+	visit = func(id, root aman.Callsign) {
+		if groups[id] != "" {
+			return
+		}
+		groups[id] = root
+		for _, peer := range links[id] {
+			visit(peer, root)
+		}
+	}
+	for _, f := range flights {
+		if len(links[f.Callsign]) > 0 {
+			visit(f.Callsign, f.Callsign)
+		}
+	}
+	return groups
+}
+
 func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time) {
 	for i := range state.Flights {
 		state.Flights[i].ApproachGuidance = nil
@@ -59,12 +102,15 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 	}
 	input := release.Input{At: at, Policy: policy, WorkloadUnknown: s.tmaVolume == nil}
 	horizon := at.Add(time.Duration(policy.LookaheadSeconds) * time.Second)
+	manualGroups := manualHoldingGroups(state.Flights)
 	for _, f := range state.Flights {
 		traffic := release.Traffic{Callsign: f.Callsign, Active: f.State != aman.StateLanded && f.State != aman.StateRemoved && f.State != aman.StatePlanned,
 			STARFamily: f.STARFamilyIdentity(), FeederFix: stringValue(f.SelectedFeederFix), HoldingID: stringValue(f.SelectedHolding),
 			Reservation: f.ApproachRelease}
 		if order := aman.ActiveHoldingStackReleaseOrder(f); order != nil {
 			traffic.HoldingStackRank = order.Rank
+		} else if group := manualGroups[f.Callsign]; group != "" {
+			traffic.ManualHoldingGroup, traffic.HoldingStackRank = group, f.Slot.Sequence
 		}
 		if f.SelectedRunwayGroup != nil {
 			traffic.RunwayGroupID = *f.SelectedRunwayGroup

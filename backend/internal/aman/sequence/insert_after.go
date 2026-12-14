@@ -201,10 +201,16 @@ func InsertAfter(input Input, targetID, anchorID aman.Callsign, at time.Time) (D
 	search(prefix, suffix)
 	// Persist only local relationships. The ordinary engine must reproduce the
 	// committed cascade without a synthetic full-runway ManualOrder.
+	beforeTarget := true
 	for _, e := range best {
 		index := flightIndex(working.Flights, e.flight.Callsign)
 		if index < 0 {
 			continue
+		}
+		if index == targetIndex {
+			beforeTarget = false
+		} else {
+			retainHoldingPeer(working.Flights[targetIndex].ManualPosition, input.Flights[targetIndex], input.Flights[index], beforeTarget)
 		}
 		if working.Flights[index].FreezeReason != aman.FreezeNone {
 			reason := string(e.reason)
@@ -283,8 +289,9 @@ func replaceInsertionPosition(input *Input, target, anchor aman.Callsign) {
 		if position.BeforeCallsign == target && at > rank[target] {
 			position.BeforeCallsign = ""
 		}
+		position.HoldingPeers = slices.DeleteFunc(position.HoldingPeers, func(peer aman.Callsign) bool { return peer == target })
 		f.ManualPosition = &position
-		if position.AfterCallsign == "" && position.BeforeCallsign == "" {
+		if position.AfterCallsign == "" && position.BeforeCallsign == "" && len(position.HoldingPeers) == 0 {
 			f.ManualPosition = nil
 		}
 	}
@@ -323,8 +330,9 @@ func insertionTime(policy preparedPolicy, prior []allocatedEntry, f preparedFlig
 
 func scheduleInsertion(policy preparedPolicy, prefix []allocatedEntry, target preparedFlight, suffix []allocatedEntry, at time.Time) ([]allocatedEntry, error) {
 	result := slices.Clone(prefix)
+	target.manualInsertion = true
 	lower := target.OperationalTETA.Add(-policy.EarlyTolerance)
-	if target.UsePhysicalTimeForGaps && gapFillEligible(target) && target.ReleaseRank == nil {
+	if target.ManualOrder == nil && target.canUsePhysicalTimeForReorder() {
 		// The controller is assigning a new target. A prior automatic ETA
 		// must not strand usable capacity when current timing supports it.
 		lower = *target.PromotionNotBefore
@@ -347,7 +355,8 @@ func scheduleInsertion(policy preparedPolicy, prefix []allocatedEntry, target pr
 			}
 		}
 		lower = e.time
-		if e.flight.OperationalTETA.Add(-policy.EarlyTolerance).After(lower) {
+		if (e.flight.ManualOrder != nil || !e.flight.canUsePhysicalTimeForReorder()) &&
+			e.flight.OperationalTETA.Add(-policy.EarlyTolerance).After(lower) {
 			lower = e.flight.OperationalTETA.Add(-policy.EarlyTolerance)
 		}
 		when, ok = insertionTime(policy, result, e.flight, lower)

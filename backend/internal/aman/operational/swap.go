@@ -10,7 +10,7 @@ func (s *Service) SwapFlights(auth aman.CommandContext, command aman.SwapFlights
 		state.Flights = append([]aman.AMANFlight(nil), state.Flights...)
 		invalidateHoldingRebuild(&state, command.Callsign)
 		invalidateHoldingRebuild(&state, command.OtherCallsign)
-		decision, err := sequence.ApplySwap(s.sequenceInput(state), command)
+		decision, err := sequence.ApplySwap(s.reorderInput(state, auth), command)
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
@@ -18,4 +18,18 @@ func (s *Service) SwapFlights(auth aman.CommandContext, command aman.SwapFlights
 			"other_callsign": command.OtherCallsign, "actor": auth.Actor, "role": auth.Role,
 		})
 	}, nil
+}
+
+// Only an FMP may shift other automatic captures to make room for an
+// explicit reorder. Never release a manual lock, TMA or accepted admission.
+func (s *Service) reorderInput(state aman.AirportState, auth aman.CommandContext) sequence.Input {
+	input := s.sequenceInput(state)
+	if !auth.HasFMPAuthority() {
+		return input
+	}
+	for i := range input.Flights {
+		f := &input.Flights[i]
+		f.AllowSuperstableRespace = f.CurrentSlot != nil && f.CurrentSlot.Time.After(auth.ReceivedAt)
+	}
+	return input
 }

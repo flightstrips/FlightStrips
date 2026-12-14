@@ -35,6 +35,17 @@ func prepareManualPositions(flights []preparedFlight) error {
 		if next, ok := active[position.BeforeCallsign]; ok {
 			direct[next] = append(direct[next], i)
 		}
+		for _, peer := range position.HoldingPeers {
+			j, ok := active[peer]
+			if !ok || i == j || !sameHoldingQueue(flights[i].Flight, flights[j].Flight) {
+				continue
+			}
+			leader, follower := i, j
+			if flights[i].CurrentSlot.Sequence > flights[j].CurrentSlot.Sequence {
+				leader, follower = j, i
+			}
+			direct[follower] = append(direct[follower], leader)
+		}
 	}
 	visiting, visited := make([]bool, len(flights)), make([]bool, len(flights))
 	var visit func(int) error
@@ -66,6 +77,26 @@ func prepareManualPositions(flights []preparedFlight) error {
 		}
 	}
 	return resolveManualHoldingOrder(flights)
+}
+
+func sameHoldingQueue(a, b Flight) bool {
+	return a.CurrentSlot != nil && b.CurrentSlot != nil && a.HoldingQueueTime != nil &&
+		b.HoldingQueueTime != nil && a.HoldingQueueID == b.HoldingQueueID
+}
+
+// Keep the relative order of crossed holders, including when a later
+// insertion replaces the runway anchor without changing the holding order.
+func retainHoldingPeer(position *aman.ManualSequencePosition, target, peer Flight, peerFirst bool) {
+	if peer.Callsign == target.Callsign || !sameHoldingQueue(target, peer) {
+		return
+	}
+	linked := func(f Flight, id aman.Callsign) bool {
+		return f.ManualPosition != nil && slices.Contains(f.ManualPosition.HoldingPeers, id)
+	}
+	if peerFirst != (peer.CurrentSlot.Sequence < target.CurrentSlot.Sequence) ||
+		linked(target, peer.Callsign) || linked(peer, target.Callsign) {
+		position.HoldingPeers = append(position.HoldingPeers, peer.Callsign)
+	}
 }
 
 // Add holding FIFO after the controller relationships, rejecting any edge
@@ -171,8 +202,9 @@ func ForgetManualPosition(input *Input, id aman.Callsign) {
 		if position.BeforeCallsign == id {
 			position.BeforeCallsign = ""
 		}
+		position.HoldingPeers = slices.DeleteFunc(slices.Clone(position.HoldingPeers), func(peer aman.Callsign) bool { return peer == id })
 		flight.ManualPosition = &position
-		if flight.Callsign == id || (position.AfterCallsign == "" && position.BeforeCallsign == "") {
+		if flight.Callsign == id || (position.AfterCallsign == "" && position.BeforeCallsign == "" && len(position.HoldingPeers) == 0) {
 			flight.ManualPosition = nil
 		}
 	}
@@ -213,10 +245,14 @@ func retainScopedManualPositions(working *Input, original Input, order []aman.Ca
 		position := aman.ManualSequencePosition{}
 		if previous := original.Flights[i].ManualPosition; previous != nil {
 			position = *previous
+			position.HoldingPeers = slices.Clone(previous.HoldingPeers)
 		}
 		if slices.Contains(selected, flight.Callsign) {
 			flight.ManualOrder = nil
 			position = aman.ManualSequencePosition{}
+			for j, id := range order {
+				retainHoldingPeer(&position, original.Flights[i], byID[id], j < at)
+			}
 			for previous := at - 1; previous >= 0; previous-- {
 				if !sameSTAROnly || byID[order[previous]].SelectedSTARFamily == flight.SelectedSTARFamily {
 					position.AfterCallsign = order[previous]
@@ -238,7 +274,7 @@ func retainScopedManualPositions(working *Input, original Input, order []aman.Ca
 			}
 		}
 		flight.ManualPosition = nil
-		if position.AfterCallsign != "" || position.BeforeCallsign != "" {
+		if position.AfterCallsign != "" || position.BeforeCallsign != "" || len(position.HoldingPeers) > 0 {
 			flight.ManualPosition = &position
 		}
 	}

@@ -2205,6 +2205,7 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 		var baseline sequence.Result
 		var baselinePromotions []sequence.VacancyPromotion
 		var baselineRepaired map[aman.Callsign]bool
+		deferred := make(map[aman.Callsign]bool)
 		for pass := 0; ; pass++ {
 			var result sequence.Result
 			var promotions []sequence.VacancyPromotion
@@ -2233,7 +2234,18 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 				beforeRepair.Flights = slices.Clone(input.Flights)
 				baseline, baselinePromotions, baselineRepaired = result, promotions, maps.Clone(repaired)
 			}
-			if !enforceHoldingOrder(input, result, *state, now, repaired, scope) {
+			if scope == nil && pass > 0 && len(result.DistantHoldingRepairs) > 0 {
+				// Retry independent repairs from the original slots. A rejected
+				// release must not set the lower bound for its followers.
+				for _, id := range result.DistantHoldingRepairs {
+					deferred[id] = true
+				}
+				input.Flights = slices.Clone(beforeRepair.Flights)
+				clear(repaired)
+				maps.Copy(repaired, baselineRepaired)
+				result, promotions = baseline, baselinePromotions
+			}
+			if !enforceHoldingOrder(input, result, *state, now, repaired, scope, deferred) {
 				return result, promotions, nil
 			}
 		}
@@ -2351,7 +2363,7 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 // holding target conflicts with its queue. Stable and automatic captures may
 // need delaying too; keeping them fixed used to leave persistent EAT conflicts.
 // Manual targets, unavailable timing and due admissions remain commitments.
-func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state aman.AirportState, now time.Time, repaired map[aman.Callsign]bool, scope *holdingStackScope) bool {
+func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state aman.AirportState, now time.Time, repaired map[aman.Callsign]bool, scope *holdingStackScope, deferred map[aman.Callsign]bool) bool {
 	precedence, err := sequence.ManualPositionPrecedence(*input)
 	if err != nil {
 		return false
@@ -2371,7 +2383,7 @@ func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state am
 	}
 	for i := range input.Flights {
 		later := &input.Flights[i]
-		if scope != nil && !scope.movable[later.Callsign] {
+		if deferred[later.Callsign] || scope != nil && !scope.movable[later.Callsign] {
 			continue
 		}
 		source := sources[later.Callsign]
@@ -2390,6 +2402,15 @@ func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state am
 				continue
 			}
 			if precedence[older.Callsign][later.Callsign] {
+				continue
+			}
+			// A live queue also contains inbound forecasts. A change in the
+			// predicted order at the fix is advisory until there is evidence
+			// of entry or a release commitment. Keep the published slot and
+			// let checkHoldingPlanOrder report the conflicting EATs.
+			if later.CurrentSlot != nil && older.HoldingQueueID == later.HoldingQueueID &&
+				older.ActiveHoldingSince == nil && older.HoldingStackRank == nil && older.ReleaseRank == nil &&
+				sources[older.Callsign].ApproachRelease == nil {
 				continue
 			}
 			// Match the sequence engine's overtake policy: independent holds
@@ -2565,6 +2586,7 @@ func (s *Service) refreshHoldingAdmissions(state *aman.AirportState, at time.Tim
 }
 
 func (s *Service) checkHoldingPlanOrder(state *aman.AirportState, rebuiltOnly bool) {
+	manualGroups := manualHoldingGroups(state.Flights)
 	indices := make([]int, 0, len(state.Flights))
 	for i := range state.Flights {
 		flight := state.Flights[i]
@@ -2593,6 +2615,9 @@ func (s *Service) checkHoldingPlanOrder(state *aman.AirportState, rebuiltOnly bo
 			older := &state.Flights[j]
 			olderEntry := holdingQueueTime(*older, state.Flights)
 			precedes, rebuilt := aman.RebuiltHoldingPrecedes(*older, *later)
+			if group := manualGroups[older.Callsign]; !rebuilt && group != "" && group == manualGroups[later.Callsign] {
+				precedes, rebuilt = older.Slot.Sequence < later.Slot.Sequence, true
+			}
 			if rebuiltOnly && !rebuilt {
 				continue
 			}

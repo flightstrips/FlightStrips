@@ -106,6 +106,118 @@ func TestIndependentHoldingFillsSTARSpacingGapWithoutMissingEATs(t *testing.T) {
 	}
 }
 
+func TestForecastOrderChangeKeepsCommittedHoldingReleases(t *testing.T) {
+	service, state, now := holdingOrderRepairFixture(aman.FreezeSuperstable)
+	// One occupied hold activates the queue for the entire STAR. Two inbound
+	// flights have been sequenced behind it, but neither has reached the fix.
+	first := &state.Flights[1]
+	first.HoldingStack = nil
+	first.Slot.Time, first.FrozenSlot.Time = now.Add(23*time.Minute), now.Add(23*time.Minute)
+	first.Prediction.HoldingFixETA = timePointer(now.Add(2 * time.Minute))
+	first.Prediction.RawTETA = now.Add(12 * time.Minute)
+	later := gapCommandFlight("LATER", first.Slot.RunwayGroupID, now.Add(45*time.Minute), 3, aman.StateStable, aman.FreezeManual)
+	later.SelectedHolding, later.SelectedFeeder = first.SelectedHolding, first.SelectedFeeder
+	later.Prediction.GeneratedAt = now
+	later.Prediction.HoldingFixETA = timePointer(now.Add(2*time.Minute + time.Second))
+	later.Prediction.RawTETA = now.Add(12*time.Minute + time.Second)
+	state.Flights = append(state.Flights, later)
+	service.resequence(&state, now)
+	want := state.Flights[1]
+	require.Equal(t, now.Add(23*time.Minute), want.Slot.Time)
+	require.Equal(t, now.Add(13*time.Minute), want.Prediction.HoldingPlan.ApproachReleaseTime)
+
+	for _, drift := range []time.Duration{-time.Second, time.Second, -time.Second} {
+		state = cloneGapState(t, state)
+		p := state.Flights[2].Prediction
+		p.HoldingFixETA = timePointer(now.Add(2*time.Minute + drift))
+		p.RawTETA = now.Add(12*time.Minute + drift)
+		service.resequence(&state, now.Add(time.Second))
+		got := state.Flights[1]
+		require.Equal(t, want.Slot, got.Slot)
+		require.Equal(t, want.FrozenOperationalTETA, got.FrozenOperationalTETA)
+		require.Equal(t, want.Prediction.HoldingPlan, got.Prediction.HoldingPlan)
+		if drift < 0 {
+			require.Equal(t, &later.Callsign, got.Prediction.HoldingPlanBlockedBy)
+		} else {
+			require.Nil(t, got.Prediction.HoldingPlanBlockedBy)
+		}
+	}
+}
+
+func TestHoldingRepairAllowsMandatoryWakeSpacing(t *testing.T) {
+	service, state, now := holdingOrderRepairFixture(aman.FreezeSuperstable)
+	state.RunwayGroups[0].ActiveRatePerHour = 40
+	state.RunwayGroups[0].RateEffectiveAt = timePointer(now.Add(18 * time.Minute))
+	leader, follower := &state.Flights[0], &state.Flights[1]
+	leader.LatestObservation.WakeCategory = stringPointer("J")
+	follower.Prediction.RawTETA = follower.Prediction.HoldingFixETA.Add(10 * time.Minute)
+	follower.Slot.Time, follower.FrozenSlot.Time = now.Add(18*time.Minute), now.Add(18*time.Minute)
+	leader.Slot.Sequence, leader.FrozenSlot.Sequence = 2, 2
+	follower.Slot.Sequence, follower.FrozenSlot.Sequence = 1, 1
+	// +21 satisfies release order but J to M requires +23 even on an empty runway.
+	for _, wait := range []time.Duration{0, 90 * time.Second, 91 * time.Second} {
+		t.Run(wait.String(), func(t *testing.T) {
+			trial := cloneGapState(t, state)
+			earliest := now.Add(23 * time.Minute)
+			if wait > 0 {
+				trial.RunwayGroups[0].Gaps = []aman.RunwayGap{{ID: "busy", Start: earliest, End: earliest.Add(wait)}}
+			}
+			service.resequence(&trial, now)
+			got := trial.Flights[1]
+			if wait > 90*time.Second {
+				require.Equal(t, follower.Slot.Time, got.Slot.Time)
+				require.Equal(t, &leader.Callsign, got.Prediction.HoldingPlanBlockedBy)
+				return
+			}
+			require.Equal(t, earliest.Add(wait), got.Slot.Time)
+			require.Equal(t, now.Add(13*time.Minute+wait), got.Prediction.HoldingPlan.ApproachReleaseTime)
+			require.Nil(t, got.Prediction.HoldingPlanBlockedBy)
+		})
+	}
+}
+
+func TestHoldingRepairDoesNotSendAReleaseToTheBackOfABusyRunway(t *testing.T) {
+	service, state, now := holdingOrderRepairFixture(aman.FreezeSuperstable)
+	// The leader releases at +10. The next EAT needs to move from +7 to
+	// +11, but the next available landing would push it out to +31.
+	group := state.RunwayGroups[0].ID
+	for i := 0; i < 7; i++ {
+		f := gapCommandFlight(fmt.Sprintf("FIXED%d", i), group, now.Add(time.Duration(27+3*i)*time.Minute), i+3, aman.StateStable, aman.FreezeManual)
+		state.Flights = append(state.Flights, f)
+	}
+	// A second queue can still resolve its own conflict using available capacity.
+	_, other, _ := holdingOrderRepairFixture(aman.FreezeSuperstable)
+	otherGroup := aman.RunwayGroupID("ARRIVAL-04R")
+	other.RunwayGroups[0].ID = otherGroup
+	state.RunwayGroups = append(state.RunwayGroups, other.RunwayGroups[0])
+	for _, f := range other.Flights {
+		f.Callsign = "OTHER" + f.Callsign
+		f.SelectedRunwayGroup, f.Slot.RunwayGroupID, f.FrozenSlot.RunwayGroupID = &otherGroup, otherGroup, otherGroup
+		f.SelectedHolding, f.HoldingStack.HoldingID, f.HoldingClearance.Hold = stringPointer("LUGAS-HOLD"), "LUGAS-HOLD", "LUGAS"
+		state.Flights = append(state.Flights, f)
+	}
+	service.refreshHoldingPlans(&state)
+	want := state.Flights[1]
+	require.Equal(t, now.Add(7*time.Minute), want.Prediction.HoldingPlan.ApproachReleaseTime)
+	for range 2 {
+		state = cloneGapState(t, state)
+		service.resequence(&state, now)
+		got := state.Flights[1]
+		require.Equal(t, want.Slot, got.Slot)
+		require.Equal(t, want.Prediction.HoldingPlan, got.Prediction.HoldingPlan)
+		require.Equal(t, &state.Flights[0].Callsign, got.Prediction.HoldingPlanBlockedBy)
+		require.Len(t, holdingclearance.BuildReadModel(state).Warnings, 1)
+		otherFollower := state.Flights[len(state.Flights)-1]
+		require.Equal(t, now.Add(11*time.Minute), otherFollower.Prediction.HoldingPlan.ApproachReleaseTime)
+		require.Nil(t, otherFollower.Prediction.HoldingPlanBlockedBy)
+	}
+	// Clearing the obstruction lets the normal repair resolve the warning.
+	state.Flights = state.Flights[:2]
+	service.resequence(&state, now)
+	require.Equal(t, now.Add(11*time.Minute), state.Flights[1].Prediction.HoldingPlan.ApproachReleaseTime)
+	require.Nil(t, state.Flights[1].Prediction.HoldingPlanBlockedBy)
+}
+
 func TestAutomaticHoldingOrderRepairSurvivesCaptureAndRestart(t *testing.T) {
 	for _, freeze := range []aman.FreezeReason{aman.FreezeNone, aman.FreezeSuperstable, aman.FreezeTMA} {
 		t.Run(string(freeze), func(t *testing.T) {

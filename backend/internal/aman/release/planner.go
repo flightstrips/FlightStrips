@@ -41,6 +41,8 @@ type Traffic struct {
 	PredictedApproachEntry                                    *time.Time
 	// Settled release order within the flight's confirmed holding stack.
 	HoldingStackRank int
+	// Only flights linked by the same controller instruction exchange positions.
+	ManualHoldingGroup aman.Callsign
 	// Fresh unheld traffic with no planned delay still precedes its stream.
 	// This is a forecast of passage, never a release reservation.
 	PredictedStreamPassage *time.Time
@@ -86,12 +88,12 @@ func sharedStream(a, b Traffic) bool {
 // between those positions. EntryAt remains the physical time used for releases.
 func queueEntryTimes(traffic []Traffic) map[aman.Callsign]time.Time {
 	entries := make(map[aman.Callsign]time.Time, len(traffic))
-	type stackKey struct{ holding, family string }
+	type stackKey struct{ holding, family, manualGroup string }
 	stacks := make(map[stackKey][]Traffic)
 	for _, flight := range traffic {
 		entries[flight.Callsign] = flight.EntryAt
 		if flight.Active && flight.HoldingID != "" && flight.HoldingStackRank > 0 && !flight.EntryAt.IsZero() {
-			key := stackKey{flight.HoldingID, flight.STARFamily}
+			key := stackKey{flight.HoldingID, flight.STARFamily, flight.ManualHoldingGroup}
 			stacks[key] = append(stacks[key], flight)
 		}
 	}
@@ -122,7 +124,8 @@ func queuePrecedes(a, b Traffic, entries map[aman.Callsign]time.Time) bool {
 	if order := entries[a.Callsign].Compare(entries[b.Callsign]); order != 0 {
 		return order < 0
 	}
-	return a.HoldingID != "" && a.HoldingID == b.HoldingID && a.STARFamily == b.STARFamily && a.HoldingStackRank > 0 && b.HoldingStackRank > 0 && a.HoldingStackRank < b.HoldingStackRank
+	return a.HoldingID != "" && a.HoldingID == b.HoldingID && a.STARFamily == b.STARFamily &&
+		a.ManualHoldingGroup == b.ManualHoldingGroup && a.HoldingStackRank > 0 && b.HoldingStackRank > 0 && a.HoldingStackRank < b.HoldingStackRank
 }
 
 func cloneReservation(r *aman.ApproachReleaseReservation) *aman.ApproachReleaseReservation {

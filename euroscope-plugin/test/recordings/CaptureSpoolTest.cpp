@@ -8,6 +8,7 @@
 #define NOMINMAX 1
 #endif
 #include <Windows.h>
+#include <process.h>
 #endif
 
 using FlightStrips::recordings::CaptureSpool;
@@ -15,7 +16,20 @@ using nlohmann::json;
 namespace {
     void Require(bool value,const char* message) {if (!value) throw std::runtime_error(message);}
 }
-int main() {
+int main(int argc,char** argv) {
+#ifdef _WIN32
+    if (argc==3) {
+        CaptureSpool child(argv[1]);
+        if (std::string(argv[2])=="verify") {
+            const auto abandoned=child.Pending("5555555");
+            return abandoned.size()==2 && abandoned.back().batch.contains("interrupted") ? 0 : 1;
+        }
+        std::size_t quarantined=0;
+        if (!child.Pending("4444444",&quarantined).empty() || quarantined!=0 || child.RecoverInterrupted()!=0) return 1;
+        child.Persist("5555555","child",0,json{{"events",json::array()}});
+        return 0;
+    }
+#endif
     const auto root=std::filesystem::temp_directory_path()/
         ("flightstrips-spool-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     try {
@@ -32,15 +46,20 @@ int main() {
         // Simulate an HTTP timeout after server commit: file stays available and
         // the next worker sends exactly the same sequence and body.
         CaptureSpool restarted(root);
+        const auto delayed=pending.front();
         pending=restarted.Pending("1234567");
         Require(pending.size()==1 && pending[0].sequence==0 && pending[0].batch==batch,"Retry changed payload or sequence");
         restarted.Acknowledge(pending[0]);
+        spool.Acknowledge(delayed);
         Require(restarted.Pending("1234567").empty(),"Acknowledged batch re-uploaded");
         // A crash with only an acknowledged checkpoint still closes the old
         // session as interrupted, even if its final event batch was empty.
         auto heartbeat=batch;heartbeat["events"]=json::array();
         restarted.Persist("1234567","session-a",1,heartbeat);
         pending=restarted.Pending("1234567");restarted.Acknowledge(pending[0]);
+        // The slow uploader returns after the fast one pruned checkpoint 0.
+        spool.Acknowledge(delayed);
+        Require(spool.Pending("1234567").empty(),"Late acknowledgement requeued a batch");
         CaptureSpool recovered(root);recovered.RecoverInterrupted();
         pending=recovered.Pending("1234567");
         Require(pending.size()==1 && pending[0].sequence==2,"Recovery did not continue checkpoint sequence");
@@ -122,8 +141,12 @@ int main() {
         spool.Persist("3333333","session-f",0,batch);
         const auto before=quarantineCount();
         const auto lockedPath=root/"3333333"/"session-e"/"000000000000.json";
+        const auto lockedBatch=spool.Pending("3333333").front();
         const auto handle=CreateFileW(lockedPath.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
         Require(handle!=INVALID_HANDLE_VALUE,"Could not lock a spool file");
+        bool ackFailed=false;
+        try {spool.Acknowledge(lockedBatch);} catch (const std::filesystem::filesystem_error&) {ackFailed=true;}
+        Require(ackFailed,"A genuine acknowledgement error was ignored");
         quarantined=0;
         pending=spool.Pending("3333333",&quarantined);
         const bool heldBack=quarantined==0 && quarantineCount()==before && pending.size()==1 && pending[0].recordingId=="session-f";
@@ -137,6 +160,21 @@ int main() {
         pending=spool.Pending("3333333");
         Require(pending.size()>=3 && pending[0].recordingId=="session-e" && pending[0].sequence==0 && pending[0].batch==batch &&
             pending[1].sequence==1,"The locked recording did not resume once released");
+        const auto sharedRoot=root/"shared";
+        CaptureSpool shared(sharedRoot);
+        shared.Persist("4444444","parent",0,batch);
+        shared.Persist("4444444","damaged",0,batch);
+        shared.Persist("4444444","damaged",1,batch);
+        {std::ofstream damaged(sharedRoot/"4444444"/"damaged"/"000000000000.json");damaged<<"{";}
+        const auto runChild=[&](const char* mode) {
+            return _spawnl(_P_WAIT,argv[0],("\""+std::string(argv[0])+"\"").c_str(),
+                           ("\""+sharedRoot.string()+"\"").c_str(),mode,nullptr);
+        };
+        Require(runChild("write")==0,
+            "Another process picked up the live writer's recording");
+        Require(shared.Pending("5555555").size()==1,"Exited writer's recording was skipped");
+        shared.RecoverInterrupted();
+        Require(runChild("verify")==0,"Recovery blocked another account's closing batch");
 #endif
         std::filesystem::remove_all(root);
         std::cout << "recording spool durability, retry, owner isolation, quarantine, locked files, gap filling and crash recovery passed\n";

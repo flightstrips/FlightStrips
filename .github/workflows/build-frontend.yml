@@ -48,6 +48,8 @@ jobs:
     - name: build playback
       working-directory: ./frontend/playback
       run: npm run build
+    - name: build historical strip board
+      run: npm run build:playback-board
     - name: install Playwright browsers
       run: npx playwright install --with-deps chromium firefox
     - name: run browser visual tests

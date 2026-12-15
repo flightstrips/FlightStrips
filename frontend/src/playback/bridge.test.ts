@@ -43,6 +43,26 @@ describe('isolated historical board bridge', () => {
     expect(replay.clear).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps applying times when the scheduler runs its callback synchronously', () => {
+    const target = new EventTarget();
+    const parent = {postMessage: vi.fn()};
+    const host = Object.assign(target, {parent, location: {origin: 'https://playback.flightstrips.dk'}}) as unknown as Window;
+    const replay = {load: vi.fn(), seek: vi.fn(), clear: vi.fn()} as unknown as BoardReplay;
+    const cancel = vi.fn();
+    const off = attachPlaybackBridge(replay, host, callback => { callback(); return cancel; });
+    const send = (data: unknown) => {
+      const event = new MessageEvent('message', {data, origin: host.location.origin});
+      Object.defineProperty(event, 'source', {value: parent});
+      target.dispatchEvent(event);
+    };
+    for (const time of [190, 170, 150]) send({type: 'flightstrips-playback/time', sessionId: 'private-recording', time});
+    expect(vi.mocked(replay.seek).mock.calls.map(([, time]) => time)).toEqual([190, 170, 150]);
+    send({type: 'flightstrips-playback/clear'});
+    off();
+    // The stale cancel functions of flushes that already ran are never called.
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
   it('has no external message channel when opened as a standalone page', () => {
     const host = {addEventListener: vi.fn(), postMessage: vi.fn()} as unknown as Window;
     Object.assign(host, {parent: host});

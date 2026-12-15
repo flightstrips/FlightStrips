@@ -17,13 +17,18 @@ function nextFrame(host: Window): Schedule {
 export function attachPlaybackBridge(replay: BoardReplay, host: Window = window, schedule: Schedule = nextFrame(host)): () => void {
   if (host.parent === host) return () => {};
   let pending: {sessionId: string; time: number} | null = null;
+  // A scheduler may run the callback before returning its cancel function, so
+  // the flag, not the cancel function, says whether a flush is outstanding.
+  let scheduled = false;
   let cancel: (() => void) | null = null;
   const drop = () => {
-    cancel?.();
+    if (scheduled) cancel?.();
+    scheduled = false;
     cancel = null;
     pending = null;
   };
   const flush = () => {
+    scheduled = false;
     cancel = null;
     const latest = pending;
     pending = null;
@@ -43,7 +48,11 @@ export function attachPlaybackBridge(replay: BoardReplay, host: Window = window,
       case 'flightstrips-playback/time':
         if (typeof data.sessionId === 'string' && typeof data.time === 'number') {
           pending = {sessionId: data.sessionId, time: data.time};
-          cancel ??= schedule(flush);
+          if (!scheduled) {
+            scheduled = true;
+            const cancelFlush = schedule(flush);
+            if (scheduled) cancel = cancelFlush;
+          }
         }
         break;
       case 'flightstrips-playback/clear':

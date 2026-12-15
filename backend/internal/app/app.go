@@ -418,8 +418,11 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 	recordingStore.SetSnapshotProvider(func(ctx context.Context, request recordings.SnapshotRequest) (pkgFrontend.InitialEvent, []pkgFrontend.OutgoingMessage, error) {
 		return frontendHub.BuildRecordingSnapshot(ctx, frontend.InitialSnapshotRequest{SessionID: request.SessionID, Position: request.Position, Airport: request.Airport, Callsign: request.Callsign, UserCID: request.UserCID, ReadOnly: true})
 	})
-	frontendHub.SetRecordingSink(recordingStore.RecordAccepted)
-	frontendHub.SetRecordingSnapshotSink(recordingStore.RecordBoardAdmission)
+	// Recording writes run on their own worker so live broadcasts never wait
+	// on the archive database.
+	recordingArchiver := recordings.NewArchiver(recordingStore, recordings.DefaultArchiveQueue)
+	frontendHub.SetRecordingSink(recordingArchiver.Accepted)
+	frontendHub.SetRecordingSnapshotSink(recordingArchiver.BoardAdmission)
 	frontendHub.SetStandCapabilities(satGraph.stands)
 	if amanCoordination != nil {
 		amanCoordination.SetClearanceNotifier(frontendHub.RefreshAMANCoordination)
@@ -787,6 +790,7 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 	}
 	app.addWorker(fsServer.StartSessionMonitor)
 	app.addWorker(frontendHub.Run)
+	app.addWorker(recordingArchiver.Run)
 	app.addWorker(euroscopeHub.Run)
 	if configStore != nil {
 		app.addWorker(configStore.Start)

@@ -58,9 +58,6 @@ func TestAPIImportValidationAndBounds(t *testing.T) {
 			b["endedAt"] = historicalImport().StartedAt + int64(49*time.Hour/time.Millisecond)
 		},
 		"activity": func(b map[string]any) { b["events"].([]any)[0].(map[string]any)["type"] = "activity" },
-		"speed": func(b map[string]any) {
-			b["events"].([]any)[0].(map[string]any)["data"].(map[string]any)["speed"] = 2501
-		},
 		"private data": func(b map[string]any) {
 			b["events"].([]any)[0].(map[string]any)["data"].(map[string]any)["messages"] = []any{"PRIVATE"}
 		},
@@ -102,8 +99,36 @@ func TestRadarAltitudeNormalizationAndSharedSpeedLimit(t *testing.T) {
 		require.NoError(t, json.Unmarshal(u.Events[0].Data, &p))
 		require.IsType(t, "", p["flightPlan"].(map[string]any)["cruiseAltitude"])
 	}
+}
+
+func TestImplausibleRadarReportsAreDroppedNotRejected(t *testing.T) {
 	b := validBatch()
-	b.Events[0].Data = json.RawMessage(`{"lat":55,"lon":12,"altitude":5000,"speed":2501,"heading":0}`)
+	good := b.Events[0]
+	glitch := good
+	glitch.Data = json.RawMessage(`{"lat":55,"lon":12,"altitude":5000,"speed":2800,"heading":0}`)
+	high := good
+	high.Data = json.RawMessage(`{"lat":55,"lon":12,"altitude":120000,"speed":400,"heading":0}`)
+	cleaned := good
+	cleaned.Data = json.RawMessage(`{"lat":55,"lon":12,"altitude":5000,"pressureAltitude":103000,"speed":250,"heading":90,"squawk":"7999","flightPlan":{"cruiseAltitude":"F350/M082"}}`)
+	b.Events = []Event{glitch, cleaned, high}
+	require.NoError(t, b.validate(time.Now()))
+	require.Len(t, b.Events, 1, "only the plausible report is kept")
+	var p map[string]any
+	require.NoError(t, json.Unmarshal(b.Events[0].Data, &p))
+	require.NotContains(t, p, "pressureAltitude")
+	require.NotContains(t, p, "squawk")
+	require.Equal(t, "F350/M082", p["flightPlan"].(map[string]any)["cruiseAltitude"])
+
+	for _, altitude := range []string{`"FL 350 PLEASE CLIMB LATER"`, `150000`} {
+		b := validBatch()
+		b.Events[0].Data = json.RawMessage(fmt.Sprintf(`{"lat":55,"lon":12,"altitude":5000,"speed":250,"heading":0,"flightPlan":{"cruiseAltitude":%s}}`, altitude))
+		require.NoError(t, b.validate(time.Now()))
+		require.NotContains(t, string(b.Events[0].Data), "cruiseAltitude")
+	}
+
+	// Structural problems are still refused.
+	b = validBatch()
+	b.Events[0].Data = json.RawMessage(`{"lat":55,"lon":12,"altitude":5000,"speed":250,"heading":0,"flightPlan":{"cruiseAltitude":true}}`)
 	require.Error(t, b.validate(time.Now()))
 }
 

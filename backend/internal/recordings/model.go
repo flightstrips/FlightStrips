@@ -16,7 +16,7 @@ var ErrConflict = errors.New("recording batch conflict")
 var ErrInvalid = errors.New("invalid recording")
 var ErrTooLarge = errors.New("recording too large")
 var callsignPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
-var altitudePattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
+var altitudePattern = regexp.MustCompile(`^[ -~]{1,16}$`)
 var squawkPattern = regexp.MustCompile(`^[0-7]{4}$`)
 
 type Event struct {
@@ -65,24 +65,29 @@ type FlightPlan struct {
 	CruiseAltitude CruiseAltitude `json:"cruiseAltitude,omitempty"`
 }
 
-// EuroScope text logs use filed altitude strings (for example F350), while the
-// SDK sends integer feet. Keep both representations compatible on download.
+// EuroScope text logs use filed altitude strings (for example F350 or
+// F350/M082), while the SDK sends integer feet. Keep both representations
+// compatible on download. A filed value is display-only text, so an implausible
+// one is cleared rather than failing the radar data it is attached to.
 type CruiseAltitude string
 
 func (a *CruiseAltitude) UnmarshalJSON(raw []byte) error {
 	var text string
 	if err := json.Unmarshal(raw, &text); err == nil {
-		if len(text) > 16 || (text != "" && !altitudePattern.MatchString(text)) {
-			return errors.New("invalid cruise altitude")
+		if !altitudePattern.MatchString(text) {
+			text = ""
 		}
 		*a = CruiseAltitude(text)
 		return nil
 	}
 	var feet int
-	if err := json.Unmarshal(raw, &feet); err != nil || feet < 0 || feet > 100000 {
+	if err := json.Unmarshal(raw, &feet); err != nil {
 		return errors.New("invalid cruise altitude")
 	}
-	*a = CruiseAltitude(strconv.Itoa(feet))
+	*a = ""
+	if feet >= 0 && feet <= 100000 {
+		*a = CruiseAltitude(strconv.Itoa(feet))
+	}
 	return nil
 }
 
@@ -125,6 +130,7 @@ func (b *Batch) validate(now time.Time) error {
 	if b.CapturedThrough < b.StartedAt || b.CapturedThrough > end || b.CapturedThrough > now.Add(5*time.Minute).UnixMilli() {
 		return errors.New("invalid capture checkpoint")
 	}
+	kept := b.Events[:0]
 	for i := range b.Events {
 		e := &b.Events[i]
 		if e.Time < b.StartedAt || e.Time > b.CapturedThrough || !callsignPattern.MatchString(e.Callsign) {
@@ -146,14 +152,21 @@ func (b *Batch) validate(now time.Time) error {
 					return errors.New("missing position field")
 				}
 			}
-			if !finite(p.Lat, p.Lon, p.Altitude, p.Speed, p.Heading) || math.Abs(p.Lat) > 90 || math.Abs(p.Lon) > 180 || p.Altitude < -2000 || p.Altitude > 100000 || p.Speed < 0 || p.Speed > 2500 || p.Heading < 0 || p.Heading > 360 {
+			if !finite(p.Lat, p.Lon, p.Altitude, p.Speed, p.Heading) {
 				return errors.New("invalid position")
 			}
+			// Radar sources occasionally report glitches (a 2,800 kt jump, a
+			// 120,000 ft altitude). Drop that one report instead of refusing the
+			// whole batch, which would stall the plugin's upload queue or fail
+			// an otherwise valid log upload.
+			if math.Abs(p.Lat) > 90 || math.Abs(p.Lon) > 180 || p.Altitude < -2000 || p.Altitude > 100000 || p.Speed < 0 || p.Speed > 2500 || p.Heading < 0 || p.Heading > 360 {
+				continue
+			}
 			if p.PressureAltitude != nil && (!finite(*p.PressureAltitude) || *p.PressureAltitude < -2000 || *p.PressureAltitude > 100000) {
-				return errors.New("invalid pressure altitude")
+				p.PressureAltitude = nil
 			}
 			if p.Squawk != "" && !squawkPattern.MatchString(p.Squawk) {
-				return errors.New("invalid squawk")
+				p.Squawk = ""
 			}
 			e.Data, _ = json.Marshal(p)
 		case "disconnect":
@@ -185,7 +198,9 @@ func (b *Batch) validate(now time.Time) error {
 		default:
 			return errors.New("invalid event type")
 		}
+		kept = append(kept, *e)
 	}
+	b.Events = kept
 	return nil
 }
 func finite(values ...float64) bool {

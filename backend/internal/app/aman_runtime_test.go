@@ -109,7 +109,7 @@ func TestBuildAddsAMANWorkersOnlyWhenEnabled(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, application.AMANRuntime())
 	require.True(t, application.AMANRuntime().Ownership().LegacyArrivalETAWriter)
-	require.Len(t, application.workers, 7)
+	require.Len(t, application.workers, 8)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	application.StartWorkers(ctx)

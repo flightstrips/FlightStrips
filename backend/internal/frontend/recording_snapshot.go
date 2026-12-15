@@ -5,6 +5,7 @@ import (
 	"FlightStrips/internal/coordinationrequest"
 	fe "FlightStrips/pkg/events/frontend"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -44,10 +45,15 @@ func (hub *Hub) BuildRecordingSnapshot(ctx context.Context, request InitialSnaps
 	}
 	if hub.amanStateProvider != nil {
 		current, err := hub.amanStateProvider.CurrentAMANState(aman.WithSession(ctx, request.SessionID), request.Airport)
-		if err != nil {
+		switch {
+		case err == nil:
+			auxiliary = append(auxiliary, current)
+		case amanNotApplicable(err):
+			// Airports outside the AMAN runtime have no AMAN state, exactly as the
+			// live initial snapshot omits it. The board is still complete.
+		default:
 			return fe.InitialEvent{}, nil, fmt.Errorf("recording AMAN snapshot: %w", err)
 		}
-		auxiliary = append(auxiliary, current)
 	}
 	if hub.amanCoordination != nil {
 		identity := clientIdentity{session: request.SessionID, sessionName: "LIVE", position: request.Position, airport: request.Airport, callsign: request.Callsign}
@@ -56,12 +62,23 @@ func (hub *Hub) BuildRecordingSnapshot(ctx context.Context, request InitialSnaps
 			Role: hub.amanRoleForIdentity(identity), ReceivedAt: time.Now().UTC(),
 			Controller: coordinationrequest.ControllerID(strings.TrimSpace(request.Callsign)), FMPAuthority: hub.holdsForcedFMP(identity, request.UserCID),
 		})
-		if err != nil {
+		switch {
+		case err == nil:
+			auxiliary = append(auxiliary, fe.AMANCoordinationStateEvent{Type: fe.AMANCoordinationStateType, Version: fe.AMANWireVersion, Revision: projection.Revision, Requests: projection.Requests})
+		case amanNotApplicable(err):
+		default:
 			return fe.InitialEvent{}, nil, fmt.Errorf("recording AMAN coordination snapshot: %w", err)
 		}
-		auxiliary = append(auxiliary, fe.AMANCoordinationStateEvent{Type: fe.AMANCoordinationStateType, Version: fe.AMANWireVersion, Revision: projection.Revision, Requests: projection.Requests})
 	}
 	return state, auxiliary, nil
+}
+
+// amanNotApplicable reports the read-only scope refusal AMAN returns for an
+// airport outside its runtime. Other AMAN failures stay fatal so the plugin
+// retries instead of archiving a board without state that should exist.
+func amanNotApplicable(err error) bool {
+	var domain *aman.DomainError
+	return errors.As(err, &domain) && domain.Class == aman.ErrorReadOnly
 }
 
 // SetRecordingSnapshotSink is configured during assembly before publishers.

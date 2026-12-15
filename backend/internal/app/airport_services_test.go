@@ -46,7 +46,7 @@ func TestDisabledCDMDoesNotRegisterBackgroundWorker(t *testing.T) {
 	t.Cleanup(pool.Close)
 	application, err := Build(context.Background(), Config{Environment: "test", Airports: registry, EKCH: definition, CDMKey: "configured-deployment-key"}, Dependencies{DBPool: pool, AuthenticationService: services.NewTestAuthenticationService()})
 	require.NoError(t, err)
-	require.Len(t, application.workers, 3, "only the session monitor and two transport hubs should start")
+	require.Len(t, application.workers, 4, "only the session monitor, two transport hubs and the recording archiver should start")
 }
 
 func TestAMANUsesSelectedAircraftDatabaseWithoutSAT(t *testing.T) {

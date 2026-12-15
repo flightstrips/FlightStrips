@@ -1,0 +1,107 @@
+package recordings
+
+import (
+	fe "FlightStrips/pkg/events/frontend"
+	"context"
+	"log/slog"
+	"sync/atomic"
+	"time"
+)
+
+// DefaultArchiveQueue bounds archival work waiting behind a slow database.
+const DefaultArchiveQueue = 4096
+
+type archiveJob struct {
+	session int32
+	kind    fe.EventType
+	event   Event
+	owner   string
+	board   bool
+}
+
+type archiveStore interface {
+	recordOperational(context.Context, int32, fe.EventType, Event) error
+	RecordBoardAdmission(context.Context, int32, string) error
+}
+
+// Archiver keeps recording writes off the live publish path. Events are
+// captured (time, sanitized payload) when the hub accepts them and written in
+// order by one worker, so journal rows and board snapshots keep their relative
+// order. When the database falls behind and the queue fills, archival work is
+// dropped and logged: live strip sync never waits on recordings.
+type Archiver struct {
+	store   archiveStore
+	jobs    chan archiveJob
+	now     func() time.Time
+	dropped atomic.Uint64
+}
+
+func NewArchiver(store *Store, capacity int) *Archiver {
+	return newArchiver(store, capacity)
+}
+
+func newArchiver(store archiveStore, capacity int) *Archiver {
+	if capacity <= 0 {
+		capacity = DefaultArchiveQueue
+	}
+	return &Archiver{store: store, jobs: make(chan archiveJob, capacity), now: time.Now}
+}
+
+// Accepted matches the frontend hub's recording sink. It never blocks.
+func (a *Archiver) Accepted(_ context.Context, session int32, message fe.OutgoingMessage) error {
+	event, ok := OperationalEvent(message, a.now())
+	if !ok {
+		return nil
+	}
+	a.enqueue(archiveJob{session: session, kind: message.GetType(), event: event})
+	return nil
+}
+
+// BoardAdmission matches the frontend hub's snapshot sink. It never blocks.
+func (a *Archiver) BoardAdmission(_ context.Context, session int32, owner string) error {
+	a.enqueue(archiveJob{session: session, owner: owner, board: true})
+	return nil
+}
+
+func (a *Archiver) enqueue(job archiveJob) {
+	select {
+	case a.jobs <- job:
+	default:
+		total := a.dropped.Add(1)
+		slog.Error("Recording archive queue full; dropped archival work", "session", job.session, "board", job.board, "dropped_total", total)
+	}
+}
+
+// Dropped reports how much archival work was discarded because the queue was full.
+func (a *Archiver) Dropped() uint64 { return a.dropped.Load() }
+
+// Run writes queued work until ctx ends, then drains what is already queued.
+func (a *Archiver) Run(ctx context.Context) {
+	for {
+		select {
+		case job := <-a.jobs:
+			a.write(context.Background(), job)
+		case <-ctx.Done():
+			for {
+				select {
+				case job := <-a.jobs:
+					a.write(context.Background(), job)
+				default:
+					return
+				}
+			}
+		}
+	}
+}
+
+func (a *Archiver) write(ctx context.Context, job archiveJob) {
+	var err error
+	if job.board {
+		err = a.store.RecordBoardAdmission(ctx, job.session, job.owner)
+	} else {
+		err = a.store.recordOperational(ctx, job.session, job.kind, job.event)
+	}
+	if err != nil {
+		slog.Error("Failed to archive controller activity", "session", job.session, "board", job.board, "error", err)
+	}
+}

@@ -88,18 +88,24 @@ func sanitizeOperational(v any) {
 	}
 }
 
-// RecordAccepted is invoked by the production frontend publisher for public
-// session changes, including EuroScope updates, other controllers, and workers.
-// DB writes are synchronous to avoid a lossy memory-only backend archive queue.
-// The journal closes the race between accepted activity and delayed uploads.
+// RecordAccepted archives one accepted public publication synchronously. The
+// live hub uses Archiver, which captures the event at publish time and performs
+// this write on a background worker so broadcasts never wait on the database.
 func (s *Store) RecordAccepted(ctx context.Context, session int32, message fe.OutgoingMessage) error {
-	lock := s.sessionLock(session)
-	lock.Lock()
-	defer lock.Unlock()
 	event, ok := OperationalEvent(message, time.Now())
 	if !ok {
 		return nil
 	}
+	return s.recordOperational(ctx, session, message.GetType(), event)
+}
+
+// recordOperational writes an already captured event to every live member's
+// journal. The journal closes the race between accepted activity and delayed
+// plugin uploads.
+func (s *Store) recordOperational(ctx context.Context, session int32, kind fe.EventType, event Event) error {
+	lock := s.sessionLock(session)
+	lock.Lock()
+	defer lock.Unlock()
 	var data map[string]any
 	_ = json.Unmarshal(event.Data, &data)
 	data["sessionId"] = session
@@ -115,7 +121,7 @@ func (s *Store) RecordAccepted(ctx context.Context, session int32, message fe.Ou
 	if err != nil {
 		return err
 	}
-	switch message.GetType() {
+	switch kind {
 	case fe.ControllerOnline, fe.ControllerUpdate:
 		return s.recordBoardSnapshots(ctx, session, "", event.Callsign)
 	case fe.AirportConfigurationChange, fe.RunWayConfiguration:

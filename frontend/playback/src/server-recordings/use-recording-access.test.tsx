@@ -57,7 +57,7 @@ describe("session sharing", () => {
     await waitFor(() => expect(result.current.overview).not.toBeNull())
     await act(async () => { expect(await result.current.decide("2222222", "approved")).toBe(true) })
     expect(fetch).toHaveBeenCalledWith("https://backend.example/api/recordings/access/grants/2222222", expect.objectContaining({
-      method: "PUT", body: JSON.stringify({ status: "approved" }), credentials: "omit", redirect: "error",
+      method: "PUT", body: JSON.stringify({ status: "approved", requestedAt: at }), credentials: "omit", redirect: "error",
       headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
     }))
     await act(async () => { expect(await result.current.request("1111111")).toBe(true) })
@@ -96,6 +96,77 @@ describe("session sharing", () => {
       expect(await (kind === "request" ? result.current.request("1111111") : result.current.decide("2222222", kind === "approve" ? "approved" : "declined"))).toBe(false)
     })
     expect(result.current.actionError).toBe(message)
+  })
+
+  it("revokes without a request time and refuses a decision on a request sent again since", async () => {
+    const grant = { cid: "4444444", status: "approved", requestedAt: at, decidedAt: at, active: true }
+    const fetch = vi.fn().mockImplementation(async (url: string, init: RequestInit) => {
+      if (!init.method) return response({ ...overview, incoming: [...overview.incoming, grant] })
+      return url.endsWith("/2222222") ? response("access request changed: the reviewer sent a new request", 409) : response(undefined, 204)
+    })
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview).not.toBeNull())
+    await act(async () => { expect(await result.current.decide("4444444", "revoked")).toBe(true) })
+    expect(fetch).toHaveBeenCalledWith("https://backend.example/api/recordings/access/grants/4444444", expect.objectContaining({ body: JSON.stringify({ status: "revoked" }) }))
+    await act(async () => { expect(await result.current.decide("2222222", "declined")).toBe(false) })
+    expect(result.current.actionError).toBe("CID 2222222 sent a new request. Review it again.")
+    expect(result.current.actionList).toBe("requests")
+  })
+
+  it.each([
+    ["declined", "CID 1111111 declined your request. Ask again to reopen it."],
+    ["revoked", "CID 1111111 revoked your access. Ask again to reopen your request."],
+  ] as const)("says a request was not reopened when the owner %s it meanwhile", async (status, notice) => {
+    const outgoing = [{ cid: "1111111", status: "pending", requestedAt: at, decidedAt: null, active: true }]
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method ? response({ status, created: false }) : response({ ...overview, outgoing })))
+    const { result } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview).not.toBeNull())
+    await act(async () => { expect(await result.current.request("1111111")).toBe(true) })
+    expect(result.current.notice).toBe(notice)
+  })
+
+  it("shows a refusal next to its list even after a Refresh during the change", async () => {
+    const change = deferred<Response>()
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method ? change.promise : response({ ...overview, incoming: [{ ...overview.incoming[0], status: "approved" }] })))
+    const { result } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview).not.toBeNull())
+    let pending!: Promise<boolean>
+    act(() => { pending = result.current.decide("2222222", "revoked") })
+    await waitFor(() => expect(result.current.actionList).toBe("grants"))
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.actionList).toBeNull()
+    await act(async () => change.resolve(response("refused", 409)))
+    expect(await pending).toBe(false)
+    expect(result.current.actionError).toBe("This request was already decided.")
+    expect(result.current.actionList).toBe("grants")
+  })
+
+  it("keeps the row busy when a Refresh replaces the reload after a change", async () => {
+    const replaced = deferred<Response>()
+    const refreshed = deferred<Response>()
+    let overviews = 0
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+      if (init.method) return response(undefined, 204)
+      overviews++
+      return overviews === 1 ? response(overview) : overviews === 2 ? replaced.promise : refreshed.promise
+    }))
+    const { result } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview).not.toBeNull())
+    let first!: Promise<boolean>
+    act(() => { first = result.current.decide("2222222", "approved") })
+    await waitFor(() => expect(overviews).toBe(2))
+    let refresh!: Promise<void>
+    act(() => { refresh = result.current.refresh() })
+    await waitFor(() => expect(overviews).toBe(3))
+    // The aborted reload ends without a result; the row must stay busy.
+    await act(async () => replaced.resolve(response(overview)))
+    expect(result.current.busyCid).toBe("2222222")
+    await act(async () => { expect(await result.current.decide("2222222", "approved")).toBe(false) })
+    await act(async () => { refreshed.resolve(response({ ...overview, incoming: [{ ...overview.incoming[0], status: "approved" }] })); await refresh })
+    expect(await first).toBe(true)
+    expect(result.current.busyCid).toBeNull()
+    expect(result.current.overview?.incoming[0].status).toBe("approved")
   })
 
   it("keeps the row busy until the server's result is reloaded, so a second click does nothing", async () => {

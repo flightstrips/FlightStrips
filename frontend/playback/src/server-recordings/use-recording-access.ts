@@ -37,6 +37,9 @@ export function useRecordingAccess(active: boolean) {
   overview.current = state.accountKey === accountKey ? state.overview : null
   const loading = useRef<AbortController | null>(null)
   const action = useRef<AbortController | null>(null)
+  /** Counts loads that reached a result, and the load in flight, so a change waits for a result shown after it. */
+  const settled = useRef(0)
+  const inflight = useRef<Promise<void> | null>(null)
 
   useEffect(() => {
     setState({ ...empty, accountKey })
@@ -47,24 +50,33 @@ export function useRecordingAccess(active: boolean) {
     }
   }, [accountKey])
 
-  const load = useCallback(async () => {
-    if (!accountKey) return
+  const load = useCallback((): Promise<void> => {
+    if (!accountKey) return Promise.resolve()
     loading.current?.abort()
     const controller = new AbortController()
     loading.current = controller
     setState((old) => ({ ...(old.accountKey === accountKey ? old : empty), accountKey, loading: true }))
-    try {
-      const token = await getToken()
-      if (controller.signal.aborted || account.current !== accountKey) return
-      const overview = decodeAccessOverview(await fetchRecordingJson(apiUrl, "/access", token, controller.signal))
-      if (controller.signal.aborted || account.current !== accountKey) return
-      setState((old) => ({ ...old, overview, loading: false, loadError: null }))
-    } catch (error) {
-      if (controller.signal.aborted || account.current !== accountKey) return
-      // A server without reviewer access answers 404: there is nothing to show.
-      if (error instanceof RecordingApiError && error.status === 404) setState((old) => ({ ...old, overview: null, loading: false, loadError: null }))
-      else setState((old) => ({ ...old, loading: false, loadError: recordingErrorMessage(error, "Could not load session sharing. Try again.") }))
+    const done = (update: (old: AccessState) => AccessState) => {
+      settled.current++
+      setState(update)
     }
+    const run = (async () => {
+      try {
+        const token = await getToken()
+        if (controller.signal.aborted || account.current !== accountKey) return
+        const overview = decodeAccessOverview(await fetchRecordingJson(apiUrl, "/access", token, controller.signal))
+        if (controller.signal.aborted || account.current !== accountKey) return
+        done((old) => ({ ...old, overview, loading: false, loadError: null }))
+      } catch (error) {
+        if (controller.signal.aborted || account.current !== accountKey) return
+        // A server without reviewer access answers 404: there is nothing to show.
+        if (error instanceof RecordingApiError && error.status === 404) done((old) => ({ ...old, overview: null, loading: false, loadError: null }))
+        else done((old) => ({ ...old, loading: false, loadError: recordingErrorMessage(error, "Could not load session sharing. Try again.") }))
+      }
+    })()
+    inflight.current = run
+    void run.finally(() => { if (inflight.current === run) inflight.current = null })
+    return run
   }, [accountKey, apiUrl, getToken])
 
   /** A refresh the controller asked for starts clean: old results no longer describe what they see. */
@@ -92,7 +104,8 @@ export function useRecordingAccess(active: boolean) {
         changed = true
       }
     } catch (error) {
-      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, actionError: recordingErrorMessage(error, fallback) }))
+      // The error keeps the list it belongs to: a Refresh during the change may have cleared it.
+      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, actionError: recordingErrorMessage(error, fallback), actionList: list }))
     }
     if (controller.signal.aborted || account.current !== accountKey) {
       if (action.current === controller) action.current = null
@@ -100,8 +113,11 @@ export function useRecordingAccess(active: boolean) {
     }
     // The server decides the result, including when the change was refused.
     // The row stays busy until that result is shown, so a second click cannot
-    // repeat a change that already happened.
+    // repeat a change that already happened. A Refresh that replaces this
+    // reload is waited for too, until a result loaded after the change is shown.
+    const before = settled.current
     await load()
+    while (settled.current === before && inflight.current && !controller.signal.aborted && account.current === accountKey) await inflight.current
     if (action.current === controller) action.current = null
     if (!controller.signal.aborted && account.current === accountKey) {
       setState((old) => ({ ...old, busyCid: null, busyAction: null, notice: changed ? confirmation : null }))
@@ -116,6 +132,9 @@ export function useRecordingAccess(active: boolean) {
     return run(owner, "request", "outgoing", async (token, signal) => {
       const { status, created } = await requestAccess(apiUrl, owner, token, signal)
       if (status === "approved") return `CID ${owner} already shares their sessions with you.`
+      // The owner decided while the request was sent; it was not reopened.
+      if (status === "declined") return `CID ${owner} declined your request. Ask again to reopen it.`
+      if (status === "revoked") return `CID ${owner} revoked your access. Ask again to reopen your request.`
       if (created ?? (before !== "pending")) return `Request sent to CID ${owner}.`
       return `Request to CID ${owner} is already pending.`
     }, "Could not send the request. Try again.", `Request sent to CID ${owner}.`)
@@ -131,9 +150,13 @@ export function useRecordingAccess(active: boolean) {
       before === "pending" ? "Could not withdraw the request. Try again." : "Could not remove the entry. Try again.",
       removedNotice(before))
   }, [apiUrl, run])
-  const decide = useCallback((reviewer: string, status: AccessDecision) => run(reviewer, status, status === "revoked" ? "grants" : "requests",
-    (token, signal) => decideAccess(apiUrl, reviewer, status, token, signal), "Could not save your decision. Try again.",
-    status === "approved" ? `CID ${reviewer} can now see your sessions.` : status === "declined" ? `Declined CID ${reviewer}.` : `CID ${reviewer} can no longer see your sessions.`), [apiUrl, run])
+  const decide = useCallback((reviewer: string, status: AccessDecision) => {
+    // The request the controller is looking at, so a newer one is never decided unseen.
+    const requestedAt = overview.current?.incoming.find((entry) => entry.cid === reviewer)?.requestedAt ?? null
+    return run(reviewer, status, status === "revoked" ? "grants" : "requests",
+    (token, signal) => decideAccess(apiUrl, reviewer, status, requestedAt, token, signal), "Could not save your decision. Try again.",
+    status === "approved" ? `CID ${reviewer} can now see your sessions.` : status === "declined" ? `Declined CID ${reviewer}.` : `CID ${reviewer} can no longer see your sessions.`)
+  }, [apiUrl, run])
 
   const current = state.accountKey === accountKey ? state : { ...empty, accountKey }
   return { ...current, refresh, request, withdraw, decide }

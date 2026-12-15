@@ -34,9 +34,10 @@ export function useAccessFocus(access: RecordingAccessApi, root: RefObject<HTMLE
     if (!next || busy) return
     target.current = null
     const container = root.current
-    // Only move focus that the change took away; never steal it from elsewhere.
+    // Only move focus that the change took away; never steal it from a
+    // control that is still there, even outside this section of the dialog.
     const active = document.activeElement
-    if (active && active !== document.body && container?.contains(active) && !(active as HTMLButtonElement).disabled) return
+    if (active && active !== document.body && active.isConnected && !(active as HTMLButtonElement).disabled) return
     const rows = container ? [...container.querySelectorAll<HTMLElement>(`[data-access-list="${next.list}"] > li`)] : []
     const candidate = rows[Math.min(next.index, rows.length - 1)]
     const button = candidate?.querySelector<HTMLElement>("button:not(:disabled)")
@@ -97,6 +98,9 @@ interface AccessPanelProps {
 /** Who can see the controller's sessions, and a reviewer's requests to other controllers. */
 export function AccessPanel({ access, onView, viewDisabled = false, shownErrors = [], onChange }: AccessPanelProps) {
   const [cid, setCid] = useState("")
+  /** The field's latest value, so a finished request never clears a CID typed since. */
+  const draft = useRef(cid)
+  draft.current = cid
   const [invalid, setInvalid] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const inputId = useId()
@@ -116,7 +120,7 @@ export function AccessPanel({ access, onView, viewDisabled = false, shownErrors 
       return
     }
     setInvalid(false)
-    if (await access.request(value)) setCid("")
+    if (await access.request(value) && draft.current.trim() === value) setCid("")
   }
   const change = (list: AccessList, index: number, start: () => void) => {
     onChange?.(list, index)

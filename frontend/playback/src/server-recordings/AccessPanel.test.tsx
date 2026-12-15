@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
+import { useRef } from "react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { RecordingAuth } from "./auth"
@@ -7,7 +8,7 @@ import type { RecordingAccessApi } from "./use-recording-access"
 
 const auth = vi.hoisted(() => ({ value: {} as RecordingAuth }))
 vi.mock("./auth", () => ({ useRecordingAuth: () => auth.value }))
-import { AccessPanel, AccessRequests } from "./AccessPanel"
+import { AccessPanel, AccessRequests, useAccessFocus, type FocusAfterChange } from "./AccessPanel"
 import { SIGN_IN_EXPIRED } from "./errors"
 
 const at = Date.UTC(2026, 11, 15, 12)
@@ -134,10 +135,57 @@ describe("reviewer", () => {
     expect(screen.queryByRole("button", { name: "Open sessions of CID 5555555" })).toBeNull()
   })
 
+  it("never clears a CID typed while the previous request was being sent", async () => {
+    let finish!: (sent: boolean) => void
+    const api = access({ enabled: true, isReviewer: true, incoming: [], outgoing: [] }, { request: vi.fn(() => new Promise<boolean>((done) => { finish = done })) })
+    render(<AccessPanel access={api} onView={vi.fn()} />)
+    const input = screen.getByLabelText("Controller VATSIM CID")
+    await userEvent.type(input, "1581824{Enter}")
+    expect(api.request).toHaveBeenCalledWith("1581824")
+    await userEvent.clear(input)
+    await userEvent.type(input, "7654321")
+    await act(async () => finish(true))
+    expect(input).toHaveValue("7654321")
+  })
+
   it("offers to sign in again when the sign-in expired", async () => {
     render(<AccessPanel access={access(null, { loadError: SIGN_IN_EXPIRED })} onView={vi.fn()} />)
     expect(screen.getByRole("alert")).toHaveTextContent(SIGN_IN_EXPIRED)
     await userEvent.click(screen.getByRole("button", { name: "Sign in again" }))
     expect(auth.value.login).toHaveBeenCalled()
+  })
+})
+
+describe("focus after a change", () => {
+  let after!: FocusAfterChange
+  function Harness({ busy }: { busy: boolean }) {
+    const root = useRef<HTMLDivElement>(null)
+    const fallback = useRef<HTMLHeadingElement>(null)
+    after = useAccessFocus(access(null, { busyCid: busy ? "2222222" : null }), root, fallback)
+    return (
+      <div>
+        <h2 ref={fallback} tabIndex={-1}>Library</h2>
+        <div ref={root}><h3 data-access-heading="requests" tabIndex={-1}>Access requests</h3></div>
+        <button type="button">Import recording</button>
+      </div>
+    )
+  }
+
+  it("leaves focus on a control the controller moved to, even outside the sharing section", () => {
+    const { rerender } = render(<Harness busy={false} />)
+    act(() => after("requests", 0))
+    rerender(<Harness busy />)
+    screen.getByRole("button", { name: "Import recording" }).focus()
+    rerender(<Harness busy={false} />)
+    expect(screen.getByRole("button", { name: "Import recording" })).toHaveFocus()
+  })
+
+  it("moves focus the change took away to the list's heading", () => {
+    const { rerender } = render(<Harness busy={false} />)
+    act(() => after("requests", 0))
+    rerender(<Harness busy />)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    rerender(<Harness busy={false} />)
+    expect(screen.getByRole("heading", { name: "Access requests" })).toHaveFocus()
   })
 })

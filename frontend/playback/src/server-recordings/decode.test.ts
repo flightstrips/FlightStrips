@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { getAircraftAtTime } from "@/core/playback"
-import { decodeRecording, decodeRecordingList } from "./decode"
+import { decodeAccessOverview, decodeRecording, decodeRecordingList } from "./decode"
 
 const start = Date.UTC(2026, 11, 14, 23, 59, 50)
 const point = (time: number, extra: Record<string, unknown> = {}) => ({
@@ -77,5 +77,18 @@ describe("FlightStrips recording conversion", () => {
     expect(() => decodeRecordingList({ recordings: [{ ...item, aircraftCount: -1 }] })).toThrow("unreadable recording list")
     expect(() => decodeRecordingList({ recordings: [{ ...item, endedAt: start - 1 }] })).toThrow("unreadable recording list")
     expect(() => decodeRecordingList({})).toThrow("unreadable recording list")
+  })
+})
+
+describe("access overview", () => {
+  const entry = { cid: "2222222", status: "approved", requestedAt: start, decidedAt: start, active: true }
+  const overview = (status: unknown) => ({ enabled: true, isReviewer: false, incoming: [{ ...entry, status }], outgoing: [] })
+
+  it("reads a status given as a string", () => {
+    expect(decodeAccessOverview(overview("approved")).incoming[0].status).toBe("approved")
+  })
+
+  it.each([[["approved"]], [{ toString: (): string => "approved" }], ["granted"], [null]])("rejects the status %j", (status) => {
+    expect(() => decodeAccessOverview(overview(status))).toThrow("The server returned unreadable access details.")
   })
 })

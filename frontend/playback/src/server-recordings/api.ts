@@ -37,7 +37,13 @@ export async function deleteRecording(apiUrl: string, id: string, token: string,
 
 export type AccessDecision = "approved" | "declined" | "revoked"
 
-interface AccessMessages { notFound: string; conflict: string; invalid: string }
+interface AccessMessages {
+  notFound: string
+  conflict: string
+  invalid: string
+  /** A 409 because the reviewer asked again since the owner loaded the request. */
+  changed?: string
+}
 
 function accessFailure(status: number, messages: AccessMessages): RecordingApiError {
   const message = status === 401 ? SIGN_IN_EXPIRED
@@ -58,7 +64,13 @@ async function sendAccess(apiUrl: string, method: "POST" | "PUT" | "DELETE", pat
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store", credentials: "omit", redirect: "error", signal,
   })
-  if (!response.ok) throw accessFailure(response.status, messages)
+  if (!response.ok) {
+    if (response.status === 409 && messages.changed) {
+      const text = await response.text().catch(() => "")
+      if (text.includes("access request changed")) throw new RecordingApiError(409, messages.changed)
+    }
+    throw accessFailure(response.status, messages)
+  }
   return response
 }
 
@@ -68,8 +80,11 @@ async function responseFields(response: Response): Promise<Record<string, unknow
 }
 
 export interface AccessRequestResult {
-  /** Approved when the controller already shares, pending otherwise. */
-  status: "pending" | "approved"
+  /**
+   * Pending or approved as usual. Declined or revoked when the owner decided
+   * while the request was being sent: it was not reopened.
+   */
+  status: AccessEntry["status"]
   /** Whether this call made the request pending; null when the server did not say. */
   created: boolean | null
 }
@@ -81,7 +96,8 @@ export async function requestAccess(apiUrl: string, owner: string, token: string
     { notFound: unexpected, conflict: unexpected, invalid: "You can't request access to your own sessions." })
   const { status, created } = await responseFields(response)
   // Anything unexpected is treated as a fresh request: the reload shows the truth.
-  return { status: status === "approved" ? "approved" : "pending", created: typeof created === "boolean" ? created : null }
+  const known = status === "approved" || status === "declined" || status === "revoked" ? status : "pending"
+  return { status: known, created: typeof created === "boolean" ? created : null }
 }
 
 /**
@@ -101,11 +117,16 @@ export async function withdrawAccess(apiUrl: string, owner: string, token: strin
   return status === "pending" || status === "approved" || status === "declined" || status === "revoked" ? status : null
 }
 
-/** A controller approves, declines or revokes a reviewer. */
-export async function decideAccess(apiUrl: string, reviewer: string, status: AccessDecision, token: string, signal: AbortSignal): Promise<void> {
+/**
+ * A controller approves, declines or revokes a reviewer. Approving and
+ * declining send the request time the controller saw, so a request the
+ * reviewer sent again since is refused instead of decided unseen.
+ */
+export async function decideAccess(apiUrl: string, reviewer: string, status: AccessDecision, requestedAt: number | null, token: string, signal: AbortSignal): Promise<void> {
   await sendAccess(apiUrl, "PUT", `/grants/${encodeURIComponent(reviewer)}`, token, signal, {
     notFound: "This request was withdrawn.",
     conflict: status === "approved" ? "This CID can no longer review sessions, or the request was already decided." : "This request was already decided.",
     invalid: unexpected,
-  }, { status })
+    changed: `CID ${reviewer} sent a new request. Review it again.`,
+  }, status === "revoked" || requestedAt === null ? { status } : { status, requestedAt })
 }

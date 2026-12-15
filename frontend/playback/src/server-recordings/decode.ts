@@ -36,7 +36,7 @@ const ACCESS_STATUSES = ["pending", "approved", "declined", "revoked"]
 function accessEntries(value: unknown): AccessEntry[] {
   if (!Array.isArray(value)) throw new Error("The server returned unreadable access details.")
   return value.map((item: unknown) => {
-    if (!object(item) || typeof item.cid !== "string" || !CID.test(item.cid) || !ACCESS_STATUSES.includes(String(item.status))
+    if (!object(item) || typeof item.cid !== "string" || !CID.test(item.cid) || typeof item.status !== "string" || !ACCESS_STATUSES.includes(item.status)
       || !timestamp(item.requestedAt) || (item.decidedAt !== null && !timestamp(item.decidedAt)) || typeof item.active !== "boolean") {
       throw new Error("The server returned unreadable access details.")
     }

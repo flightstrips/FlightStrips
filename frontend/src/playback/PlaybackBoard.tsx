@@ -10,9 +10,15 @@ function utc(time: number): string {
   return `${String(Math.floor(seconds / 3600)).padStart(2, '0')}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}Z`;
 }
 
-class BoardBoundary extends Component<{children: ReactNode}, {failed: boolean}> {
-  state = {failed: false};
+// A seek or snapshot change can replace the store. A failed board retries
+// with the new store, while a healthy board is never remounted, so normal
+// playback across recorded snapshots keeps its scroll position.
+export class BoardBoundary extends Component<{children: ReactNode; store: object}, {failed: boolean; store: object}> {
+  state = {failed: false, store: this.props.store};
   static getDerivedStateFromError() { return {failed: true}; }
+  static getDerivedStateFromProps(props: {store: object}, state: {failed: boolean; store: object}) {
+    return props.store === state.store ? null : {failed: false, store: props.store};
+  }
   render() {
     return this.state.failed
       ? <p className="playback-empty" role="alert">This recorded board cannot be displayed by this frontend version. Choose another recorded airport or seek to a full snapshot.</p>
@@ -65,7 +71,7 @@ export function PlaybackBoard({replay}: {replay: BoardReplay}) {
       This recording has no calendar date. UTC strip times are replayed; dated tactical timers are unavailable.
     </p>}
     {view.status === 'ready' && view.store
-      ? <BoardBoundary key={`${view.sessionId}:${view.selectedAirport}:${view.store.getState().boardDefinition?.definition_revision}:${view.status}`}>
+      ? <BoardBoundary store={view.store} key={`${view.sessionId}:${view.selectedAirport}:${view.store.getState().boardDefinition?.definition_revision}:${view.status}`}>
         <RecordedBoard store={view.store} replay={replay}/>
       </BoardBoundary>
       : <div className="playback-empty" role="status"><p>{view.message}</p></div>}

@@ -116,7 +116,7 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) importRecording(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	owner, ok := a.writer(w, r)
 	if !ok {
 		return
 	}
@@ -175,7 +175,7 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(recording)
 }
 func (a *API) deleteRecording(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	owner, ok := a.writer(w, r)
 	if !ok {
 		return
 	}
@@ -190,7 +190,7 @@ func (a *API) deleteRecording(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 func (a *API) append(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	owner, ok := a.writer(w, r)
 	if !ok {
 		return
 	}

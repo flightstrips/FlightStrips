@@ -48,14 +48,20 @@ func (a *API) reader(w http.ResponseWriter, r *http.Request, deniedStatus int) (
 	if !present {
 		return caller, caller, true
 	}
+	if len(values) == 1 && values[0] == caller {
+		return caller, caller, true
+	}
 	if len(values) != 1 || !ValidCID(values[0]) {
-		http.Error(w, "invalid owner", deniedStatus)
+		// A download must not tell a malformed owner from a missing
+		// recording; a list reports the client error.
+		if deniedStatus == http.StatusNotFound {
+			deny(w, deniedStatus)
+		} else {
+			http.Error(w, "invalid owner", http.StatusBadRequest)
+		}
 		return "", "", false
 	}
 	owner = values[0]
-	if owner == caller {
-		return caller, owner, true
-	}
 	access, ok := a.store.(AccessArchive)
 	if !ok || !a.isReviewer(caller) {
 		deny(w, deniedStatus)
@@ -70,6 +76,23 @@ func (a *API) reader(w http.ResponseWriter, r *http.Request, deniedStatus int) (
 		return "", "", false
 	}
 	return caller, owner, true
+}
+
+// writer authenticates a request that changes the caller's own recordings.
+// An owner parameter naming anyone else is refused rather than ignored, so a
+// reviewer's client can never mistake its own archive for the owner's.
+func (a *API) writer(w http.ResponseWriter, r *http.Request) (string, bool) {
+	caller, ok := a.owner(w, r)
+	if !ok {
+		return "", false
+	}
+	for _, value := range r.URL.Query()["owner"] {
+		if value != caller {
+			http.Error(w, "only the controller who recorded a session can change it", http.StatusForbidden)
+			return "", false
+		}
+	}
+	return caller, true
 }
 
 func deny(w http.ResponseWriter, status int) {
@@ -132,11 +155,13 @@ func (a *API) requestAccess(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "you already have access to your own sessions", 400)
 		return
 	}
-	status, err := access.RequestAccess(r.Context(), owner, reviewer)
+	status, changed, err := access.RequestAccess(r.Context(), owner, reviewer)
 	if apiError(w, err) {
 		return
 	}
-	slog.Info("Recording access requested", "reviewer", reviewer, "owner", owner, "status", status)
+	if changed {
+		slog.Info("Recording access requested", "reviewer", reviewer, "owner", owner, "status", status)
+	}
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
 }
 

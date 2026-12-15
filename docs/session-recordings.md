@@ -145,8 +145,9 @@ the reviewer, owner and recording id.
   listed. Pending requests from reviewers no longer listed are left out.
 - `POST /api/recordings/access/requests/{ownerCid}` asks for access and returns
   `{status}`. A declined or revoked request becomes pending again; pending and
-  approved ones are unchanged. Callers that are not listed get 403; their own CID
-  or an invalid CID gets 400.
+  approved ones are unchanged. Reviewers are trusted, so there is no cooldown
+  after a decline; the owner can decline again. Callers that are not listed get
+  403; their own CID or an invalid CID gets 400.
 - `DELETE /api/recordings/access/requests/{ownerCid}` withdraws the reviewer's
   request or grant (204, or 404 if there is none). It works even after the
   reviewer is no longer listed.
@@ -157,7 +158,10 @@ the reviewer, owner and recording id.
   longer listed. An unknown request returns 404.
 - `GET /api/recordings?owner={ownerCid}` and `GET /api/recordings/{id}?owner={ownerCid}`
   list and download another controller's recordings. Without access the list
-  returns 403 and the download 404, the same as a missing recording.
+  returns 403 and the download 404, the same as a missing recording. A malformed
+  `owner` returns 400 on the list and 404 on the download. Uploads, batches and
+  deletes always act on the caller's own recordings: an `owner` naming anyone
+  else returns 403.
 
 ## External uploads
 

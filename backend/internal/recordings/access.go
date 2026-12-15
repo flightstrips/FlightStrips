@@ -37,7 +37,7 @@ type AccessGrant struct {
 
 // AccessArchive is implemented by stores that keep reviewer access.
 type AccessArchive interface {
-	RequestAccess(ctx context.Context, owner, reviewer string) (string, error)
+	RequestAccess(ctx context.Context, owner, reviewer string) (status string, changed bool, err error)
 	WithdrawAccess(ctx context.Context, owner, reviewer string) error
 	DecideAccess(ctx context.Context, owner, reviewer, status string) error
 	AccessGrants(ctx context.Context, cid string) ([]AccessGrant, error)
@@ -75,21 +75,35 @@ func ParseReviewerCIDs(value string) ([]string, error) {
 }
 
 // RequestAccess records a reviewer's request. A declined or revoked request
-// becomes pending again; a pending or approved one is left as it is.
-func (s *Store) RequestAccess(ctx context.Context, owner, reviewer string) (string, error) {
+// becomes pending again; a pending or approved one is left as it is. Changed
+// reports whether the stored status moved. Reviewers are trusted staff, so a
+// declined reviewer may ask again without a cooldown; the owner can decline
+// again.
+func (s *Store) RequestAccess(ctx context.Context, owner, reviewer string) (status string, changed bool, err error) {
 	if owner == reviewer {
-		return "", ErrInvalid
+		return "", false, ErrInvalid
 	}
-	var status string
-	err := s.pool.QueryRow(ctx, `WITH upsert AS (
-            INSERT INTO controller_recording_access(owner_cid,reviewer_cid,status) VALUES($1,$2,'pending')
+	// Two statements, not one CTE: a concurrent first request commits after
+	// this statement's snapshot, so a single statement would see neither the
+	// conflicting row nor its own insert. The follow-up read takes a fresh
+	// snapshot. If the row was withdrawn in between, try once more.
+	for attempt := 0; attempt < 2; attempt++ {
+		err = s.pool.QueryRow(ctx, `INSERT INTO controller_recording_access(owner_cid,reviewer_cid,status) VALUES($1,$2,'pending')
             ON CONFLICT (owner_cid,reviewer_cid) DO UPDATE SET status='pending',requested_at=now(),decided_at=NULL
             WHERE controller_recording_access.status IN ('declined','revoked')
-            RETURNING status)
-        SELECT status FROM upsert
-        UNION ALL
-        SELECT status FROM controller_recording_access WHERE owner_cid=$1 AND reviewer_cid=$2 AND NOT EXISTS(SELECT 1 FROM upsert)`, owner, reviewer).Scan(&status)
-	return status, err
+            RETURNING status`, owner, reviewer).Scan(&status)
+		if err == nil {
+			return status, true, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return "", false, err
+		}
+		err = s.pool.QueryRow(ctx, `SELECT status FROM controller_recording_access WHERE owner_cid=$1 AND reviewer_cid=$2`, owner, reviewer).Scan(&status)
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return status, false, err
+		}
+	}
+	return "", false, err
 }
 
 // WithdrawAccess removes the reviewer's request or grant entirely.

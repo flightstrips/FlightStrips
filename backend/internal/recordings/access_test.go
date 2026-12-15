@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -94,7 +95,12 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
 	require.Equal(t, 404, call("GET", download, accessReviewer, "").Code)
 	require.Equal(t, 404, call("GET", "/recordings/"+recordingID, accessReviewer, "").Code)
-	require.Equal(t, 403, call("GET", "/recordings?owner=abc", accessReviewer, "").Code)
+	// A malformed owner is a client error on lists and looks missing on downloads.
+	require.Equal(t, 400, call("GET", "/recordings?owner=abc", accessReviewer, "").Code)
+	require.Equal(t, 400, call("GET", "/recordings?owner=", accessReviewer, "").Code)
+	require.Equal(t, 400, call("GET", "/recordings?owner="+accessOwner+"&owner="+accessOwner, accessReviewer, "").Code)
+	noAccess := call("GET", download, accessReviewer, "")
+	require.Equal(t, 404, call("GET", "/recordings/"+recordingID+"?owner=abc", accessReviewer, "").Code)
 
 	// Only listed reviewers may ask, and never themselves.
 	require.Equal(t, 403, call("POST", requestPath, accessOutsider, "").Code)
@@ -146,8 +152,12 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	response = call("GET", download, accessReviewer, "")
 	require.Equal(t, 200, response.Code)
 	require.Contains(t, response.Body.String(), `"id":"`+recordingID+`"`)
+	// With access, a missing recording looks exactly like having no access.
+	missing := call("GET", "/recordings/2f0c4b8e-6f7a-4c1d-9e2b-3a4b5c6d7e8f?owner="+accessOwner, accessReviewer, "")
+	require.Equal(t, noAccess.Code, missing.Code)
+	require.Equal(t, noAccess.Body.String(), missing.Body.String())
 	require.Equal(t, 404, call("GET", "/recordings/"+recordingID, accessReviewer, "").Code, "without owner the reviewer reads their own archive")
-	require.Equal(t, 404, call("DELETE", "/recordings/"+recordingID+"?owner="+accessOwner, accessReviewer, "").Code)
+	require.Equal(t, 403, call("DELETE", "/recordings/"+recordingID+"?owner="+accessOwner, accessReviewer, "").Code)
 	require.Equal(t, 200, call("GET", download, accessOwner, "").Code, "the owner's recording survives the reviewer's delete")
 	require.JSONEq(t, `{"status":"approved"}`, call("POST", requestPath, accessReviewer, "").Body.String())
 	// Another listed reviewer gets nothing from this grant.
@@ -166,8 +176,13 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	require.False(t, overview.Incoming[0].Active)
 	require.False(t, decodeOverview(t, call("GET", "/recordings/access", accessReviewer, "")).IsReviewer)
 
-	// Listed again, then revoked by the owner.
+	// Listed again, then revoked by the owner. Revoking also works while the
+	// reviewer is unlisted, so check that on a second reviewer's grant.
+	listed = []string{accessReviewer, accessOutsider}
+	require.Equal(t, 200, call("POST", "/recordings/access/requests/"+accessOwner, accessOutsider, "").Code)
+	require.Equal(t, 204, call("PUT", "/recordings/access/grants/"+accessOutsider, accessOwner, `{"status":"approved"}`).Code)
 	listed = []string{accessReviewer}
+	require.Equal(t, 204, call("PUT", "/recordings/access/grants/"+accessOutsider, accessOwner, `{"status":"revoked"}`).Code)
 	require.Equal(t, 200, call("GET", list, accessReviewer, "").Code)
 	require.Equal(t, 204, call("PUT", grantPath, accessOwner, `{"status":"revoked"}`).Code)
 	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
@@ -184,5 +199,69 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	// The reviewer can always withdraw, even when no longer listed.
 	require.Equal(t, 204, call("DELETE", requestPath, accessReviewer, "").Code)
 	require.Equal(t, 404, call("DELETE", requestPath, accessReviewer, "").Code)
+	require.Equal(t, 404, call("DELETE", "/recordings/access/requests/not-a-cid", accessReviewer, "").Code)
 	require.Empty(t, decodeOverview(t, call("GET", "/recordings/access", accessReviewer, "")).Outgoing)
+}
+
+func TestPostgresConcurrentAccessRequests(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	store := NewStore(pool)
+	// A double click or two tabs: every concurrent request must report the
+	// stored status, and exactly one of them creates it.
+	for round := 0; round < 5; round++ {
+		owner := "44444" + string(rune('0'+round))
+		const requests = 8
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		changed := 0
+		start := make(chan struct{})
+		errs := make(chan error, requests)
+		for i := 0; i < requests; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				status, created, err := store.RequestAccess(context.Background(), owner, accessReviewer)
+				if err == nil && status != AccessPending {
+					err = errors.New("unexpected status " + status)
+				}
+				if created {
+					mu.Lock()
+					changed++
+					mu.Unlock()
+				}
+				errs <- err
+			}()
+		}
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			require.NoError(t, err)
+		}
+		require.Equal(t, 1, changed)
+	}
+}
+
+func TestAPIWritesRefuseAnotherOwner(t *testing.T) {
+	store := &archiveStub{}
+	reviewers := []string{accessReviewer}
+	other := "?owner=" + accessOwner
+	require.Equal(t, 403, accessRequest(t, store, reviewers, "DELETE", "/recordings/"+recordingID+other, accessReviewer, "").Code)
+	require.Equal(t, 403, accessRequest(t, store, reviewers, "PUT", "/recordings/"+recordingID+"/batches/0"+other, accessReviewer, "{}").Code)
+	require.Equal(t, 403, accessRequest(t, store, reviewers, "POST", "/recordings/imports/"+recordingID+other, accessReviewer, "{}").Code)
+	require.Zero(t, store.calls)
+	// Naming yourself is the ordinary write.
+	raw, err := json.Marshal(validBatch())
+	require.NoError(t, err)
+	response := accessRequest(t, store, reviewers, "PUT", "/recordings/"+recordingID+"/batches/0?owner="+accessReviewer, accessReviewer, string(raw))
+	require.Equal(t, 204, response.Code, response.Body.String())
+	require.Equal(t, accessReviewer, store.owner)
+}
+
+func TestAPIOwnCIDBypassesCIDFormat(t *testing.T) {
+	store := &archiveStub{}
+	// Test-mode accounts are not VATSIM CIDs; naming yourself still reads your own archive.
+	require.Equal(t, 200, accessRequest(t, store, nil, "GET", "/recordings?owner=test-cid", "test-cid", "").Code)
+	require.Equal(t, "test-cid", store.owner)
 }

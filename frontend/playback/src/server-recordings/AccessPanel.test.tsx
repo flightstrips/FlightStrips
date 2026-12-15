@@ -10,6 +10,7 @@ const auth = vi.hoisted(() => ({ value: {} as RecordingAuth }))
 vi.mock("./auth", () => ({ useRecordingAuth: () => auth.value }))
 import { AccessPanel, AccessRequests, useAccessFocus, type FocusAfterChange } from "./AccessPanel"
 import { SIGN_IN_EXPIRED } from "./errors"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 
 const at = Date.UTC(2026, 11, 15, 12)
 const entry = (cid: string, status: AccessEntry["status"], active = true): AccessEntry => ({ cid, status, requestedAt: at, decidedAt: status === "pending" ? null : at, active })
@@ -178,6 +179,37 @@ describe("focus after a change", () => {
     screen.getByRole("button", { name: "Import recording" }).focus()
     rerender(<Harness busy={false} />)
     expect(screen.getByRole("button", { name: "Import recording" })).toHaveFocus()
+  })
+
+  it("moves focus to the next row when the dialog took it after the changed row disappeared", async () => {
+    function Rows({ rows, busy }: { rows: string[]; busy: boolean }) {
+      const root = useRef<HTMLDivElement>(null)
+      const fallback = useRef<HTMLHeadingElement>(null)
+      after = useAccessFocus(access(null, { busyCid: busy ? "2222222" : null }), root, fallback)
+      return (
+        <Dialog open>
+          <DialogContent>
+            <DialogTitle ref={fallback} tabIndex={-1}>Library</DialogTitle>
+            <DialogDescription>Sessions</DialogDescription>
+            <div ref={root}>
+              <h3 data-access-heading="requests" tabIndex={-1}>Access requests</h3>
+              <ul data-access-list="requests">
+                {rows.map((cid) => <li key={cid}><button type="button">Approve CID {cid}</button></li>)}
+              </ul>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )
+    }
+    const { rerender } = render(<Rows rows={["2222222", "3333333"]} busy={false} />)
+    screen.getByRole("button", { name: "Approve CID 2222222" }).focus()
+    act(() => after("requests", 0))
+    rerender(<Rows rows={["2222222", "3333333"]} busy />)
+    // The reload removes the approved row; the dialog then focuses itself.
+    rerender(<Rows rows={["3333333"]} busy />)
+    await act(async () => { await Promise.resolve() })
+    rerender(<Rows rows={["3333333"]} busy={false} />)
+    expect(screen.getByRole("button", { name: "Approve CID 3333333" })).toHaveFocus()
   })
 
   it("moves focus the change took away to the list's heading", () => {

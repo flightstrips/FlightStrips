@@ -36,8 +36,11 @@ export function useAccessFocus(access: RecordingAccessApi, root: RefObject<HTMLE
     const container = root.current
     // Only move focus that the change took away; never steal it from a
     // control that is still there, even outside this section of the dialog.
+    // A dialog moves focus to its own container when the focused row is
+    // removed, so focus on anything that wraps this section counts as lost.
     const active = document.activeElement
-    if (active && active !== document.body && active.isConnected && !(active as HTMLButtonElement).disabled) return
+    const lost = !active || active === document.body || !active.isConnected || active.matches(":disabled") || (container !== null && active.contains(container))
+    if (!lost) return
     const rows = container ? [...container.querySelectorAll<HTMLElement>(`[data-access-list="${next.list}"] > li`)] : []
     const candidate = rows[Math.min(next.index, rows.length - 1)]
     const button = candidate?.querySelector<HTMLElement>("button:not(:disabled)")

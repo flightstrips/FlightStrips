@@ -261,8 +261,8 @@ export default function App() {
   // --- holds -------------------------------------------------------------------------
   const holds = useHolds(session, time, sector)
   const holdWindows = useHoldWindows()
-  useEffect(() => {
-    if (!session?.serverRecording || session.serverRecording.accountKey === recordingAuth.accountKey) return
+  /** Server data the account no longer owns (signed out, switched or deleted) must stop playing. */
+  const closeServerSession = useCallback(() => {
     epochRef.current++
     controller.setSession(null)
     engine.setRange(0, 0)
@@ -277,7 +277,14 @@ export default function App() {
     setRuler(null)
     setTab("traffic")
     holdWindows.closeAll()
-  }, [session, recordingAuth.accountKey, controller, engine, holdWindows])
+  }, [controller, engine, holdWindows])
+  useEffect(() => {
+    if (session?.serverRecording && session.serverRecording.accountKey !== recordingAuth.accountKey) closeServerSession()
+  }, [session, recordingAuth.accountKey, closeServerSession])
+  const onDeletedServerRecording = useCallback((id: string) => {
+    toast.success("Session deleted")
+    if (session?.serverRecording?.id === id) closeServerSession()
+  }, [session, closeServerSession])
   // Hold filter is persisted per session in prefs, alongside the traffic filter.
   const holdFilter: HoldFilter = prefs.holdFilter ?? EMPTY_HOLD_FILTER
   const setHoldFilter = useCallback((f: HoldFilter) => patchPrefs({ holdFilter: f }), [patchPrefs])
@@ -1267,7 +1274,7 @@ export default function App() {
         autoPersist={autoPersist}
         pickerRequested={libraryOpen && pickerRequested}
         onPickerHandled={handlePickerHandled}
-        serverRecordings={<ServerLibraryPanel library={serverLibrary} onOpen={(id) => void openServerRecording(id)} />}
+        serverRecordings={<ServerLibraryPanel library={serverLibrary} onOpen={(id) => void openServerRecording(id)} onDeleted={onDeletedServerRecording} />}
         desktopRecordings={
           bridge ? (
             <CaptureLibrary

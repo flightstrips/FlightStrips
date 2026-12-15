@@ -89,6 +89,58 @@ describe("private server library", () => {
     expect(result.current.loading).toBe(false)
   })
 
+  it("explains an unreachable server instead of the browser's fetch error", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")))
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.error).toBe("Couldn't reach the FlightStrips server. Check your connection and try again."))
+  })
+
+  it.each([204, 404])("deletes with bearer auth and drops the row on %i", async (status) => {
+    const other = { ...summary, id: "b", name: "EKCH_TWR" }
+    const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: [summary, other] })).mockResolvedValueOnce(new Response(null, { status }))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.recordings).toHaveLength(2))
+    let deleted
+    await act(async () => { deleted = await result.current.remove("a") })
+    expect(deleted).toBe(true)
+    expect(fetch).toHaveBeenLastCalledWith("https://backend.example/api/recordings/a", expect.objectContaining({
+      method: "DELETE", headers: { Authorization: "Bearer test-token" }, credentials: "omit", redirect: "error", cache: "no-store",
+    }))
+    expect(result.current.recordings).toEqual([other])
+    expect(result.current.deletingId).toBeNull()
+    expect(result.current.error).toBeNull()
+  })
+
+  it("keeps the row and explains a failed deletion", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: [summary] })).mockResolvedValueOnce(new Response("", { status: 503 }))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.recordings).toHaveLength(1))
+    let deleted
+    await act(async () => { deleted = await result.current.remove("a") })
+    expect(deleted).toBe(false)
+    expect(result.current.recordings).toEqual([summary])
+    expect(result.current.error).toBe("The recording server could not complete the request. Try again.")
+  })
+
+  it("stops opening a recording that is deleted meanwhile", async () => {
+    const pending = deferred<Response>()
+    const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: [summary] })).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.recordings).toHaveLength(1))
+    let opening!: ReturnType<typeof result.current.open>
+    act(() => { opening = result.current.open("a") })
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    await act(async () => { await result.current.remove("a") })
+    expect(fetch.mock.calls[1][1].signal.aborted).toBe(true)
+    await act(async () => pending.resolve(response(body)))
+    await expect(opening).resolves.toBeUndefined()
+    expect(result.current.openingId).toBeNull()
+    expect(result.current.recordings).toEqual([])
+  })
+
   it("loads older pages, removes duplicate rows, and refreshes from the newest page", async () => {
     const newest = Array.from({ length: 100 }, (_, i) => ({ ...summary, id: `recording-${i}` }))
     const older = { ...summary, id: "older" }

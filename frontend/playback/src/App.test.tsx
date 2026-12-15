@@ -133,6 +133,33 @@ describe("App", () => {
     } finally { fetch.mockRestore() }
   })
 
+  it("closes an open server recording when the controller deletes it", async () => {
+    const user = userEvent.setup()
+    recordingAuth.value = { ...recordingAuth.value, configured: true, accountKey: "vatsim|123", name: "Controller", apiUrl: "https://backend.example", getToken: vi.fn(async () => "test-token") }
+    const startedAt = Date.UTC(2026, 11, 14, 18)
+    const summary = { id: "server-1", name: "Server EKDK_CTR", startedAt, endedAt: startedAt + 60_000, status: "complete", aircraftCount: 1, eventCount: 1 }
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (init?.method === "DELETE") return new Response(null, { status: 204 })
+      return new Response(JSON.stringify(String(url).endsWith("/server-1") ? {
+        version: 1, id: summary.id, name: summary.name, startedAt, endedAt: summary.endedAt,
+        events: [{ time: startedAt, type: "position", callsign: "SAS123", data: { lat: 55.6, lon: 12.6, altitude: 10000, speed: 250, heading: 350 } }],
+      } : { recordings: [summary] }), { headers: { "Content-Type": "application/json" } })
+    })
+    try {
+      renderApp()
+      await user.click(await screen.findByRole("button", { name: "View my server sessions" }))
+      await user.click(await screen.findByRole("button", { name: "Replay Server EKDK_CTR" }))
+      await user.click(await screen.findByRole("button", { name: "Library, current recording Server EKDK_CTR" }))
+      await user.click(await screen.findByRole("button", { name: "Delete Server EKDK_CTR" }))
+      await user.click(screen.getByRole("button", { name: "Delete" }))
+      expect(fetch).toHaveBeenCalledWith("https://backend.example/api/recordings/server-1", expect.objectContaining({ method: "DELETE" }))
+      // The library dialog stays open over the app, so look behind it too.
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Library, current recording Server EKDK_CTR", hidden: true })).toBeNull())
+      expect(screen.getByRole("button", { name: "Play", hidden: true })).toBeDisabled()
+      expect(screen.queryByRole("button", { name: "Replay Server EKDK_CTR", hidden: true })).toBeNull()
+    } finally { fetch.mockRestore() }
+  })
+
   it("keeps the ruler available without a recording and restores the start panel on Escape", async () => {
     const user = userEvent.setup()
     renderApp()

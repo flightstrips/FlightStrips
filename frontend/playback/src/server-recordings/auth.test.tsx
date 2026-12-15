@@ -59,6 +59,18 @@ describe("VATSIM recording sign-in", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("VATSIM sign-in could not start")
   })
 
+  it("turns an ended Auth0 session into a sign-in-expired error", async () => {
+    sdk.getAccessTokenSilently.mockRejectedValueOnce(Object.assign(new Error("Login required"), { error: "login_required" }))
+    const { RecordingAuthProvider, useRecordingAuth } = await import("./auth")
+    const { SignInExpiredError } = await import("./errors")
+    let getToken!: () => Promise<string>
+    function Consumer() { getToken = useRecordingAuth().getToken; return null }
+    render(<RecordingAuthProvider><Consumer /></RecordingAuthProvider>)
+    await expect(getToken()).rejects.toBeInstanceOf(SignInExpiredError)
+    sdk.getAccessTokenSilently.mockRejectedValueOnce(new Error("Timeout"))
+    await expect(getToken()).rejects.toThrow("Timeout")
+  })
+
   it("keeps the existing app independent of authentication when the server is unconfigured", async () => {
     vi.stubEnv("VITE_FLIGHTSTRIPS_API_URL", "")
     await setup()

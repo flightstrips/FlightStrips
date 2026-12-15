@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { errorMessage } from "@/lib/errors"
 import { useRecordingAuth } from "./auth"
-import { fetchRecordingJson, fetchRecordingResponse } from "./api"
+import { deleteRecording, fetchRecordingJson, fetchRecordingResponse } from "./api"
+import { recordingErrorMessage } from "./errors"
 import { decodeRecordingList } from "./decode"
 import { parseRecording } from "./parse"
 import type { ServerRecordingSummary } from "./types"
@@ -11,11 +11,12 @@ interface LibraryState {
   recordings: ServerRecordingSummary[] | null
   loading: boolean
   openingId: string | null
+  deletingId: string | null
   error: string | null
   hasMore: boolean
 }
 
-const empty: LibraryState = { accountKey: null, recordings: null, loading: false, openingId: null, error: null, hasMore: false }
+const empty: LibraryState = { accountKey: null, recordings: null, loading: false, openingId: null, deletingId: null, error: null, hasMore: false }
 
 /** Results are bound to an account even during the render before its effect cleanup runs. */
 export function useServerLibrary(active: boolean) {
@@ -25,6 +26,7 @@ export function useServerLibrary(active: boolean) {
   account.current = auth.accountKey
   const listing = useRef<AbortController | null>(null)
   const download = useRef<AbortController | null>(null)
+  const deletion = useRef<AbortController | null>(null)
   const { accountKey, apiUrl, getToken } = auth
   const stateRef = useRef(state)
   stateRef.current = state
@@ -34,6 +36,7 @@ export function useServerLibrary(active: boolean) {
     return () => {
       listing.current?.abort()
       download.current?.abort()
+      deletion.current?.abort()
     }
   }, [accountKey])
 
@@ -52,7 +55,7 @@ export function useServerLibrary(active: boolean) {
         hasMore: recordings.length === 100, loading: false,
       }))
     } catch (error) {
-      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, loading: false, error: errorMessage(error, "Could not load server recordings. Try again.") }))
+      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, loading: false, error: recordingErrorMessage(error, "Could not load server recordings. Try again.") }))
     }
   }, [accountKey, apiUrl, getToken])
   const refresh = useCallback(() => page(0), [page])
@@ -80,7 +83,7 @@ export function useServerLibrary(active: boolean) {
       const session = await parseRecording(data, id, accountKey, controller.signal)
       if (!controller.signal.aborted && account.current === accountKey) return session
     } catch (error) {
-      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, error: errorMessage(error, "Could not open the server recording. Try again.") }))
+      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, error: recordingErrorMessage(error, "Could not open the server recording. Try again.") }))
     } finally {
       if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, openingId: null }))
     }
@@ -91,7 +94,30 @@ export function useServerLibrary(active: boolean) {
     setState((old) => ({ ...old, openingId: null }))
   }, [])
 
-  return { ...(state.accountKey === accountKey ? state : empty), refresh, loadMore, open, cancel }
+  /** Resolves true once the recording is gone from the account, including when it already was. */
+  const remove = useCallback(async (id: string): Promise<boolean> => {
+    if (!accountKey || stateRef.current.deletingId) return false
+    const controller = new AbortController()
+    deletion.current = controller
+    setState((old) => ({ ...old, accountKey, deletingId: id, error: null }))
+    try {
+      const token = await getToken()
+      if (controller.signal.aborted || account.current !== accountKey) return false
+      await deleteRecording(apiUrl, id, token, controller.signal)
+      if (controller.signal.aborted || account.current !== accountKey) return false
+      if (stateRef.current.openingId === id) download.current?.abort()
+      setState((old) => ({
+        ...old, deletingId: null, openingId: old.openingId === id ? null : old.openingId,
+        recordings: old.recordings?.filter((recording) => recording.id !== id) ?? null,
+      }))
+      return true
+    } catch (error) {
+      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, deletingId: null, error: recordingErrorMessage(error, "Could not delete the session. Try again.") }))
+      return false
+    }
+  }, [accountKey, apiUrl, getToken])
+
+  return { ...(state.accountKey === accountKey ? state : empty), refresh, loadMore, open, cancel, remove }
 }
 
 export type ServerLibraryApi = ReturnType<typeof useServerLibrary>

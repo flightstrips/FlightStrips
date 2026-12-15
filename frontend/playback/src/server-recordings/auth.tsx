@@ -3,6 +3,7 @@ import { Auth0Provider, useAuth0 } from "@auth0/auth0-react"
 import { desktopAvailable } from "@/desktop/bridge"
 import { initAnalytics } from "@/lib/analytics"
 import { runtimeConfig } from "@/runtime-config"
+import { isSignInExpired, SignInExpiredError } from "./errors"
 
 export interface RecordingAuth {
   configured: boolean
@@ -50,8 +51,10 @@ function AuthenticatedRecordings({ children }: PropsWithChildren) {
     catch { setActionError("Sign-out could not finish. Close this tab to clear the open recording.") }
   }, [logout])
   const getToken = useCallback(async () => {
-    const token = await getAccessTokenSilently()
-    if (!token) throw new Error("Your sign-in has expired. Sign in with VATSIM again.")
+    let token: string | undefined
+    try { token = await getAccessTokenSilently() }
+    catch (reason) { throw isSignInExpired(reason) ? new SignInExpiredError() : reason }
+    if (!token) throw new SignInExpiredError()
     return token
   }, [getAccessTokenSilently])
   const signedIn = isAuthenticated && !signingOut

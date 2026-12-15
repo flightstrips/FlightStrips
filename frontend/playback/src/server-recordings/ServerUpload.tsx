@@ -5,8 +5,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Progress } from "@/components/ui/progress"
 import { importRecording } from "@/core/importer"
-import { errorMessage } from "@/lib/errors"
 import { useRecordingAuth } from "./auth"
+import { isSignInExpired, recordingErrorMessage, SignInExpiredError } from "./errors"
 import { MAX_UPLOAD_BYTES, radarUploadId, recordingUpload } from "./upload"
 
 export function ServerUpload({ onUploaded }: { onUploaded: () => void }) {
@@ -15,7 +15,7 @@ export function ServerUpload({ onUploaded }: { onUploaded: () => void }) {
   const [date, setDate] = useState("")
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState(0)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ message: string; signIn: boolean } | null>(null)
   const [success, setSuccess] = useState(false)
   const run = useRef<AbortController | null>(null)
   const account = useRef(auth.accountKey)
@@ -52,13 +52,14 @@ export function ServerUpload({ onUploaded }: { onUploaded: () => void }) {
         method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: payload, signal: controller.signal, credentials: "omit", redirect: "error", cache: "no-store",
       })
+      if (response.status === 401) throw new SignInExpiredError()
       if (response.status !== 204) throw new Error(await uploadFailure(response))
       if (controller.signal.aborted || account.current !== owner) return
       setProgress(100)
       setSuccess(true)
       onUploaded()
     } catch (reason) {
-      if (!controller.signal.aborted && account.current === owner) setError(errorMessage(reason, "The session could not be uploaded. Try again."))
+      if (!controller.signal.aborted && account.current === owner) setError({ message: recordingErrorMessage(reason, "The session could not be uploaded. Try again."), signIn: isSignInExpired(reason) })
     } finally {
       if (!controller.signal.aborted && account.current === owner) setBusy(false)
     }
@@ -83,7 +84,12 @@ export function ServerUpload({ onUploaded }: { onUploaded: () => void }) {
         <Button type="submit" size="sm" variant="outline" disabled={!file || !date || busy}><Upload />{busy ? progress < 75 ? "Reading recording…" : "Uploading…" : "Upload to my account"}</Button>
         {busy && <Button type="button" size="sm" variant="ghost" onClick={() => { run.current?.abort(); setBusy(false) }}>Cancel</Button>}
       </div>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && (
+        <div role="alert" className="space-y-2 text-sm text-destructive">
+          <p>{error.message}</p>
+          {error.signIn && <Button type="button" size="xs" variant="outline" onClick={() => void auth.login()}>Sign in again</Button>}
+        </div>
+      )}
       {success && <p role="status" className="text-sm text-ok">Saved to your server sessions.</p>}
     </form>
   )
@@ -96,7 +102,6 @@ async function uploadFailure(response: Response): Promise<string> {
     ? (await response.text().catch(() => "")).trim().slice(0, 200)
     : ""
   switch (response.status) {
-    case 401: return "Your sign-in expired. Sign in with VATSIM again, then retry."
     case 413: return /per account/i.test(detail)
       ? "Your account has reached its limit of uploaded recordings, so this one was not saved."
       : "The converted recording exceeds the server's upload limit. You can still open it locally."

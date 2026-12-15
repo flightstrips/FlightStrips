@@ -61,6 +61,36 @@ describe('private external session uploads', () => {
     expect(uploaded).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['an expired sign-in', () => vi.fn().mockResolvedValue(new Response('', {status: 401})), 'Your sign-in has expired. Sign in again to continue.', true],
+    ['an unreachable server', () => vi.fn().mockRejectedValue(new TypeError('Failed to fetch')), "Couldn't reach the FlightStrips server. Check your connection and try again.", false],
+  ])('explains %s in plain words', async (_, fetch, message, signIn) => {
+    vi.stubGlobal('fetch', fetch())
+    render(<ServerUpload onUploaded={vi.fn()}/>)
+    await choose()
+    await userEvent.click(screen.getByRole('button', {name: 'Upload to my account'}))
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    const again = screen.queryByRole('button', {name: 'Sign in again'})
+    expect(!!again).toBe(signIn)
+    if (again) {
+      await userEvent.click(again)
+      expect(auth.value.login).toHaveBeenCalledOnce()
+    }
+  })
+
+  it('offers sign-in when the token cannot be renewed', async () => {
+    const {SignInExpiredError} = await import('./errors')
+    auth.value = {...auth.value, getToken: vi.fn(async () => { throw new SignInExpiredError() })}
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    render(<ServerUpload onUploaded={vi.fn()}/>)
+    await choose()
+    await userEvent.click(screen.getByRole('button', {name: 'Upload to my account'}))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign in again to continue')
+    expect(screen.getByRole('button', {name: 'Sign in again'})).toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('aborts parsing on account changes and cannot upload a previous account\'s pending file', async () => {
     let resolve!: (session: ReturnType<typeof makeSession>) => void
     importer.mockReturnValue(new Promise((done) => {resolve = done}))

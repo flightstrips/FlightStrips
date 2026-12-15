@@ -1,4 +1,5 @@
-import { ChevronRight, Loader2, LogIn, RefreshCw } from "lucide-react"
+import { useState } from "react"
+import { ChevronRight, Loader2, LogIn, RefreshCw, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { formatClock, formatCount, formatDuration } from "@/lib/format"
 import { useRecordingAuth } from "./auth"
@@ -21,8 +22,13 @@ export function ServerLibraryEntry({ onOpenLibrary }: { onOpenLibrary: () => voi
   )
 }
 
-export function ServerLibraryPanel({ library, onOpen }: { library: ServerLibraryApi; onOpen: (id: string) => void }) {
+export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: ServerLibraryApi; onOpen: (id: string) => void; onDeleted?: (id: string) => void }) {
   const auth = useRecordingAuth()
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  const confirmDelete = async (id: string) => {
+    if (await library.remove(id)) onDeleted?.(id)
+    setConfirmingId(null)
+  }
   if (!auth.configured) return null
   return (
     <section aria-labelledby="server-recordings-title" className="space-y-3">
@@ -57,7 +63,8 @@ export function ServerLibraryPanel({ library, onOpen }: { library: ServerLibrary
           {!!library.recordings?.length && (
             <ul aria-label="Server sessions" className="space-y-1">
               {library.recordings.map((recording) => (
-                <li key={recording.id}>
+                <li key={recording.id} className="space-y-2">
+                  <div className="flex items-stretch gap-1">
                   <button
                     type="button"
                     onClick={() => onOpen(recording.id)}
@@ -78,6 +85,26 @@ export function ServerLibraryPanel({ library, onOpen }: { library: ServerLibrary
                     </span>
                     {library.openingId === recording.id ? <Loader2 className="size-4 shrink-0 animate-spin" aria-label="Opening recording" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
                   </button>
+                  <Button
+                    type="button" size="icon" variant="ghost" className="h-auto shrink-0"
+                    aria-label={`Delete ${recording.name}`}
+                    disabled={library.deletingId !== null || library.openingId === recording.id}
+                    onClick={() => setConfirmingId(recording.id)}
+                  >
+                    <Trash2 />
+                  </Button>
+                  </div>
+                  {confirmingId === recording.id && (
+                    <div role="group" aria-label={`Confirm deleting ${recording.name}`} className="space-y-2 rounded-xl border border-destructive/40 px-3.5 py-3 text-sm">
+                      <p>Delete <span className="font-medium">{recording.name}</span>? This can't be undone.</p>
+                      <div className="flex gap-2">
+                        <Button type="button" size="xs" variant="destructive" disabled={library.deletingId !== null} onClick={() => void confirmDelete(recording.id)}>
+                          {library.deletingId === recording.id ? <Loader2 className="animate-spin" /> : <Trash2 />} Delete
+                        </Button>
+                        <Button type="button" size="xs" variant="ghost" disabled={library.deletingId !== null} onClick={() => setConfirmingId(null)}>Keep</Button>
+                      </div>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

@@ -17,7 +17,7 @@
               "data_status": "fresh",
               "distance_to_go_nm": 87.5,
               "eta_review": {
-                "actor": "recorded",
+                "actor": "1234567",
                 "calculated_operational_teta": "2026-07-22T10:18:00.000Z",
                 "created_at": "2026-07-22T10:00:00.000Z",
                 "deadline_at": "2026-07-22T10:05:00.000Z",
@@ -111,7 +111,7 @@
               "capacity_reservations": [
                 {
                   "created_at": "2026-07-22T10:00:00.000Z",
-                  "created_by": "recorded",
+                  "created_by": "1234567",
                   "end": "2026-07-22T10:24:00.000Z",
                   "id": "extra-1",
                   "label": "FLIGHT",
@@ -122,7 +122,7 @@
               "gaps": [
                 {
                   "created_at": "2026-07-22T10:01:00.000Z",
-                  "created_by": "recorded",
+                  "created_by": "1234567",
                   "end": "2026-07-22T10:18:00.000Z",
                   "id": "gap-1",
                   "label": "approach stop",

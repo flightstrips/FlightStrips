@@ -54,28 +54,17 @@ func OperationalEvent(message fe.OutgoingMessage, now time.Time) (Event, bool) {
 	callsign, _ := payload["callsign"].(string)
 	return Event{Time: now.UnixMilli(), Type: "activity", Callsign: callsign, Data: encoded}, true
 }
+// sanitizeOperational removes credentials, private messages, VACS data and
+// contact details. Controller CIDs and attribution (created_by, decided_by,
+// actor and similar) are kept: replay shows who did what.
 func sanitizeOperational(v any) {
 	switch value := v.(type) {
 	case map[string]any:
 		for key, child := range value {
 			lower := strings.ToLower(key)
 			identityKey := strings.NewReplacer("_", "", "-", "").Replace(lower)
-			// These attribution fields are required by replacement-state schemas.
-			// Retain their shape with a constant anonymous value, never a CID.
-			if identityKey == "createdby" || identityKey == "updatedby" || identityKey == "requestedby" || identityKey == "tobtsetby" || identityKey == "confirmedby" || identityKey == "actor" {
-				switch attribution := child.(type) {
-				case nil:
-					value[key] = nil
-				case string:
-					if attribution != "" {
-						value[key] = "recorded"
-					}
-				default:
-					delete(value, key)
-				}
-				continue
-			}
-			if strings.Contains(lower, "token") || strings.Contains(lower, "secret") || strings.Contains(lower, "password") || strings.Contains(lower, "authorization") || strings.Contains(identityKey, "privatemessage") || strings.HasSuffix(identityKey, "cid") || identityKey == "email" || identityKey == "localip" || strings.Contains(identityKey, "vacs") || identityKey == "messages" || identityKey == "createdby" || identityKey == "updatedby" || identityKey == "requestedby" || identityKey == "tobtsetby" || identityKey == "actor" || identityKey == "attribution" || identityKey == "auth" {
+			if strings.Contains(lower, "token") || strings.Contains(lower, "secret") || strings.Contains(lower, "password") || strings.Contains(lower, "authorization") || identityKey == "auth" ||
+				strings.Contains(identityKey, "privatemessage") || identityKey == "messages" || strings.Contains(identityKey, "vacs") || identityKey == "email" || identityKey == "localip" {
 				delete(value, key)
 				continue
 			}

@@ -120,5 +120,7 @@ func TestOperationalSanitization(t *testing.T) {
 	require.True(t, ok)
 	require.Contains(t, string(event.Data), "TAXI")
 	require.NotContains(t, string(event.Data), "SECRET")
-	require.NotContains(t, string(event.Data), "1234567")
+	// Controller CIDs are kept so replay shows who did what.
+	require.Contains(t, string(event.Data), `"owner_cid":"1234567"`)
+	require.Contains(t, string(event.Data), `"cid":"1234567"`)
 }

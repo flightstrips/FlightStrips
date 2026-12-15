@@ -49,7 +49,6 @@ func TestFullBoardSnapshotRetainsRenderingAndRemovesAuthority(t *testing.T) {
 	require.Equal(t, []any{}, state["tactical_strips"])
 	require.Equal(t, []any{}, state["coordinations"])
 	require.NotContains(t, string(event.Data), "PRIVATE_IP")
-	require.NotContains(t, string(event.Data), "1234567")
 	require.NotContains(t, state, "messages")
 	atis := data["atis"].(map[string]any)
 	require.Equal(t, "EKCH 141200Z 22010KT 9999 SCT030 05/02 Q1013", atis["metar"])

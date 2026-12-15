@@ -36,7 +36,8 @@ func TestPlaybackWireContract(t *testing.T) {
 	}
 	raw, err = json.MarshalIndent(events, "", "  ")
 	require.NoError(t, err)
-	require.NotContains(t, string(raw), "1234567")
+	// Attribution is archived as the acting controller's CID.
+	require.Contains(t, string(raw), `"created_by": "1234567"`)
 	file := filepath.Join("testdata", "playback-events.json")
 	if os.Getenv("UPDATE_RECORDING_FIXTURES") == "1" {
 		require.NoError(t, os.MkdirAll(filepath.Dir(file), 0755))

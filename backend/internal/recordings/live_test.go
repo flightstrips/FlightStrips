@@ -603,6 +603,32 @@ func TestPostgresLiveStaysPendingWhileActivityCanStillLandInTheWindow(t *testing
 	require.False(t, read())
 }
 
+func TestPostgresLiveReadsTheServerTimeAfterItsFirstQuery(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	traffic := syntheticTraffic(started+1, 1, 10)
+	appendTraffic(t, store, 0, started, traffic)
+	captured := traffic[len(traffic)-1].Time
+	store.SetArchiveBacklog(func() (int64, bool) { return 0, false })
+	settle(t, pool)
+	// The first reading decides pending before the snapshot; the page reports
+	// the clock read after the first query (the connection wait is behind it).
+	readings := []int64{captured, captured + 7000}
+	store.now = func() time.Time {
+		at := readings[0]
+		if len(readings) > 1 {
+			readings = readings[1:]
+		}
+		return time.UnixMilli(at)
+	}
+	page, err := store.Live(ctx, "1234567", recordingID, "")
+	require.NoError(t, err)
+	require.True(t, page.Pending, "pending uses the reading taken before the queue check")
+	require.Equal(t, captured+7000, page.ServerTime)
+}
+
 func TestPostgresLiveOrdersSameTimeLateRowsLikeTheDownload(t *testing.T) {
 	pool, _ := testdata.SetupTestDB(t)
 	ctx := context.Background()

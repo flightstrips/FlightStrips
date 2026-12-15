@@ -5,6 +5,7 @@ import { recordingErrorMessage } from "./errors"
 import { decodeRecordingList } from "./decode"
 import { parseRecording } from "./parse"
 import { LiveRecordingFeed } from "./live"
+import { mergeListing, serverOrder } from "./library-merge"
 import type { Session } from "@/core/types"
 import type { ServerRecordingSummary } from "./types"
 
@@ -18,11 +19,6 @@ export const LIBRARY_REFRESH_PAGES = 10
 export const LIBRARY_STUCK_MS = 2 * LIBRARY_REFRESH_MS
 
 const PAGE = 100
-
-/** The server's order: newest first, then by id. */
-function serverOrder(a: ServerRecordingSummary, b: ServerRecordingSummary): number {
-  return b.startedAt - a.startedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-}
 
 interface LibraryState {
   accountKey: string | null
@@ -97,20 +93,21 @@ export function useServerLibrary(active: boolean) {
       // down gets its current status, a row deleted elsewhere leaves, a row imported below the end appears, and the
       // next "Load older sessions" offset counts only rows the server still lists. It reads one row past them too, so
       // "Load older sessions" is offered exactly when older sessions exist.
-      const loaded = stateRef.current.accountKey === accountKey ? stateRef.current.recordings?.length ?? 0 : 0
-      const target = Math.max(loaded, PAGE)
-      const need = target + 1
-      const pages = background ? LIBRARY_REFRESH_PAGES : 1
+      const before = stateRef.current.accountKey === accountKey ? stateRef.current.recordings ?? [] : []
+      const shownIds = new Set(before.map((recording) => recording.id))
+      const need = Math.max(before.length, PAGE) + 1
+      // "Load older sessions" reads on past rows it already shows (rows a refresh could not confirm) until a new one
+      // arrives, so a click always adds sessions while older ones exist.
+      const pages = background || offset ? LIBRARY_REFRESH_PAGES : 1
       const listed: ServerRecordingSummary[] = []
       const seen = new Set<string>()
-      /** Pairs of rows that should be adjacent on the server but were read from two pages with rows missing between. */
       const gaps: Array<[ServerRecordingSummary, ServerRecordingSummary]> = []
-      /** The server ran out of rows inside what was read: everything it lists from `offset` on was read. */
       let exhausted = false
+      let found = false
       let at = offset
       for (let index = 0; index < pages; index++) {
-        // Later pages overlap the previous one by a row, so each asks only for the rows still missing plus that row.
-        const limit = index === 0 ? PAGE : Math.min(PAGE, need - seen.size + 1)
+        // Later pages overlap the previous one by a row; a refresh asks only for the rows still missing plus that row.
+        const limit = index === 0 || !background ? PAGE : Math.min(PAGE, need - seen.size + 1)
         const rows = decodeRecordingList(await fetchRecordingJson(apiUrl, at ? `?limit=${limit}&offset=${at}` : "", token, controller.signal))
         if (stale()) return
         // Each later page starts at the previous page's last row. If that row is not first, rows above it changed
@@ -118,49 +115,21 @@ export function useServerLibrary(active: boolean) {
         const previous = listed[listed.length - 1]
         if (index > 0 && previous && rows[0] && rows[0].id !== previous.id && serverOrder(previous, rows[0]) < 0) gaps.push([previous, rows[0]])
         listed.push(...rows)
-        for (const recording of rows) seen.add(recording.id)
+        for (const recording of rows) {
+          seen.add(recording.id)
+          if (!shownIds.has(recording.id)) found = true
+        }
         if (rows.length < limit) {
           exhausted = true
           break
         }
-        if (seen.size >= need) break
+        if (background ? seen.size >= need : !offset || found) break
         at += rows.length - 1
       }
-      /** The page limit stopped a background refresh before it covered every loaded row. */
-      const capped = background && !exhausted && seen.size < need
-      // A session imported between two page reads shifts a row onto the next page; it is listed once.
-      const fresh = new Map(listed.filter((recording) => !deletedSince(recording.id, started)).map((recording) => [recording.id, recording]))
-      const read = fresh.size
       // Deletions older than this request no longer need filtering.
+      const read = { offset, gaps, exhausted, background, shown: need - 1, capped: background && !exhausted && seen.size < need, listed: listed.filter((recording) => !deletedSince(recording.id, started)) }
       for (const [id, at] of deletedAt.current) if (at < started) deletedAt.current.delete(id)
-      setState((old) => {
-        const before = old.recordings ?? []
-        // Rows a shifted page boundary may have skipped stay as they were until the next refresh reads them, so a
-        // deletion elsewhere during the refresh does not hide a neighbour. A row deleted in this tab is still dropped.
-        const skipped = gaps.length ? before.filter((recording) => !fresh.has(recording.id) && !deletedSince(recording.id, started)
-          && gaps.some(([above, below]) => serverOrder(above, recording) < 0 && serverOrder(recording, below) < 0)) : []
-        let recordings = [...fresh.values(), ...skipped].sort(serverOrder)
-        // Rows below the pages a background refresh re-read (only past its page limit) are kept as they were.
-        const lowest = listed[listed.length - 1]
-        const older = capped && lowest && before.length > read
-          ? before.filter((recording) => !fresh.has(recording.id) && !skipped.includes(recording) && serverOrder(lowest, recording) < 0)
-          : []
-        // The row read past the loaded ones only answers whether older sessions exist; the list keeps its length.
-        if (background && !exhausted && !capped) recordings = recordings.slice(0, target)
-        const unread = [...skipped, ...older].map((recording) => recording.id)
-        if (offset) {
-          const merged = [...new Map([...before, ...recordings].map((recording) => [recording.id, recording])).values()]
-          const unverified = new Set([...old.unverified].filter((id) => !fresh.has(id)))
-          for (const id of unread) unverified.add(id)
-          // A full server page means more may follow, even if a row was filtered.
-          return { ...old, error: null, recordings: merged, unverified, hasMore: !exhausted, loading: false }
-        }
-        return {
-          ...old, error: null, recordings: [...recordings, ...older], unverified: unread.length ? new Set(unread) : none,
-          // Past the page limit nothing new is known about older sessions; otherwise the read row past the list tells.
-          hasMore: capped ? old.hasMore : !exhausted, loading: false,
-        }
-      })
+      setState((old) => ({ ...old, ...mergeListing(old.recordings ?? [], old, read, (id) => deletedSince(id, started)), error: null, loading: false }))
     } catch (error) {
       if (background || stale()) return
       setState((old) => ({ ...old, loading: false, error: recordingErrorMessage(error, "Could not load server recordings. Try again.") }))

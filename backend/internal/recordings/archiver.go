@@ -66,20 +66,28 @@ func (a *Archiver) Accepted(_ context.Context, session int32, message fe.Outgoin
 	if !ok {
 		return nil
 	}
-	a.enqueue(archiveJob{session: session, kind: message.GetType(), event: event}, event.Time)
+	a.enqueue(archiveJob{session: session, kind: message.GetType(), event: event})
 	return nil
 }
 
 // BoardAdmission matches the frontend hub's snapshot sink. It never blocks.
 func (a *Archiver) BoardAdmission(_ context.Context, session int32, owner string) error {
-	a.enqueue(archiveJob{session: session, owner: owner, board: true}, a.now().UnixMilli())
+	a.enqueue(archiveJob{session: session, owner: owner, board: true})
 	return nil
 }
 
-func (a *Archiver) enqueue(job archiveJob, acceptedAt int64) {
+// enqueue stamps the job's acceptance time while holding queueMu. A live read
+// takes its clock reading before it looks at the queue under the same lock, so
+// a job that is not queued at that look is either written already or stamped
+// at or after that reading.
+func (a *Archiver) enqueue(job archiveJob) {
 	// The send never blocks, so holding the lock keeps queued in queue order.
 	a.queueMu.Lock()
 	defer a.queueMu.Unlock()
+	acceptedAt := a.now().UnixMilli()
+	if !job.board {
+		job.event.Time = acceptedAt
+	}
 	select {
 	case a.jobs <- job:
 		a.queued = append(a.queued, acceptedAt)

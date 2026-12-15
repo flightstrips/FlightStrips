@@ -142,18 +142,22 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 	// sees the row (or holds it back, which the xact rule reports). Checked
 	// after the snapshot instead, a job committing in between would be in
 	// neither.
+	//
+	// The clock is read before the queue: the archiver stamps a job under the
+	// queue's lock, so a job enqueued after this look is stamped at or after
+	// checkedAt.
+	checkedAt := s.clock().UnixMilli()
 	var backlogOldest int64
 	backlogQueued := false
 	if s.archiveBacklog != nil {
 		backlogOldest, backlogQueued = s.archiveBacklog()
 	}
-	checkedAt := s.clock().UnixMilli()
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return LivePage{}, err
 	}
 	defer tx.Rollback(ctx)
-	p := LivePage{Version: 1, Events: []Event{}, ServerTime: checkedAt}
+	p := LivePage{Version: 1, Events: []Event{}}
 	var snapshotXmin, planMode, generation string
 	// The first statement takes the transaction's snapshot, so its xmin
 	// describes exactly the rows every later statement can see.
@@ -172,6 +176,9 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 	if err != nil {
 		return p, err
 	}
+	// Read after the pool and the first statement, so waiting for a connection
+	// does not make the server's clock look behind.
+	p.ServerTime = s.clock().UnixMilli()
 	if s.afterLiveSnapshot != nil {
 		s.afterLiveSnapshot()
 	}

@@ -24,6 +24,30 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+/** A server whose list follows its rows, in the server's order, for any limit and offset. */
+function listServer(count: number) {
+  const rows = Array.from({ length: count }, (_, n) => ({ ...summary, id: `r${String(n).padStart(4, "0")}`, status: "complete", endedAt: start, startedAt: start - n * 1000 }))
+  const sorted = () => [...rows].sort((a, b) => b.startedAt - a.startedAt || (a.id < b.id ? -1 : 1))
+  const urls: string[] = []
+  const fetch = vi.fn(async (url: string) => {
+    urls.push(url)
+    const query = new URL(url).searchParams
+    const limit = Number(query.get("limit") ?? 100)
+    const offset = Number(query.get("offset") ?? 0)
+    return response({ recordings: sorted().slice(offset, offset + limit) })
+  })
+  return { rows, urls, fetch, ids: () => sorted().map((recording) => recording.id) }
+}
+
+async function loadTo(result: { current: ReturnType<typeof useServerLibrary> }, count: number) {
+  await waitFor(() => expect(result.current.recordings).toHaveLength(Math.min(count, 100)))
+  while ((result.current.recordings?.length ?? 0) < count) {
+    const loaded = result.current.recordings?.length ?? 0
+    act(() => result.current.loadMore())
+    await waitFor(() => expect(result.current.recordings?.length).toBeGreaterThan(loaded))
+  }
+}
+
 describe("private server library", () => {
   it("sends bearer auth without cookies, caching or redirects, and opens an account-bound recording", async () => {
     const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: [summary] })).mockResolvedValueOnce(response(body))
@@ -394,6 +418,58 @@ describe("private server library", () => {
       vi.useRealTimers()
     }
   })
+
+  it("adds older sessions on every click after a capped refresh left rows unconfirmed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const server = listServer(1500)
+      vi.stubGlobal("fetch", server.fetch)
+      const { result } = renderHook(() => useServerLibrary(true))
+      await loadTo(result, 1300)
+      const before = server.urls.length
+      await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS) })
+      await waitFor(() => expect(server.urls.length).toBe(before + LIBRARY_REFRESH_PAGES))
+      await waitFor(() => expect(result.current.recordings).toHaveLength(1300))
+      // Rows 991 and down are kept unconfirmed. Each click still adds sessions: it reads on past the shown ones.
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.recordings).toHaveLength(1388))
+      expect(server.urls.slice(-4).map((url) => new URL(url).searchParams.get("offset"))).toEqual(["991", "1090", "1189", "1288"])
+      act(() => result.current.loadMore())
+      // The read pages confirmed the rows they covered, so the next click starts below them.
+      await waitFor(() => expect(result.current.recordings).toHaveLength(1488))
+      expect(server.urls.at(-1)).toBe("https://backend.example/api/recordings?limit=100&offset=1388")
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.hasMore).toBe(false))
+      expect(result.current.recordings?.map((recording) => recording.id)).toEqual(server.ids())
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 60_000)
+
+  it("keeps every loaded row when new sessions arrive at the top", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const server = listServer(300)
+      vi.stubGlobal("fetch", server.fetch)
+      const { result } = renderHook(() => useServerLibrary(true))
+      await loadTo(result, 200)
+      for (let i = 1; i <= 5; i++) server.rows.push({ ...server.rows[0], id: `new${i}`, startedAt: start + i * 1000, endedAt: start + i * 1000 })
+      await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS) })
+      await waitFor(() => expect(result.current.recordings?.[0].id).toBe("new5"))
+      expect(result.current.recordings).toHaveLength(205)
+      expect(result.current.recordings?.map((recording) => recording.id)).toEqual(server.ids().slice(0, 205))
+      expect(result.current.hasMore).toBe(true)
+      // The next page starts after the confirmed rows, so the four kept rows are read again, not skipped.
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.recordings).toHaveLength(301))
+      expect(server.urls.at(-1)).toBe("https://backend.example/api/recordings?limit=100&offset=201")
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.recordings).toHaveLength(305))
+      expect(result.current.recordings?.map((recording) => recording.id)).toEqual(server.ids())
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 60_000)
 
   it("lets a slow background refresh finish, while a refresh the controller asks for still replaces it", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })

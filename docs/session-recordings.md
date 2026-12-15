@@ -85,7 +85,8 @@ both return 404. Recording responses use `Cache-Control: private, no-store`.
 `GET /api/recordings/{id}/live?cursor=C` returns only what an earlier read did not:
 `{version:1,id,name,startedAt,endedAt,controllerCallsign,source,status,capturedThrough,events,cursor,more,pending,serverTime}`.
 Omit `cursor` for the first read; pass the returned `cursor` (opaque) to the next.
-`serverTime` is the server's clock (epoch ms) when it answered; the player measures
+`serverTime` is the server's clock (epoch ms) read after the page's first query, so
+waiting for a database connection does not make it lag; the player measures
 the age of `endedAt` and `capturedThrough` against it, not the browser's clock.
 `more` means the page was cut short and the next page is ready now: radar pages
 hold at most 20,000 reports and activity pages at most about 2,000 journal rows,
@@ -123,8 +124,10 @@ returned window back (its transaction is not yet older than xmin), or when the
 archiver of the backend that answered still has accepted activity at or before
 `capturedThrough` queued for writing. The queue is checked before the read takes its
 snapshot: a job that leaves the queue before the check has committed and is in the
-snapshot, and one still queued at the check makes the read `pending`. Activity
-accepted after the check is stamped no earlier than the check, so `pending` also
+snapshot, and one still queued at the check makes the read `pending`. The read takes
+its clock reading before it looks at the queue, and the archiver stamps each job's
+acceptance time (the activity's journal time) while holding the queue's lock, so
+activity accepted after the check is stamped no earlier than the check. `pending` also
 stays set while the check's time has not passed `capturedThrough` (a plugin clock
 slightly ahead of the server's). The archiver's queue lives in memory, so with
 more than one backend replica a read cannot see what another replica has queued; it
@@ -206,12 +209,19 @@ pages, newest first), so a session further down, the last loaded one included, s
 its current status, one deleted elsewhere leaves, one imported below the end makes
 Load older sessions appear, and Load older sessions continues from the right row. The
 list keeps its length; the row read past it only tells whether older sessions exist.
+New sessions at the top lengthen the list instead of pushing loaded rows out: loaded
+rows the refresh did not reach stay, unconfirmed.
 Each later page starts at the previous page's last row and asks only for the rows
 still unread; when a deletion elsewhere moves rows past that boundary during the
 refresh, rows that may have been skipped stay as they were until the next refresh.
 Rows a refresh did not confirm (below its page limit, or beside such a boundary) stay
 shown but are not counted when Load older sessions picks its offset, so it never
-skips a row; the page it loads confirms them again.
+skips a row; the page it loads confirms them again. If that page holds only rows
+already shown, Load older sessions reads on (up to ten pages) until a new one arrives,
+so each click adds sessions while older ones exist. Within the range a page covered,
+a shown row the server no longer lists is removed; rows in the same millisecond as
+the range's first or last row are left alone, because the server orders by
+microsecond and the list carries milliseconds. Merged rows keep the server's order.
 A refresh still running when the next one is due is left to finish, unless it has
 run for more than a minute (presumed stuck), when it is started again; Refresh and
 Load older sessions replace it. The server computes the per-row counts of a list

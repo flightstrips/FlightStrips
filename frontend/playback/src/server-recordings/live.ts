@@ -22,6 +22,13 @@ export const SETTLED_AFTER_MS = 30_000
 export const STALE_INTERRUPTED_MS = 10 * 60_000
 /** A live read that has not finished in this long (a stalled response body) fails and is retried. */
 export const LIVE_REQUEST_TIMEOUT_MS = 30_000
+/** Each consecutive timeout doubles the next read's deadline up to this, so a slow link can still finish a large page. */
+export const LIVE_REQUEST_TIMEOUT_MAX_MS = 120_000
+
+/** A live read that did not finish before its deadline. Its text suits a one-off open; a poll says it retries. */
+export class LiveTimeoutError extends Error {
+  constructor() { super("The recording server did not answer in time. Try opening the session again.") }
+}
 
 export interface LivePage {
   name: string
@@ -109,6 +116,8 @@ export class LiveRecordingFeed {
   private request: AbortController | null = null
   private offVisible: (() => void) | null = null
   private failures = 0
+  /** Consecutive reads that hit their deadline; each one doubles the next deadline. */
+  private timeouts = 0
   private stopped = false
   /** Server clock minus this device's clock, from the last page; age checks use server time. */
   private clockOffset = 0
@@ -134,12 +143,19 @@ export class LiveRecordingFeed {
     const forward = () => request.abort()
     signal.addEventListener("abort", forward)
     let timedOut = false
-    const timer = setTimeout(() => { timedOut = true; request.abort() }, LIVE_REQUEST_TIMEOUT_MS)
+    const deadline = Math.min(LIVE_REQUEST_TIMEOUT_MAX_MS, LIVE_REQUEST_TIMEOUT_MS * 2 ** this.timeouts)
+    const timer = setTimeout(() => { timedOut = true; request.abort() }, deadline)
     try {
       const query = this.cursor ? `?cursor=${encodeURIComponent(this.cursor)}` : ""
-      return decodeLivePage(await fetchRecordingJson(this.options.apiUrl, `/${encodeURIComponent(this.options.id)}/live${query}`, token, request.signal), this.options.id)
+      const page = decodeLivePage(await fetchRecordingJson(this.options.apiUrl, `/${encodeURIComponent(this.options.id)}/live${query}`, token, request.signal), this.options.id)
+      this.timeouts = 0
+      return page
     } catch (error) {
-      if (timedOut && !signal.aborted) throw new Error("The recording server did not answer in time. Retrying.")
+      if (timedOut && !signal.aborted) {
+        // The same page is asked for again; give it longer in case the link is slow rather than stalled.
+        this.timeouts++
+        throw new LiveTimeoutError()
+      }
       throw error
     } finally {
       clearTimeout(timer)
@@ -286,7 +302,9 @@ export class LiveRecordingFeed {
         return
       }
       this.failures++
-      this.handlers?.onError?.(recordingErrorMessage(error, "Live updates are unavailable. Retrying."))
+      this.handlers?.onError?.(error instanceof LiveTimeoutError
+        ? "The recording server did not answer in time. Retrying."
+        : recordingErrorMessage(error, "Live updates are unavailable. Retrying."))
       this.schedule(Math.min(MAX_RETRY_MS, LIVE_POLL_MS * 2 ** this.failures))
     } finally {
       if (this.request === request) this.request = null

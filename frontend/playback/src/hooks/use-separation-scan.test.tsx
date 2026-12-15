@@ -9,7 +9,7 @@ import { EMPTY_CONTEXT } from "@/separation/aerodrome"
 import { DEFAULT_FINAL, type FinalConfig, type FinalRunwayInput } from "@/separation/finals"
 import type { SepScanResult } from "@/separation/types"
 import type { SeparationReply, SeparationRequest, SeparationStartMessage } from "@/workers/separationMessages"
-import { makeSession } from "@/test/fixtures"
+import { makeSession, track } from "@/test/fixtures"
 
 class FakeWorker implements ScanWorkerLike {
   static all: FakeWorker[] = []
@@ -222,6 +222,41 @@ describe("separation scan hook (worker protocol)", () => {
     act(() => FakeWorker.all.at(-1)!.reply({ type: "done", id: FakeWorker.all.at(-1)!.start.id, result: RESULT }))
     hook.rerender({ current: live(session.endTime + 10, 2) })
     expect(hook.result.current).toEqual({ status: "running", progress: 0 })
+  })
+
+  it("releases the kept result on any reopen, a download reopen without an open number included", () => {
+    // A download of a private recording carries no open number; only App's open counter tells a reopen from an update.
+    const download = (end: number) => ({ ...session, endTime: end, serverRecording: { id: "recording", accountKey: "controller" } }) as Session
+    const hook = renderHook(({ current, openKey }: { current: Session; openKey: number }) => useSeparationScan({ session: current, enabled: true, ...base, openKey }), { initialProps: { current: download(session.endTime), openKey: 1 } })
+    act(() => FakeWorker.all[0].reply({ type: "done", id: FakeWorker.all[0].start.id, result: RESULT }))
+    hook.rerender({ current: download(session.endTime + 5), openKey: 1 })
+    expect(hook.result.current).toEqual({ status: "done", result: RESULT })
+    hook.rerender({ current: download(session.endTime + 5), openKey: 2 })
+    expect(hook.result.current).toEqual({ status: "running", progress: 0 })
+  })
+
+  it("carries kept and fresh events to the same aircraft after a rebuild renumbers its tracks, and drops gone aircraft", () => {
+    const recording = { id: "recording", accountKey: "controller", live: true, open: 1 }
+    // Before: NAX1 has one connection (#0), SAS1 one (#0).
+    const before = makeSession({ serverRecording: recording, tracks: [track("NAX1#0", "NAX1", 1000, 6), track("SAS1#0", "SAS1", 1000, 6)] })
+    // After a late report: an earlier NAX1 connection appears, so the one the event named is now #1 and #0 is another.
+    const after = makeSession({ serverRecording: recording, tracks: [track("NAX1#0", "NAX1", 100, 3), track("NAX1#1", "NAX1", 1000, 6), track("SAS1#0", "SAS1", 1000, 6)] })
+    const gone = makeSession({ serverRecording: recording, tracks: [track("NAX1#0", "NAX1", 100, 3), track("NAX1#1", "NAX1", 1000, 6)] })
+    const event = { id: "e1", a: "NAX1#0", b: "SAS1#0", callsignA: "NAX1", callsignB: "SAS1" } as unknown as SepScanResult["events"][number]
+    const result: SepScanResult = { ...RESULT, events: [event] }
+    const hook = renderHook(({ scanned, current }: { scanned: Session; current: Session }) => useSeparationScan({ session: scanned, enabled: true, ...base, openKey: 1, current }), { initialProps: { scanned: before, current: before } })
+    act(() => FakeWorker.all[0].reply({ type: "done", id: FakeWorker.all[0].start.id, result }))
+    const shown = () => (hook.result.current as { result: SepScanResult }).result.events
+    expect(shown()[0]).toMatchObject({ a: "NAX1#0", b: "SAS1#0" })
+    // A fresh result scanned from an older snapshot than the one on screen.
+    hook.rerender({ scanned: before, current: after })
+    expect(shown()[0]).toMatchObject({ a: "NAX1#1", b: "SAS1#0" })
+    // The kept result while the rebuilt snapshot is scanned again.
+    hook.rerender({ scanned: after, current: after })
+    expect(hook.result.current.status).toBe("done")
+    expect(shown()[0]).toMatchObject({ a: "NAX1#1", b: "SAS1#0" })
+    hook.rerender({ scanned: after, current: gone })
+    expect(shown()).toEqual([])
   })
 
   it("shows no earlier result when the settings of a private archive change", () => {

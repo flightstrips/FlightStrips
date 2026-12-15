@@ -171,6 +171,8 @@ func (s *Store) List(ctx context.Context, owner string) ([]Summary, error) {
 	return s.ListPage(ctx, owner, 100, 0)
 }
 func (s *Store) ListPage(ctx context.Context, owner string, limit, offset int) ([]Summary, error) {
+	// Page the rows first so the per-row counts run only for the rows returned,
+	// not for every row the OFFSET skips.
 	rows, err := s.pool.Query(ctx, `SELECT r.id::text,r.name,r.started_at,r.ended_at,
         CASE WHEN r.interrupted THEN 'interrupted' WHEN r.ended_at IS NOT NULL THEN 'complete' WHEN r.updated_at < now()-interval '2 minutes' THEN 'interrupted' ELSE 'recording' END,
         (SELECT count(DISTINCT callsign) FROM (
@@ -181,7 +183,8 @@ func (s *Store) ListPage(ctx context.Context, owner string, limit, offset int) (
         (SELECT count(*) FROM controller_recording_events e WHERE e.recording_id=r.id) +
         (SELECT count(*) FROM controller_activity_journal a WHERE a.owner_cid=r.owner_cid AND a.controller_callsign=r.controller_callsign
           AND r.source='plugin' AND a.happened_at BETWEEN r.started_at AND COALESCE(r.ended_at,r.captured_through)),r.source
-        FROM controller_recordings r WHERE owner_cid=$1 ORDER BY started_at DESC,id LIMIT $2 OFFSET $3`, owner, limit, offset)
+        FROM (SELECT * FROM controller_recordings WHERE owner_cid=$1 ORDER BY started_at DESC,id LIMIT $2 OFFSET $3) r
+        ORDER BY r.started_at DESC,r.id`, owner, limit, offset)
 	if err != nil {
 		return nil, err
 	}

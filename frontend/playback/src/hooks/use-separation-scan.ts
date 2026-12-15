@@ -4,7 +4,8 @@ import { compactTrack } from "@/core/trackCodec"
 import type { ScopedAirspaceVolume } from "@/separation/airspace"
 import type { AerodromeSettings, SepContextData } from "@/separation/aerodrome"
 import { finalConfigKey, type FinalConfig, type FinalRunwayInput } from "@/separation/finals"
-import type { SepScanResult, SepWarningMargins } from "@/separation/types"
+import type { SepEvent, SepScanResult, SepWarningMargins } from "@/separation/types"
+import { carryTrackIds } from "@/lib/track-identity"
 import type { SeparationReply, SeparationRequest } from "@/workers/separationMessages"
 
 export type ScanState =
@@ -52,6 +53,16 @@ interface Options {
   finals?: { runways: readonly FinalRunwayInput[]; config: FinalConfig }
   createWorker?: () => ScanWorkerLike | null
   stepSeconds?: number
+  /**
+   * Counts opens of a session (a reopen of the same recording counts too). A result kept on screen while a live
+   * recording is scanned again belongs to one open and is released on the next.
+   */
+  openKey?: number
+  /**
+   * The session on screen, when the scanned one is a throttled snapshot of it. Event track ids are carried to its
+   * tracks: a late radar report can rebuild a live session with other ids.
+   */
+  current?: Session | null
 }
 
 let nextId = 1
@@ -60,8 +71,8 @@ let nextPrivateRevision = 1
 const slimRunway = (r: FinalRunwayInput): FinalRunwayInput => ({ airport: r.airport, designator: r.designator, lat: r.lat, lon: r.lon, opposite: r.opposite })
 
 /** Runs `scanFullSession` in a module worker after a session opens and whenever the exclusion settings change. */
-export function useSeparationScan({ session, enabled, context, aerodrome, margins, airspace, finals, createWorker = createScanWorker, stepSeconds = 5 }: Options): ScanState {
-  const [state, setState] = useState<{ key: string; value: ScanState } | null>(null)
+export function useSeparationScan({ session, enabled, context, aerodrome, margins, airspace, finals, createWorker = createScanWorker, stepSeconds = 5, openKey, current }: Options): ScanState {
+  const [state, setState] = useState<{ key: string; value: ScanState; scanned: Session | null } | null>(null)
   const ex = aerodrome.enabled
   const agl = aerodrome.aglFt
   const radius = aerodrome.radiusNm
@@ -77,11 +88,13 @@ export function useSeparationScan({ session, enabled, context, aerodrome, margin
   // same settings stays on screen until the new one finishes, instead of the list emptying on every rescan. It is
   // released when the session closes (sign-out included) or another session or open replaces it, so a private
   // recording's results are not kept after it.
-  const previous = useRef<{ base: string; open: number | undefined; result: SepScanResult } | null>(null)
+  const previous = useRef<{ base: string; open: number | undefined; openKey: number | undefined; result: SepScanResult; scanned: Session } | null>(null)
   const open = session?.serverRecording?.open
   // The final snapshot of a recording that ended while followed carries no open number: it is still the same open.
+  // `openKey` changes on every open, a download reopen included, which carries no open number at all.
   if (!base || !session?.serverRecording || (previous.current
-    && (previous.current.base !== base || (open !== undefined && previous.current.open !== undefined && previous.current.open !== open)))) {
+    && (previous.current.base !== base || previous.current.openKey !== openKey
+      || (open !== undefined && previous.current.open !== undefined && previous.current.open !== open)))) {
     previous.current = null
   }
   // The context's key is part of the scan key. Its data object is rebuilt whenever the session it was derived from
@@ -96,7 +109,7 @@ export function useSeparationScan({ session, enabled, context, aerodrome, margin
       setState(null)
       return
     }
-    const publish = (value: ScanState) => setState({ key, value })
+    const publish = (value: ScanState) => setState({ key, value, scanned: session })
     const hit = session.serverRecording ? undefined : cache.get(key)
     if (hit) {
       publish({ status: "done", result: hit })
@@ -166,9 +179,40 @@ export function useSeparationScan({ session, enabled, context, aerodrome, margin
   }, [key, session, ex, agl, radius, airspace, finalKey, finalRunways, stepSeconds])
 
   const value = state && state.key === key ? state.value : SCAN_IDLE
-  if (value.status === "done" && base && session?.serverRecording) previous.current = { base, open: open ?? previous.current?.open, result: value.result }
-  if ((value.status === "running" || value.status === "idle") && previous.current) {
-    return { status: "done", result: previous.current.result }
+  if (value.status === "done" && base && session?.serverRecording && state?.scanned) {
+    previous.current = { base, open: open ?? previous.current?.open, openKey, result: value.result, scanned: state.scanned }
   }
+  const kept = (value.status === "running" || value.status === "idle") && previous.current ? previous.current : null
+  const shown = kept ? { result: kept.result, scanned: kept.scanned } : value.status === "done" && state?.scanned ? { result: value.result, scanned: state.scanned } : null
+  const target = current ?? session
+  const carried = useMemo(
+    () => shown && target && shown.scanned !== target && target.serverRecording ? carryScanResult(shown.result, shown.scanned, target) : shown?.result ?? null,
+    [shown?.result, shown?.scanned, target], // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  if (kept && carried) return { status: "done", result: carried }
+  if (value.status === "done" && carried) return carried === value.result ? value : { status: "done", result: carried }
   return value
+}
+
+/**
+ * Events name the tracks of the snapshot that was scanned. After a rebuild the same id can name another connection of
+ * that callsign, so each pair is carried to the same aircraft on screen; a pair whose aircraft is gone is dropped.
+ */
+function carryScanResult(result: SepScanResult, scanned: Session, target: Session): SepScanResult {
+  const carry = carryTrackIds(scanned, target)
+  let changed = false
+  const events: SepEvent[] = []
+  for (const event of result.events) {
+    const a = carry(event.a)
+    const b = carry(event.b)
+    if (a === null || b === null) {
+      changed = true
+      continue
+    }
+    if (a !== event.a || b !== event.b) {
+      changed = true
+      events.push({ ...event, a, b })
+    } else events.push(event)
+  }
+  return changed ? { ...result, events } : result
 }

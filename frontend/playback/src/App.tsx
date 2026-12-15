@@ -474,7 +474,7 @@ export default function App() {
   // The context follows a live session only every LIVE_ANALYSIS_MS; aircraft added since get references to the
   // aerodromes it already knows, so the live check excludes them as aerodrome traffic straight away.
   const sepRefs = useMemo(() => extendAerodromeRefs(sepContext?.data.refs ?? {}, session?.tracks ?? []), [sepContext, session])
-  const sepScan = useSeparationScan({ session: scanSession, enabled: sepSettings.auto, context: sepContext, aerodrome: sepAerodrome, margins: sepMargins, airspace: sepAirspace, finals: sepFinals })
+  const sepScan = useSeparationScan({ session: scanSession, enabled: sepSettings.auto, context: sepContext, aerodrome: sepAerodrome, margins: sepMargins, airspace: sepAirspace, finals: sepFinals, openKey: sessionOpen, current: session })
   const sepLive = useLiveSeparation(sepStore, 250)
   useEffect(() => controller.subscribe((s) => sepStore.update(s)), [controller, sepStore])
   useEffect(() => {

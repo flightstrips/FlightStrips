@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { decodeRecording, RecordingDecoder } from "./decode"
-import { decodeLivePage, LIVE_POLL_MS, LIVE_REQUEST_TIMEOUT_MS, LiveRecordingFeed, SETTLE_READS, STALE_INTERRUPTED_MS, STALE_POLL_MS } from "./live"
+import { decodeLivePage, LIVE_POLL_MS, LIVE_REQUEST_TIMEOUT_MAX_MS, LIVE_REQUEST_TIMEOUT_MS, LiveRecordingFeed, SETTLE_READS, STALE_INTERRUPTED_MS, STALE_POLL_MS } from "./live"
 
 const start = Date.UTC(2026, 11, 15, 12)
 const point = (time: number, callsign = "SAS123", extra: Record<string, unknown> = {}) => ({
@@ -466,6 +466,51 @@ describe("live feed", () => {
     await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 2)
     expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(onError).toHaveBeenLastCalledWith(null)
+    live.stop()
+  })
+
+  it("gives the same page longer after each timeout, up to a cap, and resets once a read finishes", async () => {
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)])))
+    const live = feed()
+    await live.load(new AbortController().signal)
+    const onError = vi.fn()
+    live.start({ onUpdate: vi.fn(), onGone: vi.fn(), onError })
+    const deadlines: number[] = []
+    const stall = () => fetchMock.mockImplementationOnce((_url, init) => {
+      const began = Date.now()
+      return new Promise((_resolve, reject) => {
+        init!.signal!.addEventListener("abort", () => {
+          deadlines.push(Date.now() - began)
+          reject(new DOMException("aborted", "AbortError"))
+        })
+      })
+    })
+    for (let attempt = 0; attempt < 4; attempt++) stall()
+    // Poll at 5 s; deadlines 30, 60, 120, 120 s with backoffs of 10, 20, 40 s between them: the fourth ends at 405 s,
+    // and the next read starts 60 s later.
+    await vi.advanceTimersByTimeAsync(450_000)
+    expect(deadlines).toEqual([LIVE_REQUEST_TIMEOUT_MS, LIVE_REQUEST_TIMEOUT_MS * 2, LIVE_REQUEST_TIMEOUT_MAX_MS, LIVE_REQUEST_TIMEOUT_MAX_MS])
+    expect(onError).toHaveBeenCalledWith("The recording server did not answer in time. Retrying.")
+    fetchMock.mockImplementationOnce(() => respond(page([])))
+    // That read starts at 465 s and succeeds; the next poll is 5 s later.
+    await vi.advanceTimersByTimeAsync(16_000)
+    expect(onError).toHaveBeenLastCalledWith(null)
+    // A finished read resets the deadline.
+    stall()
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS + LIVE_REQUEST_TIMEOUT_MS)
+    expect(deadlines.at(-1)).toBe(LIVE_REQUEST_TIMEOUT_MS)
+    live.stop()
+  })
+
+  it("fails an open that times out with a message that does not promise a retry", async () => {
+    fetchMock.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+      init!.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
+    }))
+    const live = feed()
+    const opening = live.load(new AbortController().signal)
+    const failure = expect(opening).rejects.toThrow("The recording server did not answer in time. Try opening the session again.")
+    await vi.advanceTimersByTimeAsync(LIVE_REQUEST_TIMEOUT_MS)
+    await failure
     live.stop()
   })
 

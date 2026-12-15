@@ -94,6 +94,8 @@ type instruments struct {
 	amanPredictionFilter      metric.Int64Counter
 	amanGuidanceChanges       metric.Int64Counter
 	amanTargetMovement        metric.Float64Histogram
+	playbackEvents            metric.Int64Counter
+	playbackOpenDuration      metric.Float64Histogram
 }
 
 func get() *instruments {
@@ -326,6 +328,15 @@ func get() *instruments {
 		amanPredictionFilter, _ := meter.Int64Counter("aman.prediction.filter", metric.WithDescription("Automatic prediction acceptance decisions, including calculation attempts"))
 		amanGuidanceChanges, _ := meter.Int64Counter("aman.guidance.changes", metric.WithDescription("Committed significant guidance, target and relative order changes"))
 		amanTargetMovement, _ := meter.Float64Histogram("aman.target.movement", metric.WithDescription("Absolute committed target movement"), metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(30, 60, 120, 180, 300, 600, 1800))
+		playbackEvents, _ := meter.Int64Counter(playbackEventsName, metric.WithDescription("Reported recording loads and first playback starts"))
+		playbackOpenDuration, _ := meter.Float64Histogram(playbackOpenDurationName,
+			metric.WithDescription(playbackOpenDurationDescription), metric.WithUnit("s"),
+			metric.WithExplicitBucketBoundaries(playbackOpenDurationBounds...))
+		for _, source := range playbackSources {
+			for _, event := range playbackEventNames {
+				playbackEvents.Add(context.Background(), 0, playbackEventAttributes(event, source))
+			}
+		}
 
 		inst = &instruments{
 			amanPredictionFilter: amanPredictionFilter, amanGuidanceChanges: amanGuidanceChanges, amanTargetMovement: amanTargetMovement,
@@ -381,6 +392,7 @@ func get() *instruments {
 			amanSequenceRevisions: amanSequenceRevisions, amanSequenceConflicts: amanSequenceConflicts,
 			amanCommandOutcomes: amanCommandOutcomes, amanFlightDegradation: amanFlightDegradation,
 			amanSourceRefreshes: amanSourceRefreshes, amanPublicationFailures: amanPublicationFailures,
+			playbackEvents: playbackEvents, playbackOpenDuration: playbackOpenDuration,
 		}
 	})
 	return inst

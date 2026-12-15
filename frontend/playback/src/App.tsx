@@ -234,6 +234,15 @@ export default function App() {
   const [alignOpen, setAlignOpen] = useState(false)
   const audioSource = useMemo(() => (capture ? { timeline: capture.timeline, mapping: capture.mapping } : null), [capture])
   const engineState = useEngineState(engine)
+  // "started" is reported once per open. A live recording hands over a new session object on every update, so this
+  // keys on the open (the count of sessions opened), not on the session.
+  const reportedOpen = useRef(0)
+  const { reportStart } = serverLibrary
+  useEffect(() => {
+    if (!session?.serverRecording || !engineState.playing || engineState.end <= engineState.start || reportedOpen.current === sessionOpen) return
+    reportedOpen.current = sessionOpen
+    reportStart(session.serverRecording)
+  }, [session, sessionOpen, engineState, reportStart])
   const time = useThrottledTime(engine, 250)
   const states = useTrafficStates(controller, 1000)
   const liveStates = useTrafficStates(controller, 250)
@@ -781,40 +790,38 @@ export default function App() {
     // nothing for a long time opens as a normal replay (the feed reports it as ended).
     const listed = serverLibrary.recordings?.find((recording) => recording.id === id)?.status
     const live = listed === "recording" || listed === "interrupted"
+    const isCurrent = () => epochRef.current === epoch
     if (!live) {
-      const loaded = await serverLibrary.open(id)
-      if (!loaded || epochRef.current !== epoch) return
-      openSession(loaded, false)
+      await serverLibrary.open(id, { isCurrent, install: (loaded) => openSession(loaded, false) })
       return
     }
-    const opened = await serverLibrary.openLive(id)
-    if (!opened) return
-    if (epochRef.current !== epoch) {
-      opened.feed?.stop()
-      return
-    }
-    openSession(opened.session, false)
-    if (opened.ended || !opened.feed) {
-      opened.feed?.stop()
-      return
-    }
-    // Open at the newest data and follow it.
-    const feed = opened.feed
-    liveFeed.current = feed
-    setLivePaused(feed.currentStatus === "interrupted")
-    engine.setLive(true)
-    engine.goLive()
-    feed.start({
-      onUpdate: (next, ended, status) => updateLiveSession(feed, next, ended, status),
-      onGone: (message) => {
-        if (liveFeed.current !== feed) return
-        toast.error(message)
-        closeServerSession()
-      },
-      onError: (message) => {
-        if (liveFeed.current !== feed) return
-        if (message) toast.warning(`Live updates paused. ${message}`, { id: LIVE_TOAST, duration: Infinity })
-        else toast.dismiss(LIVE_TOAST)
+    await serverLibrary.openLive(id, {
+      isCurrent,
+      install: (opened) => {
+        openSession(opened.session, false)
+        if (opened.ended || !opened.feed) {
+          opened.feed?.stop()
+          return
+        }
+        // Open at the newest data and follow it.
+        const feed = opened.feed
+        liveFeed.current = feed
+        setLivePaused(feed.currentStatus === "interrupted")
+        engine.setLive(true)
+        engine.goLive()
+        feed.start({
+          onUpdate: (next, ended, status) => updateLiveSession(feed, next, ended, status),
+          onGone: (message) => {
+            if (liveFeed.current !== feed) return
+            toast.error(message)
+            closeServerSession()
+          },
+          onError: (message) => {
+            if (liveFeed.current !== feed) return
+            if (message) toast.warning(`Live updates paused. ${message}`, { id: LIVE_TOAST, duration: Infinity })
+            else toast.dismiss(LIVE_TOAST)
+          },
+        })
       },
     })
   }, [serverLibrary.recordings, serverLibrary.open, serverLibrary.openLive, openSession, engine, updateLiveSession, closeServerSession])

@@ -4,6 +4,9 @@ import type { RecordingAuth } from "./auth"
 
 const auth = vi.hoisted(() => ({ value: {} as RecordingAuth }))
 vi.mock("./auth", () => ({ useRecordingAuth: () => auth.value }))
+const reportPlaybackEvent = vi.hoisted(() => vi.fn())
+vi.mock("./telemetry", () => ({ reportPlaybackEvent }))
+import { LiveRecordingFeed } from "./live"
 import { FOCUS_REFRESH_MIN_MS, LIBRARY_REFRESH_MS, LIBRARY_REFRESH_PAGES, LIBRARY_STUCK_MS, useServerLibrary } from "./use-server-library"
 
 const start = Date.UTC(2026, 11, 14, 18)
@@ -17,6 +20,7 @@ const deferred = <T,>() => {
 }
 
 beforeEach(() => {
+  reportPlaybackEvent.mockClear()
   auth.value = {
     configured: true, loading: false, accountKey: "user-a", name: "Controller", error: null,
     apiUrl: "https://backend.example", getToken: vi.fn(async () => "test-token"), login: vi.fn(), logout: vi.fn(),
@@ -87,7 +91,7 @@ describe("private server library", () => {
   })
 
   it("opens a recording in progress through its live pages and hands over a feed that continues from there", async () => {
-    const livePage = { ...body, status: "recording", capturedThrough: start + 5000, cursor: "1.1.0.9", more: false,
+    const livePage = { ...body, source: "plugin", status: "recording", capturedThrough: start + 5000, cursor: "1.1.0.9", more: false,
       events: [{ time: start + 1000, type: "position", callsign: "SAS1", data: { lat: 55, lon: 12, altitude: 3000, speed: 200, heading: 90 } }] }
     const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: [summary] })).mockResolvedValueOnce(response(livePage))
     vi.stubGlobal("fetch", fetch)
@@ -97,10 +101,33 @@ describe("private server library", () => {
     await act(async () => { opened = await result.current.openLive("a") })
     expect(fetch.mock.calls[1][0]).toBe("https://backend.example/api/recordings/a/live")
     expect(opened!.ended).toBe(false)
-    expect(opened!.session).toMatchObject({ serverRecording: { id: "a", accountKey: "user-a", live: true }, reportCount: 1 })
+    expect(opened!.session).toMatchObject({ serverRecording: { id: "a", accountKey: "user-a", live: true, source: "plugin" }, reportCount: 1 })
     expect(opened!.session.endTime - opened!.session.startTime).toBe(5)
     expect(result.current.openingId).toBeNull()
+    expect(reportPlaybackEvent).toHaveBeenCalledExactlyOnceWith("https://backend.example", "test-token", "plugin", { event: "opened", durationMs: expect.any(Number) })
     opened!.feed!.stop()
+  })
+
+  it("stops the feed of a live open that was superseded, and reports nothing for it", async () => {
+    const livePage = { ...body, status: "recording", capturedThrough: start + 5000, cursor: "1.1.0.9", more: false, events: [] }
+    const pending = deferred<Response>()
+    const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: [summary] })).mockReturnValueOnce(pending.promise)
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.recordings).toEqual([summary]))
+    let anotherSessionOpened = false
+    const install = vi.fn()
+    let opening!: ReturnType<typeof result.current.openLive>
+    act(() => { opening = result.current.openLive("a", { isCurrent: () => !anotherSessionOpened, install }) })
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    anotherSessionOpened = true
+    const stop = vi.spyOn(LiveRecordingFeed.prototype, "stop")
+    await act(async () => pending.resolve(response(livePage)))
+    await expect(opening).resolves.toBeUndefined()
+    expect(install).not.toHaveBeenCalled()
+    expect(stop).toHaveBeenCalled()
+    expect(reportPlaybackEvent).not.toHaveBeenCalled()
+    stop.mockRestore()
   })
 
   it("opens a live session as a download when the backend has no live reads yet", async () => {
@@ -555,6 +582,38 @@ describe("private server library", () => {
     await act(async () => { expect(await result.current.open("a")).toMatchObject({ name: "EKDK_CTR" }) })
     await act(async () => pending.resolve(response(body)))
     await expect(first).resolves.toBeUndefined()
+    expect(reportPlaybackEvent).toHaveBeenCalledExactlyOnceWith("https://backend.example", "test-token", undefined, { event: "opened", durationMs: expect.any(Number) })
+  })
+
+  it("reports a failed open using the source from the library", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ recordings: [{ ...summary, source: "upload" }] }))
+      .mockResolvedValueOnce(response({}, 503))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.recordings).toHaveLength(1))
+    await act(async () => { expect(await result.current.open("a")).toBeUndefined() })
+    expect(result.current.actionError).toMatch(/could not complete/)
+    expect(reportPlaybackEvent).toHaveBeenCalledExactlyOnceWith("https://backend.example", "test-token", "upload", { event: "open_failed" })
+  })
+
+  it.each([200, 503])("ignores an open that has been superseded before the %i response", async (status) => {
+    const pending = deferred<Response>()
+    const fetch = vi.fn().mockReturnValue(pending.promise)
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(false))
+    let anotherSessionOpened = false
+    const install = vi.fn()
+    let opening!: ReturnType<typeof result.current.open>
+    act(() => { opening = result.current.open("a", { isCurrent: () => !anotherSessionOpened, install }) })
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+    anotherSessionOpened = true
+    await act(async () => pending.resolve(response(body, status)))
+    await expect(opening).resolves.toBeUndefined()
+    expect(install).not.toHaveBeenCalled()
+    expect(reportPlaybackEvent).not.toHaveBeenCalled()
+    expect(result.current.actionError).toBeNull()
+    expect(result.current.openingId).toBeNull()
   })
 
   it("reports authorization errors without disguising them as an empty library", async () => {

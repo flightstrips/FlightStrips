@@ -61,6 +61,7 @@ interface RecordingHeader {
   startedAt: number
   endedAt: number | null
   controllerCallsign?: unknown
+  source?: unknown
 }
 
 /** Version, identity, name and start/end of a download or live page. */
@@ -87,6 +88,8 @@ export class RecordingDecoder {
   private endedAt: number | null
   private readonly name: string
   private readonly recorder: string[]
+  /** How the recording reached the server; absent from older backends. */
+  private readonly source: "plugin" | "upload" | undefined
   readonly startTime: number
   private endTime: number
   private readonly importedAt = Date.now()
@@ -124,6 +127,7 @@ export class RecordingDecoder {
     this.startedAt = header.startedAt
     this.endedAt = header.endedAt
     this.recorder = typeof header.controllerCallsign === "string" ? [header.controllerCallsign] : []
+    this.source = header.source === "plugin" || header.source === "upload" ? header.source : undefined
     this.midnight = Math.floor(header.startedAt / DAY_MS) * DAY_MS
     this.startTime = this.toClock(header.startedAt)
     this.endTime = header.endedAt === null ? this.startTime : this.toClock(header.endedAt)
@@ -264,7 +268,11 @@ export class RecordingDecoder {
       startTime: this.startTime, endTime: this.endTime,
       aircraftCount: this.tracks.length, reportCount: this.reportCount, tracks: this.tracks.slice(),
       activityEvents: this.activityEvents.slice(), stripEvents: this.stripEvents.slice(),
-      serverRecording: live ? { id: this.expectedId, accountKey: this.accountKey, live: true, open: this.open } : { id: this.expectedId, accountKey: this.accountKey },
+      serverRecording: {
+        id: this.expectedId, accountKey: this.accountKey,
+        ...(live ? { live: true, open: this.open } : {}),
+        ...(this.source ? { source: this.source } : {}),
+      },
       recorderCallsigns: this.recorder.slice(),
       diagnostics: {
         totalMessages: this.totalMessages, positionReports: this.reportCount, fastReports: 0, malformed, unsupported: 0,

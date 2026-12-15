@@ -35,6 +35,8 @@ export interface LivePage {
   startedAt: number
   endedAt: number | null
   controllerCallsign?: string
+  /** How the recording reached the server ("plugin" or "upload"); the decoder ignores anything else. */
+  source?: unknown
   status: "recording" | "complete" | "interrupted"
   capturedThrough: number
   events: unknown[]

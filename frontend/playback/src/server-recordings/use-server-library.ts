@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import type { Session } from "@/core/types"
 import { useRecordingAuth } from "./auth"
 import { deleteRecording, fetchRecordingJson, fetchRecordingResponse, RecordingApiError } from "./api"
 import { recordingErrorMessage } from "./errors"
@@ -6,7 +7,7 @@ import { decodeRecordingList } from "./decode"
 import { parseRecording } from "./parse"
 import { LiveRecordingFeed } from "./live"
 import { mergeListing, readListing, type ListingMode } from "./library-merge"
-import type { Session } from "@/core/types"
+import { reportPlaybackEvent } from "./telemetry"
 import type { ServerRecordingSummary } from "./types"
 
 /** While the list is shown it refreshes itself this often, so new and live sessions appear without a click. */
@@ -37,6 +38,19 @@ interface LibraryState {
    * limit adds the sessions older than the list instead and leaves the rest unconfirmed for the next click.
    */
   unverified: ReadonlySet<string>
+}
+
+/** Installs an opened recording while its open is still wanted; the library only reports what was installed. */
+export interface OpenViewer<T> {
+  isCurrent: () => boolean
+  install: (result: T) => void
+}
+
+/** A recording still being written: what was saved so far, and the feed that follows it (none once it ended). */
+export interface LiveOpen {
+  session: Session
+  ended: boolean
+  feed: LiveRecordingFeed | null
 }
 
 const none: ReadonlySet<string> = new Set()
@@ -152,39 +166,68 @@ export function useServerLibrary(active: boolean) {
     }
   }, [active, accountKey, page])
 
-  const load = useCallback(async <T,>(id: string, read: (accountKey: string, signal: AbortSignal) => Promise<T | undefined>): Promise<T | undefined> => {
+  /**
+   * Opens one recording: `read` fetches it, `sessionOf` names the session it opened. A `viewer` installs the result
+   * only while the open is still wanted, before the open is reported; a result nobody installs is `discard`ed.
+   */
+  const load = useCallback(async <T,>(
+    id: string,
+    read: (accountKey: string, token: string, signal: AbortSignal) => Promise<T | undefined>,
+    sessionOf: (result: T) => Session,
+    viewer?: OpenViewer<T>,
+    discard?: (result: T) => void,
+  ): Promise<T | undefined> => {
     // An id cannot be opened while it is being deleted.
     if (!accountKey || stateRef.current.deletingId === id) return
     download.current?.abort()
     const controller = new AbortController()
     download.current = controller
     const started = ++clock.current
+    const startedAt = performance.now()
+    const listedSource = stateRef.current.recordings?.find((recording) => recording.id === id)?.source
+    const isCurrent = () => !controller.signal.aborted && account.current === accountKey
+      && !deletedSince(id, started) && (viewer?.isCurrent() ?? true)
     setState((old) => ({ ...old, accountKey, openingId: id, actionError: null }))
+    let token: string | undefined
     try {
-      const result = await read(accountKey, controller.signal)
-      if (result !== undefined && !controller.signal.aborted && account.current === accountKey && !deletedSince(id, started)) return result
+      token = await getToken()
+      if (!isCurrent()) return
+      const result = await read(accountKey, token, controller.signal)
+      if (result === undefined) return
+      if (!isCurrent()) {
+        discard?.(result)
+        return
+      }
+      const recording = sessionOf(result).serverRecording
+      if (recording && !recording.source && (listedSource === "plugin" || listedSource === "upload")) recording.source = listedSource
+      const durationMs = Math.round(performance.now() - startedAt)
+      viewer?.install(result)
+      void reportPlaybackEvent(apiUrl, token, recording?.source ?? listedSource, { event: "opened", durationMs })
+      return result
     } catch (error) {
-      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, actionError: recordingErrorMessage(error, "Could not open the server recording. Try again.") }))
+      if (isCurrent()) {
+        if (token) void reportPlaybackEvent(apiUrl, token, listedSource, { event: "open_failed" })
+        setState((old) => ({ ...old, actionError: recordingErrorMessage(error, "Could not open the server recording. Try again.") }))
+      }
     } finally {
       if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, openingId: null }))
     }
-  }, [accountKey])
+  }, [accountKey, apiUrl, getToken])
 
-  const readDownload = useCallback(async (id: string, key: string, signal: AbortSignal): Promise<Session | undefined> => {
-    const token = await getToken()
-    if (signal.aborted || account.current !== key) return
+  const readDownload = useCallback(async (id: string, key: string, token: string, signal: AbortSignal): Promise<Session | undefined> => {
     const response = await fetchRecordingResponse(apiUrl, `/${encodeURIComponent(id)}`, token, signal)
     const data = await response.blob()
     if (signal.aborted || account.current !== key) return
     return parseRecording(data, id, key, signal)
-  }, [apiUrl, getToken])
-  const open = useCallback((id: string) => load(id, (key, signal) => readDownload(id, key, signal)), [load, readDownload])
+  }, [apiUrl])
+  const open = useCallback((id: string, viewer?: OpenViewer<Session>) =>
+    load(id, (key, token, signal) => readDownload(id, key, token, signal), (session) => session, viewer), [load, readDownload])
 
   /**
    * A recording still being written: everything saved so far, and a feed that follows it. A backend without live reads
    * answers 404; the recording then opens as a download, without a feed.
    */
-  const openLive = useCallback((id: string) => load(id, async (key, signal): Promise<{ session: Session; ended: boolean; feed: LiveRecordingFeed | null } | undefined> => {
+  const openLive = useCallback((id: string, viewer?: OpenViewer<LiveOpen>) => load(id, async (key, token, signal): Promise<LiveOpen | undefined> => {
     const feed = new LiveRecordingFeed({ apiUrl, id, accountKey: key, getToken })
     try {
       const loaded = await feed.load(signal)
@@ -196,10 +239,18 @@ export function useServerLibrary(active: boolean) {
     } catch (error) {
       feed.stop()
       if (!(error instanceof RecordingApiError) || error.status !== 404) throw error
-      const session = await readDownload(id, key, signal)
+      const session = await readDownload(id, key, token, signal)
       return session && { session, ended: true, feed: null }
     }
-  }), [load, apiUrl, getToken, readDownload])
+  }, (opened) => opened.session, viewer, (opened) => opened.feed?.stop()), [load, apiUrl, getToken, readDownload])
+
+  const reportStart = useCallback((recording: NonNullable<Session["serverRecording"]>) => {
+    if (!accountKey || recording.accountKey !== accountKey) return
+    void reportPlaybackEvent(apiUrl, async () => {
+      const token = await getToken()
+      return account.current === accountKey ? token : null
+    }, recording.source, { event: "started" })
+  }, [accountKey, apiUrl, getToken])
 
   const cancel = useCallback(() => {
     download.current?.abort()
@@ -237,7 +288,7 @@ export function useServerLibrary(active: boolean) {
   }, [refresh])
 
   const { unverified: _unverified, ...shown } = state.accountKey === accountKey ? state : empty
-  return { ...shown, refresh, loadMore, open, openLive, cancel, remove, uploaded }
+  return { ...shown, refresh, loadMore, open, openLive, reportStart, cancel, remove, uploaded }
 }
 
 export type ServerLibraryApi = ReturnType<typeof useServerLibrary>

@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.9.0](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.8.0...plugin/v2.9.0) (2026-12-15)
+
+
+### Features
+
+* **recordings:** archive controller sessions automatically ([#1366](https://github.com/flightstrips/FlightStrips/issues/1366)) ([3e37b7c](https://github.com/flightstrips/FlightStrips/commit/3e37b7c04d8f91670547bb3fcf9908a4dfddea95))
+
 ## [2.8.0](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.7.4...plugin/v2.8.0) (2026-12-13)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.17.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.16.0...backend/v3.17.0) (2026-12-15)
+
+
+### Features
+
+* **recordings:** archive controller sessions automatically ([#1366](https://github.com/flightstrips/FlightStrips/issues/1366)) ([3e37b7c](https://github.com/flightstrips/FlightStrips/commit/3e37b7c04d8f91670547bb3fcf9908a4dfddea95))
+
 ## [3.16.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.15.0...backend/v3.16.0) (2026-12-14)
 
 

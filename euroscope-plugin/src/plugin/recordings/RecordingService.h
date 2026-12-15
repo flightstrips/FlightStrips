@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace FlightStrips { class FlightStripsPlugin; }
@@ -39,20 +40,29 @@ namespace FlightStrips::recordings {
         std::string recordingId, sessionOwner, controllerCallsign, sessionToken;
         std::size_t bufferedBytes=0;
         long long startedAt=0, sequence=0, lastFlush=0;
-        long long lastSweep=0;
+        long long lastSweep=0, lastStamp=0;
         std::unordered_set<std::string> knownTargets;
+        // The flight plan last sent per callsign in this recording; a position
+        // report repeats it only when it changes.
+        std::unordered_map<std::string,nlohmann::json> sentPlans;
+        // Server clock minus local clock, learned from HTTP Date headers.
+        std::atomic<long long> serverOffset=0;
         nlohmann::json events=nlohmann::json::array();
         std::mutex mutex;
         std::condition_variable changed;
         std::deque<PendingBatch> pendingWrites;
         std::string uploadToken, uploadOwner, workerError;
-        bool diskReady=false;
+        bool diskReady=false, drainRequested=false, drainDone=false;
         std::atomic_bool stopping=false;
         std::thread diskWorker, uploadWorker;
         void Flush(bool end=false, bool interrupted=false);
         void Add(const char* type, const std::string& callsign, nlohmann::json data);
         void PersistLoop();
         void UploadLoop();
+        // Returns true when the queue should back off and retry.
+        bool UploadPending(const std::string& token, const std::string& owner, bool& reportedRefusal, bool reportDelay);
+        void LearnServerClock(long long serverSeconds, long long sentAt, long long receivedAt);
+        long long Stamp();
         void ReportError(const char* message);
         static long long Now();
         static nlohmann::json PlanData(EuroScopePlugIn::CFlightPlan plan);

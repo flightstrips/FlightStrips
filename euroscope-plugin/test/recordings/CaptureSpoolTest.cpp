@@ -55,8 +55,40 @@ int main() {
         {std::ofstream partial(root/"1234567"/"session-b"/"partial.json.tmp");partial<<"{";}
         spool.RecoverInterrupted();
         Require(spool.Pending("1234567").size()==2,"Complete temporary write was not recovered");
+        for (const auto& batch : spool.Pending("1234567")) spool.Acknowledge(batch);
+        const auto quarantineCount=[&] {
+            std::size_t count=0;
+            if (std::filesystem::exists(root/"quarantine"))
+                for (const auto& entry : std::filesystem::directory_iterator(root/"quarantine")) count+=entry.is_regular_file();
+            return count;
+        };
+        // A file damaged by a power loss neither halts the queue nor opens a
+        // gap: it is quarantined and replaced by an empty batch in sequence.
+        auto withEnd=batch;withEnd["capturedThrough"]=started+1500;
+        spool.Persist("1234567","session-c",0,withEnd);
+        spool.Persist("1234567","session-c",1,withEnd);
+        spool.Persist("1234567","session-c",2,withEnd);
+        {std::ofstream damaged(root/"1234567"/"session-c"/"000000000001.json",std::ios::trunc);damaged<<"{\"owner\":";}
+        std::size_t quarantined=0;
+        pending=spool.Pending("1234567",&quarantined);
+        Require(quarantined==1 && quarantineCount()==1,"Damaged batch was not quarantined");
+        Require(pending.size()==3 && pending[1].sequence==1 && pending[1].batch.at("events").empty(),"Damaged batch left a gap");
+        Require(pending[1].batch.at("startedAt")==batch.at("startedAt") && pending[1].capturedThrough==started+1500,"Placeholder lost recording metadata");
+        Require(pending[0].sequence==0 && pending[2].sequence==2,"Queue order changed");
+        // A batch refused for its content keeps its place without the events.
+        spool.StripEvents(pending[0]);
+        pending=spool.Pending("1234567");
+        Require(pending[0].sequence==0 && pending[0].batch.at("events").empty() && quarantineCount()==2,"Refused events were not set aside");
+        // A batch no retry can fix leaves the queue.
+        spool.Quarantine(pending[2].path);
+        Require(spool.Pending("1234567").size()==2 && quarantineCount()==3,"Refused batch stayed queued");
+        // Recovery quarantines damaged files and still closes the session.
+        {std::ofstream damaged(root/"1234567"/"session-c"/"000000000003.json",std::ios::trunc);}
+        Require(spool.RecoverInterrupted()==1 && quarantineCount()==4,"Recovery did not quarantine a damaged file");
+        pending=spool.Pending("1234567");
+        Require(pending.back().batch.value("interrupted",false),"Recovery stopped at a damaged file");
         std::filesystem::remove_all(root);
-        std::cout << "recording spool durability, retry, owner isolation and crash recovery passed\n";
+        std::cout << "recording spool durability, retry, owner isolation, quarantine and crash recovery passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

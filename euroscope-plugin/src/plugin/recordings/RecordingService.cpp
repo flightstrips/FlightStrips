@@ -3,8 +3,11 @@
 #include "plugin/FlightStripsPlugin.h"
 #include "http/Http.h"
 #include "Logger.hpp"
+#include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <random>
+#include <string_view>
 #include <iomanip>
 #include <sstream>
 
@@ -47,10 +50,31 @@ namespace FlightStrips::recordings {
             catch (...) {stopping=true;changed.notify_all();diskWorker.join();throw;}
         }
     }
+    long long RecordingService::Stamp() {
+        // Monotonic within a recording and corrected to the server's clock, so
+        // a time sync that steps the PC clock never reorders events or produces
+        // a checkpoint before its own events.
+        lastStamp=std::max({Now()+serverOffset.load(),lastStamp,startedAt});
+        return lastStamp;
+    }
+    void RecordingService::LearnServerClock(long long serverSeconds,long long sentAt,long long receivedAt) {
+        // Date has one-second resolution; ignore slow round trips and small skew.
+        if (serverSeconds<=0 || receivedAt-sentAt>5000) return;
+        const auto offset=serverSeconds*1000+500-(sentAt+receivedAt)/2;
+        serverOffset=std::llabs(offset)>2000 ? offset : 0;
+    }
     RecordingService::~RecordingService() { Stop(); }
     void RecordingService::Stop() {
         if (stopping.load()) return;
         Flush(true);
+        if (enabled) {
+            // EuroScope cleanup runs on its UI thread: give the final batch at
+            // most two seconds to reach the server. The rest stays in the spool.
+            std::unique_lock lock(mutex);
+            drainRequested=true;drainDone=false;
+            changed.notify_all();
+            changed.wait_for(lock,std::chrono::seconds(2),[this]{return drainDone;});
+        }
         stopping=true;
         changed.notify_all();
         if (diskWorker.joinable()) diskWorker.join();
@@ -86,7 +110,8 @@ namespace FlightStrips::recordings {
         if (!recordingId.empty() && (!active || owner!=sessionOwner || callsign!=controllerCallsign || Now()-startedAt>47LL*60*60*1000)) Flush(true);
         if (active && recordingId.empty()) {
             sessionOwner=owner;controllerCallsign=callsign;sessionToken=token;
-            recordingId=RandomId();startedAt=Now();sequence=0;lastSweep=0;knownTargets.clear();
+            recordingId=RandomId();startedAt=Now()+serverOffset.load();lastStamp=startedAt;
+            sequence=0;lastSweep=0;knownTargets.clear();sentPlans.clear();
             Flush(); // Register the session immediately, before the initial radar sweep.
             // Iterate the SDK target collection, independent of FlightStrips
             // membership/range/airport and with SDK handles kept on the UI thread.
@@ -111,16 +136,18 @@ namespace FlightStrips::recordings {
     }
     void RecordingService::Flush(bool end,bool interrupted) {
         if (recordingId.empty()) return;
+        // Stamp is monotonic, so the checkpoint is never before an event.
+        const auto checkpoint=Stamp();
         auto batch=nlohmann::json{{"scope","LIVE"},{"startedAt",startedAt},
-            {"capturedThrough",Now()},
+            {"capturedThrough",checkpoint},
             {"controllerCallsign",controllerCallsign},{"events",std::move(events)}};
         events=nlohmann::json::array();
         bufferedBytes=0;
-        if (end) batch["endedAt"]=Now();
+        if (end) batch["endedAt"]=checkpoint;
         if (interrupted) batch["interrupted"]=true;
         {
             const std::lock_guard lock(mutex);
-            pendingWrites.push_back({{},sessionOwner,recordingId,sequence++,Now(),std::move(batch)});
+            pendingWrites.push_back({{},sessionOwner,recordingId,sequence++,checkpoint,std::move(batch)});
         }
         lastFlush=Now();
         if (end) recordingId.clear();
@@ -145,7 +172,8 @@ namespace FlightStrips::recordings {
         if (!active) {Flush(true);return;}
         const auto bytes=data.dump(-1,' ',false,nlohmann::json::error_handler_t::replace).size()+callsign.size()+128;
         if (!events.empty() && bufferedBytes+bytes>(1U<<20)) Flush();
-        events.push_back({{"time",Now()},{"type",type},{"callsign",callsign},{"data",std::move(data)}});
+        if (std::string_view(type)=="disconnect") sentPlans.erase(callsign);
+        events.push_back({{"time",Stamp()},{"type",type},{"callsign",callsign},{"data",std::move(data)}});
         bufferedBytes+=bytes;
         if (events.size()>=250) Flush();
     }
@@ -168,7 +196,13 @@ namespace FlightStrips::recordings {
             {"squawk",position.GetSquawk()}};
         if (const auto sdk=plugin.lock()) {
             const auto plan=sdk->FlightPlanSelect(target.GetCallsign());
-            if (plan.IsValid()) data["flightPlan"]=PlanData(plan);
+            if (plan.IsValid()) {
+                // Only on the first report and when the plan changes: replay
+                // keeps the last plan, and repeating it multiplied batch size.
+                auto planData=PlanData(plan);
+                auto& sent=sentPlans[target.GetCallsign()];
+                if (sent!=planData) {data["flightPlan"]=planData;sent=std::move(planData);}
+            }
         }
         Add("position",target.GetCallsign(),std::move(data));
     }
@@ -189,7 +223,10 @@ namespace FlightStrips::recordings {
         // Losing a flight plan does not mean its radar target disappeared.
     }
     void RecordingService::PersistLoop() {
-        try {spool.RecoverInterrupted();}
+        try {
+            if (spool.RecoverInterrupted()>0)
+                ReportError("Unreadable session recording files were moved to the spool's quarantine folder; the remaining sessions continue uploading.");
+        }
         catch (...) {ReportError("Session recording recovery failed; local files were retained.");}
         { const std::lock_guard lock(mutex);diskReady=true; }
         changed.notify_all();
@@ -203,7 +240,8 @@ namespace FlightStrips::recordings {
             }
             try {
                 spool.Persist(batch.owner,batch.recordingId,batch.sequence,batch.batch);
-                const std::lock_guard lock(mutex);pendingWrites.pop_front();
+                {const std::lock_guard lock(mutex);pendingWrites.pop_front();}
+                changed.notify_all();
             } catch (...) {
                 ReportError("Session recording could not write its local spool; check free space and permissions.");
                 std::unique_lock lock(mutex);
@@ -214,33 +252,101 @@ namespace FlightStrips::recordings {
     }
     void RecordingService::UploadLoop() {
         int retrySeconds=1;
+        long long lastProbe=0;
+        bool reportedRefusal=false;
         while (!stopping.load()) {
             std::string token,owner;
+            bool draining=false;
             {
                 std::unique_lock lock(mutex);
-                changed.wait_for(lock,std::chrono::seconds(retrySeconds),[this]{return stopping.load();});
+                changed.wait_for(lock,std::chrono::seconds(retrySeconds),[this]{return stopping.load() || drainRequested;});
                 if (stopping.load()) return;
-                if (!diskReady) continue;
+                if (!diskReady) {
+                    changed.wait(lock,[this]{return stopping.load() || diskReady;});
+                    if (stopping.load()) return;
+                }
+                draining=drainRequested;drainRequested=false;
+                // On shutdown, upload the final batch once the disk worker wrote it.
+                if (draining) changed.wait(lock,[this]{return stopping.load() || pendingWrites.empty();});
+                if (stopping.load()) return;
                 token=uploadToken;owner=uploadOwner;
             }
-            if (token.empty() || owner.empty()) continue;
             bool failed=false;
-            try {
-                for (const auto& batch : spool.Pending(owner)) {
-                    if (stopping.load()) return;
-                    // A logout/account switch pauses the old owner's queue.
-                    { const std::lock_guard lock(mutex);if (owner!=uploadOwner || token!=uploadToken) break; }
-                    const auto response=http::Http::PutJson(apiOrigin+"/api/recordings/"+batch.recordingId+
-                        "/batches/"+std::to_string(batch.sequence),batch.batch.dump(-1,' ',false,nlohmann::json::error_handler_t::replace),token,stopping);
-                    if (response.status_code!=204) {
-                        failed=true;
-                        if (retrySeconds==1) ReportError("Session upload is delayed; recording batches are retained locally and will retry automatically.");
-                        break;
-                    }
-                    spool.Acknowledge(batch);
+            if (!token.empty() && !owner.empty()) {
+                // Learn the server clock before the first batch, so a recording
+                // started on a skewed PC clock is stamped in server time.
+                if (!draining && Now()-lastProbe>30LL*60*1000) {
+                    const auto sentAt=Now();
+                    const auto probe=http::Http::GetWithBearer(apiOrigin+"/api/recordings?limit=1",token,stopping);
+                    LearnServerClock(probe.date,sentAt,Now());
+                    // Unreachable server: try again in a minute, not every second.
+                    lastProbe=probe.date>0 ? Now() : Now()-29LL*60*1000;
                 }
-            } catch (...) {failed=true;ReportError("Session recording spool upload failed; local files were retained.");}
+                failed=UploadPending(token,owner,reportedRefusal,retrySeconds==1);
+            }
             retrySeconds=failed ? std::min(retrySeconds*2,60) : 1;
+            if (draining) {
+                {const std::lock_guard lock(mutex);drainDone=true;}
+                changed.notify_all();
+            }
+        }
+    }
+    bool RecordingService::UploadPending(const std::string& token,const std::string& owner,bool& reportedRefusal,bool reportDelay) {
+        const auto refused=[&](const char* message) {
+            if (!reportedRefusal) ReportError(message);
+            reportedRefusal=true;
+        };
+        try {
+            std::size_t quarantined=0;
+            const auto batches=spool.Pending(owner,&quarantined);
+            if (quarantined>0) ReportError("Unreadable session recording files were moved to the spool's quarantine folder; the remaining batches continue uploading.");
+            for (const auto& batch : batches) {
+                if (stopping.load()) return true;
+                // A logout/account switch pauses the old owner's queue.
+                { const std::lock_guard lock(mutex);if (owner!=uploadOwner || token!=uploadToken) return false; }
+                const auto sentAt=Now();
+                const auto response=http::Http::PutJson(apiOrigin+"/api/recordings/"+batch.recordingId+
+                    "/batches/"+std::to_string(batch.sequence),batch.batch.dump(-1,' ',false,nlohmann::json::error_handler_t::replace),token,stopping);
+                LearnServerClock(response.date,sentAt,Now());
+                switch (response.status_code) {
+                case 204:
+                    spool.Acknowledge(batch);
+                    continue;
+                case 400:
+                case 413: {
+                    // Stamped ahead of the server by more than its 5-minute
+                    // allowance (before the clock was learned): accepted later.
+                    const auto serverNow=response.date>0 ? response.date*1000 : Now();
+                    if (batch.batch.value("startedAt",0LL)>serverNow+4*60*1000 || batch.capturedThrough>serverNow+4*60*1000) return true;
+                    if (!batch.batch.value("events",nlohmann::json::array()).empty()) {
+                        // Keep the sequence contiguous: retry without the
+                        // refused events; the original goes to quarantine.
+                        spool.StripEvents(batch);
+                        refused("The server refused some session recording data; it was moved to the spool's quarantine folder and the session continues.");
+                        return false;
+                    }
+                    spool.Quarantine(batch.path);
+                    refused("The server refused a session recording batch; it was moved to the spool's quarantine folder.");
+                    continue;
+                }
+                case 409:
+                    // The server holds different data for this sequence, or the
+                    // recording has ended: no retry can succeed.
+                    spool.Quarantine(batch.path);
+                    refused("The server refused a session recording batch; it was moved to the spool's quarantine folder.");
+                    continue;
+                default:
+                    // 401/403/404/408/429, 5xx and network failures are
+                    // transient or fixed by signing in again: retry with backoff.
+                    // A deleted recording answers 204, so 404 does not loop forever.
+                    if (reportDelay) ReportError("Session upload is delayed; recording batches are retained locally and will retry automatically.");
+                    return true;
+                }
+            }
+            return false;
+        } catch (...) {
+            ReportError("Session recording spool upload failed; local files were retained.");
+            return true;
         }
     }
 }

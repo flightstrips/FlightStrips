@@ -182,7 +182,8 @@ it has saved nothing for ten minutes and plays as a normal replay;
 backing off to a minute after errors; not at all while the tab is hidden, which also
 pauses between the pages of a long catch-up). A read that gets no answer within 30
 seconds, including a response body that stalls, is abandoned and retried like an
-error. A recording interrupted for ten minutes is still followed while the server
+error; each consecutive timeout doubles the next deadline, up to two minutes, so a
+slow link can still finish a large page. A recording interrupted for ten minutes is still followed while the server
 reports `pending`. New data
 extends the timeline and the strip board without moving the playhead or the map view
 (the map is framed only when a session opens). While
@@ -198,8 +199,13 @@ controls and no alert if a refresh fails), and marks sessions being recorded as
 Live. A refresh re-reads every page already loaded (up to ten pages, newest first;
 rows below are kept as they were), so a session further down shows its current
 status, one deleted elsewhere leaves, one imported below the end appears, and Load
-older sessions continues from the right row. A refresh still running when the next
-one is due is left to finish; Refresh and Load older sessions replace it. Each update builds a new session snapshot. The track index, traffic density,
+older sessions continues from the right row. Each later page starts at the previous
+page's last row; when a deletion elsewhere moves rows past that boundary during the
+refresh, rows that may have been skipped stay as they were until the next refresh.
+A refresh still running when the next one is due is left to finish, unless it has
+run for more than a minute (presumed stuck), when it is started again; Refresh and
+Load older sessions replace it. The server computes the per-row counts of a list
+page only for the rows that page returns. Each update builds a new session snapshot. The track index, traffic density,
 holds and the map update with it; runway use, assignments, movements and the
 separation context follow at most every 20 seconds, and the separation scan at most
 once a minute (a new context alone does not restart it), keeping its previous result

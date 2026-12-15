@@ -281,10 +281,14 @@ export default function App() {
   useEffect(() => {
     if (session?.serverRecording && session.serverRecording.accountKey !== recordingAuth.accountKey) closeServerSession()
   }, [session, recordingAuth.accountKey, closeServerSession])
+  // The delete may finish after another session was opened, so read the
+  // session on screen now rather than the one at click time.
+  const currentSession = useRef(session)
+  currentSession.current = session
   const onDeletedServerRecording = useCallback((id: string) => {
     toast.success("Session deleted")
-    if (session?.serverRecording?.id === id) closeServerSession()
-  }, [session, closeServerSession])
+    if (currentSession.current?.serverRecording?.id === id) closeServerSession()
+  }, [closeServerSession])
   // Hold filter is persisted per session in prefs, alongside the traffic filter.
   const holdFilter: HoldFilter = prefs.holdFilter ?? EMPTY_HOLD_FILTER
   const setHoldFilter = useCallback((f: HoldFilter) => patchPrefs({ holdFilter: f }), [patchPrefs])

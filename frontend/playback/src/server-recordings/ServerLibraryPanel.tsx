@@ -1,8 +1,9 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ChevronRight, Loader2, LogIn, RefreshCw, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { formatClock, formatCount, formatDuration } from "@/lib/format"
 import { useRecordingAuth } from "./auth"
+import { SIGN_IN_EXPIRED } from "./errors"
 import type { ServerLibraryApi } from "./use-server-library"
 import { ServerUpload } from "./ServerUpload"
 
@@ -25,15 +26,29 @@ export function ServerLibraryEntry({ onOpenLibrary }: { onOpenLibrary: () => voi
 export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: ServerLibraryApi; onOpen: (id: string) => void; onDeleted?: (id: string) => void }) {
   const auth = useRecordingAuth()
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
-  const confirmDelete = async (id: string) => {
-    if (await library.remove(id)) onDeleted?.(id)
+  const trashButtons = useRef(new Map<string, HTMLButtonElement>())
+  const keepButton = useRef<HTMLButtonElement>(null)
+  const title = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (confirmingId) keepButton.current?.focus()
+  }, [confirmingId])
+  // Return focus to the trash button, or to the heading once the row is gone.
+  const closeConfirm = (id: string, removed: boolean) => {
     setConfirmingId(null)
+    if (removed) title.current?.focus()
+    else trashButtons.current.get(id)?.focus()
   }
+  const confirmDelete = async (id: string) => {
+    const removed = await library.remove(id)
+    if (removed) onDeleted?.(id)
+    closeConfirm(id, removed)
+  }
+  const busy = library.openingId !== null || library.deletingId !== null
   if (!auth.configured) return null
   return (
     <section aria-labelledby="server-recordings-title" className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="server-recordings-title" className="text-[13.5px] font-medium">FlightStrips sessions</h2>
+        <h2 id="server-recordings-title" ref={title} tabIndex={-1} className="text-[13.5px] font-medium outline-none">FlightStrips sessions</h2>
         {auth.accountKey && (
           <Button size="xs" variant="ghost" onClick={() => void library.refresh()} disabled={library.loading}>
             <RefreshCw className={library.loading ? "animate-spin" : undefined} /> Refresh
@@ -68,7 +83,7 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
                   <button
                     type="button"
                     onClick={() => onOpen(recording.id)}
-                    disabled={library.openingId !== null}
+                    disabled={busy}
                     aria-label={`Replay ${recording.name}`}
                     className="flex w-full items-center gap-2 rounded-xl border px-3.5 py-3 text-left transition-colors duration-150 hover:bg-accent disabled:text-ink-off"
                   >
@@ -87,7 +102,10 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
                   </button>
                   <Button
                     type="button" size="icon" variant="ghost" className="h-auto shrink-0"
+                    ref={(button) => { if (button) trashButtons.current.set(recording.id, button); else trashButtons.current.delete(recording.id) }}
                     aria-label={`Delete ${recording.name}`}
+                    aria-expanded={confirmingId === recording.id}
+                    aria-controls={confirmingId === recording.id ? `delete-confirm-${recording.id}` : undefined}
                     disabled={library.deletingId !== null || library.openingId === recording.id}
                     onClick={() => setConfirmingId(recording.id)}
                   >
@@ -95,13 +113,20 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
                   </Button>
                   </div>
                   {confirmingId === recording.id && (
-                    <div role="group" aria-label={`Confirm deleting ${recording.name}`} className="space-y-2 rounded-xl border border-destructive/40 px-3.5 py-3 text-sm">
+                    <div
+                      id={`delete-confirm-${recording.id}`} role="group" aria-label={`Confirm deleting ${recording.name}`}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Escape" || library.deletingId !== null) return
+                        event.stopPropagation()
+                        closeConfirm(recording.id, false)
+                      }}
+                      className="space-y-2 rounded-xl border border-destructive/40 px-3.5 py-3 text-sm">
                       <p>Delete <span className="font-medium">{recording.name}</span>? This can't be undone.</p>
                       <div className="flex gap-2">
-                        <Button type="button" size="xs" variant="destructive" disabled={library.deletingId !== null} onClick={() => void confirmDelete(recording.id)}>
+                        <Button type="button" size="xs" variant="destructive" disabled={busy} onClick={() => void confirmDelete(recording.id)}>
                           {library.deletingId === recording.id ? <Loader2 className="animate-spin" /> : <Trash2 />} Delete
                         </Button>
-                        <Button type="button" size="xs" variant="ghost" disabled={library.deletingId !== null} onClick={() => setConfirmingId(null)}>Keep</Button>
+                        <Button ref={keepButton} type="button" size="xs" variant="ghost" disabled={library.deletingId !== null} onClick={() => closeConfirm(recording.id, false)}>Keep</Button>
                       </div>
                     </div>
                   )}
@@ -111,13 +136,13 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
           )}
           {library.openingId && <Button size="sm" variant="outline" onClick={library.cancel}>Cancel opening</Button>}
           {library.hasMore && <Button size="sm" variant="ghost" disabled={library.loading} onClick={library.loadMore}>Load older sessions</Button>}
-          <ServerUpload onUploaded={() => void library.refresh()} />
+          <ServerUpload onUploaded={(id) => void library.uploaded(id)} />
         </>
       )}
       {(auth.error || library.error) && (
         <div role="alert" className="space-y-2 text-sm text-destructive">
           <p>{auth.error ?? library.error}</p>
-          {auth.accountKey && <Button size="xs" variant="outline" onClick={() => void auth.login()}>Sign in again</Button>}
+          {(auth.error || library.error === SIGN_IN_EXPIRED) && <Button size="xs" variant="outline" onClick={() => void auth.login()}>Sign in again</Button>}
         </div>
       )}
     </section>

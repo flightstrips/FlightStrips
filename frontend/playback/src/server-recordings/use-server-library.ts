@@ -30,8 +30,12 @@ export function useServerLibrary(active: boolean) {
   const { accountKey, apiUrl, getToken } = auth
   const stateRef = useRef(state)
   stateRef.current = state
+  // Ids deleted while this account is signed in. A list or download that was
+  // already in flight when the delete succeeded must not bring them back.
+  const deleted = useRef(new Set<string>())
 
   useEffect(() => {
+    deleted.current = new Set()
     setState({ ...empty, accountKey })
     return () => {
       listing.current?.abort()
@@ -50,6 +54,7 @@ export function useServerLibrary(active: boolean) {
       const token = await getToken()
       if (controller.signal.aborted || account.current !== accountKey) return
       const recordings = decodeRecordingList(await fetchRecordingJson(apiUrl, offset ? `?limit=100&offset=${offset}` : "", token, controller.signal))
+        .filter((recording) => !deleted.current.has(recording.id))
       if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({
         ...old, recordings: offset ? [...new Map([...(old.recordings ?? []), ...recordings].map((recording) => [recording.id, recording])).values()] : recordings,
         hasMore: recordings.length === 100, loading: false,
@@ -69,7 +74,8 @@ export function useServerLibrary(active: boolean) {
   }, [active, accountKey, refresh])
 
   const open = useCallback(async (id: string) => {
-    if (!accountKey) return
+    // Opening waits until a deletion settles, and never opens a deleted id.
+    if (!accountKey || stateRef.current.deletingId || deleted.current.has(id)) return
     download.current?.abort()
     const controller = new AbortController()
     download.current = controller
@@ -81,7 +87,7 @@ export function useServerLibrary(active: boolean) {
       const data = await response.blob()
       if (controller.signal.aborted || account.current !== accountKey) return
       const session = await parseRecording(data, id, accountKey, controller.signal)
-      if (!controller.signal.aborted && account.current === accountKey) return session
+      if (!controller.signal.aborted && account.current === accountKey && !deleted.current.has(id)) return session
     } catch (error) {
       if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, error: recordingErrorMessage(error, "Could not open the server recording. Try again.") }))
     } finally {
@@ -105,6 +111,7 @@ export function useServerLibrary(active: boolean) {
       if (controller.signal.aborted || account.current !== accountKey) return false
       await deleteRecording(apiUrl, id, token, controller.signal)
       if (controller.signal.aborted || account.current !== accountKey) return false
+      deleted.current.add(id)
       if (stateRef.current.openingId === id) download.current?.abort()
       setState((old) => ({
         ...old, deletingId: null, openingId: old.openingId === id ? null : old.openingId,
@@ -117,7 +124,13 @@ export function useServerLibrary(active: boolean) {
     }
   }, [accountKey, apiUrl, getToken])
 
-  return { ...(state.accountKey === accountKey ? state : empty), refresh, loadMore, open, cancel, remove }
+  /** A re-upload of a deleted recording reuses its id, so it may be listed again. */
+  const uploaded = useCallback((id: string) => {
+    deleted.current.delete(id)
+    return refresh()
+  }, [refresh])
+
+  return { ...(state.accountKey === accountKey ? state : empty), refresh, loadMore, open, cancel, remove, uploaded }
 }
 
 export type ServerLibraryApi = ReturnType<typeof useServerLibrary>

@@ -9,7 +9,7 @@ import { useRecordingAuth } from "./auth"
 import { isSignInExpired, recordingErrorMessage, SignInExpiredError } from "./errors"
 import { MAX_UPLOAD_BYTES, radarUploadId, recordingUpload } from "./upload"
 
-export function ServerUpload({ onUploaded }: { onUploaded: () => void }) {
+export function ServerUpload({ onUploaded }: { onUploaded: (id: string) => void }) {
   const auth = useRecordingAuth()
   const [file, setFile] = useState<File | null>(null)
   const [date, setDate] = useState("")
@@ -57,7 +57,7 @@ export function ServerUpload({ onUploaded }: { onUploaded: () => void }) {
       if (controller.signal.aborted || account.current !== owner) return
       setProgress(100)
       setSuccess(true)
-      onUploaded()
+      onUploaded(id)
     } catch (reason) {
       if (!controller.signal.aborted && account.current === owner) setError({ message: recordingErrorMessage(reason, "The session could not be uploaded. Try again."), signIn: isSignInExpired(reason) })
     } finally {

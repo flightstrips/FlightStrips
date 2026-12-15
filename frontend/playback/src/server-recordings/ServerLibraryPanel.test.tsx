@@ -14,7 +14,7 @@ const recording = { id: "a", name: "EKDK_CTR 2026-12-14 18:00 UTC", startedAt: s
 function library(over: Partial<ServerLibraryApi> = {}): ServerLibraryApi {
   return {
     accountKey: "user-a", recordings: [recording], loading: false, openingId: null, deletingId: null, error: null, hasMore: false,
-    refresh: vi.fn(async () => {}), loadMore: vi.fn(), open: vi.fn(async () => undefined), cancel: vi.fn(), remove: vi.fn(async () => true),
+    refresh: vi.fn(async () => {}), uploaded: vi.fn(async () => {}), loadMore: vi.fn(), open: vi.fn(async () => undefined), cancel: vi.fn(), remove: vi.fn(async () => true),
     ...over,
   }
 }
@@ -51,6 +51,43 @@ describe("server library deletion", () => {
     await userEvent.click(screen.getByRole("button", { name: `Delete ${recording.name}` }))
     await userEvent.click(screen.getByRole("button", { name: "Delete" }))
     expect(deleted).not.toHaveBeenCalled()
+  })
+
+  it("is a labelled disclosure: focus moves to Keep, Escape cancels back to the trash button", async () => {
+    render(<ServerLibraryPanel library={library()} onOpen={vi.fn()} />)
+    const trash = screen.getByRole("button", { name: `Delete ${recording.name}` })
+    expect(trash).toHaveAttribute("aria-expanded", "false")
+    await userEvent.click(trash)
+    expect(trash).toHaveAttribute("aria-expanded", "true")
+    const confirm = screen.getByRole("group", { name: `Confirm deleting ${recording.name}` })
+    expect(trash).toHaveAttribute("aria-controls", confirm.id)
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus()
+    await userEvent.keyboard("{Escape}")
+    expect(screen.queryByRole("group")).toBeNull()
+    expect(trash).toHaveFocus()
+    expect(trash).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("moves focus to the list heading once the session is deleted", async () => {
+    render(<ServerLibraryPanel library={library()} onOpen={vi.fn()} />)
+    await userEvent.click(screen.getByRole("button", { name: `Delete ${recording.name}` }))
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }))
+    expect(screen.getByRole("heading", { name: "FlightStrips sessions" })).toHaveFocus()
+  })
+
+  it("blocks opening during a deletion and deleting during an opening", async () => {
+    const { rerender } = render(<ServerLibraryPanel library={library({ deletingId: "other" })} onOpen={vi.fn()} />)
+    expect(screen.getByRole("button", { name: `Replay ${recording.name}` })).toBeDisabled()
+    const opening = { ...recording, id: "b", name: "EKCH_TWR" }
+    rerender(<ServerLibraryPanel library={library({ recordings: [recording, opening], openingId: "b" })} onOpen={vi.fn()} />)
+    await userEvent.click(screen.getByRole("button", { name: `Delete ${recording.name}` }))
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled()
+  })
+
+  it("offers sign-in again only when the sign-in expired", () => {
+    render(<ServerLibraryPanel library={library({ error: "The recording server could not complete the request. Try again." })} onOpen={vi.fn()} />)
+    expect(screen.getByRole("alert")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Sign in again" })).toBeNull()
   })
 
   it("offers sign-in again next to a library error", async () => {

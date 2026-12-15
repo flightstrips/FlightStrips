@@ -27,7 +27,8 @@ describe('external radar upload conversion', () => {
     expect(upload.endedAt).toBe(Date.UTC(2018, 6, 6, 0, 0, 20))
     expect(upload.name).toHaveLength(160)
     expect(upload.events.map((event) => event.type)).toEqual(['position', 'position', 'disconnect'])
-    expect(upload.events[1].data.flightPlan).toEqual({aircraft: 'A320', destination: 'EKCH', route: 'DCT', cruiseAltitude: 'F350'})
+    expect(upload.events[0].data.flightPlan).toEqual({aircraft: 'A320', destination: 'EKCH', route: 'DCT', cruiseAltitude: 'F350'})
+    expect(upload.events[1].data).not.toHaveProperty('flightPlan')
     expect(JSON.stringify(upload)).not.toContain('Never upload this')
     expect(JSON.stringify(upload)).not.toContain('aircraftRaw')
   })
@@ -49,6 +50,41 @@ describe('external radar upload conversion', () => {
     expect(replay.tracks[0].endTime).toBe(105)
     expect(getAircraftAtTime(replay, 106, true, 30)).toEqual(getAircraftAtTime(session, 106, true, 30))
     expect(getAircraftAtTime(replay, 106, true, 30)).toEqual([])
+  })
+
+  it('sends a flight plan once per connection and again only when it changes, with the same replay', () => {
+    const filed = {aircraft: 'A320', departure: 'EKCH', destination: 'ESSA', route: 'DCT', cruiseAltitude: 'F350'}
+    const amended = {...filed, route: 'LANGO DCT', cruiseAltitude: 'F360'}
+    const session = makeSession({startTime: 1000, endTime: 1500, tracks: [
+      track('a', 'SAS123', 1000, 40, {flightPlan: amended, flightPlans: [
+        {...filed, time: 1000, message: 'FP'}, {...amended, time: 1200, message: 'AM'},
+      ]}),
+      track('b', 'DLH9AB', 1000, 40),
+    ]})
+    const upload = recordingUpload(session, '2018-07-05')
+    const plans = upload.events.filter((event) => event.callsign === 'SAS123' && event.data.flightPlan)
+    expect(plans.map((event) => [event.time, event.data.flightPlan])).toEqual([
+      [Date.UTC(2018, 6, 5) + 1000_000, filed],
+      [Date.UTC(2018, 6, 5) + 1200_000, amended],
+    ])
+    expect(upload.events.filter((event) => event.callsign === 'SAS123')).toHaveLength(40)
+    expect(upload.events.some((event) => event.callsign === 'DLH9AB' && event.data.flightPlan)).toBe(false)
+    const replay = decodeRecording({...upload, id: 'uploaded'}, 'uploaded', 'owner')
+    for (const time of [1000, 1150, 1200, 1390]) {
+      expect(getAircraftAtTime(replay, time, true, 30).find((a) => a.callsign === 'SAS123')?.flightPlan).toMatchObject(time < 1200 ? filed : amended)
+    }
+  })
+
+  it('sends the plan again on the first report of a reconnection', () => {
+    const plan = {aircraft: 'A320', departure: 'EKCH', destination: 'ESSA', route: 'DCT'}
+    const session = makeSession({startTime: 100, endTime: 200, tracks: [
+      track('a', 'SAS123', 100, 3, {flightPlan: plan, endTime: 125}),
+      track('b', 'SAS123', 150, 3, {flightPlan: plan}),
+    ]})
+    const upload = recordingUpload(session, '2018-07-05')
+    expect(upload.events.filter((event) => event.data.flightPlan).map((event) => event.time - Date.UTC(2018, 6, 5))).toEqual([100_000, 150_000])
+    const replay = decodeRecording({...upload, id: 'uploaded'}, 'uploaded', 'owner')
+    expect(replay.tracks.map((t) => t.flightPlan?.route)).toEqual(['DCT', 'DCT'])
   })
 
   it('rejects missing dates, impossible dates, excessive duration, future dates and recordings without radar', () => {

@@ -40,11 +40,18 @@ export function recordingUpload(session: Session, utcDate: string): RecordingUpl
   // connection. Track storage order need not match connection creation order.
   const connections = [...session.tracks].sort((a, b) => (a.points[0]?.time ?? Infinity) - (b.points[0]?.time ?? Infinity))
   for (const track of connections) {
+    // Playback keeps a connection's plan until a different one arrives, so the
+    // plan goes with the first report and again only when it changes.
+    // Repeating it on every report made busy logs several times larger.
+    let sentPlan: string | undefined
     for (const point of track.points) {
       const observedPlan = flightPlanAt(track, point.time)
-      const plan = observedPlan ? Object.fromEntries(["aircraft", "departure", "destination", "route", "remarks", "cruiseAltitude"]
+      const normalized = observedPlan ? Object.fromEntries(["aircraft", "departure", "destination", "route", "remarks", "cruiseAltitude"]
         .filter((key) => observedPlan[key as keyof typeof observedPlan] !== undefined)
         .map((key) => [key, observedPlan[key as keyof typeof observedPlan]])) : undefined
+      const planKey = normalized ? JSON.stringify(normalized) : undefined
+      const plan = planKey !== undefined && planKey !== sentPlan ? normalized : undefined
+      if (plan) sentPlan = planKey
       events.push({ time: at(point.time), type: "position", callsign: track.callsign, data: {
         lat: point.lat, lon: point.lon, altitude: point.altitude, speed: point.speed, heading: point.heading,
         ...(point.pressureAltitude === undefined ? {} : { pressureAltitude: point.pressureAltitude }),

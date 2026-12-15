@@ -1,0 +1,420 @@
+{
+  "aman": {
+    "time": 1784714400000,
+    "type": "activity",
+    "data": {
+      "description": "aman.state",
+      "state": {
+        "data": {
+          "airport": "EKCH",
+          "authoritative": true,
+          "effective_mode": "authoritative",
+          "flights": [
+            {
+              "approach_release_time": "2026-07-22T10:18:00.000Z",
+              "callsign": "SAS123",
+              "confidence": "high",
+              "data_status": "fresh",
+              "distance_to_go_nm": 87.5,
+              "eta_review": {
+                "actor": "1234567",
+                "calculated_operational_teta": "2026-07-22T10:18:00.000Z",
+                "created_at": "2026-07-22T10:00:00.000Z",
+                "deadline_at": "2026-07-22T10:05:00.000Z",
+                "initial_baseline_teta": "2026-07-22T10:17:00.000Z",
+                "manual_teta": null,
+                "note": null,
+                "resolved_at": null,
+                "selected_teta": "2026-07-22T10:17:00.000Z",
+                "status": "pending"
+              },
+              "expected_holding_seconds": 480,
+              "feeder": "TESPI",
+              "feeder_fix": "TNO",
+              "feeder_fix_eta": "2026-07-22T10:12:00.000Z",
+              "feeder_fix_eta_source": "route",
+              "feeder_fix_passed": false,
+              "freeze_reason": "none",
+              "frozen_at": null,
+              "gain_loss_seconds": 120,
+              "geometry_digest": "geometry-sha256",
+              "geometry_version": "2607",
+              "go_around_confirmation": null,
+              "holding_entry_time": "2026-07-22T10:10:00.000Z",
+              "holding_fix": "ROSBI",
+              "holding_fix_eta": "2026-07-22T10:10:00.000Z",
+              "input_age_seconds": 60,
+              "lifecycle_state": "stable",
+              "operational_teta": "2026-07-22T10:19:00.000Z",
+              "order": 3,
+              "post_holding_transit_seconds": 600,
+              "provenance": {
+                "config_version": "ekch-v1",
+                "model_version": "performance-wind-v1",
+                "performance_profile_id": null,
+                "sources": [
+                  "vatsim",
+                  "airacnet"
+                ],
+                "weather_source": null
+              },
+              "queue_offers": [],
+              "raw_teta": "2026-07-22T10:20:00.000Z",
+              "route_fact": {
+                "fix": "SOK",
+                "id": "route-fact-1",
+                "observed_at": "2026-07-22T09:58:00.000Z",
+                "state": "active"
+              },
+              "runway_group_id": "ARRIVAL-22",
+              "sequence_disposition": "active",
+              "slot": {
+                "reason": "rate_wtc",
+                "revision": 7,
+                "runway_group_id": "ARRIVAL-22",
+                "sequence": 3,
+                "time": "2026-07-22T10:18:00.000Z"
+              },
+              "star": "TESPI",
+              "star_family": "TESPI",
+              "surveillance_fresh": false
+            }
+          ],
+          "generated_at": "2026-07-22T10:00:00.000Z",
+          "header": {
+            "active_runway_groups": [
+              {
+                "active_rate_per_hour": null,
+                "id": "ARRIVAL-22",
+                "rate_effective_at": null
+              }
+            ],
+            "readiness": {
+              "blocked_reasons": [],
+              "ready": true,
+              "status": "ready"
+            },
+            "traffic_summary": {
+              "maestro_horizon_count": 1,
+              "status": "degraded",
+              "tma_above_1500_feet_count": 0
+            },
+            "wind": null
+          },
+          "holding_eat_writeback_available": false,
+          "holding_eat_writeback_enabled": false,
+          "holding_information": [],
+          "policy_version": "ekch-aman-v1",
+          "revision": 7,
+          "runway_groups": [
+            {
+              "capacity_reservations": [
+                {
+                  "created_at": "2026-07-22T10:00:00.000Z",
+                  "created_by": "1234567",
+                  "end": "2026-07-22T10:24:00.000Z",
+                  "id": "extra-1",
+                  "label": "FLIGHT",
+                  "start": "2026-07-22T10:21:00.000Z"
+                }
+              ],
+              "closures": [],
+              "gaps": [
+                {
+                  "created_at": "2026-07-22T10:01:00.000Z",
+                  "created_by": "1234567",
+                  "end": "2026-07-22T10:18:00.000Z",
+                  "id": "gap-1",
+                  "label": "approach stop",
+                  "start": "2026-07-22T10:12:00.000Z"
+                }
+              ],
+              "id": "ARRIVAL-22",
+              "selected": true,
+              "selection_schedule": []
+            }
+          ],
+          "technical_health": {
+            "blocked_reasons": [],
+            "navigation": {
+              "age_seconds": 0,
+              "reason": null,
+              "status": "ready",
+              "updated_at": "2026-07-22T10:00:00.000Z"
+            },
+            "predictor": {
+              "age_seconds": 0,
+              "reason": null,
+              "status": "ready",
+              "updated_at": "2026-07-22T10:00:00.000Z"
+            },
+            "ready": true,
+            "replay_validation": {
+              "age_seconds": 0,
+              "reason": null,
+              "status": "ready",
+              "updated_at": "2026-07-22T10:00:00.000Z"
+            },
+            "repository": {
+              "age_seconds": 0,
+              "reason": null,
+              "status": "ready",
+              "updated_at": "2026-07-22T10:00:00.000Z"
+            },
+            "status": "ready",
+            "vatsim": {
+              "age_seconds": 0,
+              "reason": null,
+              "status": "ready",
+              "updated_at": "2026-07-22T10:00:00.000Z"
+            },
+            "weather": {
+              "age_seconds": 0,
+              "reason": null,
+              "status": "ready",
+              "updated_at": "2026-07-22T10:00:00.000Z"
+            }
+          },
+          "traffic_prediction": {
+            "bucket_minutes": 15,
+            "buckets": [
+              {
+                "airborne_count": 0,
+                "alert": "none",
+                "bucket_high": false,
+                "count": 0,
+                "end": "2026-07-22T10:15:00.000Z",
+                "flights": [],
+                "load_factor": 0,
+                "planned_count": 0,
+                "selected_rate": null,
+                "start": "2026-07-22T10:00:00.000Z",
+                "window_high": false
+              },
+              {
+                "airborne_count": 1,
+                "alert": "none",
+                "bucket_high": false,
+                "count": 1,
+                "end": "2026-07-22T10:30:00.000Z",
+                "flights": [
+                  {
+                    "airborne": true,
+                    "callsign": "SAS123",
+                    "data_status": "fresh",
+                    "landing_at": "2026-07-22T10:19:00.000Z",
+                    "timing_source": "aman"
+                  }
+                ],
+                "load_factor": 4,
+                "planned_count": 0,
+                "selected_rate": null,
+                "start": "2026-07-22T10:15:00.000Z",
+                "window_high": false
+              },
+              {
+                "airborne_count": 0,
+                "alert": "none",
+                "bucket_high": false,
+                "count": 0,
+                "end": "2026-07-22T10:45:00.000Z",
+                "flights": [],
+                "load_factor": 0,
+                "planned_count": 0,
+                "selected_rate": null,
+                "start": "2026-07-22T10:30:00.000Z",
+                "window_high": false
+              },
+              {
+                "airborne_count": 0,
+                "alert": "none",
+                "bucket_high": false,
+                "count": 0,
+                "end": "2026-07-22T11:00:00.000Z",
+                "flights": [],
+                "load_factor": 0,
+                "planned_count": 0,
+                "selected_rate": null,
+                "start": "2026-07-22T10:45:00.000Z",
+                "window_high": false
+              },
+              {
+                "airborne_count": 0,
+                "alert": "none",
+                "bucket_high": false,
+                "count": 0,
+                "end": "2026-07-22T11:15:00.000Z",
+                "flights": [],
+                "load_factor": 0,
+                "planned_count": 0,
+                "selected_rate": null,
+                "start": "2026-07-22T11:00:00.000Z",
+                "window_high": false
+              },
+              {
+                "airborne_count": 0,
+                "alert": "none",
+                "bucket_high": false,
+                "count": 0,
+                "end": "2026-07-22T11:30:00.000Z",
+                "flights": [],
+                "load_factor": 0,
+                "planned_count": 0,
+                "selected_rate": null,
+                "start": "2026-07-22T11:15:00.000Z",
+                "window_high": false
+              },
+              {
+                "airborne_count": 0,
+                "alert": "none",
+                "bucket_high": false,
+                "count": 0,
+                "end": "2026-07-22T11:45:00.000Z",
+                "flights": [],
+                "load_factor": 0,
+                "planned_count": 0,
+                "selected_rate": null,
+                "start": "2026-07-22T11:30:00.000Z",
+                "window_high": false
+              },
+              {
+                "airborne_count": 0,
+                "alert": "none",
+                "bucket_high": false,
+                "count": 0,
+                "end": "2026-07-22T12:00:00.000Z",
+                "flights": [],
+                "load_factor": 0,
+                "planned_count": 0,
+                "selected_rate": null,
+                "start": "2026-07-22T11:45:00.000Z",
+                "window_high": false
+              },
+              {
+                "airborne_count": 0,
+                "alert": "none",
+                "bucket_high": false,
+                "count": 0,
+                "end": "2026-07-22T12:15:00.000Z",
+                "flights": [],
+                "load_factor": 0,
+                "planned_count": 0,
+                "selected_rate": null,
+                "start": "2026-07-22T12:00:00.000Z",
+                "window_high": false
+              },
+              {
+                "airborne_count": 0,
+                "alert": "none",
+                "bucket_high": false,
+                "count": 0,
+                "end": "2026-07-22T12:30:00.000Z",
+                "flights": [],
+                "load_factor": 0,
+                "planned_count": 0,
+                "selected_rate": null,
+                "start": "2026-07-22T12:15:00.000Z",
+                "window_high": false
+              },
+              {
+                "airborne_count": 0,
+                "alert": "none",
+                "bucket_high": false,
+                "count": 0,
+                "end": "2026-07-22T12:45:00.000Z",
+                "flights": [],
+                "load_factor": 0,
+                "planned_count": 0,
+                "selected_rate": null,
+                "start": "2026-07-22T12:30:00.000Z",
+                "window_high": false
+              },
+              {
+                "airborne_count": 0,
+                "alert": "none",
+                "bucket_high": false,
+                "count": 0,
+                "end": "2026-07-22T13:00:00.000Z",
+                "flights": [],
+                "load_factor": 0,
+                "planned_count": 0,
+                "selected_rate": null,
+                "start": "2026-07-22T12:45:00.000Z",
+                "window_high": false
+              }
+            ],
+            "degraded_reasons": [
+              "missing_selected_rate"
+            ],
+            "generated_at": "2026-07-22T10:00:00.000Z",
+            "range_end": "2026-07-22T13:00:00.000Z",
+            "range_start": "2026-07-22T10:00:00.000Z",
+            "source_status": "fresh",
+            "status": "degraded"
+          },
+          "warnings": [
+            {
+              "code": "missing_selected_rate",
+              "component": "traffic_prediction",
+              "id": "warning:\"traffic_prediction\"/\"traffic_prediction\"/\"missing_selected_rate\"/-/-/-",
+              "message": "An arrival rate is missing within the traffic prediction horizon. Arrival counts remain available, but overload alerts cannot be calculated for those periods. Select a runway group and arrival rate in FMP.",
+              "severity": "warning",
+              "source": "traffic_prediction"
+            }
+          ]
+        },
+        "type": "aman.state",
+        "version": 1
+      },
+      "type": "aman.state"
+    }
+  },
+  "heading": {
+    "time": 1784714400000,
+    "type": "activity",
+    "callsign": "SAS123",
+    "data": {
+      "description": "heading",
+      "state": {
+        "callsign": "SAS123",
+        "clx_validation": null,
+        "heading": 220,
+        "type": "heading"
+      },
+      "type": "heading"
+    }
+  },
+  "inbound": {
+    "time": 1784714400000,
+    "type": "activity",
+    "data": {
+      "description": "inbound departures",
+      "state": {
+        "airport": "EKCH",
+        "ctot_flights": [
+          {
+            "arrival": "EKCH",
+            "atot": "",
+            "callsign": "SAS123",
+            "cdm_status": "",
+            "ctot": "1030",
+            "departure": "",
+            "deviation_seconds": 0,
+            "eobt": "",
+            "eta": "",
+            "regulation": "",
+            "status": "pending",
+            "tobt": ""
+          }
+        ],
+        "enabled": true,
+        "flights": [],
+        "session_id": 1,
+        "stale": false,
+        "type": "inbound_departures",
+        "updated_at": "2026-07-22T10:00:00.000Z"
+      },
+      "type": "inbound_departures"
+    }
+  }
+}

@@ -6,6 +6,19 @@ import (
 	"testing"
 )
 
+func TestAPIMiddlewareAllowsRecordingConsumerOrigins(t *testing.T) {
+	for _, origin := range []string{"https://esplayback.flightstrips.dk", "http://localhost:5173", "http://127.0.0.1:5173"} {
+		req := httptest.NewRequest(http.MethodOptions, "/api/recordings", nil)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Access-Control-Request-Headers", "authorization")
+		recorder := httptest.NewRecorder()
+		APIMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("preflight reached API") })).ServeHTTP(recorder, req)
+		if recorder.Code != http.StatusNoContent || recorder.Header().Get("Access-Control-Allow-Origin") != origin {
+			t.Fatalf("recording origin %s blocked", origin)
+		}
+	}
+}
+
 func TestAPIMiddlewareHandlesPreflight(t *testing.T) {
 	handler := APIMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("preflight request should not reach downstream handler")

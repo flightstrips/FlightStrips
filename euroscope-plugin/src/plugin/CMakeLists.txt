@@ -166,6 +166,10 @@ set(src__tag_items
         tag_items/VacsNextSectorHandler.h)
 
 set(ALL_FILES
+        recordings/CaptureSpool.h
+        recordings/CaptureSpool.cpp
+        recordings/RecordingService.h
+        recordings/RecordingService.cpp
         vacs/VacsClient.cpp
         vacs/VacsClient.h
         vacs/VacsService.cpp

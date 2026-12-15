@@ -2,6 +2,7 @@
 #include <chrono>
 #include <future>
 #include <optional>
+#include <mutex>
 #include <nlohmann/json.hpp>
 
 #include "IAuthenticationService.h"
@@ -47,6 +48,7 @@ private:
     std::atomic_int state = ATOMIC_VAR_INIT(AuthenticationState::NONE);
 
     std::string accessToken;
+    mutable std::mutex accessTokenMutex;
     std::string refreshToken;
     std::string name;
     time_t expirationTime = 0;

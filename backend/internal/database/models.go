@@ -245,6 +245,61 @@ type Controller struct {
 	Observer          bool
 }
 
+type ControllerActivityJournal struct {
+	ID                 int64
+	OwnerCid           string
+	ControllerCallsign string
+	HappenedAt         int64
+	Data               []byte
+}
+
+type ControllerRecording struct {
+	ID                 pgtype.UUID
+	OwnerCid           string
+	Name               string
+	ControllerCallsign string
+	StartedAt          int64
+	CapturedThrough    int64
+	EndedAt            *int64
+	Interrupted        bool
+	UpdatedAt          pgtype.Timestamptz
+	LastSequence       int64
+	Source             string
+	ImportDigest       []byte
+}
+
+type ControllerRecordingBatch struct {
+	RecordingID pgtype.UUID
+	Sequence    int64
+	Digest      []byte
+}
+
+type ControllerRecordingChunk struct {
+	RecordingID pgtype.UUID
+	Chunk       int32
+	FirstAt     int64
+	LastAt      int64
+	EventCount  int32
+	RawBytes    int32
+	Callsigns   []string
+	Events      []byte
+}
+
+type ControllerRecordingEvent struct {
+	ID          int64
+	RecordingID pgtype.UUID
+	HappenedAt  int64
+	EventType   string
+	Callsign    *string
+	Data        []byte
+}
+
+type ControllerRecordingTombstone struct {
+	ID        pgtype.UUID
+	OwnerCid  string
+	DeletedAt pgtype.Timestamptz
+}
+
 type Coordination struct {
 	ID            int32
 	Session       int32

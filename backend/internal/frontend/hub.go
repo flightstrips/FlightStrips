@@ -68,6 +68,9 @@ type cidDisconnectMessage struct {
 }
 
 type Hub struct {
+	recordAccepted        func(context.Context, int32, frontend.OutgoingMessage) error
+	recordSnapshot        func(context.Context, int32, string) error
+	snapshotBuilderMu     sync.Mutex
 	removedSessions       sync.Map
 	server                shared.Server
 	stripService          shared.StripService
@@ -351,6 +354,11 @@ func (hub *Hub) publish(message internalMessage) {
 }
 
 func (hub *Hub) publishContext(ctx context.Context, message internalMessage) {
+	if hub.recordAccepted != nil && message.cid == nil && message.session > 0 {
+		if err := hub.recordAccepted(ctx, message.session, message.message); err != nil {
+			slog.Error("Failed to archive accepted controller activity", "session", message.session, "error", err)
+		}
+	}
 	select {
 	case hub.send <- message:
 		return
@@ -365,6 +373,11 @@ func (hub *Hub) publishContext(ctx context.Context, message internalMessage) {
 	case <-ctx.Done():
 	}
 	metrics.RecordHubPublishBlocked(ctx, hubSource, time.Since(started))
+}
+
+// SetRecordingSink is configured during assembly, before any publishers start.
+func (hub *Hub) SetRecordingSink(sink func(context.Context, int32, frontend.OutgoingMessage) error) {
+	hub.recordAccepted = sink
 }
 
 func (hub *Hub) GetServer() shared.Server {
@@ -779,6 +792,7 @@ func truncateFrontendClockValue(value string) string {
 }
 
 func (hub *Hub) CidOnline(session int32, cid string) {
+	hub.recordBoardSnapshot(session, cid)
 	hub.cidOnline <- cidOnlineMessage{session: session, cid: cid}
 }
 
@@ -1845,6 +1859,7 @@ func mapNextDisplayToDTO(nextDisplay *internalModels.NextDisplay) *frontend.Next
 }
 
 func (hub *Hub) SendLayoutUpdates(session int32, layoutMap, resetLayoutMap map[string]string) {
+	hub.recordBoardSnapshot(session, "")
 	hub.layoutUpdates <- layoutUpdateMessage{
 		session:        session,
 		layoutMap:      layoutMap,
@@ -2006,6 +2021,8 @@ func (hub *Hub) OnUnregister(client *Client) {
 }
 
 func (hub *Hub) getSnapshotBuilder() *SnapshotBuilder {
+	hub.snapshotBuilderMu.Lock()
+	defer hub.snapshotBuilderMu.Unlock()
 	if hub.snapshotBuilder != nil {
 		return hub.snapshotBuilder
 	}

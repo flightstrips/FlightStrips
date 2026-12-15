@@ -1,11 +1,82 @@
 #include "Http.h"
 #include "Version.h"
 #include <curl/curl.h>
+#include <algorithm>
+#include <cctype>
 #include <fstream>
+#include <string_view>
 
 #include "Logger.hpp"
 
 namespace FlightStrips::http {
+    namespace {
+        size_t DateHeaderCallback(char* buffer, size_t size, size_t count, void* userdata) {
+            const std::string line(buffer, size * count);
+            constexpr std::string_view name = "date:";
+            if (line.size() > name.size() && std::equal(name.begin(), name.end(), line.begin(),
+                    [](char expected, char actual) { return expected == std::tolower(static_cast<unsigned char>(actual)); })) {
+                auto value = line.substr(name.size());
+                while (!value.empty() && (value.back() == '\r' || value.back() == '\n')) value.pop_back();
+                const auto parsed = curl_getdate(value.c_str(), nullptr);
+                if (parsed > 0) *static_cast<long long*>(userdata) = static_cast<long long>(parsed);
+            }
+            return size * count;
+        }
+
+        BearerResponse BearerRequest(const char* method, const std::string& url, const std::string* body,
+                                   const std::string& bearer, const std::atomic_bool& stop, const char* userAgent,
+                                   size_t (*write)(void*, size_t, size_t, void*));
+    }
+
+    BearerResponse Http::PutJson(const std::string& url, const std::string& body,
+                              const std::string& bearer, const std::atomic_bool& stop) {
+        return BearerRequest("PUT", url, &body, bearer, stop, GetUserAgent(), WriteCallback);
+    }
+
+    BearerResponse Http::GetWithBearer(const std::string& url, const std::string& bearer, const std::atomic_bool& stop) {
+        return BearerRequest("GET", url, nullptr, bearer, stop, GetUserAgent(), WriteCallback);
+    }
+
+    namespace {
+    BearerResponse BearerRequest(const char* method, const std::string& url, const std::string* body,
+                               const std::string& bearer, const std::atomic_bool& stop, const char* userAgent,
+                               size_t (*write)(void*, size_t, size_t, void*)) {
+        const auto curl = curl_easy_init();
+        if (!curl) return {-1, "curl initialization failed", 0};
+        const auto authorization = "Authorization: Bearer " + bearer;
+        auto* headers = curl_slist_append(nullptr, "Content-Type: application/json");
+        headers = curl_slist_append(headers, authorization.c_str());
+        std::string content;
+        long long date = 0;
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+        if (body) {
+            curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body->c_str());
+            curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(body->size()));
+        }
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &content);
+        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, DateHeaderCallback);
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &date);
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, userAgent);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &stop);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION,
+            +[](void* data, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> int {
+                return static_cast<const std::atomic_bool*>(data)->load() ? 1 : 0;
+            });
+        const auto result = curl_easy_perform(curl);
+        long status = 0;
+        if (result == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+        curl_slist_free_all(headers);
+        curl_easy_cleanup(curl);
+        return {result == CURLE_OK ? static_cast<int>(status) : -1, std::move(content), result == CURLE_OK ? date : 0};
+    }
+    }
     const char* Http::GetUserAgent() {
         static const std::string userAgent = "FlightStripsPlugin/" + std::string(PLUGIN_VERSION);
         return userAgent.c_str();

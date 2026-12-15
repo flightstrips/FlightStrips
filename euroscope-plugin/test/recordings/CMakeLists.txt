@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.15)
+project(RecordingSpoolTests LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+enable_testing()
+add_executable(recording_spool_test CaptureSpoolTest.cpp ../../src/plugin/recordings/CaptureSpool.cpp)
+target_include_directories(recording_spool_test PRIVATE ../../src/plugin ../../third_party)
+add_test(NAME recording_spool COMMAND recording_spool_test)

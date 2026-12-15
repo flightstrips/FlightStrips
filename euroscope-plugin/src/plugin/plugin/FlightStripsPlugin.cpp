@@ -286,6 +286,9 @@ namespace FlightStrips {
 
     void FlightStripsPlugin::OnFlightPlanFlightPlanDataUpdate(EuroScopePlugIn::CFlightPlan FlightPlan) {
         if(!FlightPlan.IsValid() || FlightPlan.GetSimulated()) return;
+        SafeCall("OnUnfilteredFlightPlanFlightPlanDataUpdate", [this, FlightPlan] {
+            this->m_unfilteredFlightPlanEventHandlers->FlightPlanEvent(FlightPlan);
+        });
         if (!IsRelevant(FlightPlan)) {
             const auto container=m_container.lock();
             if(!FlightPlan.IsValid() || !container || !container->webSocketService || !container->webSocketService->KnowsAircraft(FlightPlan.GetCallsign())) return;

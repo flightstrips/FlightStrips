@@ -118,6 +118,8 @@ func TestPostgresTailCompactsIntoChunksWithoutChangingDownloads(t *testing.T) {
 		for i := range traffic {
 			require.Equal(t, traffic[i].Time, download.Events[i].Time)
 			require.Equal(t, traffic[i].Callsign, download.Events[i].Callsign)
+			require.Equal(t, traffic[i].Type, download.Events[i].Type)
+			require.JSONEq(t, string(traffic[i].Data), string(download.Events[i].Data))
 		}
 		list, err := store.List(ctx, "1234567")
 		require.NoError(t, err)

@@ -175,8 +175,19 @@ func (s *Store) Download(ctx context.Context, owner, id string) (Download, error
 	if r.EndedAt != nil {
 		capturedThrough = *r.EndedAt
 	}
-	// Recorded events in arrival order: compressed chunks, then the raw tail.
-	var recorded []Event
+	// Order by time; at one instant board snapshots precede the changes after
+	// them, and recorded events precede journal entries. Within each group the
+	// stable sort keeps arrival order: compressed chunks, then the raw tail.
+	type ordered struct {
+		event          Event
+		snapshot, from int
+	}
+	var merged []ordered
+	record := func(e Event) {
+		if e.Time >= r.StartedAt && e.Time <= capturedThrough {
+			merged = append(merged, ordered{event: e, snapshot: 1})
+		}
+	}
 	var blobs [][]byte
 	rows, err := tx.Query(ctx, `SELECT events FROM controller_recording_chunks WHERE recording_id=$1 ORDER BY chunk`, id)
 	if err != nil {
@@ -194,12 +205,15 @@ func (s *Store) Download(ctx context.Context, owner, id string) (Download, error
 	if err = rows.Err(); err != nil {
 		return r, err
 	}
-	for _, blob := range blobs {
+	for i, blob := range blobs {
 		events, err := decodeChunk(blob)
 		if err != nil {
 			return r, err
 		}
-		recorded = append(recorded, events...)
+		blobs[i] = nil
+		for _, e := range events {
+			record(e)
+		}
 	}
 	rows, err = tx.Query(ctx, `SELECT happened_at,event_type,COALESCE(callsign,''),data FROM controller_recording_events WHERE recording_id=$1 ORDER BY id`, id)
 	if err != nil {
@@ -211,24 +225,11 @@ func (s *Store) Download(ctx context.Context, owner, id string) (Download, error
 			rows.Close()
 			return r, err
 		}
-		recorded = append(recorded, e)
+		record(e)
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
 		return r, err
-	}
-	// Order by time; at one instant board snapshots precede the changes after
-	// them, and recorded events precede journal entries. Within each group the
-	// stable sort keeps arrival order.
-	type ordered struct {
-		event          Event
-		snapshot, from int
-	}
-	merged := make([]ordered, 0, len(recorded))
-	for _, e := range recorded {
-		if e.Time >= r.StartedAt && e.Time <= capturedThrough {
-			merged = append(merged, ordered{event: e, snapshot: 1})
-		}
 	}
 	rows, err = tx.Query(ctx, `SELECT happened_at,COALESCE(data->'state'->>'callsign',''),data,COALESCE(data->>'type'='board_snapshot',false) FROM controller_activity_journal
         WHERE $4='plugin' AND owner_cid=$1 AND controller_callsign=$2 AND happened_at BETWEEN $3 AND $5 ORDER BY happened_at,id`,

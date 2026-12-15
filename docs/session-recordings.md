@@ -99,10 +99,11 @@ that no longer matches the recording is 409 with its own message (`live cursor n
 longer matches this recording`): from another copy of the recording (the id was
 deleted and uploaded or imported again), ahead of the stored reports, past the
 recording's checkpoint, or ahead of the database's transaction ids (a cursor from
-before a restore). The client opens the recording again. Cursors are version 2 and
+before a restore). The player stops following and asks for the recording to be
+opened again. Cursors are version 2 and
 name the copy they belong to: the start of an imported recording's digest, or `p` for
 one the plugin records (its id is never reused), so no migration is needed. A
-version 1 cursor from before this change is 400; the player opens the recording again.
+version 1 cursor from before this change is 400, which the player treats the same way.
 
 The cursor counts radar reports in storage order, chunks then tail, which
 compaction keeps. Journal rows are not written in id or timestamp order (the

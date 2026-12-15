@@ -114,6 +114,7 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
 
 	overview := decodeOverview(t, call("GET", "/recordings/access", accessOwner, ""))
+	require.True(t, overview.Enabled)
 	require.False(t, overview.IsReviewer)
 	require.Len(t, overview.Incoming, 1)
 	require.Equal(t, accessReviewer, overview.Incoming[0].CID)
@@ -149,6 +150,13 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	response = call("GET", list, accessReviewer, "")
 	require.Equal(t, 200, response.Code)
 	require.Contains(t, response.Body.String(), recordingID)
+	// The list names whose library it is, so the player can refuse a list
+	// from a backend that ignored ?owner=.
+	var shared struct {
+		Owner string `json:"owner"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &shared))
+	require.Equal(t, accessOwner, shared.Owner)
 	response = call("GET", download, accessReviewer, "")
 	require.Equal(t, 200, response.Code)
 	require.Contains(t, response.Body.String(), `"id":"`+recordingID+`"`)
@@ -191,8 +199,11 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 
 	// A pending request from a reviewer who is no longer listed is hidden
 	// from the owner and cannot be approved.
+	// With nobody listed the feature is off.
 	listed = nil
-	require.Empty(t, decodeOverview(t, call("GET", "/recordings/access", accessOwner, "")).Incoming)
+	overview = decodeOverview(t, call("GET", "/recordings/access", accessOwner, ""))
+	require.False(t, overview.Enabled)
+	require.Empty(t, overview.Incoming)
 	require.Equal(t, 409, call("PUT", grantPath, accessOwner, `{"status":"approved"}`).Code)
 	require.Equal(t, 204, call("PUT", grantPath, accessOwner, `{"status":"declined"}`).Code)
 

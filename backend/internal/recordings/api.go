@@ -112,7 +112,9 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 	if recordings == nil {
 		recordings = []Summary{}
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"recordings": recordings})
+	// owner names whose library this is, so a client viewing another
+	// controller can refuse a list from a backend that ignored ?owner=.
+	_ = json.NewEncoder(w).Encode(map[string]any{"recordings": recordings, "owner": owner})
 }
 
 func (a *API) importRecording(w http.ResponseWriter, r *http.Request) {

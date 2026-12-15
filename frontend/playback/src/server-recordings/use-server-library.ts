@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useRecordingAuth } from "./auth"
 import { RecordingApiError, deleteRecording, fetchRecordingJson, fetchRecordingResponse } from "./api"
 import { recordingErrorMessage } from "./errors"
-import { decodeRecordingList } from "./decode"
+import { decodeRecordingList, listOwner } from "./decode"
 import { parseRecording } from "./parse"
 import type { ServerRecordingSummary } from "./types"
 
@@ -74,8 +74,16 @@ export function useServerLibrary(active: boolean) {
       const token = await getToken()
       if (controller.signal.aborted || account.current !== scope) return
       const query = [offset ? `limit=100&offset=${offset}` : "", ownerQuery].filter(Boolean).join("&")
-      const listed = decodeRecordingList(await fetchRecordingJson(apiUrl, query ? `?${query}` : "", token, controller.signal))
+      const raw = await fetchRecordingJson(apiUrl, query ? `?${query}` : "", token, controller.signal)
       if (controller.signal.aborted || account.current !== scope) return
+      // A server that ignored ?owner= answers with the reviewer's own list.
+      // Without the owner confirmed, those sessions would be shown as CID X's.
+      if (owner && listOwner(raw) !== owner) {
+        setState((old) => ({ ...old, recordings: null, hasMore: false, loading: false,
+          error: `The recording server did not confirm these are CID ${owner}'s sessions, so they are not shown. Try again in a moment.` }))
+        return
+      }
+      const listed = decodeRecordingList(raw)
       const recordings = listed.filter((recording) => !deletedSince(recording.id, started))
       // Deletions older than this request no longer need filtering.
       for (const [id, at] of deletedAt.current) if (at < started) deletedAt.current.delete(id)

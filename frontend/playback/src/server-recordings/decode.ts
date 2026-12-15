@@ -46,7 +46,15 @@ function accessEntries(value: unknown): AccessEntry[] {
 
 export function decodeAccessOverview(value: unknown): AccessOverview {
   if (!object(value) || typeof value.isReviewer !== "boolean") throw new Error("The server returned unreadable access details.")
-  return { isReviewer: value.isReviewer, incoming: accessEntries(value.incoming), outgoing: accessEntries(value.outgoing) }
+  // A backend from before the flag existed only answered when sharing was set up.
+  const enabled = value.enabled === undefined ? true : value.enabled
+  if (typeof enabled !== "boolean") throw new Error("The server returned unreadable access details.")
+  return { enabled, isReviewer: value.isReviewer, incoming: accessEntries(value.incoming), outgoing: accessEntries(value.outgoing) }
+}
+
+/** The owner a list says it belongs to, or null when the server did not say. */
+export function listOwner(value: unknown): string | null {
+  return object(value) && typeof value.owner === "string" ? value.owner : null
 }
 
 export function isCid(value: string): boolean {

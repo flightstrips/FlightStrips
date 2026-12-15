@@ -77,8 +77,11 @@ production the variable belongs in the infrastructure stack.
 ## Consumer API (bearer authentication)
 
 `GET /api/recordings` returns
-`{recordings:[{id,name,startedAt,endedAt,status,aircraftCount,eventCount}]}`.
-Times are epoch milliseconds; `endedAt` is nullable. Status is `recording`,
+`{recordings:[{id,name,startedAt,endedAt,status,aircraftCount,eventCount}],owner}`.
+`owner` is the CID whose library this is; a client viewing another
+controller's sessions refuses a list whose `owner` is missing or different, so
+a backend that ignores `?owner=` can never show the reviewer's own sessions
+under someone else's CID. Times are epoch milliseconds; `endedAt` is nullable. Status is `recording`,
 `complete` or `interrupted`. The newest 100 recordings are returned by default;
 `?limit=1..100&offset=N` retrieves subsequent pages. Counts include
 the whole available archive; aircraft count counts distinct position callsigns.
@@ -136,7 +139,9 @@ grant and the reviewer still being listed. Reviewers never append, import or
 delete another controller's recordings. Each reviewer download is logged with
 the reviewer, owner and recording id.
 
-- `GET /api/recordings/access` returns `{isReviewer,incoming,outgoing}`.
+- `GET /api/recordings/access` returns `{enabled,isReviewer,incoming,outgoing}`.
+  `enabled` is false when `RECORDING_REVIEWER_CIDS` is empty: nobody can ask
+  for access, though owners still see approved grants they can revoke.
   `incoming` holds the caller's pending requests and approved grants as owner;
   `outgoing` holds every request the caller made as reviewer. Each entry is
   `{cid,status,requestedAt,decidedAt,active}` where `cid` is the other

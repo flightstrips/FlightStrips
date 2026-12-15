@@ -39,6 +39,8 @@ export interface AccessEntry {
 }
 
 export interface AccessOverview {
+  /** False when the server lists no reviewers: nobody can ask for access. */
+  enabled: boolean
   isReviewer: boolean
   /** Requests and grants for the signed-in controller's own sessions. */
   incoming: AccessEntry[]

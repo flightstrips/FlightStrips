@@ -104,7 +104,7 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
             <Button size="xs" variant="outline" onClick={() => view(null)}><ArrowLeft /> My sessions</Button>
           ) : (
             <p className="text-xs text-muted-foreground">
-              {access.overview ? "Only you and reviewers you approve can access these sessions." : "Only you can access these sessions."} Refresh to see the latest saved data.
+              {access.overview?.enabled ? "Only you and reviewers you approve can access these sessions." : "Only you can access these sessions."} Refresh to see the latest saved data.
             </p>
           )}
           {!shared && <AccessRequests access={access} onChange={focusAfterChange} />}

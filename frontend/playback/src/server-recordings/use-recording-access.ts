@@ -33,6 +33,8 @@ export function useRecordingAccess(active: boolean) {
   const [state, setState] = useState<AccessState>(empty)
   const account = useRef(accountKey)
   account.current = accountKey
+  const overview = useRef(state.overview)
+  overview.current = state.accountKey === accountKey ? state.overview : null
   const loading = useRef<AbortController | null>(null)
   const action = useRef<AbortController | null>(null)
 
@@ -75,16 +77,18 @@ export function useRecordingAccess(active: boolean) {
     if (active && accountKey) void load()
   }, [active, accountKey, load])
 
-  const run = useCallback(async (cid: string, kind: AccessAction, list: AccessList, change: (token: string, signal: AbortSignal) => Promise<void>, fallback: string, notice: string): Promise<boolean> => {
+  /** `change` may return its own confirmation when the server's answer changes what happened. */
+  const run = useCallback(async (cid: string, kind: AccessAction, list: AccessList, change: (token: string, signal: AbortSignal) => Promise<string | void>, fallback: string, notice: string): Promise<boolean> => {
     if (!accountKey || action.current) return false
     const controller = new AbortController()
     action.current = controller
     setState((old) => ({ ...old, busyCid: cid, busyAction: kind, actionError: null, actionList: list, notice: null }))
     let changed = false
+    let confirmation = notice
     try {
       const token = await getToken()
       if (!controller.signal.aborted && account.current === accountKey) {
-        await change(token, controller.signal)
+        confirmation = (await change(token, controller.signal)) || notice
         changed = true
       }
     } catch (error) {
@@ -100,15 +104,30 @@ export function useRecordingAccess(active: boolean) {
     await load()
     if (action.current === controller) action.current = null
     if (!controller.signal.aborted && account.current === accountKey) {
-      setState((old) => ({ ...old, busyCid: null, busyAction: null, notice: changed ? notice : null }))
+      setState((old) => ({ ...old, busyCid: null, busyAction: null, notice: changed ? confirmation : null }))
     }
     return changed
   }, [accountKey, getToken, load])
 
-  const request = useCallback((owner: string) => run(owner, "request", "outgoing", (token, signal) => requestAccess(apiUrl, owner, token, signal),
-    "Could not send the request. Try again.", `Request sent to CID ${owner}.`), [apiUrl, run])
-  const withdraw = useCallback((owner: string) => run(owner, "withdraw", "outgoing", (token, signal) => withdrawAccess(apiUrl, owner, token, signal),
-    "Could not remove the request. Try again.", `Removed CID ${owner}.`), [apiUrl, run])
+  const request = useCallback((owner: string) => {
+    // The server answers pending for a new request and for one already
+    // waiting; what the reviewer saw before tells the two apart.
+    const before = overview.current?.outgoing.find((entry) => entry.cid === owner)?.status
+    return run(owner, "request", "outgoing", async (token, signal) => {
+      const status = await requestAccess(apiUrl, owner, token, signal)
+      if (status === "approved") return `CID ${owner} already shares their sessions with you.`
+      if (before === "pending") return `Request to CID ${owner} is already pending.`
+    }, "Could not send the request. Try again.", `Request sent to CID ${owner}.`)
+  }, [apiUrl, run])
+  const withdraw = useCallback((owner: string) => {
+    const before = overview.current?.outgoing.find((entry) => entry.cid === owner)?.status
+    const pending = before === "pending"
+    return run(owner, "withdraw", "outgoing", (token, signal) => withdrawAccess(apiUrl, owner, token, signal),
+      pending ? "Could not withdraw the request. Try again." : "Could not remove the entry. Try again.",
+      pending ? `Withdrew request to CID ${owner}.`
+        : before === "approved" ? `You no longer have access to CID ${owner}'s sessions.`
+        : `Removed CID ${owner}.`)
+  }, [apiUrl, run])
   const decide = useCallback((reviewer: string, status: AccessDecision) => run(reviewer, status, status === "revoked" ? "grants" : "requests",
     (token, signal) => decideAccess(apiUrl, reviewer, status, token, signal), "Could not save your decision. Try again.",
     status === "approved" ? `CID ${reviewer} can now see your sessions.` : status === "declined" ? `Declined CID ${reviewer}.` : `CID ${reviewer} can no longer see your sessions.`), [apiUrl, run])

@@ -18,6 +18,9 @@ type accessEntry struct {
 }
 
 type accessOverview struct {
+	// Enabled is false when no reviewers are listed: nobody can request
+	// access, though owners still see grants they can revoke.
+	Enabled    bool          `json:"enabled"`
 	IsReviewer bool          `json:"isReviewer"`
 	Incoming   []accessEntry `json:"incoming"`
 	Outgoing   []accessEntry `json:"outgoing"`
@@ -116,7 +119,7 @@ func (a *API) accessOverview(w http.ResponseWriter, r *http.Request) {
 	if apiError(w, err) {
 		return
 	}
-	overview := accessOverview{IsReviewer: a.isReviewer(cid), Incoming: []accessEntry{}, Outgoing: []accessEntry{}}
+	overview := accessOverview{Enabled: len(a.reviewers) > 0, IsReviewer: a.isReviewer(cid), Incoming: []accessEntry{}, Outgoing: []accessEntry{}}
 	for _, grant := range grants {
 		if grant.OwnerCID == cid {
 			active := a.isReviewer(grant.ReviewerCID)

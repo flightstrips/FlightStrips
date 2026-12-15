@@ -61,11 +61,19 @@ async function sendAccess(apiUrl: string, method: "POST" | "PUT" | "DELETE", pat
   return response
 }
 
-/** A reviewer asks a controller for read access to their sessions. */
-export async function requestAccess(apiUrl: string, owner: string, token: string, signal: AbortSignal): Promise<void> {
+/**
+ * A reviewer asks a controller for read access to their sessions. Resolves to
+ * the request's status after the call: approved when the controller already
+ * shares, pending otherwise.
+ */
+export async function requestAccess(apiUrl: string, owner: string, token: string, signal: AbortSignal): Promise<"pending" | "approved"> {
   // The CID was checked before sending, so a 400 means the reviewer's own CID.
-  await sendAccess(apiUrl, "POST", `/requests/${encodeURIComponent(owner)}`, token, signal,
+  const response = await sendAccess(apiUrl, "POST", `/requests/${encodeURIComponent(owner)}`, token, signal,
     { notFound: unexpected, conflict: unexpected, invalid: "You can't request access to your own sessions." })
+  const body: unknown = await response.json().catch(() => null)
+  const status = typeof body === "object" && body !== null ? (body as { status?: unknown }).status : undefined
+  // Anything unexpected is treated as a fresh request: the reload shows the truth.
+  return status === "approved" ? "approved" : "pending"
 }
 
 /** A reviewer withdraws a request or gives up access. Already gone counts as done. */

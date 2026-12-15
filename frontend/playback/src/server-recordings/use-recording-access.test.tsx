@@ -8,7 +8,7 @@ import { useRecordingAccess } from "./use-recording-access"
 import { SIGN_IN_EXPIRED } from "./errors"
 
 const at = Date.UTC(2026, 11, 15, 12)
-const overview = { isReviewer: true, incoming: [{ cid: "2222222", status: "pending", requestedAt: at, decidedAt: null, active: true }], outgoing: [] }
+const overview = { enabled: true, isReviewer: true, incoming: [{ cid: "2222222", status: "pending", requestedAt: at, decidedAt: null, active: true }], outgoing: [] }
 const response = (data: unknown, status = 200) => new Response(data === undefined ? null : JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } })
 
 const deferred = <T,>() => {
@@ -154,6 +154,43 @@ describe("session sharing", () => {
     expect(await pending).toBe(false)
     expect(result.current.actionError).toBeNull()
     expect(result.current.busyCid).toBeNull()
+  })
+
+  it("reads an older server's overview as enabled and the flag when present", async () => {
+    const { enabled: _enabled, ...older } = overview
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(older)).mockResolvedValueOnce(response({ ...overview, enabled: false })))
+    const { result } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview?.enabled).toBe(true))
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.overview?.enabled).toBe(false)
+  })
+
+  it.each([
+    ["a new request", undefined, "pending", "Request sent to CID 1111111."],
+    ["a request already waiting", "pending", "pending", "Request to CID 1111111 is already pending."],
+    ["a controller who already shares", "approved", "approved", "CID 1111111 already shares their sessions with you."],
+    ["asking again after a decline", "declined", "pending", "Request sent to CID 1111111."],
+  ] as const)("confirms %s by what the server answered", async (_case, before, answer, notice) => {
+    const outgoing = before ? [{ cid: "1111111", status: before, requestedAt: at, decidedAt: before === "pending" ? null : at, active: true }] : []
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method ? response({ status: answer }) : response({ ...overview, outgoing })))
+    const { result } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview).not.toBeNull())
+    await act(async () => { expect(await result.current.request("1111111")).toBe(true) })
+    expect(result.current.notice).toBe(notice)
+  })
+
+  it.each([
+    ["pending", "Withdrew request to CID 1111111."],
+    ["approved", "You no longer have access to CID 1111111's sessions."],
+    ["declined", "Removed CID 1111111."],
+    ["revoked", "Removed CID 1111111."],
+  ] as const)("confirms withdrawing a %s entry in its own words", async (status, notice) => {
+    const outgoing = [{ cid: "1111111", status, requestedAt: at, decidedAt: status === "pending" ? null : at, active: true }]
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method ? response(undefined, 204) : response({ ...overview, outgoing })))
+    const { result } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview).not.toBeNull())
+    await act(async () => { expect(await result.current.withdraw("1111111")).toBe(true) })
+    expect(result.current.notice).toBe(notice)
   })
 
   it("counts a withdrawn request that is already gone as done", async () => {

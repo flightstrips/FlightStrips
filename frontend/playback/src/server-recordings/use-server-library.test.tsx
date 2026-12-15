@@ -251,7 +251,7 @@ describe("another controller's shared library", () => {
   it("lists and opens with the owner's CID, marks the session as theirs, and never deletes", async () => {
     const fetch = vi.fn()
       .mockResolvedValueOnce(response({ recordings: [] }))
-      .mockResolvedValueOnce(response({ recordings: [summary] }))
+      .mockResolvedValueOnce(response({ recordings: [summary], owner: "7654321" }))
       .mockResolvedValueOnce(response(body))
     vi.stubGlobal("fetch", fetch)
     const { result } = renderHook(() => useServerLibrary(true))
@@ -270,7 +270,7 @@ describe("another controller's shared library", () => {
 
   it("pages another controller's sessions with the owner kept", async () => {
     const page = Array.from({ length: 100 }, (_, index) => ({ ...summary, id: `r${index}` }))
-    const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: page })).mockResolvedValueOnce(response({ recordings: [] }))
+    const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: page, owner: "7654321" })).mockResolvedValueOnce(response({ recordings: [], owner: "7654321" }))
     vi.stubGlobal("fetch", fetch)
     const { result } = renderHook(() => useServerLibrary(false))
     act(() => result.current.view("7654321"))
@@ -284,7 +284,7 @@ describe("another controller's shared library", () => {
     let resolveFirst!: (value: Response) => void
     const fetch = vi.fn()
       .mockReturnValueOnce(new Promise<Response>((done) => { resolveFirst = done }))
-      .mockResolvedValue(response({ recordings: [] }))
+      .mockResolvedValue(response({ recordings: [], owner: "7654321" }))
     vi.stubGlobal("fetch", fetch)
     const { result, rerender } = renderHook(() => useServerLibrary(true))
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
@@ -311,7 +311,7 @@ describe("another controller's shared library", () => {
 
   it("clears the list and says so when the controller stops sharing", async () => {
     const fetch = vi.fn()
-      .mockResolvedValueOnce(response({ recordings: [summary] }))
+      .mockResolvedValueOnce(response({ recordings: [summary], owner: "7654321" }))
       .mockResolvedValueOnce(new Response("forbidden", { status: 403 }))
     vi.stubGlobal("fetch", fetch)
     const { result } = renderHook(() => useServerLibrary(false))
@@ -321,6 +321,27 @@ describe("another controller's shared library", () => {
     await act(async () => { await result.current.refresh() })
     expect(result.current.recordings).toBeNull()
     expect(result.current.error).toBe("CID 7654321 no longer shares their sessions with you.")
+  })
+
+  it.each([
+    ["without an owner", { recordings: [summary] }],
+    ["for a different owner", { recordings: [summary], owner: "1234567" }],
+  ])("refuses a shared list %s, so the reviewer's own sessions are never shown as another controller's", async (_case, listing) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(listing)))
+    const { result } = renderHook(() => useServerLibrary(false))
+    act(() => { result.current.view("7654321") })
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.recordings).toBeNull()
+    expect(result.current.hasMore).toBe(false)
+    expect(result.current.error).toBe("The recording server did not confirm these are CID 7654321's sessions, so they are not shown. Try again in a moment.")
+  })
+
+  it("does not ask the account's own list to name its owner", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response({ recordings: [summary] })))
+    const { result } = renderHook(() => useServerLibrary(false))
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.recordings).toEqual([summary])
+    expect(result.current.error).toBeNull()
   })
 
   it("explains a shared session that can no longer be opened", async () => {

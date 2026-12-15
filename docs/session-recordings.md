@@ -152,8 +152,8 @@ is `{scope:"LIVE",startedAt,capturedThrough,controllerCallsign,events,endedAt?,i
 Sequence starts at zero and must be contiguous. The server transaction locks the
 recording, compares an existing batch's digest, inserts events and advances the
 checkpoint atomically. Exact retries return 204. A batch that arrives after a gap
-is answered 412 `expected sequence N`; the plugin then fills the gap with empty
-placeholder batches up to N and continues. 409 is reserved for conflicting data:
+is answered 412 `expected sequence N`; the plugin re-sends the missing batches from
+N onward, replaces any it no longer has with empty placeholder batches, and continues. 409 is reserved for conflicting data:
 a changed retry of an accepted sequence or a batch for a closed session. Submitted CID/unknown fields are rejected, and the verified
 bearer identity always determines ownership. Requests are limited to 2 MiB and 500
 events; the plugin flushes at 250 events/1 MiB or once per UI timer, with ten-second

@@ -170,13 +170,57 @@ describe("session sharing", () => {
     ["a request already waiting", "pending", "pending", "Request to CID 1111111 is already pending."],
     ["a controller who already shares", "approved", "approved", "CID 1111111 already shares their sessions with you."],
     ["asking again after a decline", "declined", "pending", "Request sent to CID 1111111."],
-  ] as const)("confirms %s by what the server answered", async (_case, before, answer, notice) => {
+  ] as const)("confirms %s from an older server by what the reviewer saw", async (_case, before, answer, notice) => {
     const outgoing = before ? [{ cid: "1111111", status: before, requestedAt: at, decidedAt: before === "pending" ? null : at, active: true }] : []
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method ? response({ status: answer }) : response({ ...overview, outgoing })))
     const { result } = renderHook(() => useRecordingAccess(true))
     await waitFor(() => expect(result.current.overview).not.toBeNull())
     await act(async () => { expect(await result.current.request("1111111")).toBe(true) })
     expect(result.current.notice).toBe(notice)
+  })
+
+  it.each([
+    // The owner declined the pending request the reviewer still saw, then the reviewer asked again.
+    ["a request declined since the reviewer loaded", "pending", { status: "pending", created: true }, "Request sent to CID 1111111."],
+    // Another tab already sent it.
+    ["a request sent elsewhere since", undefined, { status: "pending", created: false }, "Request to CID 1111111 is already pending."],
+    ["a request approved since", "pending", { status: "approved", created: false }, "CID 1111111 already shares their sessions with you."],
+  ] as const)("confirms %s by what the server says it did", async (_case, before, answer, notice) => {
+    const outgoing = before ? [{ cid: "1111111", status: before, requestedAt: at, decidedAt: null, active: true }] : []
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method ? response(answer) : response({ ...overview, outgoing })))
+    const { result } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview).not.toBeNull())
+    await act(async () => { expect(await result.current.request("1111111")).toBe(true) })
+    expect(result.current.notice).toBe(notice)
+  })
+
+  it.each([
+    ["approved", "You no longer have access to CID 1111111's sessions."],
+    ["declined", "Removed CID 1111111."],
+  ] as const)("confirms withdrawing a pending request the owner has since %s by what the server removed", async (removed, notice) => {
+    const outgoing = [{ cid: "1111111", status: "pending", requestedAt: at, decidedAt: null, active: true }]
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method ? response({ status: removed }) : response({ ...overview, outgoing })))
+    const { result } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview).not.toBeNull())
+    await act(async () => { expect(await result.current.withdraw("1111111")).toBe(true) })
+    expect(result.current.notice).toBe(notice)
+  })
+
+  it.each([
+    ["pending", "Could not withdraw the request. Try again."],
+    ["approved", "Could not remove the entry. Try again."],
+  ] as const)("explains a failed withdrawal of a %s entry", async (status, message) => {
+    const outgoing = [{ cid: "1111111", status, requestedAt: at, decidedAt: status === "pending" ? null : at, active: true }]
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+      // A failure without a message of its own gets the action's wording.
+      if (init.method) throw new Error("")
+      return response({ ...overview, outgoing })
+    }))
+    const { result } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview).not.toBeNull())
+    await act(async () => { expect(await result.current.withdraw("1111111")).toBe(false) })
+    expect(result.current.actionError).toBe(message)
+    expect(result.current.notice).toBeNull()
   })
 
   it.each([

@@ -149,13 +149,17 @@ the reviewer, owner and recording id.
   are epoch milliseconds and `active` is false when the reviewer is no longer
   listed. Pending requests from reviewers no longer listed are left out.
 - `POST /api/recordings/access/requests/{ownerCid}` asks for access and returns
-  `{status}`. A declined or revoked request becomes pending again; pending and
-  approved ones are unchanged. Reviewers are trusted, so there is no cooldown
+  `{status, created}`. A declined or revoked request becomes pending again;
+  pending and approved ones are unchanged. `created` is true when this call made
+  the request pending (new, or renewed after a decline or revoke) and false when
+  it was already pending or approved. Reviewers are trusted, so there is no cooldown
   after a decline; the owner can decline again. Callers that are not listed get
   403; their own CID or an invalid CID gets 400.
 - `DELETE /api/recordings/access/requests/{ownerCid}` withdraws the reviewer's
-  request or grant (204, or 404 if there is none). It works even after the
-  reviewer is no longer listed.
+  request or grant and returns `{status}` with the status the removed entry had
+  (200, or 404 if there is none), so the reviewer learns whether the owner had
+  approved it in the meantime. It works even after the reviewer is no longer
+  listed.
 - `PUT /api/recordings/access/grants/{reviewerCid}` with
   `{"status":"approved"|"declined"|"revoked"}` records the owner's decision
   (204). Approving and declining apply to pending requests, revoking to approved

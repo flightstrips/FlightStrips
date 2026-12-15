@@ -38,7 +38,7 @@ type AccessGrant struct {
 // AccessArchive is implemented by stores that keep reviewer access.
 type AccessArchive interface {
 	RequestAccess(ctx context.Context, owner, reviewer string) (status string, changed bool, err error)
-	WithdrawAccess(ctx context.Context, owner, reviewer string) error
+	WithdrawAccess(ctx context.Context, owner, reviewer string) (status string, err error)
 	DecideAccess(ctx context.Context, owner, reviewer, status string) error
 	AccessGrants(ctx context.Context, cid string) ([]AccessGrant, error)
 	HasAccess(ctx context.Context, owner, reviewer string) (bool, error)
@@ -106,13 +106,12 @@ func (s *Store) RequestAccess(ctx context.Context, owner, reviewer string) (stat
 	return "", false, err
 }
 
-// WithdrawAccess removes the reviewer's request or grant entirely.
-func (s *Store) WithdrawAccess(ctx context.Context, owner, reviewer string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM controller_recording_access WHERE owner_cid=$1 AND reviewer_cid=$2`, owner, reviewer)
-	if err == nil && tag.RowsAffected() == 0 {
-		return pgx.ErrNoRows
-	}
-	return err
+// WithdrawAccess removes the reviewer's request or grant entirely and returns
+// the status it had, so the reviewer learns whether they gave up a pending
+// request or access the owner had already approved.
+func (s *Store) WithdrawAccess(ctx context.Context, owner, reviewer string) (status string, err error) {
+	err = s.pool.QueryRow(ctx, `DELETE FROM controller_recording_access WHERE owner_cid=$1 AND reviewer_cid=$2 RETURNING status`, owner, reviewer).Scan(&status)
+	return status, err
 }
 
 // DecideAccess applies the owner's decision: a pending request is approved or

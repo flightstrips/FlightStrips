@@ -165,7 +165,9 @@ func (a *API) requestAccess(w http.ResponseWriter, r *http.Request) {
 	if changed {
 		slog.Info("Recording access requested", "reviewer", reviewer, "owner", owner, "status", status)
 	}
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
+	// Created tells the reviewer whether this call made the request pending,
+	// as opposed to finding it already pending or approved.
+	_ = json.NewEncoder(w).Encode(map[string]any{"status": status, "created": changed})
 }
 
 func (a *API) withdrawAccess(w http.ResponseWriter, r *http.Request) {
@@ -182,10 +184,11 @@ func (a *API) withdrawAccess(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", 404)
 		return
 	}
-	if apiError(w, access.WithdrawAccess(r.Context(), owner, reviewer)) {
+	status, err := access.WithdrawAccess(r.Context(), owner, reviewer)
+	if apiError(w, err) {
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
 }
 
 func (a *API) decideAccess(w http.ResponseWriter, r *http.Request) {

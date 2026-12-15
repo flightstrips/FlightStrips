@@ -1,4 +1,5 @@
 import { RecordingApiError, SIGN_IN_EXPIRED } from "./errors"
+import type { AccessEntry } from "./types"
 
 export { RecordingApiError }
 
@@ -61,25 +62,43 @@ async function sendAccess(apiUrl: string, method: "POST" | "PUT" | "DELETE", pat
   return response
 }
 
-/**
- * A reviewer asks a controller for read access to their sessions. Resolves to
- * the request's status after the call: approved when the controller already
- * shares, pending otherwise.
- */
-export async function requestAccess(apiUrl: string, owner: string, token: string, signal: AbortSignal): Promise<"pending" | "approved"> {
+async function responseFields(response: Response): Promise<Record<string, unknown>> {
+  const body: unknown = await response.json().catch(() => null)
+  return typeof body === "object" && body !== null ? body as Record<string, unknown> : {}
+}
+
+export interface AccessRequestResult {
+  /** Approved when the controller already shares, pending otherwise. */
+  status: "pending" | "approved"
+  /** Whether this call made the request pending; null when the server did not say. */
+  created: boolean | null
+}
+
+/** A reviewer asks a controller for read access to their sessions. */
+export async function requestAccess(apiUrl: string, owner: string, token: string, signal: AbortSignal): Promise<AccessRequestResult> {
   // The CID was checked before sending, so a 400 means the reviewer's own CID.
   const response = await sendAccess(apiUrl, "POST", `/requests/${encodeURIComponent(owner)}`, token, signal,
     { notFound: unexpected, conflict: unexpected, invalid: "You can't request access to your own sessions." })
-  const body: unknown = await response.json().catch(() => null)
-  const status = typeof body === "object" && body !== null ? (body as { status?: unknown }).status : undefined
+  const { status, created } = await responseFields(response)
   // Anything unexpected is treated as a fresh request: the reload shows the truth.
-  return status === "approved" ? "approved" : "pending"
+  return { status: status === "approved" ? "approved" : "pending", created: typeof created === "boolean" ? created : null }
 }
 
-/** A reviewer withdraws a request or gives up access. Already gone counts as done. */
-export async function withdrawAccess(apiUrl: string, owner: string, token: string, signal: AbortSignal): Promise<void> {
-  try { await sendAccess(apiUrl, "DELETE", `/requests/${encodeURIComponent(owner)}`, token, signal, { notFound: unexpected, conflict: unexpected, invalid: unexpected }) }
-  catch (error) { if (!(error instanceof RecordingApiError && error.status === 404)) throw error }
+/**
+ * A reviewer withdraws a request or gives up access. Already gone counts as
+ * done. Resolves to the status the removed entry had, or null when the server
+ * did not say (an older server, or the entry was already gone).
+ */
+export async function withdrawAccess(apiUrl: string, owner: string, token: string, signal: AbortSignal): Promise<AccessEntry["status"] | null> {
+  let response: Response
+  try {
+    response = await sendAccess(apiUrl, "DELETE", `/requests/${encodeURIComponent(owner)}`, token, signal, { notFound: unexpected, conflict: unexpected, invalid: unexpected })
+  } catch (error) {
+    if (error instanceof RecordingApiError && error.status === 404) return null
+    throw error
+  }
+  const { status } = await responseFields(response)
+  return status === "pending" || status === "approved" || status === "declined" || status === "revoked" ? status : null
 }
 
 /** A controller approves, declines or revokes a reviewer. */

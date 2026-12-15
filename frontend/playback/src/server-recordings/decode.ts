@@ -46,7 +46,7 @@ function accessEntries(value: unknown): AccessEntry[] {
 
 export function decodeAccessOverview(value: unknown): AccessOverview {
   if (!object(value) || typeof value.isReviewer !== "boolean") throw new Error("The server returned unreadable access details.")
-  // A backend from before the flag existed only answered when sharing was set up.
+  // Only pre-release builds of the feature omit the flag; treat them as enabled.
   const enabled = value.enabled === undefined ? true : value.enabled
   if (typeof enabled !== "boolean") throw new Error("The server returned unreadable access details.")
   return { enabled, isReviewer: value.isReviewer, incoming: accessEntries(value.incoming), outgoing: accessEntries(value.outgoing) }

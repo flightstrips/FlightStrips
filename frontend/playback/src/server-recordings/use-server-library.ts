@@ -80,7 +80,7 @@ export function useServerLibrary(active: boolean) {
       // Without the owner confirmed, those sessions would be shown as CID X's.
       if (owner && listOwner(raw) !== owner) {
         setState((old) => ({ ...old, recordings: null, hasMore: false, loading: false,
-          error: `The recording server did not confirm these are CID ${owner}'s sessions, so they are not shown. Try again in a moment.` }))
+          error: `The recording server did not confirm these are CID ${owner}'s sessions, so they are not shown. The server may need updating; try again later.` }))
         return
       }
       const listed = decodeRecordingList(raw)

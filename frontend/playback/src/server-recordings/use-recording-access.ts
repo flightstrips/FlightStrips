@@ -3,7 +3,7 @@ import { useRecordingAuth } from "./auth"
 import { RecordingApiError, decideAccess, fetchRecordingJson, requestAccess, withdrawAccess, type AccessDecision } from "./api"
 import { decodeAccessOverview } from "./decode"
 import { recordingErrorMessage } from "./errors"
-import type { AccessOverview } from "./types"
+import type { AccessEntry, AccessOverview } from "./types"
 
 /** Where a change was made, so its result shows next to it. */
 export type AccessList = "requests" | "grants" | "outgoing"
@@ -110,23 +110,26 @@ export function useRecordingAccess(active: boolean) {
   }, [accountKey, getToken, load])
 
   const request = useCallback((owner: string) => {
-    // The server answers pending for a new request and for one already
-    // waiting; what the reviewer saw before tells the two apart.
+    // The server says whether this call created the pending request. An older
+    // server only answers pending, so what the reviewer saw before decides.
     const before = overview.current?.outgoing.find((entry) => entry.cid === owner)?.status
     return run(owner, "request", "outgoing", async (token, signal) => {
-      const status = await requestAccess(apiUrl, owner, token, signal)
+      const { status, created } = await requestAccess(apiUrl, owner, token, signal)
       if (status === "approved") return `CID ${owner} already shares their sessions with you.`
-      if (before === "pending") return `Request to CID ${owner} is already pending.`
+      if (created ?? (before !== "pending")) return `Request sent to CID ${owner}.`
+      return `Request to CID ${owner} is already pending.`
     }, "Could not send the request. Try again.", `Request sent to CID ${owner}.`)
   }, [apiUrl, run])
   const withdraw = useCallback((owner: string) => {
+    // The server reports what it removed: the owner may have decided since the
+    // reviewer last loaded. Without an answer, what the reviewer saw decides.
     const before = overview.current?.outgoing.find((entry) => entry.cid === owner)?.status
-    const pending = before === "pending"
-    return run(owner, "withdraw", "outgoing", (token, signal) => withdrawAccess(apiUrl, owner, token, signal),
-      pending ? "Could not withdraw the request. Try again." : "Could not remove the entry. Try again.",
-      pending ? `Withdrew request to CID ${owner}.`
-        : before === "approved" ? `You no longer have access to CID ${owner}'s sessions.`
-        : `Removed CID ${owner}.`)
+    const removedNotice = (status: AccessEntry["status"] | undefined) => status === "pending" ? `Withdrew request to CID ${owner}.`
+      : status === "approved" ? `You no longer have access to CID ${owner}'s sessions.`
+      : `Removed CID ${owner}.`
+    return run(owner, "withdraw", "outgoing", async (token, signal) => removedNotice((await withdrawAccess(apiUrl, owner, token, signal)) ?? before),
+      before === "pending" ? "Could not withdraw the request. Try again." : "Could not remove the entry. Try again.",
+      removedNotice(before))
   }, [apiUrl, run])
   const decide = useCallback((reviewer: string, status: AccessDecision) => run(reviewer, status, status === "revoked" ? "grants" : "requests",
     (token, signal) => decideAccess(apiUrl, reviewer, status, token, signal), "Could not save your decision. Try again.",

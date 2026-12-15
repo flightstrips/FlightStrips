@@ -333,7 +333,24 @@ describe("another controller's shared library", () => {
     await act(async () => { await result.current.refresh() })
     expect(result.current.recordings).toBeNull()
     expect(result.current.hasMore).toBe(false)
-    expect(result.current.error).toBe("The recording server did not confirm these are CID 7654321's sessions, so they are not shown. Try again in a moment.")
+    expect(result.current.error).toBe("The recording server did not confirm these are CID 7654321's sessions, so they are not shown. The server may need updating; try again later.")
+  })
+
+  it("refuses a later page that names a different owner and clears the list", async () => {
+    const page = Array.from({ length: 100 }, (_, index) => ({ ...summary, id: `r${index}` }))
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ recordings: page, owner: "7654321" }))
+      .mockResolvedValueOnce(response({ recordings: [summary] }))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(false))
+    act(() => { result.current.view("7654321") })
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.recordings).toHaveLength(100)
+    expect(result.current.hasMore).toBe(true)
+    act(() => result.current.loadMore())
+    await waitFor(() => expect(result.current.recordings).toBeNull())
+    expect(result.current.hasMore).toBe(false)
+    expect(result.current.error).toBe("The recording server did not confirm these are CID 7654321's sessions, so they are not shown. The server may need updating; try again later.")
   })
 
   it("does not ask the account's own list to name its owner", async () => {

@@ -108,9 +108,9 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	require.Equal(t, 400, call("POST", "/recordings/access/requests/not-a-cid", accessReviewer, "").Code)
 	response := call("POST", requestPath, accessReviewer, "")
 	require.Equal(t, 200, response.Code)
-	require.JSONEq(t, `{"status":"pending"}`, response.Body.String())
+	require.JSONEq(t, `{"status":"pending","created":true}`, response.Body.String())
 	// Asking again changes nothing.
-	require.JSONEq(t, `{"status":"pending"}`, call("POST", requestPath, accessReviewer, "").Body.String())
+	require.JSONEq(t, `{"status":"pending","created":false}`, call("POST", requestPath, accessReviewer, "").Body.String())
 	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
 
 	overview := decodeOverview(t, call("GET", "/recordings/access", accessOwner, ""))
@@ -140,7 +140,8 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	require.NotNil(t, overview.Outgoing[0].DecidedAt)
 	require.Equal(t, 409, call("PUT", grantPath, accessOwner, `{"status":"approved"}`).Code)
 	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
-	require.JSONEq(t, `{"status":"pending"}`, call("POST", requestPath, accessReviewer, "").Body.String())
+	// Asking again after a decline creates a new pending request.
+	require.JSONEq(t, `{"status":"pending","created":true}`, call("POST", requestPath, accessReviewer, "").Body.String())
 	overview = decodeOverview(t, call("GET", "/recordings/access", accessReviewer, ""))
 	require.Equal(t, AccessPending, overview.Outgoing[0].Status)
 	require.Nil(t, overview.Outgoing[0].DecidedAt)
@@ -167,7 +168,7 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	require.Equal(t, 404, call("GET", "/recordings/"+recordingID, accessReviewer, "").Code, "without owner the reviewer reads their own archive")
 	require.Equal(t, 403, call("DELETE", "/recordings/"+recordingID+"?owner="+accessOwner, accessReviewer, "").Code)
 	require.Equal(t, 200, call("GET", download, accessOwner, "").Code, "the owner's recording survives the reviewer's delete")
-	require.JSONEq(t, `{"status":"approved"}`, call("POST", requestPath, accessReviewer, "").Body.String())
+	require.JSONEq(t, `{"status":"approved","created":false}`, call("POST", requestPath, accessReviewer, "").Body.String())
 	// Another listed reviewer gets nothing from this grant.
 	listed = []string{accessReviewer, accessOutsider}
 	require.Equal(t, 403, call("GET", list, accessOutsider, "").Code)
@@ -195,7 +196,7 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	require.Equal(t, 204, call("PUT", grantPath, accessOwner, `{"status":"revoked"}`).Code)
 	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
 	require.Equal(t, 404, call("GET", download, accessReviewer, "").Code)
-	require.JSONEq(t, `{"status":"pending"}`, call("POST", requestPath, accessReviewer, "").Body.String())
+	require.JSONEq(t, `{"status":"pending","created":true}`, call("POST", requestPath, accessReviewer, "").Body.String())
 
 	// A pending request from a reviewer who is no longer listed is hidden
 	// from the owner and cannot be approved.
@@ -208,10 +209,23 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	require.Equal(t, 204, call("PUT", grantPath, accessOwner, `{"status":"declined"}`).Code)
 
 	// The reviewer can always withdraw, even when no longer listed.
-	require.Equal(t, 204, call("DELETE", requestPath, accessReviewer, "").Code)
+	// Withdrawing reports what was removed: here the declined request.
+	response = call("DELETE", requestPath, accessReviewer, "")
+	require.Equal(t, 200, response.Code)
+	require.JSONEq(t, `{"status":"declined"}`, response.Body.String())
 	require.Equal(t, 404, call("DELETE", requestPath, accessReviewer, "").Code)
 	require.Equal(t, 404, call("DELETE", "/recordings/access/requests/not-a-cid", accessReviewer, "").Code)
 	require.Empty(t, decodeOverview(t, call("GET", "/recordings/access", accessReviewer, "")).Outgoing)
+
+	// A request the owner approved before the reviewer withdrew reports
+	// approved, so the reviewer learns they gave up access.
+	listed = []string{accessReviewer}
+	require.Equal(t, 200, call("POST", requestPath, accessReviewer, "").Code)
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, `{"status":"approved"}`).Code)
+	response = call("DELETE", requestPath, accessReviewer, "")
+	require.Equal(t, 200, response.Code)
+	require.JSONEq(t, `{"status":"approved"}`, response.Body.String())
+	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
 }
 
 func TestPostgresConcurrentAccessRequests(t *testing.T) {

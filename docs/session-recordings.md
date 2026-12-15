@@ -76,8 +76,9 @@ Times are epoch milliseconds; `endedAt` is nullable. Status is `recording`,
 `?limit=1..100&before=<startedAt>,<id>` retrieves the rows after that one in the
 list order (`startedAt` newest first, then `id`), so rows added or deleted above it
 never shift the next page; the row named need not exist any more. `startedAt` is in
-milliseconds and `id` is a uuid. A malformed or repeated `before`, or `before`
-together with a non-zero `offset`, is a 400. `?offset=N` still works. Counts include
+milliseconds and `id` is a uuid (any case; it is compared lowercased). A malformed or
+repeated `before`, or `before` together with a non-zero `offset`, is a 400; a store
+that cannot continue after a row answers 501. `?offset=N` still works. Counts include
 the whole available archive; aircraft count counts distinct position callsigns.
 
 `GET /api/recordings/{id}` returns
@@ -220,10 +221,16 @@ New sessions at the top lengthen the list instead of pushing loaded rows out. Wi
 the range a read covered, the server's rows are the truth: a shown row it no longer
 lists is removed and a new one is added. When a refresh stops at its page limit
 before the oldest loaded row, the rows below stay shown, unconfirmed, and Load older
-sessions is offered. Load older sessions always continues after the last confirmed
-row, so it never skips one; the page it loads confirms or removes the unconfirmed rows
-it covers. If that page holds only rows already shown, it reads on (up to ten pages)
-until a new one arrives, so each click adds sessions while older ones exist. Merged
+sessions is offered. Load older sessions continues after the last confirmed
+row; the pages it loads confirm or remove the unconfirmed rows they cover. If a page
+holds only rows already shown, it reads on until a new one arrives. When nine pages
+pass without one, its tenth request continues after the oldest row shown instead, so
+each click adds sessions while older ones exist; the rows it skipped stay shown,
+unconfirmed, and the next click continues confirming them. While unconfirmed rows
+remain, Load older sessions stays offered. A page that does not start after the row it
+was asked to continue after means the server ignored `before` (a backend older than the
+player): the request fails with "The recording server is out of date; refresh later."
+and the list stays as it was, and a row id is never shown twice. Merged
 rows keep the server's order (ids compare as lowercase hex, the server's uuid order).
 A refresh still running when the next one is due is left to finish, unless it has
 run for more than a minute (presumed stuck), when it is started again; Refresh and

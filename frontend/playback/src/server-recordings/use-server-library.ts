@@ -33,7 +33,8 @@ interface LibraryState {
   hasMore: boolean
   /**
    * Rows below a background refresh's page limit: shown but not confirmed. "Load older sessions" continues from the
-   * last confirmed row above them, so it confirms or removes them and never skips a row.
+   * last confirmed row above them, so it confirms or removes them; a click that cannot get past them within its page
+   * limit adds the sessions older than the list instead and leaves the rest unconfirmed for the next click.
    */
   unverified: ReadonlySet<string>
 }

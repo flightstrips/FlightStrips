@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { confirmedEnd, mergeListing, readListing, serverOrder, type ListingMode, type ListingRead, type ListKey } from "./library-merge"
+import { confirmedEnd, mergeListing, OutdatedListServerError, readListing, serverOrder, type ListingMode, type ListingRange, type ListingRead, type ListKey } from "./library-merge"
 import type { ServerRecordingSummary } from "./types"
 
 const start = Date.UTC(2026, 11, 14, 18)
@@ -94,6 +94,18 @@ describe("merging a list read", () => {
     expect(merged.hasMore).toBe(false)
   })
 
+  it("never shows one id twice, even when a read repeats rows", () => {
+    const merged = mergeListing(range(0, 3), view(), read({ mode: "more", after: row(2), listed: [row(3), row(3), row(4)], exhausted: true }), () => false)
+    expect(ids(merged.recordings)).toEqual(ids(range(0, 5)))
+    const restarted = mergeListing([], view(), read({ mode: "restart", listed: [row(0), row(0), row(1)] }), () => false)
+    expect(ids(restarted.recordings)).toEqual(ids(range(0, 2)))
+  })
+
+  it("takes the server's row, not the one shown, for a row the read covered", () => {
+    const merged = mergeListing([row(0), row(1)], view(), read({ mode: "refresh", listed: [row(0, "recording"), row(1)], boundary: row(1), exhausted: true }), () => false)
+    expect(merged.recordings[0].status).toBe("recording")
+  })
+
   it("does not bring back a row deleted in this tab while the read ran", () => {
     const merged = mergeListing(range(0, 5), view(), read({ mode: "refresh", listed: range(0, 6), boundary: row(4) }), (id) => id === row(2).id)
     expect(ids(merged.recordings)).toEqual(ids([row(0), row(1), row(3), row(4)]))
@@ -101,6 +113,46 @@ describe("merging a list read", () => {
 })
 
 describe("paging the library", () => {
+  it("refuses a server that ignores the list cursor instead of repeating rows (older backend)", async () => {
+    const server = new ListServer(range(0, 250))
+    const page = server.page
+    server.page = async (limit) => page(limit, null)
+    const client = new Client(server)
+    await client.run("restart")
+    const shown = client.recordings
+    server.requests = 0
+    await expect(client.run("more")).rejects.toBeInstanceOf(OutdatedListServerError)
+    expect(server.requests).toBe(1)
+    await expect(client.run("refresh")).rejects.toThrow("The recording server is out of date; refresh later.")
+    expect(server.requests).toBe(3)
+    expect(client.recordings).toBe(shown)
+    expect(new Set(ids(client.recordings)).size).toBe(100)
+  })
+
+  it("adds older sessions on every click past a capped refresh of a long list", async () => {
+    const server = new ListServer(range(0, 3000))
+    const client = new Client(server)
+    await client.run("restart")
+    for (let i = 0; i < 24; i++) await client.run("more")
+    expect(client.recordings).toHaveLength(2500)
+    await client.run("refresh")
+    expect(client.last?.capped).toBe(true)
+    expect(client.unverified.size).toBe(1500)
+    for (let click = 0; click < 5; click++) {
+      const before = client.recordings.length
+      server.requests = 0
+      await client.run("more")
+      expect(client.recordings.length, `click ${click}`).toBeGreaterThan(before)
+      expect(server.requests, `click ${click}`).toBeLessThanOrEqual(10)
+    }
+    expect(ids(client.recordings)).toEqual(ids(server.sorted().slice(0, 3000)))
+    // Rows a click skipped stay unconfirmed; later clicks confirm them, then nothing is left to load.
+    for (let i = 0; i < 100 && client.hasMore; i++) await client.run("more")
+    expect(client.unverified.size).toBe(0)
+    expect(client.hasMore).toBe(false)
+    expect(client.recordings).toEqual(server.sorted())
+  })
+
   it("does not offer older sessions when a new one arrives at the top of a fully loaded list (A)", async () => {
     const server = new ListServer(range(0, 150))
     const client = new Client(server)
@@ -199,7 +251,9 @@ describe("paging the library under random changes", () => {
     const fresh = (startedAt: number) => summary(`00000000-0000-4000-8000-${String(serial++).padStart(12, "0")}`, startedAt)
     // Few distinct start times, so ties on the start time are common.
     const time = () => start - Math.floor(next() * 40) * 1000
-    const server = new ListServer(Array.from({ length: Math.floor(next() * 3 * pageSize) }, () => fresh(time())))
+    // Lists of exactly a whole number of pages are common: a page then ends on the oldest loaded row.
+    const size = next() < 0.5 ? pick([Math.min(pages, 3), Math.min(pages, 3), 1, 2]) * pageSize : Math.floor(next() * 3 * pageSize)
+    const server = new ListServer(Array.from({ length: size }, () => fresh(time())))
     const client = new Client(server, pageSize, pages)
     const change = () => {
       const roll = next()
@@ -215,9 +269,6 @@ describe("paging the library under random changes", () => {
       const shown = ids(client.recordings)
       expect(new Set(shown).size, step).toBe(shown.length)
       expect(shown, step).toEqual(ids([...client.recordings].sort(serverOrder)))
-      // Unconfirmed rows are always the end of the list.
-      const firstUnverified = shown.findIndex((id) => client.unverified.has(id))
-      if (firstUnverified >= 0) expect(shown.slice(firstUnverified).every((id) => client.unverified.has(id)), step).toBe(true)
     }
     await client.run("restart")
     check("load")
@@ -249,20 +300,22 @@ describe("paging the library under random changes", () => {
       check(label)
       // Without changes during the read, what the read covered matches the server exactly.
       const read: ListingRead | null = client.last as ListingRead | null
+      // Whole rows, so a row that kept its old status is caught as well as a missing one.
       if (!concurrent && read && read.mode !== "more") {
-        const confirmed = ids(client.recordings.filter((recording) => !client.unverified.has(recording.id)))
-        expect(confirmed, label).toEqual(ids(server.sorted().slice(0, confirmed.length)))
+        const confirmed = client.recordings.filter((recording) => !client.unverified.has(recording.id))
+        expect(confirmed, label).toEqual(server.sorted().slice(0, confirmed.length))
         if (!client.hasMore && !client.unverified.size) expect(client.recordings.length, label).toBe(server.rows.length)
       } else if (!concurrent && read) {
-        const covered = (recording: ListKey) => (!read.after || serverOrder(read.after, recording) < 0) && (read.exhausted || (read.last !== null && serverOrder(recording, read.last) <= 0))
-        expect(ids(client.recordings.filter(covered)), label).toEqual(ids(server.sorted().filter(covered)))
+        const within = (range: ListingRange, recording: ListKey) => (!range.after || serverOrder(range.after, recording) < 0) && (range.exhausted || (range.last !== null && serverOrder(recording, range.last) <= 0))
+        const covered = (recording: ListKey) => within(read, recording) || (read.jump != null && within(read.jump, recording))
+        expect(client.recordings.filter(covered), label).toEqual(server.sorted().filter(covered))
       }
       client.last = null
     }
     // Once nothing changes, a refresh and "Load older sessions" always reach the server's list exactly.
     const settle = async (label: string) => {
       for (let i = 0; i < 1000 && client.hasMore; i++) await client.run("more")
-      expect(ids(client.recordings), label).toEqual(ids(server.sorted()))
+      expect(client.recordings, label).toEqual(server.sorted())
       expect(client.hasMore, label).toBe(false)
       expect(client.unverified.size, label).toBe(0)
     }
@@ -270,7 +323,7 @@ describe("paging the library under random changes", () => {
     await settle(`seed ${seed} settled`)
     // A refresh of an unchanged list keeps it; one capped above the end leaves the rest unconfirmed and offers to load them.
     await client.run("refresh")
-    expect(ids(client.recordings), `seed ${seed} refreshed`).toEqual(ids(server.sorted()))
+    expect(client.recordings, `seed ${seed} refreshed`).toEqual(server.sorted())
     expect(client.hasMore, `seed ${seed} refreshed`).toBe(client.unverified.size > 0)
     if (!client.last!.capped) expect(client.unverified.size, `seed ${seed} refreshed`).toBe(0)
     await settle(`seed ${seed} confirmed`)

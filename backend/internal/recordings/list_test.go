@@ -87,4 +87,19 @@ func TestPostgresListBeforeFollowsTheListOrder(t *testing.T) {
 	}
 	response = request(t, store, "GET", "/recordings?before="+cursor+"&offset=0", "owner-token", "")
 	require.Equal(t, 200, response.Code)
+
+	// An uppercase id is the same uuid: the page continues after it as after its lowercase form.
+	upper := url.QueryEscape(fmt.Sprintf("%d,%s", int64(2000), "00000000-0000-4000-8000-00000000000A"))
+	response = request(t, store, "GET", "/recordings?before="+upper, "owner-token", "")
+	require.Equal(t, 200, response.Code, response.Body.String())
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &listed))
+	require.Equal(t, []string{"00000000-0000-4000-8000-00000000000c", "00000000-0000-4000-8000-000000000001"}, listIDs(listed.Recordings))
+}
+
+// A store that cannot continue after a row says so instead of calling a valid
+// cursor invalid.
+func TestListBeforeWithoutKeysetStoreIsNotImplemented(t *testing.T) {
+	cursor := url.QueryEscape("3000,00000000-0000-4000-8000-000000000003")
+	response := request(t, &archiveStub{}, "GET", "/recordings?before="+cursor, "owner-token", "")
+	require.Equal(t, 501, response.Code, response.Body.String())
 }

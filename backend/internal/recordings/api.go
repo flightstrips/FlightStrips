@@ -98,7 +98,7 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 			ListBefore(context.Context, string, int, ListCursor) ([]Summary, error)
 		})
 		if !ok {
-			http.Error(w, "invalid before", 400)
+			http.Error(w, "listing after a row is not supported", http.StatusNotImplemented)
 			return
 		}
 		recordings, err = keyset.ListBefore(r.Context(), owner, limit, cursor)

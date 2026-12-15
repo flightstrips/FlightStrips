@@ -406,6 +406,36 @@ describe("private server library", () => {
     }
   }, 60_000)
 
+  it("shows an error and keeps the list when the server ignores the list cursor, without retrying in a loop", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const server = listServer(300)
+      // A backend from before keyset paging: it ignores `before` and serves the newest rows again.
+      const fetch = vi.fn(async (url: string) => {
+        const plain = new URL(url)
+        plain.searchParams.delete("before")
+        return server.fetch(plain.toString())
+      })
+      vi.stubGlobal("fetch", fetch)
+      const { result } = renderHook(() => useServerLibrary(true))
+      await waitFor(() => expect(result.current.recordings).toHaveLength(100))
+      const shown = result.current.recordings
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.error).toBe("The recording server is out of date; refresh later."))
+      expect(result.current.recordings).toBe(shown)
+      expect(fetch).toHaveBeenCalledTimes(2)
+      // A background refresh fails quietly after two pages and changes nothing either.
+      await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS) })
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4))
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+      expect(fetch).toHaveBeenCalledTimes(4)
+      expect(result.current.recordings).toBe(shown)
+      expect(new Set(result.current.recordings?.map((recording) => recording.id)).size).toBe(100)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("keeps every loaded row when new sessions arrive at the top", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
@@ -675,12 +705,12 @@ describe("private server library", () => {
     expect(result.current.hasMore).toBe(true)
   })
 
-  it("loads older pages, removes duplicate rows, and refreshes from the newest page", async () => {
+  it("loads older pages after the last row shown and refreshes from the newest page", async () => {
     const newest = Array.from({ length: 100 }, (_, i) => ({ ...summary, id: `recording-${i}` }))
     const older = { ...summary, id: "older", startedAt: start - 1000 }
     const fetch = vi.fn()
       .mockResolvedValueOnce(response({ recordings: newest }))
-      .mockResolvedValueOnce(response({ recordings: [newest[99], older] }))
+      .mockResolvedValueOnce(response({ recordings: [older] }))
       .mockResolvedValueOnce(response({ recordings: [older] }))
     vi.stubGlobal("fetch", fetch)
     const { result } = renderHook(() => useServerLibrary(true))

@@ -90,7 +90,10 @@ export class RecordingDecoder {
   readonly startTime: number
   private endTime: number
   private readonly importedAt = Date.now()
+  /** Invalid envelopes and activity: counted once, when they arrive. */
   private malformed = 0
+  /** Invalid radar reports: counted again by a rebuild, which applies every radar event anew. */
+  private radarMalformed = 0
   private reportCount = 0
   private gapBreaks = 0
   private pressureKnown = 0
@@ -98,6 +101,11 @@ export class RecordingDecoder {
   private tracks: AircraftTrack[] = []
   /** Index in `tracks` of each callsign's open connection. */
   private active = new Map<string, number>()
+  /**
+   * Connections started per callsign. Track ids number a callsign's connections (`SAS123#0`, `SAS123#1`), so a late
+   * report of one aircraft never renumbers another's.
+   */
+  private connections = new Map<string, number>()
   private activityEvents: NonNullable<Session["activityEvents"]> = []
   private stripEvents: NonNullable<Session["stripEvents"]> = []
   private published = new WeakSet<AircraftTrack>()
@@ -164,16 +172,15 @@ export class RecordingDecoder {
 
   /** Builds the tracks again from every radar event in time order, as one complete download would. */
   private rebuild() {
-    const malformed = this.malformed
     this.tracks = []
     this.active = new Map()
+    this.connections = new Map()
     this.reportCount = 0
     this.gapBreaks = 0
     this.pressureKnown = 0
+    this.radarMalformed = 0
     // Stable: events at the same time keep their storage order, as in the download.
     for (const event of this.radar.slice().sort((a, b) => a.time - b.time)) this.apply(event)
-    // These events were counted when they first arrived.
-    this.malformed = malformed
   }
 
   /** The track at `index`, copied first if a published session holds it. */
@@ -200,7 +207,7 @@ export class RecordingDecoder {
       return
     }
     if (!callsign) {
-      this.malformed++
+      this.radarMalformed++
       return
     }
     if (event.type === "disconnect") {
@@ -211,13 +218,15 @@ export class RecordingDecoder {
     }
     const point = position(event.data, time)
     if (!point) {
-      this.malformed++
+      this.radarMalformed++
       return
     }
     let index = this.active.get(callsign)
     if (index === undefined) {
       index = this.tracks.length
-      this.tracks.push({ id: `${callsign}#${index}`, callsign, points: [] })
+      const connection = this.connections.get(callsign) ?? 0
+      this.connections.set(callsign, connection + 1)
+      this.tracks.push({ id: `${callsign}#${connection}`, callsign, points: [] })
       this.active.set(callsign, index)
     }
     const track = this.writable(index)
@@ -247,7 +256,8 @@ export class RecordingDecoder {
   session(live = false): Session {
     for (const track of this.tracks) this.published.add(track)
     const warnings: string[] = []
-    if (this.malformed) warnings.push(`${this.malformed} invalid recording events were skipped.`)
+    const malformed = this.malformed + this.radarMalformed
+    if (malformed) warnings.push(`${malformed} invalid recording events were skipped.`)
     if (!this.reportCount) warnings.push("No radar position reports have been saved in this session.")
     return {
       id: `server:${this.accountKey}:${this.expectedId}`, name: this.name, importedAt: this.importedAt,
@@ -257,7 +267,7 @@ export class RecordingDecoder {
       serverRecording: live ? { id: this.expectedId, accountKey: this.accountKey, live: true, open: this.open } : { id: this.expectedId, accountKey: this.accountKey },
       recorderCallsigns: this.recorder.slice(),
       diagnostics: {
-        totalMessages: this.totalMessages, positionReports: this.reportCount, fastReports: 0, malformed: this.malformed, unsupported: 0,
+        totalMessages: this.totalMessages, positionReports: this.reportCount, fastReports: 0, malformed, unsupported: 0,
         warnings, pointCount: this.reportCount, gapBreaks: this.gapBreaks,
         pressureAltitude: { known: this.pressureKnown, unknown: this.reportCount - this.pressureKnown },
       },

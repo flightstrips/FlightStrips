@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { decodeRecording, RecordingDecoder } from "./decode"
-import { decodeLivePage, LIVE_POLL_MS, LiveRecordingFeed, SETTLE_READS, STALE_INTERRUPTED_MS, STALE_POLL_MS } from "./live"
+import { decodeLivePage, LIVE_POLL_MS, LIVE_REQUEST_TIMEOUT_MS, LiveRecordingFeed, SETTLE_READS, STALE_INTERRUPTED_MS, STALE_POLL_MS } from "./live"
 
 const start = Date.UTC(2026, 11, 15, 12)
 const point = (time: number, callsign = "SAS123", extra: Record<string, unknown> = {}) => ({
@@ -15,7 +15,7 @@ const page = (events: unknown[], over: Record<string, unknown> = {}) => ({
 describe("live pages", () => {
   it("rejects unreadable pages and other recordings", () => {
     expect(decodeLivePage(page([]), "rec").cursor).toBe("1.0.0.1")
-    for (const bad of [page([], { id: "other" }), page([], { cursor: "" }), page([], { more: "no" }), page([], { status: "x" }), page([], { capturedThrough: null }), page([], { version: 2 }), page([], { pending: "yes" })]) {
+    for (const bad of [page([], { id: "other" }), page([], { cursor: "" }), page([], { more: "no" }), page([], { status: "x" }), page([], { capturedThrough: null }), page([], { version: 2 }), page([], { pending: "yes" }), page([], { serverTime: "now" })]) {
       expect(() => decodeLivePage(bad, "rec")).toThrow("unreadable recording")
     }
   })
@@ -118,6 +118,22 @@ describe("late radar events", () => {
     expect(comparable(session)).toEqual(comparable(download))
     expect(session.diagnostics.malformed).toBe(1)
     expect(session.reportCount).toBe(4)
+  })
+
+  it("counts a malformed report that first arrives late, once", () => {
+    const early = [point(start + 2000)]
+    const late = [{ time: start + 1000, type: "position", callsign: "SAS123", data: { lat: "x" } }]
+    const { session } = parts(early, late, [point(start + 500)])
+    const download = whole([...early, ...late, point(start + 500)])
+    expect(session.diagnostics.malformed).toBe(1)
+    expect(comparable(session)).toEqual(comparable(download))
+  })
+
+  it("numbers each aircraft's connections on their own, so a late report of one keeps the others' ids", () => {
+    const early = [point(start + 5000), point(start + 9000, "NAX1")]
+    const { session, last } = parts(early, [point(start + 2000, "NAX1")])
+    expect(last.tracks.map((track) => track.id).sort()).toEqual(["NAX1#0", "SAS123#0"])
+    expect(session.tracks.find((track) => track.callsign === "NAX1")!.id).toBe("NAX1#0")
   })
 
   it("leaves sessions handed out before a rebuild unchanged", () => {
@@ -262,13 +278,15 @@ describe("live feed", () => {
     await live.load(new AbortController().signal)
     const onUpdate = vi.fn()
     live.start({ onUpdate, onGone: vi.fn(), onError: vi.fn() })
+    // One checkpoint for both reads, so only the applied page can make the retry report anything.
+    const checkpoint = Date.now()
     fetchMock
-      .mockImplementationOnce(() => respond(page([point(start + 2000)], { status: "interrupted", capturedThrough: Date.now(), cursor: "c2", more: true })))
+      .mockImplementationOnce(() => respond(page([point(start + 2000)], { status: "interrupted", capturedThrough: checkpoint, cursor: "c2", more: true })))
       .mockImplementationOnce(() => respond("down", 503))
     await vi.advanceTimersByTimeAsync(STALE_POLL_MS)
     expect(onUpdate).not.toHaveBeenCalled()
     // The retry from the second page's cursor brings nothing new, yet the first page's report must appear.
-    fetchMock.mockImplementationOnce(() => respond(page([], { status: "interrupted", capturedThrough: Date.now(), cursor: "c3" })))
+    fetchMock.mockImplementationOnce(() => respond(page([], { status: "interrupted", capturedThrough: checkpoint, cursor: "c3" })))
     await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 2)
     expect(fetchMock.mock.calls.at(-1)![0]).toContain("cursor=c2")
     expect(onUpdate).toHaveBeenCalledOnce()
@@ -319,13 +337,15 @@ describe("live feed", () => {
   })
 
   it("reports a status change without new data, and stops on a cursor the server rejects", async () => {
+    // The checkpoint stays the same across the change, so only the status can cause the update.
+    vi.setSystemTime(start + 120_000)
     fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)])))
     const live = feed()
     await live.load(new AbortController().signal)
     const onUpdate = vi.fn()
     const onGone = vi.fn()
     live.start({ onUpdate, onGone })
-    fetchMock.mockImplementationOnce(() => respond(page([], { status: "interrupted", capturedThrough: Date.now() })))
+    fetchMock.mockImplementationOnce(() => respond(page([], { status: "interrupted" })))
     await vi.advanceTimersByTimeAsync(LIVE_POLL_MS)
     expect(onUpdate).toHaveBeenCalledOnce()
     expect(onUpdate.mock.calls[0][2]).toBe("interrupted")
@@ -377,6 +397,76 @@ describe("live feed", () => {
     expect(onGone).toHaveBeenCalledWith("This session was deleted from the server.")
     await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 10)
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it("pauses between pages when the tab is hidden, and continues from the last page applied", async () => {
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)])))
+    const live = feed()
+    await live.load(new AbortController().signal)
+    const onUpdate = vi.fn()
+    live.start({ onUpdate, onGone: vi.fn() })
+    fetchMock.mockImplementationOnce(() => {
+      // The controller switches tabs while this page is on its way.
+      hidden = true
+      return respond(page([point(start + 2000)], { cursor: "c2", more: true }))
+    })
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 4)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(onUpdate).toHaveBeenCalledOnce()
+    expect(onUpdate.mock.calls[0][0].tracks[0].points).toHaveLength(2)
+    hidden = false
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 3000)], { cursor: "c3" })))
+    visible!()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchMock.mock.calls.at(-1)![0]).toContain("cursor=c2")
+    expect(onUpdate.mock.calls.at(-1)![0].tracks[0].points).toHaveLength(3)
+    live.stop()
+  })
+
+  it("judges how long ago a recording ended or stalled by the server's clock", async () => {
+    // This device's clock is a minute fast.
+    const server = start + 3_600_000
+    vi.setSystemTime(server + 60_000)
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)], { endedAt: server - 2000, capturedThrough: server - 2000, status: "complete", serverTime: server })))
+    expect((await feed().load(new AbortController().signal)).ended).toBe(false)
+    vi.setSystemTime(server - 60_000)
+    // Nine minutes without a save on the server is not yet abandoned, whatever this clock says.
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)], { status: "interrupted", capturedThrough: server - 9 * 60_000, serverTime: server })))
+    expect((await feed().load(new AbortController().signal)).ended).toBe(false)
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)], { status: "interrupted", capturedThrough: server - 11 * 60_000, serverTime: server })))
+    expect((await feed().load(new AbortController().signal)).ended).toBe(true)
+  })
+
+  it("keeps following an abandoned recording while the server still holds its activity back", async () => {
+    const stalled = { status: "interrupted", capturedThrough: Date.now() - STALE_INTERRUPTED_MS - 1000 }
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)], { ...stalled, pending: true })))
+    const live = feed()
+    expect((await live.load(new AbortController().signal)).ended).toBe(false)
+    const onUpdate = vi.fn()
+    live.start({ onUpdate, onGone: vi.fn() })
+    fetchMock.mockImplementationOnce(() => respond(page([activity(start + 2000, "Held")], { ...stalled, pending: false })))
+    await vi.advanceTimersByTimeAsync(STALE_POLL_MS)
+    const last = onUpdate.mock.calls.at(-1)!
+    expect(last[1]).toBe(true)
+    expect(last[0].activityEvents.map((e: { description: string }) => e.description)).toEqual(["Held"])
+  })
+
+  it("retries a read whose response stalls", async () => {
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)])))
+    const live = feed()
+    await live.load(new AbortController().signal)
+    const onError = vi.fn()
+    live.start({ onUpdate: vi.fn(), onGone: vi.fn(), onError })
+    fetchMock.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+      init!.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
+    }))
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS + LIVE_REQUEST_TIMEOUT_MS)
+    expect(onError).toHaveBeenLastCalledWith("The recording server did not answer in time. Retrying.")
+    fetchMock.mockImplementationOnce(() => respond(page([])))
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 2)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(onError).toHaveBeenLastCalledWith(null)
+    live.stop()
   })
 
   it("stop cancels a request in flight without reporting it", async () => {

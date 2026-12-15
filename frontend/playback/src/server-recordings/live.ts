@@ -20,6 +20,8 @@ export const SETTLED_AFTER_MS = 30_000
  * this long is treated as finished and opens as a normal replay.
  */
 export const STALE_INTERRUPTED_MS = 10 * 60_000
+/** A live read that has not finished in this long (a stalled response body) fails and is retried. */
+export const LIVE_REQUEST_TIMEOUT_MS = 30_000
 
 export interface LivePage {
   name: string
@@ -33,12 +35,15 @@ export interface LivePage {
   more: boolean
   /** Stored activity inside the returned window is held back for now; absent from older backends. */
   pending?: boolean
+  /** The server's clock when it read the page (Unix ms); absent from older backends. */
+  serverTime?: number
 }
 
 export function decodeLivePage(value: unknown, expectedId: string): LivePage {
   if (!validRecordingHeader(value, expectedId) || !Array.isArray(value.events) || typeof value.cursor !== "string" || !value.cursor
     || typeof value.more !== "boolean" || !["recording", "complete", "interrupted"].includes(String(value.status))
     || (value.pending !== undefined && typeof value.pending !== "boolean")
+    || (value.serverTime !== undefined && (typeof value.serverTime !== "number" || !Number.isFinite(value.serverTime)))
     || typeof value.capturedThrough !== "number" || !Number.isFinite(value.capturedThrough)) {
     throw new Error("The server returned an unreadable recording.")
   }
@@ -105,6 +110,8 @@ export class LiveRecordingFeed {
   private offVisible: (() => void) | null = null
   private failures = 0
   private stopped = false
+  /** Server clock minus this device's clock, from the last page; age checks use server time. */
+  private clockOffset = 0
   private readonly options: LiveFeedOptions
   private readonly visibility: NonNullable<LiveFeedOptions["visibility"]>
 
@@ -117,14 +124,41 @@ export class LiveRecordingFeed {
     return this.finished
   }
 
-  /** Reads every page available now. */
-  private async read(signal: AbortSignal) {
-    for (;;) {
+  private serverNow(): number {
+    return Date.now() + this.clockOffset
+  }
+
+  /** One page, failing as retryable (not as stopped) when the response does not finish in time. */
+  private async fetchPage(token: string, signal: AbortSignal): Promise<LivePage> {
+    const request = new AbortController()
+    const forward = () => request.abort()
+    signal.addEventListener("abort", forward)
+    let timedOut = false
+    const timer = setTimeout(() => { timedOut = true; request.abort() }, LIVE_REQUEST_TIMEOUT_MS)
+    try {
+      const query = this.cursor ? `?cursor=${encodeURIComponent(this.cursor)}` : ""
+      return decodeLivePage(await fetchRecordingJson(this.options.apiUrl, `/${encodeURIComponent(this.options.id)}/live${query}`, token, request.signal), this.options.id)
+    } catch (error) {
+      if (timedOut && !signal.aborted) throw new Error("The recording server did not answer in time. Retrying.")
+      throw error
+    } finally {
+      clearTimeout(timer)
+      signal.removeEventListener("abort", forward)
+    }
+  }
+
+  /**
+   * Reads every page available now. With `pauseWhenHidden`, a read that has more pages stops between pages once the
+   * tab is hidden and returns false; the next poll continues from the last page applied.
+   */
+  private async read(signal: AbortSignal, pauseWhenHidden = false): Promise<boolean> {
+    for (let pages = 0; ; pages++) {
+      if (pages > 0 && pauseWhenHidden && this.visibility.hidden()) return false
       const token = await this.options.getToken()
       if (signal.aborted) throw new DOMException("Live updates stopped.", "AbortError")
-      const query = this.cursor ? `?cursor=${encodeURIComponent(this.cursor)}` : ""
-      const page = decodeLivePage(await fetchRecordingJson(this.options.apiUrl, `/${encodeURIComponent(this.options.id)}/live${query}`, token, signal), this.options.id)
+      const page = await this.fetchPage(token, signal)
       if (signal.aborted) throw new DOMException("Live updates stopped.", "AbortError")
+      if (page.serverTime !== undefined) this.clockOffset = page.serverTime - Date.now()
       this.decoder ??= new RecordingDecoder(page, this.options.id, this.options.accountKey)
       const end = this.decoder.end
       this.decoder.extend(page.endedAt, page.capturedThrough)
@@ -145,6 +179,7 @@ export class LiveRecordingFeed {
       this.readsAfterEnd++
       if (this.readsAfterEnd > SETTLE_READS && !this.pending) this.finished = true
     }
+    return true
   }
 
   /**
@@ -153,7 +188,8 @@ export class LiveRecordingFeed {
    * as one opened after it was abandoned.
    */
   private finishIfAbandoned() {
-    if (!this.serverEnded && this.status === "interrupted" && Date.now() - this.capturedThrough > STALE_INTERRUPTED_MS) this.finished = true
+    // Rows the server still holds back would be lost to this view; keep reading until they arrive.
+    if (!this.serverEnded && !this.pending && this.status === "interrupted" && this.serverNow() - this.capturedThrough > STALE_INTERRUPTED_MS) this.finished = true
   }
 
   private snapshot(): Session {
@@ -164,7 +200,7 @@ export class LiveRecordingFeed {
   async load(signal: AbortSignal): Promise<{ session: Session; ended: boolean }> {
     await this.read(signal)
     // A recording that ended a while ago has nothing left to settle.
-    if (this.serverEnded && !this.pending && this.endedAt !== null && Date.now() - this.endedAt > SETTLED_AFTER_MS) this.finished = true
+    if (this.serverEnded && !this.pending && this.endedAt !== null && this.serverNow() - this.endedAt > SETTLED_AFTER_MS) this.finished = true
     this.finishIfAbandoned()
     this.endedAtOpen = this.serverEnded
     this.dirty = false
@@ -228,9 +264,9 @@ export class LiveRecordingFeed {
     const request = new AbortController()
     this.request = request
     try {
-      await this.read(request.signal)
+      const complete = await this.read(request.signal, true)
       if (this.stopped || request.signal.aborted) return
-      this.finishIfAbandoned()
+      if (complete) this.finishIfAbandoned()
       if (this.failures) this.handlers?.onError?.(null)
       this.failures = 0
       if (this.dirty || this.finished || this.status !== this.reportedStatus) {

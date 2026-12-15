@@ -1,72 +1,287 @@
 import { describe, expect, it } from "vitest"
-import { mergeListing, serverOrder, type ListingRead } from "./library-merge"
+import { confirmedEnd, mergeListing, readListing, serverOrder, type ListingMode, type ListingRead, type ListKey } from "./library-merge"
 import type { ServerRecordingSummary } from "./types"
 
 const start = Date.UTC(2026, 11, 14, 18)
-const row = (n: number, status: ServerRecordingSummary["status"] = "complete"): ServerRecordingSummary =>
-  ({ id: `r${String(n).padStart(4, "0")}`, name: "EKDK_CTR", startedAt: start - n * 1000, endedAt: start, status, aircraftCount: 1, eventCount: 1 })
-const range = (from: number, to: number, without: number[] = []) =>
-  Array.from({ length: to - from }, (_, i) => from + i).filter((n) => !without.includes(n)).map((n) => row(n))
+const summary = (id: string, startedAt: number, status: ServerRecordingSummary["status"] = "complete"): ServerRecordingSummary =>
+  ({ id, name: "EKDK_CTR", startedAt, endedAt: start, status, aircraftCount: 1, eventCount: 1 })
+/** Row n starts n seconds before `start`; ids sort like the server's lowercase uuids. */
+const row = (n: number, status: ServerRecordingSummary["status"] = "complete") => summary(`00000000-0000-4000-8000-${String(n + 500000).padStart(12, "0")}`, start - n * 1000, status)
+const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => row(from + i))
 const ids = (rows: readonly ServerRecordingSummary[]) => rows.map((recording) => recording.id)
-const view = (unverified: string[] = [], hasMore = true) => ({ unverified: new Set(unverified), hasMore })
-const read = (fields: Partial<ListingRead> & Pick<ListingRead, "listed">): ListingRead =>
-  ({ offset: 0, gaps: [], exhausted: false, capped: false, background: true, shown: 0, ...fields })
-const keep = () => false
+
+/** A server that lists its rows in its order and continues after a row, like `before=` does. */
+class ListServer {
+  rows: ServerRecordingSummary[]
+  requests = 0
+  /** Runs before each page is served: a change made by another device between two pages of one request. */
+  beforePage: (() => void) | null = null
+  constructor(rows: ServerRecordingSummary[]) { this.rows = [...rows] }
+  sorted() { return [...this.rows].sort(serverOrder) }
+  page = async (limit: number, after: ListKey | null) => {
+    this.beforePage?.()
+    this.requests++
+    return this.sorted().filter((recording) => !after || serverOrder(after, recording) < 0).slice(0, limit)
+  }
+  remove(id: string) { this.rows = this.rows.filter((recording) => recording.id !== id) }
+}
+
+/** The library's list state, driven the way the hook drives it. */
+class Client {
+  recordings: ServerRecordingSummary[] = []
+  unverified: ReadonlySet<string> = new Set()
+  hasMore = false
+  last: ListingRead | null = null
+  constructor(readonly server: ListServer, readonly pageSize = 100, readonly pages = 10) {}
+  async run(mode: ListingMode, deletedDuring = new Set<string>()) {
+    if (mode === "more" && !this.hasMore) return
+    const read = await readListing(mode, this.recordings, this.unverified, this.server.page, this.pageSize, this.pages)
+    this.last = read!
+    Object.assign(this, mergeListing(this.recordings, this, read!, (id) => deletedDuring.has(id)))
+  }
+  /** Deleted in this tab: gone from the server and the list at once, as the hook's remove() does. */
+  deleteHere(id: string, during?: Set<string>) {
+    this.server.remove(id)
+    during?.add(id)
+    this.recordings = this.recordings.filter((recording) => recording.id !== id)
+  }
+  async loadAll() {
+    await this.run("restart")
+    for (let i = 0; i < 1000 && this.hasMore; i++) await this.run("more")
+  }
+}
 
 describe("merging a list read", () => {
-  it("keeps loaded rows that new sessions at the top pushed past the re-read rows, and cuts only the probe row", () => {
-    const fresh = [row(-3), row(-2), row(-1), ...range(0, 198)]
-    const merged = mergeListing(range(0, 200), view(), read({ listed: fresh, shown: 200 }), keep)
-    expect(ids(merged.recordings)).toEqual(ids([row(-3), row(-2), row(-1), ...range(0, 200)]))
-    // The loaded rows the refresh did not reach stay, unconfirmed; the rows it read are confirmed.
-    expect([...merged.unverified]).toEqual(ids(range(198, 200)))
-    expect(merged.hasMore).toBe(true)
-  })
+  const read = (fields: Partial<ListingRead> & Pick<ListingRead, "mode" | "listed">): ListingRead =>
+    ({ after: null, last: fields.listed.length ? fields.listed[fields.listed.length - 1] : null, exhausted: false, boundary: null, capped: false, ...fields })
+  const view = (unverified: string[] = [], hasMore = true) => ({ unverified: new Set(unverified), hasMore })
 
-  it("cuts the row read past the loaded ones when nothing new arrived above them", () => {
-    const merged = mergeListing(range(0, 200), view(), read({ listed: range(0, 201), shown: 200 }), keep)
-    expect(ids(merged.recordings)).toEqual(ids(range(0, 200)))
-    expect(merged.unverified.size).toBe(0)
-  })
-
-  it("returns the merged rows in the server's order when an older page overlaps rows already shown", () => {
-    // An import with an older start than the shown rows' last ones arrives inside the overlap.
-    const imported = { ...row(150), id: "imported" }
-    const merged = mergeListing(range(0, 160), view(ids(range(140, 160))), read({ offset: 140, background: false, listed: [...range(140, 160), imported, ...range(160, 180)].sort(serverOrder) }), keep)
-    expect(ids(merged.recordings)).toEqual(ids([...range(0, 160), imported, ...range(160, 180)].sort(serverOrder)))
-    expect(merged.recordings.indexOf(merged.recordings.find((recording) => recording.id === "imported")!)).toBeLessThan(merged.recordings.length - 20)
-  })
-
-  it("drops unconfirmed rows inside an older page's range that the server no longer lists", () => {
-    // Rows 140–159 were kept unconfirmed; another device deleted r0145 and r0150 meanwhile.
-    const merged = mergeListing(range(0, 160), view(ids(range(140, 160))), read({ offset: 140, background: false, listed: range(140, 200, [145, 150]) }), keep)
-    expect(ids(merged.recordings)).toEqual(ids(range(0, 200, [145, 150])))
-    expect(merged.unverified.size).toBe(0)
-  })
-
-  it("keeps a row beside a page boundary a deletion shifted, unconfirmed", () => {
-    const merged = mergeListing(range(0, 150), view(), read({ listed: [...range(0, 100), ...range(101, 150)], gaps: [[row(99), row(101)]], exhausted: true, shown: 150 }), keep)
-    expect(ids(merged.recordings)).toEqual(ids(range(0, 150)))
-    expect([...merged.unverified]).toEqual([row(100).id])
-  })
-
-  it("leaves rows in the same millisecond as a page's first row alone", () => {
-    const twin = { ...row(140), id: "a-twin" }
-    const merged = mergeListing([...range(0, 140), twin, row(140)], view([twin.id]), read({ offset: 140, background: false, listed: range(140, 160) }), keep)
-    expect(ids(merged.recordings)).toContain("a-twin")
-    expect(merged.unverified.has("a-twin")).toBe(true)
-  })
-
-  it("starts over from the newest page on a refresh the controller asked for", () => {
-    const merged = mergeListing(range(0, 300), view(), read({ background: false, listed: range(0, 100) }), keep)
+  it("shows only the newest page on a refresh the controller asked for", () => {
+    const merged = mergeListing(range(0, 300), view(), read({ mode: "restart", listed: range(0, 100) }), () => false)
     expect(ids(merged.recordings)).toEqual(ids(range(0, 100)))
     expect(merged.hasMore).toBe(true)
   })
 
-  it("does not change what is known about older sessions when a refresh stops at its page limit", () => {
-    const merged = mergeListing(range(0, 1200), view([], false), read({ listed: range(0, 991), capped: true, shown: 1200 }), keep)
-    expect(merged.recordings).toHaveLength(1200)
+  it("keeps the loaded rows when new sessions arrive at the top, and does not add rows past them", () => {
+    const fresh = [row(-2), row(-1), ...range(0, 201)]
+    const merged = mergeListing(range(0, 200), view(), read({ mode: "refresh", listed: fresh, boundary: row(199) }), () => false)
+    expect(ids(merged.recordings)).toEqual(ids([row(-2), row(-1), ...range(0, 200)]))
+    expect(merged.unverified.size).toBe(0)
+    expect(merged.hasMore).toBe(true)
+  })
+
+  it("removes rows missing inside the range a refresh read and shows rows imported there", () => {
+    const imported = summary("00000000-0000-4000-8000-imported0000", start - 50_500)
+    const listed = [...range(0, 51), imported, ...range(52, 100)]
+    const merged = mergeListing(range(0, 100), view(), read({ mode: "refresh", listed, boundary: row(99), exhausted: true }), () => false)
+    expect(ids(merged.recordings)).toEqual(ids(listed))
     expect(merged.hasMore).toBe(false)
-    expect(merged.unverified.size).toBe(209)
+  })
+
+  it("keeps rows below a capped refresh unconfirmed and offers to load past them", () => {
+    const merged = mergeListing(range(0, 1050), view([], false), read({ mode: "refresh", listed: range(0, 1000), boundary: row(1049), capped: true }), () => false)
+    expect(merged.recordings).toHaveLength(1050)
+    expect([...merged.unverified]).toEqual(ids(range(1000, 1050)))
+    expect(merged.hasMore).toBe(true)
+    expect(confirmedEnd(merged.recordings, merged.unverified)).toEqual({ startedAt: row(999).startedAt, id: row(999).id })
+  })
+
+  it("confirms or removes unconfirmed rows that a later page covers", () => {
+    const shown = range(0, 20)
+    const merged = mergeListing(shown, view(ids(range(10, 20))), read({ mode: "more", after: row(9), listed: [...range(10, 15), ...range(16, 25)], exhausted: true }), () => false)
+    expect(ids(merged.recordings)).toEqual(ids([...range(0, 15), ...range(16, 25)]))
+    expect(merged.unverified.size).toBe(0)
+    expect(merged.hasMore).toBe(false)
+  })
+
+  it("does not bring back a row deleted in this tab while the read ran", () => {
+    const merged = mergeListing(range(0, 5), view(), read({ mode: "refresh", listed: range(0, 6), boundary: row(4) }), (id) => id === row(2).id)
+    expect(ids(merged.recordings)).toEqual(ids([row(0), row(1), row(3), row(4)]))
+  })
+})
+
+describe("paging the library", () => {
+  it("does not offer older sessions when a new one arrives at the top of a fully loaded list (A)", async () => {
+    const server = new ListServer(range(0, 150))
+    const client = new Client(server)
+    await client.loadAll()
+    expect(client.hasMore).toBe(false)
+    server.rows.push(row(-1))
+    await client.run("refresh")
+    expect(ids(client.recordings)).toEqual(ids(server.sorted()))
+    expect(client.hasMore).toBe(false)
+  })
+
+  it("finds an older import and drops a row deleted elsewhere below a capped refresh (B)", async () => {
+    const server = new ListServer(range(0, 1050))
+    const client = new Client(server)
+    await client.loadAll()
+    expect(client.hasMore).toBe(false)
+    const imported = row(5000)
+    server.rows.push(imported)
+    server.remove(row(1040).id)
+    await client.run("refresh")
+    expect(client.last?.capped).toBe(true)
+    expect(client.hasMore).toBe(true)
+    await client.run("more")
+    expect(ids(client.recordings)).toEqual(ids(server.sorted()))
+    expect(client.hasMore).toBe(false)
+  })
+
+  it("does not skip a row when one above the confirmed rows was deleted elsewhere (C)", async () => {
+    const server = new ListServer(range(0, 300))
+    const client = new Client(server)
+    await client.run("restart")
+    server.remove(row(50).id)
+    await client.run("more")
+    expect(client.recordings.some((recording) => recording.id === row(100).id)).toBe(true)
+    await client.run("refresh")
+    expect(ids(client.recordings)).toEqual(ids(server.sorted().slice(0, 199)))
+  })
+
+  it("removes a row deleted elsewhere that shared its start time with a page boundary (D)", async () => {
+    const tied = [summary("00000000-0000-4000-8000-00000000000a", start - 99_000), summary("00000000-0000-4000-8000-00000000000b", start - 99_000), summary("00000000-0000-4000-8000-00000000000c", start - 99_000)]
+    const server = new ListServer([...range(0, 98), ...tied, ...range(101, 140)])
+    const client = new Client(server)
+    await client.loadAll()
+    expect(ids(client.recordings)).toEqual(ids(server.sorted()))
+    server.remove(tied[1].id)
+    server.remove(tied[2].id)
+    await client.run("refresh")
+    expect(ids(client.recordings)).toEqual(ids(server.sorted()))
+  })
+
+  it("asks for a single row when a refresh page ends exactly on the oldest loaded row", async () => {
+    const server = new ListServer(range(0, 250))
+    const limits: Array<number> = []
+    const page = server.page
+    server.page = async (limit, after) => { limits.push(limit); return page(limit, after) }
+    const client = new Client(server)
+    await client.run("restart")
+    await client.run("more")
+    limits.length = 0
+    await client.run("refresh")
+    expect(limits).toEqual([100, 100, 1])
+    expect(client.hasMore).toBe(true)
+  })
+
+  it("reads that single row even when the refresh used its last page, so it knows whether older sessions exist", async () => {
+    const server = new ListServer(range(0, 200))
+    const client = new Client(server, 100, 2)
+    await client.loadAll()
+    server.rows.push(row(500))
+    await client.run("refresh")
+    expect(client.last?.capped).toBe(false)
+    expect(client.hasMore).toBe(true)
+    await client.run("more")
+    expect(ids(client.recordings)).toEqual(ids(server.sorted()))
+  })
+})
+
+/** Small deterministic generator, so a failing seed can be replayed. */
+function random(seed: number) {
+  let state = seed >>> 0 || 1
+  return () => {
+    state ^= state << 13; state >>>= 0
+    state ^= state >>> 17
+    state ^= state << 5; state >>>= 0
+    return state / 2 ** 32
+  }
+}
+
+describe("paging the library under random changes", () => {
+  // LIBRARY_FUZZ_SEEDS=5000 runs a longer search locally.
+  const seeds = Number(process.env.LIBRARY_FUZZ_SEEDS) || 150
+  async function fuzz(seed: number, pageSize: number, pages: number) {
+    const next = random(seed)
+    const pick = <T,>(items: readonly T[]) => items[Math.floor(next() * items.length)]
+    let serial = 0
+    const fresh = (startedAt: number) => summary(`00000000-0000-4000-8000-${String(serial++).padStart(12, "0")}`, startedAt)
+    // Few distinct start times, so ties on the start time are common.
+    const time = () => start - Math.floor(next() * 40) * 1000
+    const server = new ListServer(Array.from({ length: Math.floor(next() * 3 * pageSize) }, () => fresh(time())))
+    const client = new Client(server, pageSize, pages)
+    const change = () => {
+      const roll = next()
+      if (roll < 0.35) server.rows.push(fresh(time()))
+      else if (roll < 0.5) server.rows.push(fresh(start + serial * 1000))
+      else if (roll < 0.85 && server.rows.length) server.remove(pick(server.rows).id)
+      else if (server.rows.length) {
+        const target = pick(server.rows)
+        server.rows = server.rows.map((recording) => recording.id === target.id ? { ...recording, status: recording.status === "complete" ? "recording" : "complete" } : recording)
+      }
+    }
+    const check = (step: string) => {
+      const shown = ids(client.recordings)
+      expect(new Set(shown).size, step).toBe(shown.length)
+      expect(shown, step).toEqual(ids([...client.recordings].sort(serverOrder)))
+      // Unconfirmed rows are always the end of the list.
+      const firstUnverified = shown.findIndex((id) => client.unverified.has(id))
+      if (firstUnverified >= 0) expect(shown.slice(firstUnverified).every((id) => client.unverified.has(id)), step).toBe(true)
+    }
+    await client.run("restart")
+    check("load")
+    client.last = null
+    for (let step = 0; step < 60; step++) {
+      const concurrent = next() < 0.3
+      const during = new Set<string>()
+      server.beforePage = concurrent ? () => { if (next() < 0.5) change() } : null
+      if (concurrent && client.recordings.length && next() < 0.3) {
+        const target = pick(client.recordings).id
+        const page = server.page
+        let done = false
+        server.page = async (limit, after) => {
+          if (!done) { done = true; client.deleteHere(target, during) }
+          return page(limit, after)
+        }
+        await client.run(pick(["refresh", "more", "restart"] as const), during)
+        server.page = page
+      } else {
+        const roll = next()
+        if (roll < 0.25) change()
+        else if (roll < 0.55) await client.run("refresh", during)
+        else if (roll < 0.85) await client.run("more", during)
+        else if (roll < 0.9) await client.run("restart", during)
+        else if (client.recordings.length) client.deleteHere(pick(client.recordings).id)
+      }
+      server.beforePage = null
+      const label = `seed ${seed} step ${step}`
+      check(label)
+      // Without changes during the read, what the read covered matches the server exactly.
+      const read: ListingRead | null = client.last as ListingRead | null
+      if (!concurrent && read && read.mode !== "more") {
+        const confirmed = ids(client.recordings.filter((recording) => !client.unverified.has(recording.id)))
+        expect(confirmed, label).toEqual(ids(server.sorted().slice(0, confirmed.length)))
+        if (!client.hasMore && !client.unverified.size) expect(client.recordings.length, label).toBe(server.rows.length)
+      } else if (!concurrent && read) {
+        const covered = (recording: ListKey) => (!read.after || serverOrder(read.after, recording) < 0) && (read.exhausted || (read.last !== null && serverOrder(recording, read.last) <= 0))
+        expect(ids(client.recordings.filter(covered)), label).toEqual(ids(server.sorted().filter(covered)))
+      }
+      client.last = null
+    }
+    // Once nothing changes, a refresh and "Load older sessions" always reach the server's list exactly.
+    const settle = async (label: string) => {
+      for (let i = 0; i < 1000 && client.hasMore; i++) await client.run("more")
+      expect(ids(client.recordings), label).toEqual(ids(server.sorted()))
+      expect(client.hasMore, label).toBe(false)
+      expect(client.unverified.size, label).toBe(0)
+    }
+    await client.run("refresh")
+    await settle(`seed ${seed} settled`)
+    // A refresh of an unchanged list keeps it; one capped above the end leaves the rest unconfirmed and offers to load them.
+    await client.run("refresh")
+    expect(ids(client.recordings), `seed ${seed} refreshed`).toEqual(ids(server.sorted()))
+    expect(client.hasMore, `seed ${seed} refreshed`).toBe(client.unverified.size > 0)
+    if (!client.last!.capped) expect(client.unverified.size, `seed ${seed} refreshed`).toBe(0)
+    await settle(`seed ${seed} confirmed`)
+    return server.requests
+  }
+
+  it("never duplicates, misorders, skips or strands a row, with an uncapped refresh", async () => {
+    for (let seed = 1; seed <= seeds; seed++) await fuzz(seed, 4, 1000)
+  })
+
+  it("never duplicates, misorders, skips or strands a row, with a refresh capped at a few pages", async () => {
+    for (let seed = 1; seed <= seeds; seed++) await fuzz(seed * 7919, 4, 3)
   })
 })

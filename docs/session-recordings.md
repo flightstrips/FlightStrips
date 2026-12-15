@@ -73,7 +73,11 @@ before activating the prepared hostname route.
 `{recordings:[{id,name,startedAt,endedAt,status,aircraftCount,eventCount}]}`.
 Times are epoch milliseconds; `endedAt` is nullable. Status is `recording`,
 `complete` or `interrupted`. The newest 100 recordings are returned by default;
-`?limit=1..100&offset=N` retrieves subsequent pages. Counts include
+`?limit=1..100&before=<startedAt>,<id>` retrieves the rows after that one in the
+list order (`startedAt` newest first, then `id`), so rows added or deleted above it
+never shift the next page; the row named need not exist any more. `startedAt` is in
+milliseconds and `id` is a uuid. A malformed or repeated `before`, or `before`
+together with a non-zero `offset`, is a 400. `?offset=N` still works. Counts include
 the whole available archive; aircraft count counts distinct position callsigns.
 
 `GET /api/recordings/{id}` returns
@@ -204,24 +208,23 @@ it, it had already ended when opened, or it was interrupted. The library list
 refreshes itself every 30 seconds while it is shown and when the window regains focus
 (at most every five seconds), quietly (no busy
 controls and no alert if a refresh fails), and marks sessions being recorded as
-Live. A refresh re-reads every row already loaded plus one past them (up to ten
-pages, newest first), so a session further down, the last loaded one included, shows
-its current status, one deleted elsewhere leaves, one imported below the end makes
-Load older sessions appear, and Load older sessions continues from the right row. The
-list keeps its length; the row read past it only tells whether older sessions exist.
-New sessions at the top lengthen the list instead of pushing loaded rows out: loaded
-rows the refresh did not reach stay, unconfirmed.
-Each later page starts at the previous page's last row and asks only for the rows
-still unread; when a deletion elsewhere moves rows past that boundary during the
-refresh, rows that may have been skipped stay as they were until the next refresh.
-Rows a refresh did not confirm (below its page limit, or beside such a boundary) stay
-shown but are not counted when Load older sessions picks its offset, so it never
-skips a row; the page it loads confirms them again. If that page holds only rows
-already shown, Load older sessions reads on (up to ten pages) until a new one arrives,
-so each click adds sessions while older ones exist. Within the range a page covered,
-a shown row the server no longer lists is removed; rows in the same millisecond as
-the range's first or last row are left alone, because the server orders by
-microsecond and the list carries milliseconds. Merged rows keep the server's order.
+Live. List pages continue after a row (`before`), never at an offset, so rows added
+or deleted elsewhere above a page cannot make it skip or repeat a row. A refresh
+re-reads every row already loaded from the top (up to ten pages) and reads one row past
+them; if a page ends exactly on the oldest loaded row, that row past it is asked for on
+its own, even after the tenth page. So a session further down, the last loaded one
+included, shows its current status, one deleted elsewhere leaves, one imported in
+between appears, one imported below the end makes Load older sessions appear, and the
+list keeps its length: the row read past it only tells whether older sessions exist.
+New sessions at the top lengthen the list instead of pushing loaded rows out. Within
+the range a read covered, the server's rows are the truth: a shown row it no longer
+lists is removed and a new one is added. When a refresh stops at its page limit
+before the oldest loaded row, the rows below stay shown, unconfirmed, and Load older
+sessions is offered. Load older sessions always continues after the last confirmed
+row, so it never skips one; the page it loads confirms or removes the unconfirmed rows
+it covers. If that page holds only rows already shown, it reads on (up to ten pages)
+until a new one arrives, so each click adds sessions while older ones exist. Merged
+rows keep the server's order (ids compare as lowercase hex, the server's uuid order).
 A refresh still running when the next one is due is left to finish, unless it has
 run for more than a minute (presumed stuck), when it is started again; Refresh and
 Load older sessions replace it. The server computes the per-row counts of a list

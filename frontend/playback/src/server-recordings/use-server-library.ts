@@ -5,7 +5,7 @@ import { recordingErrorMessage } from "./errors"
 import { decodeRecordingList } from "./decode"
 import { parseRecording } from "./parse"
 import { LiveRecordingFeed } from "./live"
-import { mergeListing, serverOrder } from "./library-merge"
+import { mergeListing, readListing, type ListingMode } from "./library-merge"
 import type { Session } from "@/core/types"
 import type { ServerRecordingSummary } from "./types"
 
@@ -32,8 +32,8 @@ interface LibraryState {
   actionError: string | null
   hasMore: boolean
   /**
-   * Rows shown but not confirmed by the last read: below a background refresh's page limit, or beside a page boundary a
-   * deletion shifted. They stay visible, but "Load older sessions" does not count them, so it never skips a row.
+   * Rows below a background refresh's page limit: shown but not confirmed. "Load older sessions" continues from the
+   * last confirmed row above them, so it confirms or removes them and never skips a row.
    */
   unverified: ReadonlySet<string>
 }
@@ -49,7 +49,7 @@ export function useServerLibrary(active: boolean) {
   account.current = auth.accountKey
   const listing = useRef<AbortController | null>(null)
   /** What the running list request is, so a stuck one can be started again the same way. */
-  const listingRun = useRef<{ startedAt: number; offset: number; background: boolean } | null>(null)
+  const listingRun = useRef<{ startedAt: number; mode: ListingMode } | null>(null)
   const download = useRef<AbortController | null>(null)
   const deletion = useRef<AbortController | null>(null)
   const { accountKey, apiUrl, getToken } = auth
@@ -75,59 +75,32 @@ export function useServerLibrary(active: boolean) {
     }
   }, [accountKey])
 
-  const page = useCallback(async (offset: number, background = false) => {
+  const page = useCallback(async (mode: ListingMode) => {
     if (!accountKey) return
     listing.current?.abort()
     const controller = new AbortController()
     listing.current = controller
-    listingRun.current = { startedAt: Date.now(), offset, background }
+    listingRun.current = { startedAt: Date.now(), mode }
     const started = ++clock.current
     lastListed.current = Date.now()
     const stale = () => controller.signal.aborted || account.current !== accountKey
+    const background = mode === "refresh"
     // A background refresh is invisible: no busy controls (a focused button would lose focus), no alert if it fails.
     if (!background) setState((old) => ({ ...(old.accountKey === accountKey ? old : empty), accountKey, loading: true, error: null, actionError: null }))
     try {
       const token = await getToken()
       if (stale()) return
-      // A background refresh re-reads every row the controller has loaded, not only the newest page: a row further
-      // down gets its current status, a row deleted elsewhere leaves, a row imported below the end appears, and the
-      // next "Load older sessions" offset counts only rows the server still lists. It reads one row past them too, so
-      // "Load older sessions" is offered exactly when older sessions exist.
-      const before = stateRef.current.accountKey === accountKey ? stateRef.current.recordings ?? [] : []
-      const shownIds = new Set(before.map((recording) => recording.id))
-      const need = Math.max(before.length, PAGE) + 1
-      // "Load older sessions" reads on past rows it already shows (rows a refresh could not confirm) until a new one
-      // arrives, so a click always adds sessions while older ones exist.
-      const pages = background || offset ? LIBRARY_REFRESH_PAGES : 1
-      const listed: ServerRecordingSummary[] = []
-      const seen = new Set<string>()
-      const gaps: Array<[ServerRecordingSummary, ServerRecordingSummary]> = []
-      let exhausted = false
-      let found = false
-      let at = offset
-      for (let index = 0; index < pages; index++) {
-        // Later pages overlap the previous one by a row; a refresh asks only for the rows still missing plus that row.
-        const limit = index === 0 || !background ? PAGE : Math.min(PAGE, need - seen.size + 1)
-        const rows = decodeRecordingList(await fetchRecordingJson(apiUrl, at ? `?limit=${limit}&offset=${at}` : "", token, controller.signal))
-        if (stale()) return
-        // Each later page starts at the previous page's last row. If that row is not first, rows above it changed
-        // between the reads: a deletion shifts rows up past the boundary, and the rows just after it were never read.
-        const previous = listed[listed.length - 1]
-        if (index > 0 && previous && rows[0] && rows[0].id !== previous.id && serverOrder(previous, rows[0]) < 0) gaps.push([previous, rows[0]])
-        listed.push(...rows)
-        for (const recording of rows) {
-          seen.add(recording.id)
-          if (!shownIds.has(recording.id)) found = true
-        }
-        if (rows.length < limit) {
-          exhausted = true
-          break
-        }
-        if (background ? seen.size >= need : !offset || found) break
-        at += rows.length - 1
-      }
+      const current = stateRef.current.accountKey === accountKey ? stateRef.current : empty
+      const read = await readListing(mode, current.recordings ?? [], current.unverified, async (limit, after) => {
+        const query = new URLSearchParams()
+        if (limit !== PAGE) query.set("limit", String(limit))
+        if (after) query.set("before", `${after.startedAt},${after.id}`)
+        const search = query.toString()
+        const rows = decodeRecordingList(await fetchRecordingJson(apiUrl, search ? `?${search}` : "", token, controller.signal))
+        return stale() ? null : rows
+      }, PAGE, LIBRARY_REFRESH_PAGES)
+      if (!read) return
       // Deletions older than this request no longer need filtering.
-      const read = { offset, gaps, exhausted, background, shown: need - 1, capped: background && !exhausted && seen.size < need, listed: listed.filter((recording) => !deletedSince(recording.id, started)) }
       for (const [id, at] of deletedAt.current) if (at < started) deletedAt.current.delete(id)
       setState((old) => ({ ...old, ...mergeListing(old.recordings ?? [], old, read, (id) => deletedSince(id, started)), error: null, loading: false }))
     } catch (error) {
@@ -140,13 +113,10 @@ export function useServerLibrary(active: boolean) {
       }
     }
   }, [accountKey, apiUrl, getToken])
-  const refresh = useCallback(() => page(0), [page])
+  const refresh = useCallback(() => page("restart"), [page])
   const loadMore = useCallback(() => {
     const current = stateRef.current
-    // Only rows the server confirmed count: an unconfirmed row may be gone, and counting it would skip the next one.
-    if (current.accountKey === accountKey && current.hasMore && !current.loading) {
-      void page((current.recordings ?? []).filter((recording) => !current.unverified.has(recording.id)).length)
-    }
+    if (current.accountKey === accountKey && current.hasMore && !current.loading) void page("more")
   }, [accountKey, page])
 
   useEffect(() => {
@@ -164,11 +134,11 @@ export function useServerLibrary(active: boolean) {
       if (listing.current && !listing.current.signal.aborted && run) {
         // A request that never settles (a connection stalled after sleep, a token request that hangs) would otherwise
         // stop every later refresh. Start it again the same way: a page the controller asked for stays visible as busy.
-        if (Date.now() - run.startedAt > LIBRARY_STUCK_MS) void page(run.offset, run.background)
+        if (Date.now() - run.startedAt > LIBRARY_STUCK_MS) void page(run.mode)
         return
       }
       if (current.loading) return
-      void page(0, true)
+      void page("refresh")
     }
     const focused = () => {
       if (Date.now() - lastListed.current >= FOCUS_REFRESH_MIN_MS) background()

@@ -62,7 +62,8 @@ func newArchiver(store archiveStore, capacity int) *Archiver {
 
 // Accepted matches the frontend hub's recording sink. It never blocks.
 func (a *Archiver) Accepted(_ context.Context, session int32, message fe.OutgoingMessage) error {
-	event, ok := OperationalEvent(message, a.now())
+	// enqueue stamps the acceptance time; the event's own time is replaced there.
+	event, ok := OperationalEvent(message, time.Time{})
 	if !ok {
 		return nil
 	}
@@ -83,7 +84,6 @@ func (a *Archiver) BoardAdmission(_ context.Context, session int32, owner string
 func (a *Archiver) enqueue(job archiveJob) {
 	// The send never blocks, so holding the lock keeps queued in queue order.
 	a.queueMu.Lock()
-	defer a.queueMu.Unlock()
 	acceptedAt := a.now().UnixMilli()
 	if !job.board {
 		job.event.Time = acceptedAt
@@ -91,7 +91,11 @@ func (a *Archiver) enqueue(job archiveJob) {
 	select {
 	case a.jobs <- job:
 		a.queued = append(a.queued, acceptedAt)
+		a.queueMu.Unlock()
 	default:
+		a.queueMu.Unlock()
+		// Log outside the lock: a full queue must not serialise every publish
+		// behind logging I/O.
 		total := a.dropped.Add(1)
 		slog.Error("Recording archive queue full; dropped archival work", "session", job.session, "board", job.board, "dropped_total", total)
 	}

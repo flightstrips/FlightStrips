@@ -87,9 +87,22 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 			*target = value
 		}
 	}
+	cursor, hasCursor, err := listCursor(r.URL.Query()["before"])
+	if err != nil || (hasCursor && offset != 0) {
+		http.Error(w, "invalid before", 400)
+		return
+	}
 	var recordings []Summary
-	var err error
-	if paged, ok := a.store.(interface {
+	if hasCursor {
+		keyset, ok := a.store.(interface {
+			ListBefore(context.Context, string, int, ListCursor) ([]Summary, error)
+		})
+		if !ok {
+			http.Error(w, "invalid before", 400)
+			return
+		}
+		recordings, err = keyset.ListBefore(r.Context(), owner, limit, cursor)
+	} else if paged, ok := a.store.(interface {
 		ListPage(context.Context, string, int, int) ([]Summary, error)
 	}); ok {
 		recordings, err = paged.ListPage(r.Context(), owner, limit, offset)
@@ -103,6 +116,30 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 		recordings = []Summary{}
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"recordings": recordings})
+}
+
+// listCursor parses before=<startedAtMs>,<uuid>: the row the page continues
+// after, as the list showed it.
+func listCursor(values []string) (ListCursor, bool, error) {
+	if len(values) == 0 {
+		return ListCursor{}, false, nil
+	}
+	if len(values) != 1 {
+		return ListCursor{}, true, errors.New("repeated cursor")
+	}
+	at, id, found := strings.Cut(values[0], ",")
+	if !found {
+		return ListCursor{}, true, errors.New("malformed cursor")
+	}
+	startedAt, err := strconv.ParseInt(at, 10, 64)
+	if err != nil {
+		return ListCursor{}, true, err
+	}
+	parsed, err := uuid.Parse(id)
+	if err != nil || len(id) != 36 {
+		return ListCursor{}, true, errors.New("malformed cursor id")
+	}
+	return ListCursor{StartedAt: startedAt, ID: parsed.String()}, true, nil
 }
 
 func (a *API) importRecording(w http.ResponseWriter, r *http.Request) {

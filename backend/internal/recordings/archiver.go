@@ -11,6 +11,10 @@ import (
 // DefaultArchiveQueue bounds archival work waiting behind a slow database.
 const DefaultArchiveQueue = 4096
 
+// PeriodicSnapshotInterval spaces the board snapshots taken while a
+// controller is recording, which bound the work of a backward seek.
+const PeriodicSnapshotInterval = 10 * time.Minute
+
 type archiveJob struct {
 	session int32
 	kind    fe.EventType
@@ -22,6 +26,7 @@ type archiveJob struct {
 type archiveStore interface {
 	recordOperational(context.Context, int32, fe.EventType, Event) error
 	RecordBoardAdmission(context.Context, int32, string) error
+	RecordPeriodicSnapshots(context.Context) error
 }
 
 // Archiver keeps recording writes off the live publish path. Events are
@@ -34,6 +39,8 @@ type Archiver struct {
 	jobs    chan archiveJob
 	now     func() time.Time
 	dropped atomic.Uint64
+	// snapshotEvery is the periodic snapshot interval; zero disables it.
+	snapshotEvery time.Duration
 }
 
 func NewArchiver(store *Store, capacity int) *Archiver {
@@ -44,7 +51,7 @@ func newArchiver(store archiveStore, capacity int) *Archiver {
 	if capacity <= 0 {
 		capacity = DefaultArchiveQueue
 	}
-	return &Archiver{store: store, jobs: make(chan archiveJob, capacity), now: time.Now}
+	return &Archiver{store: store, jobs: make(chan archiveJob, capacity), now: time.Now, snapshotEvery: PeriodicSnapshotInterval}
 }
 
 // Accepted matches the frontend hub's recording sink. It never blocks.
@@ -76,11 +83,23 @@ func (a *Archiver) enqueue(job archiveJob) {
 func (a *Archiver) Dropped() uint64 { return a.dropped.Load() }
 
 // Run writes queued work until ctx ends, then drains what is already queued.
+// Periodic snapshots run on this worker too, so they keep their order relative
+// to journal writes and never touch the live publish path.
 func (a *Archiver) Run(ctx context.Context) {
+	var periodic <-chan time.Time
+	if a.snapshotEvery > 0 {
+		ticker := time.NewTicker(a.snapshotEvery)
+		defer ticker.Stop()
+		periodic = ticker.C
+	}
 	for {
 		select {
 		case job := <-a.jobs:
 			a.write(context.Background(), job)
+		case <-periodic:
+			if err := a.store.RecordPeriodicSnapshots(ctx); err != nil && ctx.Err() == nil {
+				slog.Error("Failed to record periodic board snapshots", "error", err)
+			}
 		case <-ctx.Done():
 			for {
 				select {

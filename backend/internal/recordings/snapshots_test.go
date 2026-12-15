@@ -188,3 +188,38 @@ func TestPostgresDelayedRecoveryNeverIncludesLaterLogin(t *testing.T) {
 	require.Contains(t, string(raw), "board_snapshot")
 	require.Contains(t, string(raw), `"ctot":"1230"`)
 }
+
+func TestPostgresPeriodicSnapshotsOnlyWhileRecording(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	store := NewStore(pool)
+	store.SetSnapshotProvider(sampleSnapshot)
+	ctx := context.Background()
+	session := seedRecordingMember(t, store, "EKCH")
+	_, err := pool.Exec(ctx, `INSERT INTO controllers(session,callsign,position,cid,observer,last_seen_euroscope) VALUES($1,'EKCH_DEL','121.900','7654321',false,now())`, session)
+	require.NoError(t, err)
+	count := func() (n int) {
+		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM controller_activity_journal WHERE data->>'type'='board_snapshot'`).Scan(&n))
+		return n
+	}
+	// No recording in progress: nothing to snapshot.
+	require.NoError(t, store.RecordPeriodicSnapshots(ctx))
+	require.Zero(t, count())
+	batch := validBatch()
+	require.NoError(t, store.Append(ctx, "1234567", recordingID, 0, batch))
+	opening := count()
+	require.NoError(t, store.RecordPeriodicSnapshots(ctx))
+	// Only the recording controller (1234567), not EKCH_DEL without a recording.
+	require.Equal(t, opening+1, count())
+	var owner string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT owner_cid FROM controller_activity_journal ORDER BY id DESC LIMIT 1`).Scan(&owner))
+	require.Equal(t, "1234567", owner)
+	end := time.Now().UnixMilli()
+	final := batch
+	final.Events = nil
+	final.EndedAt = &end
+	final.CapturedThrough = 0
+	require.NoError(t, final.validate(time.Now()))
+	require.NoError(t, store.Append(ctx, "1234567", recordingID, 1, final))
+	require.NoError(t, store.RecordPeriodicSnapshots(ctx))
+	require.Equal(t, opening+1, count(), "an ended recording gets no more snapshots")
+}

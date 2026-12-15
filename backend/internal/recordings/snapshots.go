@@ -4,6 +4,7 @@ import (
 	fe "FlightStrips/pkg/events/frontend"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -172,4 +173,57 @@ func (s *Store) recordBoardSnapshots(ctx context.Context, session int32, owner, 
 		}
 	}
 	return nil
+}
+
+// RecordPeriodicSnapshots gives every live controller with a plugin recording
+// in progress a fresh board snapshot. Replay rebuilds a backward seek from the
+// nearest earlier snapshot, so this bounds how much history it re-applies in a
+// quiet session that otherwise has only its opening snapshot.
+func (s *Store) RecordPeriodicSnapshots(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT owner_cid,controller_callsign FROM controller_recordings
+        WHERE source='plugin' AND ended_at IS NULL AND NOT interrupted AND updated_at > now()-interval '2 minutes'`)
+	if err != nil {
+		return err
+	}
+	recording := map[[2]string]bool{}
+	for rows.Next() {
+		var key [2]string
+		if err = rows.Scan(&key[0], &key[1]); err != nil {
+			rows.Close()
+			return err
+		}
+		recording[key] = true
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil || len(recording) == 0 {
+		return err
+	}
+	requests, err := s.memberships(ctx, "", "", 0)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, r := range requests {
+		if !recording[[2]string{r.UserCID, r.Callsign}] {
+			continue
+		}
+		if err = s.recordBoardSnapshot(ctx, r); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (s *Store) recordBoardSnapshot(ctx context.Context, r SnapshotRequest) error {
+	lock := s.sessionLock(r.SessionID)
+	lock.Lock()
+	defer lock.Unlock()
+	event, err := s.captureBoard(ctx, r)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data) VALUES($1,$2,$3,$4)`, r.UserCID, r.Callsign, event.Time, event.Data)
+	return err
 }

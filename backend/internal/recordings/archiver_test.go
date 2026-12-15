@@ -32,9 +32,33 @@ func (s *blockingArchiveStore) RecordBoardAdmission(_ context.Context, _ int32, 
 	return nil
 }
 
+func (s *blockingArchiveStore) RecordPeriodicSnapshots(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.written = append(s.written, "periodic")
+	return nil
+}
+
+func TestArchiverTakesPeriodicSnapshots(t *testing.T) {
+	store := &blockingArchiveStore{release: make(chan struct{})}
+	archiver := newArchiver(store, 1)
+	archiver.snapshotEvery = 5 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	finished := make(chan struct{})
+	go func() { archiver.Run(ctx); close(finished) }()
+	require.Eventually(t, func() bool {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		return len(store.written) >= 2
+	}, 2*time.Second, time.Millisecond)
+	cancel()
+	<-finished
+}
+
 func TestArchiverNeverBlocksPublishersAndKeepsOrder(t *testing.T) {
 	store := &blockingArchiveStore{release: make(chan struct{})}
 	archiver := newArchiver(store, 2)
+	archiver.snapshotEvery = 0
 	accepted := time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC)
 	archiver.now = func() time.Time { return accepted }
 

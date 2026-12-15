@@ -99,6 +99,9 @@ function IconButton({
   )
 }
 
+/** Playing within this many seconds of the newest data of a live recording counts as following it live. */
+export const LIVE_EDGE_SECONDS = 15
+
 const THUMB_PX = 12
 /** Ticks closer than this (px) collapse into one. */
 const CLUSTER_PX = 4
@@ -285,6 +288,11 @@ export function TransportBar({
   const endScrub = () => engine.endScrub()
   const duration = state.end - state.start
   const seekTo = useCallback((t: number) => engine.seek(t), [engine])
+  const following = state.live && state.playing && !state.scrubbing && state.end - shown <= LIVE_EDGE_SECONDS
+  const goLive = () => {
+    engine.seek(engine.getSnapshot().end)
+    engine.play()
+  }
 
   return (
     <div
@@ -394,6 +402,26 @@ export function TransportBar({
           <IconButton label="Forward 10 seconds" shortcut="→" disabled={disabled} onClick={() => engine.skip(10)}>
             <RotateCw />
           </IconButton>
+          {state.live && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="sm"
+                  variant={following ? "default" : "outline"}
+                  className={cn("ml-1 h-7 gap-1.5 rounded-full px-2.5 text-xs font-semibold tracking-wide uppercase", following && "bg-live text-live-foreground hover:bg-live/90")}
+                  aria-pressed={following}
+                  aria-label={following ? "Following live" : "Go live"}
+                  data-testid="live-control"
+                  disabled={disabled}
+                  onClick={goLive}
+                >
+                  <span className={cn("size-1.5 rounded-full bg-current", following && "motion-safe:animate-pulse")} aria-hidden="true" />
+                  Live
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{following ? "Following the session as it is recorded" : "Jump to the newest data and follow it"}</TooltipContent>
+            </Tooltip>
+          )}
         </div>
 
         {/* Speeds: segmented control on wider screens, compact select on phones. The last speed is the custom one. */}

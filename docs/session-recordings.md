@@ -82,6 +82,37 @@ download, sorted by timestamp and a stable source/event order. There is no event
 pagination. The response is gzip-compressed when the client accepts it. It never loads another owner's recording; absent and wrong-owner IDs
 both return 404. Recording responses use `Cache-Control: private, no-store`.
 
+`GET /api/recordings/{id}/live?cursor=C` returns only what an earlier read did not:
+`{version:1,id,name,startedAt,endedAt,controllerCallsign,source,status,capturedThrough,events,cursor,more}`.
+Omit `cursor` for the first read; pass the returned `cursor` (opaque) to the next.
+`more` means the page was cut short and the next page is ready now: radar pages
+hold at most 20,000 reports and activity pages at most 2,000 journal rows, cut
+between timestamps. Owner checks, 404s, gzip and cache headers match the download.
+An invalid cursor is 400; a cursor ahead of the stored reports (the id was deleted
+and uploaded again) is 409, and the client opens the recording again. The cursor
+counts radar reports in storage order, chunks then tail, which compaction keeps.
+Journal rows are not written in id or timestamp order (the archiver stamps
+activity when it is published and writes it later), so each row records its
+writing transaction (migration 0073). A read returns only rows whose transaction
+is older than its snapshot's xmin; a row committed late, even with an earlier
+timestamp, arrives on a later read and is never skipped or repeated. A long
+transaction anywhere in the database delays journal rows on live reads until it
+finishes; downloads are unaffected. As in a download, activity after
+`capturedThrough` waits until the plugin's uploads cover it.
+
+The player follows a session marked live (status `recording`) through this API.
+It opens it at the newest data, playing, and polls every five seconds (every 30
+seconds once the plugin has not uploaded for two minutes, backing off to a minute
+after errors, and not at all while the tab is hidden). New data extends the
+timeline and the strip board without moving the playhead: playback that reaches
+the end of a live session waits there and continues as data arrives, which is
+how it follows live. Pausing or seeking back leaves the live edge; the Live
+control returns to it. When the plugin ends the recording, the session becomes a
+normal replay. The library list refreshes itself every 30 seconds while it is
+shown and when the window regains focus, and marks sessions being recorded as
+Live. Each update builds a new session snapshot, so whole-session analyses
+(movement and runway detection, the separation scan) recompute on every update.
+
 Controllers can delete their own recordings from the playback library through
 `DELETE /api/recordings/{id}`; absent and other owners' IDs return 404. Deleting a
 plugin recording also removes the journal rows only that recording covered. The ID
@@ -178,8 +209,9 @@ shown as interrupted after two minutes without uploads. Disk/HTTP failures are
 visible in EuroScope and retain pending files. Files that cannot be read and
 batches the server refuses with conflicting data are moved to the spool's
 `quarantine` folder, reported once, and uploading continues. An unavailable backend/database cannot journal accepted changes; such
-failures are logged. Large sessions are currently materialized as one download
-and may require substantial browser/server memory.
+failures are logged. Large finished sessions are materialized as one download
+and may require substantial browser/server memory; a session opened live loads
+in pages.
 The playback hostname's security headers are rendered at container start with
 the sign-in origin from `PLAYBACK_OIDC_AUTH_DOMAIN`, the only deployment value
 they contain. The container refuses to start unless that value is a bare host
@@ -201,7 +233,10 @@ Existing `internal/services` authentication tests verify JWT signatures/audience
 
 Run `npm test` from both `frontend/` and `frontend/playback/`. The recording
 regressions cover account cleanup, snapshot refresh, external upload conversion
-and retries, private pagination, frame isolation, and historical clock/seeking.
+and retries, private pagination, frame isolation, historical clock/seeking, and
+following a live session (incremental decoding, late activity, polling, ending).
+The live read tests in `internal/recordings/live_test.go` cover compaction and
+ending between reads, page cuts and journal rows committed late.
 `npm run build:playback-board` in `frontend/` builds the real passive board;
 the frontend Docker build compiles all three browser entry points together.
 

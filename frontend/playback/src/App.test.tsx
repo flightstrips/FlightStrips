@@ -26,7 +26,7 @@ vi.mock("@/core/storage", () => ({
   deleteSession: vi.fn(async (id: string) => void store.sessions.delete(id)),
 }))
 
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }))
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(), dismiss: vi.fn() }))
 vi.mock("sonner", () => ({ toast }))
 
 const importRecording = vi.hoisted(() => vi.fn())
@@ -131,6 +131,63 @@ describe("App", () => {
       expect(store.sessions.size).toBe(0)
       expect(screen.getByRole("button", { name: "Play" })).toBeDisabled()
     } finally { fetch.mockRestore() }
+  })
+
+  it("follows a session still being recorded, keeps a controller's own position, and settles when it ends", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    recordingAuth.value = { ...recordingAuth.value, configured: true, accountKey: "vatsim|123", name: "Controller", apiUrl: "https://backend.example", getToken: vi.fn(async () => "test-token") }
+    const startedAt = Date.UTC(2026, 11, 14, 18)
+    const summary = { id: "live-1", name: "Live EKCH_TWR", startedAt, endedAt: null, status: "recording", aircraftCount: 1, eventCount: 1 }
+    const report = (at: number) => ({ time: startedAt + at, type: "position", callsign: "SAS123", data: { lat: 55.6, lon: 12.6, altitude: 3000, speed: 200, heading: 220 } })
+    const pages = [
+      { events: [report(0), report(5000)], capturedThrough: startedAt + 10_000 },
+      { events: [report(15_000)], capturedThrough: startedAt + 20_000 },
+      { events: [report(25_000)], capturedThrough: startedAt + 30_000 },
+      { events: [], capturedThrough: startedAt + 32_000, endedAt: startedAt + 32_000, status: "complete" },
+    ]
+    let served = 0
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (!String(url).includes("/live")) return new Response(JSON.stringify({ recordings: [summary] }), { headers: { "Content-Type": "application/json" } })
+      const page = pages[Math.min(served++, pages.length - 1)]
+      return new Response(JSON.stringify({ version: 1, id: summary.id, name: summary.name, startedAt, endedAt: null, controllerCallsign: "EKCH_TWR",
+        source: "plugin", status: "recording", cursor: `c${served}`, more: false, ...page }), { headers: { "Content-Type": "application/json" } })
+    })
+    try {
+      renderApp()
+      await user.click(await screen.findByRole("button", { name: "View my server sessions" }))
+      expect(await screen.findByTestId("live-badge")).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "Follow Live EKCH_TWR live" }))
+      expect(await screen.findByRole("button", { name: "Library, current recording Live EKCH_TWR" })).toBeInTheDocument()
+      const clock = 18 * 3600
+      // Opens at the newest data, playing.
+      expect(engine().time).toBe(clock + 10)
+      expect(engine().getSnapshot().playing).toBe(true)
+      expect(fetch.mock.calls.some(([url]) => String(url) === "https://backend.example/api/recordings/live-1/live")).toBe(true)
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+      expect(fetch.mock.calls.some(([url]) => String(url) === "https://backend.example/api/recordings/live-1/live?cursor=c1")).toBe(true)
+      expect(await screen.findByTestId("session-end")).toHaveTextContent("18:00:20")
+      // Followed: the playhead moved on with the new data.
+      expect(engine().time).toBeGreaterThan(clock + 10)
+      // A controller looking back stays there while the session grows.
+      await user.click(screen.getByRole("button", { name: "Pause" }))
+      act(() => engine().seek(clock + 3))
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+      await waitFor(() => expect(screen.getByTestId("session-end")).toHaveTextContent("18:00:30"))
+      expect(engine().time).toBe(clock + 3)
+      expect(screen.getByRole("button", { name: "Go live" })).toBeInTheDocument()
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+      await waitFor(() => expect(toast.info).toHaveBeenCalledWith("The controller ended this session. It is complete now."))
+      expect(screen.queryByTestId("live-control")).toBeNull()
+      expect(screen.getByTestId("session-end")).toHaveTextContent("18:00:32")
+      const polls = fetch.mock.calls.length
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(fetch.mock.calls.filter(([url]) => String(url).includes("/live"))).toHaveLength(4)
+      expect(fetch.mock.calls.length - polls).toBeLessThanOrEqual(2)
+    } finally {
+      fetch.mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it("closes an open server recording when the controller deletes it", async () => {

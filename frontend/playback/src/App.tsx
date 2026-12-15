@@ -97,8 +97,11 @@ import { useRecordingAuth } from "@/server-recordings/auth"
 import { useServerLibrary } from "@/server-recordings/use-server-library"
 import { ServerLibraryPanel } from "@/server-recordings/ServerLibraryPanel"
 import { StripPlayback } from "@/server-recordings/StripPlayback"
+import type { LiveRecordingFeed } from "@/server-recordings/live"
 import { loadSidebarCollapsed, saveSidebarCollapsed } from "@/lib/layout-prefs"
 import { trafficDensity } from "@/lib/traffic-density"
+
+const LIVE_TOAST = "live-recording"
 
 export default function App() {
   // The clock and the traffic computation live outside React state on purpose: playing a session
@@ -123,6 +126,15 @@ export default function App() {
 
   const [session, setSession] = useState<Session | null>(null)
   const [stripBoardVisible, setStripBoardVisible] = useState(false)
+  /** Follows the open server recording while it is still being written. */
+  const liveFeed = useRef<LiveRecordingFeed | null>(null)
+  const stopLiveFeed = useCallback(() => {
+    if (!liveFeed.current) return
+    liveFeed.current.stop()
+    liveFeed.current = null
+    toast.dismiss(LIVE_TOAST)
+  }, [])
+  useEffect(() => stopLiveFeed, [stopLiveFeed])
   useEffect(() => {
     sessionIdRef.current = session?.id ?? null
   }, [session])
@@ -263,6 +275,7 @@ export default function App() {
   const holdWindows = useHoldWindows()
   /** Server data the account no longer owns (signed out, switched or deleted) must stop playing. */
   const closeServerSession = useCallback(() => {
+    stopLiveFeed()
     epochRef.current++
     controller.setSession(null)
     engine.setRange(0, 0)
@@ -277,7 +290,7 @@ export default function App() {
     setRuler(null)
     setTab("traffic")
     holdWindows.closeAll()
-  }, [controller, engine, holdWindows])
+  }, [controller, engine, holdWindows, stopLiveFeed])
   useEffect(() => {
     if (session?.serverRecording && session.serverRecording.accountKey !== recordingAuth.accountKey) closeServerSession()
   }, [session, recordingAuth.accountKey, closeServerSession])
@@ -668,6 +681,7 @@ export default function App() {
       // Anything else continues where it was left, and the session being left is written first.
       const reopening = sessionIdRef.current === next.id
       if (!reopening) resumeSaver.flush()
+      stopLiveFeed()
       epochRef.current++
       const start = desktopCapture ? desktopCapture.range.start : next.startTime
       const end = Math.max(start, desktopCapture ? desktopCapture.range.end : next.endTime)
@@ -696,7 +710,7 @@ export default function App() {
       setSheetOpen(false)
       setLibraryOpen(false)
     },
-    [controller, engine, holdWindows, resumeSaver],
+    [controller, engine, holdWindows, resumeSaver, stopLiveFeed],
   )
 
   /** Once per page load, after the first successful save, ask the browser not to evict the library. */
@@ -710,12 +724,62 @@ export default function App() {
     setStorageKey((k) => k + 1)
   }, [])
 
+  /** A newer snapshot of the live recording on screen: the playhead, selection and view stay where they are. */
+  const updateLiveSession = useCallback((feed: LiveRecordingFeed, next: Session, ended: boolean) => {
+    if (liveFeed.current !== feed || sessionIdRef.current !== next.id) return
+    // The strip board opens by itself when the first board history arrives, as it would have on open.
+    if (!currentSession.current?.stripEvents?.length && next.stripEvents?.length) setStripBoardVisible(true)
+    controller.setSession(next)
+    setSession(next)
+    engine.resizeRange(next.startTime, next.endTime)
+    if (ended) {
+      liveFeed.current = null
+      engine.setLive(false)
+      toast.dismiss(LIVE_TOAST)
+      toast.info("The controller ended this session. It is complete now.")
+    }
+  }, [controller, engine])
+
   const openServerRecording = useCallback(async (id: string) => {
     const epoch = epochRef.current
-    const loaded = await serverLibrary.open(id)
-    if (!loaded || epochRef.current !== epoch) return
-    openSession(loaded, false)
-  }, [serverLibrary.open, openSession])
+    const live = serverLibrary.recordings?.find((recording) => recording.id === id)?.status === "recording"
+    if (!live) {
+      const loaded = await serverLibrary.open(id)
+      if (!loaded || epochRef.current !== epoch) return
+      openSession(loaded, false)
+      return
+    }
+    const opened = await serverLibrary.openLive(id)
+    if (!opened) return
+    if (epochRef.current !== epoch) {
+      opened.feed?.stop()
+      return
+    }
+    openSession(opened.session, false)
+    if (opened.ended || !opened.feed) {
+      opened.feed?.stop()
+      return
+    }
+    // Open at the newest data and follow it.
+    const feed = opened.feed
+    liveFeed.current = feed
+    engine.setLive(true)
+    engine.seek(engine.getSnapshot().end)
+    engine.play()
+    feed.start({
+      onUpdate: (next, ended) => updateLiveSession(feed, next, ended),
+      onGone: (message) => {
+        if (liveFeed.current !== feed) return
+        toast.error(message)
+        closeServerSession()
+      },
+      onError: (message) => {
+        if (liveFeed.current !== feed) return
+        if (message) toast.warning(`Live updates paused. ${message}`, { id: LIVE_TOAST, duration: Infinity })
+        else toast.dismiss(LIVE_TOAST)
+      },
+    })
+  }, [serverLibrary.recordings, serverLibrary.open, serverLibrary.openLive, openSession, engine, updateLiveSession, closeServerSession])
 
   const persist = useCallback(
     async (target: Session) => {

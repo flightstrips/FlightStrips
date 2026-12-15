@@ -4,7 +4,7 @@ import type { RecordingAuth } from "./auth"
 
 const auth = vi.hoisted(() => ({ value: {} as RecordingAuth }))
 vi.mock("./auth", () => ({ useRecordingAuth: () => auth.value }))
-import { useServerLibrary } from "./use-server-library"
+import { LIBRARY_REFRESH_MS, useServerLibrary } from "./use-server-library"
 
 const start = Date.UTC(2026, 11, 14, 18)
 const summary = { id: "a", name: "EKDK_CTR", startedAt: start, endedAt: null, status: "recording", aircraftCount: 1, eventCount: 1 }
@@ -36,6 +36,62 @@ describe("private server library", () => {
     let session
     await act(async () => { session = await result.current.open("a") })
     expect(session).toMatchObject({ serverRecording: { id: "a", accountKey: "user-a" } })
+  })
+
+  it("opens a recording in progress through its live pages and hands over a feed that continues from there", async () => {
+    const livePage = { ...body, status: "recording", capturedThrough: start + 5000, cursor: "1.1.0.9", more: false,
+      events: [{ time: start + 1000, type: "position", callsign: "SAS1", data: { lat: 55, lon: 12, altitude: 3000, speed: 200, heading: 90 } }] }
+    const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: [summary] })).mockResolvedValueOnce(response(livePage))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.recordings).toEqual([summary]))
+    let opened: Awaited<ReturnType<typeof result.current.openLive>>
+    await act(async () => { opened = await result.current.openLive("a") })
+    expect(fetch.mock.calls[1][0]).toBe("https://backend.example/api/recordings/a/live")
+    expect(opened!.ended).toBe(false)
+    expect(opened!.session).toMatchObject({ serverRecording: { id: "a", accountKey: "user-a", live: true }, reportCount: 1 })
+    expect(opened!.session.endTime - opened!.session.startTime).toBe(5)
+    expect(result.current.openingId).toBeNull()
+    opened!.feed!.stop()
+  })
+
+  it("opens a live session as a download when the backend has no live reads yet", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: [summary] })).mockResolvedValueOnce(response("not found", 404)).mockResolvedValueOnce(response(body))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.recordings).toEqual([summary]))
+    let opened: Awaited<ReturnType<typeof result.current.openLive>>
+    await act(async () => { opened = await result.current.openLive("a") })
+    expect(fetch.mock.calls.map(([url]) => url).slice(1)).toEqual(["https://backend.example/api/recordings/a/live", "https://backend.example/api/recordings/a"])
+    expect(opened!.feed).toBeNull()
+    expect(opened!.session.serverRecording).toEqual({ id: "a", accountKey: "user-a" })
+    expect(result.current.error).toBeNull()
+  })
+
+  it("refreshes the list by itself while shown, keeping older pages already loaded", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const page = (offset: number, count: number) => Array.from({ length: count }, (_, i) => ({ ...summary, id: `r${offset + i}`, status: "complete", endedAt: start, startedAt: start - (offset + i) * 1000 }))
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(response({ recordings: page(0, 100) }))
+        .mockResolvedValueOnce(response({ recordings: page(100, 5) }))
+        .mockResolvedValueOnce(response({ recordings: [{ ...summary, id: "new", startedAt: start + 1000 }, ...page(0, 99)] }))
+      vi.stubGlobal("fetch", fetch)
+      const { result, rerender } = renderHook(({ active }) => useServerLibrary(active), { initialProps: { active: true } })
+      await waitFor(() => expect(result.current.recordings).toHaveLength(100))
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.recordings).toHaveLength(105))
+      await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS) })
+      await waitFor(() => expect(result.current.recordings?.[0].id).toBe("new"))
+      expect(result.current.recordings).toHaveLength(106)
+      expect(fetch.mock.calls[2][0]).toBe("https://backend.example/api/recordings")
+      rerender({ active: false })
+      await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS * 3) })
+      act(() => window.dispatchEvent(new Event("focus")))
+      expect(fetch).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("clears account data and ignores a late listing after sign-out even if fetch ignores abort", async () => {

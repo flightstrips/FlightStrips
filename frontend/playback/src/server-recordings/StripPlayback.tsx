@@ -16,16 +16,26 @@ export function StripPlayback({ session, engine, onClose, onSelect }: {
   const readyFrame = useRef<HTMLIFrameElement | null>(null)
   const [ready, setReady] = useState(false)
   const hasSnapshot = session.stripEvents?.some((event) => event.data.type === "board_snapshot") ?? false
+  // A recording in progress grows: the same session id arrives again with more events. The board is loaded once per
+  // id and then sent only the events it does not have yet.
+  const current = useRef(session)
+  current.current = session
+  const sent = useRef<{ events: WeakSet<object>; endTime: number; reload: () => void } | null>(null)
+  const sessionId = session.id
+  const send = (message: unknown) => frame.current?.contentWindow?.postMessage(message, window.location.origin)
 
   useLayoutEffect(() => {
     if (!hasSnapshot) return
     let active = true
     let childReady = frame.current !== null && readyFrame.current === frame.current
     setReady(childReady)
-    const send = (message: unknown) => frame.current?.contentWindow?.postMessage(message, window.location.origin)
-    const publishTime = () => send({ type: "flightstrips-playback/time", sessionId: session.id, time: engine.time })
+    const post = (message: unknown) => frame.current?.contentWindow?.postMessage(message, window.location.origin)
+    const publishTime = () => post({ type: "flightstrips-playback/time", sessionId, time: engine.time })
     const publishRecording = () => {
-      send({ type: "flightstrips-playback/load", sessionId: session.id, startTime: session.startTime, endTime: session.endTime, events: session.stripEvents ?? [] })
+      const recording = current.current
+      const events = recording.stripEvents ?? []
+      sent.current = { events: new WeakSet(events), endTime: recording.endTime, reload: publishRecording }
+      post({ type: "flightstrips-playback/load", sessionId, startTime: recording.startTime, endTime: recording.endTime, events })
       publishTime()
     }
     const tick = throttle(publishTime, 250)
@@ -36,7 +46,7 @@ export function StripPlayback({ session, engine, onClose, onSelect }: {
         readyFrame.current = frame.current
         setReady(true)
         publishRecording()
-      } else if (event.data.type === "flightstrips-playback/select" && event.data.sessionId === session.id && typeof event.data.callsign === "string") {
+      } else if (event.data.type === "flightstrips-playback/select" && event.data.sessionId === sessionId && typeof event.data.callsign === "string") {
         onSelect(event.data.callsign)
       }
     }
@@ -50,13 +60,31 @@ export function StripPlayback({ session, engine, onClose, onSelect }: {
     const offState = engine.subscribe(() => { if (childReady) publishTime() })
     return () => {
       active = false
+      sent.current = null
       tick.cancel()
       offTick()
       offState()
       window.removeEventListener("message", receive)
-      send({ type: "flightstrips-playback/clear" })
+      post({ type: "flightstrips-playback/clear" })
     }
-  }, [session, engine, hasSnapshot, onSelect])
+  }, [sessionId, engine, hasSnapshot, onSelect])
+
+  useLayoutEffect(() => {
+    const loaded = sent.current
+    if (!loaded || !hasSnapshot) return
+    const all = session.stripEvents ?? []
+    const events = all.filter((event) => !loaded.events.has(event))
+    if (!events.length && session.endTime === loaded.endTime) return
+    // A recording opened again is a new decode sharing no events with the board: load it whole.
+    if (events.length === all.length) {
+      loaded.reload()
+      return
+    }
+    for (const event of events) loaded.events.add(event)
+    loaded.endTime = session.endTime
+    send({ type: "flightstrips-playback/append", sessionId: session.id, endTime: session.endTime, events })
+    send({ type: "flightstrips-playback/time", sessionId: session.id, time: engine.time })
+  })
 
   return (
     <section aria-label="Historical FlightStrips board" className="flex h-full min-h-0 flex-col bg-card">
@@ -67,7 +95,7 @@ export function StripPlayback({ session, engine, onClose, onSelect }: {
       {hasSnapshot ? (
         <div className="relative min-h-0 flex-1 overflow-x-auto" tabIndex={0} role="region" aria-label="Strip board viewport; scroll horizontally to see all bays">
           {!ready && <p role="status" className="absolute inset-x-0 top-4 text-center text-sm text-muted-foreground">Loading recorded strip board…</p>}
-          <iframe key={session.id} ref={frame} title="Recorded FlightStrips board" src="/_strip-board/index.html" className="h-full min-w-[1280px] w-full border-0" referrerPolicy="no-referrer" />
+          <iframe key={sessionId} ref={frame} title="Recorded FlightStrips board" src="/_strip-board/index.html" className="h-full min-w-[1280px] w-full border-0" referrerPolicy="no-referrer" />
         </div>
       ) : (
         <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-muted-foreground">

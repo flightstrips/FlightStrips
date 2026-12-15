@@ -158,8 +158,11 @@ export interface Session {
   activityEvents?: { time: number; type: string; description: string; callsign?: string }[]
   /** Full recorded operational states for the historical strip board; never live commands. */
   stripEvents?: { time: number; type: "activity"; callsign?: string; data: Record<string, unknown> }[]
-  /** Private server recordings stay in memory and are cleared when this account signs out. */
-  serverRecording?: { id: string; accountKey: string }
+  /**
+   * Private server recordings stay in memory and are cleared when this account signs out. `live`: the recording is still
+   * being written and this session grows as it arrives.
+   */
+  serverRecording?: { id: string; accountKey: string; live?: boolean }
 }
 
 export type SessionSummary = Omit<Session, 'tracks'>

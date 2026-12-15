@@ -76,7 +76,7 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
             <p className="min-w-0 truncate text-muted-foreground" title={auth.name ?? undefined}>Signed in as {auth.name}</p>
             <Button size="xs" variant="ghost" onClick={() => void auth.logout()}>Sign out</Button>
           </div>
-          <p className="text-xs text-muted-foreground">Only your account can access these sessions. Refresh to see the latest saved data.</p>
+          <p className="text-xs text-muted-foreground">Only your account can access these sessions.</p>
           {library.recordings === null && library.loading && <p role="status" className="text-sm text-muted-foreground">Loading your sessions…</p>}
           {library.recordings?.length === 0 && (
             <div className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-sm text-muted-foreground">
@@ -92,17 +92,24 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
                     type="button"
                     onClick={() => onOpen(recording.id)}
                     disabled={busy}
-                    aria-label={`Replay ${recording.name}`}
+                    aria-label={recording.status === "recording" ? `Follow ${recording.name} live` : `Replay ${recording.name}`}
                     className="flex w-full items-center gap-2 rounded-xl border px-3.5 py-3 text-left transition-colors duration-150 hover:bg-accent disabled:text-ink-off"
                   >
                     <span className="min-w-0 flex-1 space-y-0.5">
-                      <span className="block truncate text-[13.5px] font-medium">{recording.name}</span>
+                      <span className="flex items-center gap-2">
+                        <span className="block min-w-0 truncate text-[13.5px] font-medium">{recording.name}</span>
+                        {recording.status === "recording" && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-live px-1.5 py-px text-[10.5px] font-semibold uppercase tracking-wide text-live-foreground" data-testid="live-badge">
+                            <span className="size-1.5 rounded-full bg-current motion-safe:animate-pulse" aria-hidden="true" />Live
+                          </span>
+                        )}
+                      </span>
                       <span className="tabular block text-xs text-muted-foreground">
                         {new Date(recording.startedAt).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" })}
                         {" · "}{formatClock(recording.startedAt / 1000)} UTC
                       </span>
                       <span className="block text-xs text-muted-foreground">
-                        {recording.status === "recording" ? "Saving" : recording.status === "interrupted" ? "Interrupted" : formatDuration(((recording.endedAt ?? recording.startedAt) - recording.startedAt) / 1000)}
+                        {recording.status === "recording" ? "Recording now" : recording.status === "interrupted" ? "Interrupted" : formatDuration(((recording.endedAt ?? recording.startedAt) - recording.startedAt) / 1000)}
                         {" · "}{formatCount(recording.aircraftCount)} aircraft
                       </span>
                     </span>

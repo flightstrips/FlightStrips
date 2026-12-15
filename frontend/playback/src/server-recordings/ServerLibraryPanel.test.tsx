@@ -20,7 +20,7 @@ const recording = { id: "a", name: "EKDK_CTR 2026-12-14 18:00 UTC", startedAt: s
 function library(over: Partial<ServerLibraryApi> = {}): ServerLibraryApi {
   return {
     accountKey: "user-a", recordings: [recording], loading: false, openingId: null, deletingId: null, error: null, hasMore: false,
-    refresh: vi.fn(async () => {}), uploaded: vi.fn(async () => {}), loadMore: vi.fn(), open: vi.fn(async () => undefined), cancel: vi.fn(), remove: vi.fn(async () => true),
+    refresh: vi.fn(async () => {}), uploaded: vi.fn(async () => {}), loadMore: vi.fn(), open: vi.fn(async () => undefined), openLive: vi.fn(async () => undefined), cancel: vi.fn(), remove: vi.fn(async () => true),
     ...over,
   }
 }
@@ -30,6 +30,18 @@ beforeEach(() => {
     configured: true, loading: false, accountKey: "user-a", name: "Controller", error: null,
     apiUrl: "https://backend.example", getToken: vi.fn(async () => "token"), login: vi.fn(async () => {}), logout: vi.fn(async () => {}),
   }
+})
+
+describe("sessions in progress", () => {
+  it("marks a session being recorded as live and opens it to follow", async () => {
+    const live = { ...recording, id: "b", name: "EKCH_TWR 2026-12-15 13:00 UTC", endedAt: null, status: "recording" as const }
+    const onOpen = vi.fn()
+    render(<ServerLibraryPanel library={library({ recordings: [live, recording] })} onOpen={onOpen} />)
+    expect(screen.getAllByTestId("live-badge")).toHaveLength(1)
+    await userEvent.click(screen.getByRole("button", { name: `Follow ${live.name} live` }))
+    expect(onOpen).toHaveBeenCalledWith("b")
+    expect(screen.getByRole("button", { name: `Replay ${recording.name}` })).toBeInTheDocument()
+  })
 })
 
 describe("server library deletion", () => {

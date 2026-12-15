@@ -31,6 +31,25 @@ describe("TransportBar", () => {
     expect(engine.getSnapshot().playing).toBe(false)
   })
 
+  it("offers Live only for a recording in progress, and follows it from anywhere", async () => {
+    const user = userEvent.setup()
+    const engine = setup()
+    expect(screen.queryByTestId("live-control")).toBeNull()
+    act(() => engine.setLive(true))
+    const live = screen.getByRole("button", { name: "Go live" })
+    expect(live).toHaveAttribute("aria-pressed", "false")
+    engine.seek(1200)
+    await user.click(live)
+    expect(engine.time).toBe(2000)
+    expect(engine.getSnapshot().playing).toBe(true)
+    expect(await screen.findByRole("button", { name: "Following live" })).toHaveAttribute("aria-pressed", "true")
+    // Pausing, or seeking back, leaves live.
+    await user.click(screen.getByRole("button", { name: "Pause" }))
+    expect(screen.getByRole("button", { name: "Go live" })).toBeInTheDocument()
+    act(() => engine.setLive(false))
+    expect(screen.queryByTestId("live-control")).toBeNull()
+  })
+
   it("±10 s buttons skip relative to the current time", async () => {
     const user = userEvent.setup()
     const engine = setup()

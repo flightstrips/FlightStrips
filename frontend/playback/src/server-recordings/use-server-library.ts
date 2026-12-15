@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRecordingAuth } from "./auth"
-import { deleteRecording, fetchRecordingJson, fetchRecordingResponse } from "./api"
+import { deleteRecording, fetchRecordingJson, fetchRecordingResponse, RecordingApiError } from "./api"
 import { recordingErrorMessage } from "./errors"
 import { decodeRecordingList } from "./decode"
 import { parseRecording } from "./parse"
+import { LiveRecordingFeed } from "./live"
+import type { Session } from "@/core/types"
 import type { ServerRecordingSummary } from "./types"
+
+/** While the list is shown it refreshes itself this often, so new and live sessions appear without a click. */
+export const LIBRARY_REFRESH_MS = 30_000
 
 interface LibraryState {
   accountKey: string | null
@@ -48,7 +53,7 @@ export function useServerLibrary(active: boolean) {
     }
   }, [accountKey])
 
-  const page = useCallback(async (offset: number) => {
+  const page = useCallback(async (offset: number, background = false) => {
     if (!accountKey) return
     listing.current?.abort()
     const controller = new AbortController()
@@ -63,11 +68,17 @@ export function useServerLibrary(active: boolean) {
       const recordings = listed.filter((recording) => !deletedSince(recording.id, started))
       // Deletions older than this request no longer need filtering.
       for (const [id, at] of deletedAt.current) if (at < started) deletedAt.current.delete(id)
-      setState((old) => ({
-        ...old, recordings: offset ? [...new Map([...(old.recordings ?? []), ...recordings].map((recording) => [recording.id, recording])).values()] : recordings,
-        // A full server page means more may follow, even if a row was filtered.
-        hasMore: listed.length === 100, loading: false,
-      }))
+      setState((old) => {
+        // A background refresh updates the newest page and keeps older pages the controller already loaded.
+        const older = background && listed.length === 100 && old.recordings && old.recordings.length > 100
+          ? old.recordings.filter((recording) => !recordings.some((fresh) => fresh.id === recording.id) && recording.startedAt < listed[listed.length - 1].startedAt)
+          : []
+        return {
+          ...old, recordings: offset ? [...new Map([...(old.recordings ?? []), ...recordings].map((recording) => [recording.id, recording])).values()] : [...recordings, ...older],
+          // A full server page means more may follow, even if a row was filtered.
+          hasMore: older.length ? old.hasMore : listed.length === 100, loading: false,
+        }
+      })
     } catch (error) {
       if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, loading: false, error: recordingErrorMessage(error, "Could not load server recordings. Try again.") }))
     }
@@ -82,7 +93,23 @@ export function useServerLibrary(active: boolean) {
     if (active && accountKey) void refresh()
   }, [active, accountKey, refresh])
 
-  const open = useCallback(async (id: string) => {
+  useEffect(() => {
+    if (!active || !accountKey) return
+    const background = () => {
+      const current = stateRef.current
+      // Never interrupt a page the controller asked for, or a list that is failing.
+      if (document.visibilityState === "hidden" || current.loading || current.error) return
+      void page(0, true)
+    }
+    const timer = setInterval(background, LIBRARY_REFRESH_MS)
+    window.addEventListener("focus", background)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener("focus", background)
+    }
+  }, [active, accountKey, page])
+
+  const load = useCallback(async <T,>(id: string, read: (accountKey: string, signal: AbortSignal) => Promise<T | undefined>): Promise<T | undefined> => {
     // An id cannot be opened while it is being deleted.
     if (!accountKey || stateRef.current.deletingId === id) return
     download.current?.abort()
@@ -91,19 +118,45 @@ export function useServerLibrary(active: boolean) {
     const started = ++clock.current
     setState((old) => ({ ...old, accountKey, openingId: id, error: null }))
     try {
-      const token = await getToken()
-      if (controller.signal.aborted || account.current !== accountKey) return
-      const response = await fetchRecordingResponse(apiUrl, `/${encodeURIComponent(id)}`, token, controller.signal)
-      const data = await response.blob()
-      if (controller.signal.aborted || account.current !== accountKey) return
-      const session = await parseRecording(data, id, accountKey, controller.signal)
-      if (!controller.signal.aborted && account.current === accountKey && !deletedSince(id, started)) return session
+      const result = await read(accountKey, controller.signal)
+      if (result !== undefined && !controller.signal.aborted && account.current === accountKey && !deletedSince(id, started)) return result
     } catch (error) {
       if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, error: recordingErrorMessage(error, "Could not open the server recording. Try again.") }))
     } finally {
       if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, openingId: null }))
     }
-  }, [accountKey, apiUrl, getToken])
+  }, [accountKey])
+
+  const readDownload = useCallback(async (id: string, key: string, signal: AbortSignal): Promise<Session | undefined> => {
+    const token = await getToken()
+    if (signal.aborted || account.current !== key) return
+    const response = await fetchRecordingResponse(apiUrl, `/${encodeURIComponent(id)}`, token, signal)
+    const data = await response.blob()
+    if (signal.aborted || account.current !== key) return
+    return parseRecording(data, id, key, signal)
+  }, [apiUrl, getToken])
+  const open = useCallback((id: string) => load(id, (key, signal) => readDownload(id, key, signal)), [load, readDownload])
+
+  /**
+   * A recording still being written: everything saved so far, and a feed that follows it. A backend without live reads
+   * answers 404; the recording then opens as a download, without a feed.
+   */
+  const openLive = useCallback((id: string) => load(id, async (key, signal): Promise<{ session: Session; ended: boolean; feed: LiveRecordingFeed | null } | undefined> => {
+    const feed = new LiveRecordingFeed({ apiUrl, id, accountKey: key, getToken })
+    try {
+      const loaded = await feed.load(signal)
+      if (signal.aborted || account.current !== key) {
+        feed.stop()
+        return
+      }
+      return { ...loaded, feed }
+    } catch (error) {
+      feed.stop()
+      if (!(error instanceof RecordingApiError) || error.status !== 404) throw error
+      const session = await readDownload(id, key, signal)
+      return session && { session, ended: true, feed: null }
+    }
+  }), [load, apiUrl, getToken, readDownload])
 
   const cancel = useCallback(() => {
     download.current?.abort()
@@ -140,7 +193,7 @@ export function useServerLibrary(active: boolean) {
     return refresh()
   }, [refresh])
 
-  return { ...(state.accountKey === accountKey ? state : empty), refresh, loadMore, open, cancel, remove, uploaded }
+  return { ...(state.accountKey === accountKey ? state : empty), refresh, loadMore, open, openLive, cancel, remove, uploaded }
 }
 
 export type ServerLibraryApi = ReturnType<typeof useServerLibrary>

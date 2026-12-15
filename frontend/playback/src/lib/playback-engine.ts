@@ -16,6 +16,11 @@ export interface EngineState {
   speed: number
   playing: boolean
   scrubbing: boolean
+  /**
+   * The timeline is a recording still being written and its end keeps moving. Playback that reaches the end holds
+   * there and continues as the end grows, which follows the recording live.
+   */
+  live: boolean
 }
 
 export interface EngineClock {
@@ -35,7 +40,7 @@ const MAX_FRAME_MS = 250
 
 export class PlaybackEngine {
   private _time = 0
-  private _state: EngineState = { start: 0, end: 0, speed: 1, playing: false, scrubbing: false }
+  private _state: EngineState = { start: 0, end: 0, speed: 1, playing: false, scrubbing: false, live: false }
   private stateListeners = new Set<() => void>()
   private tickListeners = new Set<(time: number) => void>()
   private rafId: number | null = null
@@ -69,8 +74,15 @@ export class PlaybackEngine {
     this.stopLoop()
     this.resumeAfterScrub = false
     this._time = clamp(time, start, Math.max(start, end))
-    this.setState({ start, end: Math.max(start, end), playing: false, scrubbing: false })
+    this.setState({ start, end: Math.max(start, end), playing: false, scrubbing: false, live: false })
     this.emitTick()
+  }
+
+  /** Mark the timeline as live (still growing) or finished. A finished timeline stops playback held at its end. */
+  setLive(live: boolean) {
+    if (live === this._state.live) return
+    this.setState({ live })
+    if (!live && this._state.playing && this._time >= this._state.end) this.pause()
   }
 
   /**
@@ -85,14 +97,15 @@ export class PlaybackEngine {
     this.setState({ start, end: e })
     if (this._time !== before) this.emitTick()
     // A playhead pushed to the end of a shrunken range ends playback exactly as reaching the end does.
-    if (this._state.playing && this._time >= e) this.pause()
+    if (this._state.playing && this._time >= e && !this._state.live) this.pause()
   }
 
   play() {
     const { playing, end } = this._state
     if (playing) return
     captureUsage("playback_started")
-    if (this._time >= end) this._time = this._state.start // replay from the top
+    // Replay from the top, unless the recording is live: then play waits at the end for new data.
+    if (this._time >= end && !this._state.live) this._time = this._state.start
     this.setState({ playing: true })
     if (!this._state.scrubbing) this.startLoop()
     this.emitTick()
@@ -119,8 +132,8 @@ export class PlaybackEngine {
 
   skip(deltaSeconds: number) {
     this.seek(this._time + deltaSeconds)
-    // Skipping forward past the end while playing stops cleanly at the end.
-    if (this._state.playing && this._time >= this._state.end) this.pause()
+    // Skipping forward past the end while playing stops cleanly at the end (or follows a live recording).
+    if (this._state.playing && this._time >= this._state.end && !this._state.live) this.pause()
   }
 
   setSpeed(speed: number) {
@@ -143,7 +156,7 @@ export class PlaybackEngine {
     if (!this._state.scrubbing) return
     const resume = this.resumeAfterScrub
     this.resumeAfterScrub = false
-    this.setState({ scrubbing: false, playing: resume && this._time < this._state.end })
+    this.setState({ scrubbing: false, playing: resume && (this._time < this._state.end || this._state.live) })
     if (this._state.playing) this.startLoop()
   }
 
@@ -174,9 +187,12 @@ export class PlaybackEngine {
       const now = this.clock.now()
       const realMs = Math.min(MAX_FRAME_MS, Math.max(0, now - this.last))
       this.last = now
-      this._time = Math.min(this._state.end, this._time + (realMs / 1000) * this._state.speed)
-      this.emitTick()
-      if (this._time >= this._state.end) {
+      const next = Math.min(this._state.end, this._time + (realMs / 1000) * this._state.speed)
+      // Held at the end of a live recording: wait for the end to move without ticking every frame.
+      const holding = this._state.live && next === this._time
+      this._time = next
+      if (!holding) this.emitTick()
+      if (this._time >= this._state.end && !this._state.live) {
         this.setState({ playing: false })
         return
       }

@@ -25,14 +25,20 @@ state. The journal preserves changes while uploads are delayed and after an
 airport session is deleted. Downloads combine that journal with the controller's
 radar capture within its recorded time interval. Auth messages, arbitrary/private
 messages, VACS and delivery results are excluded. Operational event types are an
-explicit allowlist; sensitive auth/CID/email keys are removed recursively.
+explicit allowlist. Credentials (tokens, secrets, authorization), email, local IP
+addresses, private messages and VACS data are removed recursively. CIDs and
+attribution fields (for example who created an AMAN gap or decided a request) are
+kept, so a replay shows who made each change.
 
 ## Configuration
 
-Apply `0069-controller-recordings.sql` and `0070-recording-imports.sql` through
-the normal migration command before running the updated backend. PostgreSQL stores metadata, ordered
-batch digests, radar events and the operational journal. Generated sqlc code is
-unchanged. No external storage service or audio service is required. Back up these
+Apply migrations `0069` to `0071` through the normal migration command before
+running the updated backend. PostgreSQL stores metadata, ordered batch digests,
+radar events and the operational journal. Radar is stored in zstd-compressed
+chunks: a recording in progress keeps a short raw tail that is compacted every
+2,000 reports and when it ends, and uploads are written straight to chunks of up
+to 5,000 reports. The sqlc models include the new tables. No external storage
+service or audio service is required. Back up these
 tables with the application's PostgreSQL data. This version does not automatically
 expire recordings or journal data; storage retention needs an operational policy.
 
@@ -73,8 +79,11 @@ the whole available archive; aircraft count counts distinct position callsigns.
 `GET /api/recordings/{id}` returns
 `{version:1,id,name,startedAt,endedAt,controllerCallsign,events:[...]}` in a single
 download, sorted by timestamp and a stable source/event order. There is no event
-pagination. It never loads another owner's recording; absent and wrong-owner IDs
+pagination. The response is gzip-compressed when the client accepts it. It never loads another owner's recording; absent and wrong-owner IDs
 both return 404. Recording responses use `Cache-Control: private, no-store`.
+
+Controllers can delete their own recordings from the playback library through
+`DELETE /api/recordings/{id}`; absent and other owners' IDs return 404.
 
 Each event is `{time,type,callsign?,data}`. Positions/disconnects require the
 top-level callsign. Position data is
@@ -85,16 +94,18 @@ as standard-pressure altitude in feet. Flight plans contain
 `{aircraft?,departure?,destination?,route?,remarks?,cruiseAltitude?}`. Activities
 contain `{type,description,...}`; backend changes include sanitized replacement
 `state` and `sessionId`. `board_snapshot` carries the complete recorded initial
-frontend state, including definition/configuration and layout, with authority,
-messages and personal attribution removed. Its optional `atis` field contains
+frontend state, including definition/configuration and layout, with authority
+and messages removed; CIDs and attribution keep their recorded values. Its optional `atis` field contains
 the cached METAR and arrival/departure ATIS codes. `aman` and `amanCoordination`
 contain the current AMAN initialization and coordination projection. Explicit
 `null` records an unavailable auxiliary state. Older snapshots restore preceding
-recorded replacements from the same airport. Required attribution fields retain
-anonymous values so that valid AMAN states remain readable without personal IDs.
-Snapshots are captured at recording
-start, membership admission and relevant controller/layout/runway/configuration
-changes, without requiring an open browser. Their timestamps are their actual
+recorded replacements from the same airport.
+Snapshots are captured at recording start, membership admission, relevant
+controller/layout/runway/configuration changes and every 10 minutes while the
+controller is online, without requiring an open browser. The periodic snapshots
+bound how far the board has to replay after a seek; within a stretch between
+snapshots the board also keeps checkpoints of its replayed state, so seeking
+backward rebuilds from the nearest checkpoint instead of the snapshot. Their timestamps are their actual
 capture times. Only plugin checkpoints and its final capture time bound a
 recording. Backend snapshots enter the journal and become visible when a later
 plugin checkpoint covers them; they never extend a recording into another login.
@@ -121,7 +132,10 @@ Uploads never join the live activity journal, even if account and dates overlap.
 Both sources share the owner-authorized listing and download API.
 
 The integrated player is in `frontend/playback/`, with the passive real strip
-board in `frontend/src/playback/`. The versioned frontend image serves both the
+board in `frontend/src/playback/`. The board has no WebSocket client and every
+store action is a no-op, so it cannot send anything to a live session. It runs
+in a same-origin iframe, so this isolation rests on that code rather than on the
+board page's `connect-src 'none'` policy alone. The versioned frontend image serves both the
 controller and playback hostnames. See `frontend/playback/README.md` for runtime
 configuration and rollout prerequisites. No production setup or deployment has
 been performed.
@@ -153,7 +167,10 @@ shown as interrupted after two minutes without uploads. Disk/HTTP failures are
 visible in EuroScope and retain pending files; permanent rejection needs operator
 inspection. An unavailable backend/database cannot journal accepted changes; such
 failures are logged. Large sessions are currently materialized as one download
-and may require substantial browser/server memory. No live EuroScope/VATSIM
+and may require substantial browser/server memory.
+The playback hostname's security headers are rendered at container start from
+`PLAYBACK_API_BASE_URL`, `PLAYBACK_OIDC_AUTH_DOMAIN` and `PLAYBACK_PMTILES_URL`;
+the container refuses to start if one of them is not a plain https origin. No live EuroScope/VATSIM
 session was connected during automated verification.
 
 ## Verification

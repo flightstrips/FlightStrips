@@ -30,7 +30,8 @@ The project also includes a [pilot-facing electronic flight bag](https://flights
 The integrated [playback application](frontend/playback/README.md) combines the
 ESplayback radar viewer and recorded FlightStrips boards on one timeline at
 `playback.flightstrips.dk`. Controllers can open automatically saved plugin sessions
-or explicitly upload their own EuroScope radar logs through VATSIM sign-in.
+or explicitly upload their own EuroScope radar logs through VATSIM sign-in, and
+delete their own recordings from the library.
 The implementation and hosting configuration require release and production setup
 before that hostname is available.
 

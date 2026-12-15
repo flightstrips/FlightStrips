@@ -188,7 +188,10 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 			// more requests to an API that is down or rate limiting.
 			needsRecalculate, err := c.importNetworkCtot(ctx, session.ID, row)
 			if err != nil {
-				return errors.Join(append(flightErrors, err)...)
+				flightErrors = append(flightErrors, err)
+				if ctx.Err() != nil {
+					return errors.Join(flightErrors...)
+				}
 			}
 			importedAfterFailure = importedAfterFailure || needsRecalculate
 			continue
@@ -217,7 +220,10 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 			}
 			viffUnavailable = isViffUnavailable(err)
 			if _, err := c.importNetworkCtot(ctx, session.ID, row); err != nil {
-				return errors.Join(append(flightErrors, err)...)
+				flightErrors = append(flightErrors, err)
+				if ctx.Err() != nil {
+					return errors.Join(flightErrors...)
+				}
 			}
 			// The failed attempt may have saved a CTOT or TOBT, or recalculated
 			// the airport, before it stopped.
@@ -233,7 +239,7 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 			// snapshot before another vIFF row can persist a stale whole record.
 			lookup, err = c.loadCdmLookup(ctx, session.ID)
 			if err != nil {
-				return err
+				return errors.Join(append(flightErrors, err)...)
 			}
 		} else {
 			lookup[row.Callsign] = current
@@ -268,7 +274,7 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue
 			}
-			return err
+			return errors.Join(append(flightErrors, err)...)
 		}
 		if flight == nil || !flight.ReadySyncPending {
 			continue
@@ -278,7 +284,7 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue
 			}
-			return err
+			return errors.Join(append(flightErrors, err)...)
 		}
 		shouldRecalculate := flight.NeedsLocalRecalculation()
 		if err := s.actionService.completeReadyViffSync(ctx, session.ID, strip, flight, shouldRecalculate); err != nil {
@@ -294,20 +300,20 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 			(shouldRecalculate && s.sequenceService != nil && strings.TrimSpace(strip.Origin) != "")
 		current, err := s.stripRepo.GetCdmDataForCallsign(ctx, session.ID, callsign)
 		if err != nil {
-			return err
+			return errors.Join(append(flightErrors, err)...)
 		}
 		lookup[callsign] = current
 	}
 	if readyRecalculatedAirport {
 		lookup, err = c.loadCdmLookup(ctx, session.ID)
 		if err != nil {
-			return err
+			return errors.Join(append(flightErrors, err)...)
 		}
 	}
 
 	normalized, err := s.normalizeMasterLookupEobts(ctx, session.ID, lookup, time.Now().UTC())
 	if err != nil {
-		return err
+		return errors.Join(append(flightErrors, err)...)
 	}
 	if normalized {
 		s.TriggerRecalculate(ctx, session.ID, airport)
@@ -319,6 +325,9 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 					return nil
 				}
 				slog.WarnContext(ctx, "Will retry vIFF AOBT on the next CDM sync", slog.Int("session", int(session.ID)), slog.String("callsign", callsign), slog.Any("error", err))
+				if isViffUnavailable(err) {
+					break
+				}
 			}
 		}
 		if flight == nil || !flight.AtotViffPending {
@@ -329,6 +338,9 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 				return nil
 			}
 			slog.WarnContext(ctx, "Will retry vIFF ATOT on the next CDM sync", slog.Int("session", int(session.ID)), slog.String("callsign", callsign), slog.Any("error", err))
+			if isViffUnavailable(err) {
+				break
+			}
 		}
 	}
 

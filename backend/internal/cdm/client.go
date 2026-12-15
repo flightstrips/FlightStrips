@@ -194,7 +194,8 @@ func (c *Client) doRequest(
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		// Report a stalled or truncated body like any other transport failure.
+		return nil, &url.Error{Op: method, URL: u.Redacted(), Err: err}
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

@@ -1,8 +1,10 @@
 import { act, renderHook } from "@testing-library/react"
+import { useMemo } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { compactTrack } from "@/core/trackCodec"
 import type { AircraftTrack, Session } from "@/lib/core-types"
 import { SCAN_IDLE, clearScanCache, useSeparationScan, type ScanWorkerLike } from "@/hooks/use-separation-scan"
+import { useLiveThrottle } from "@/hooks/use-live-throttle"
 import { EMPTY_CONTEXT } from "@/separation/aerodrome"
 import { DEFAULT_FINAL, type FinalConfig, type FinalRunwayInput } from "@/separation/finals"
 import type { SepScanResult } from "@/separation/types"
@@ -135,6 +137,36 @@ describe("separation scan hook (worker protocol)", () => {
     // Even the exact same object must scan again after leaving the private recording.
     renderHook(() => useSeparationScan({ session: privateSession, enabled: true, ...base }))
     expect(FakeWorker.all).toHaveLength(4)
+  })
+
+  it("restarts a live recording's scan only when the scan's own throttle passes a new session, as App wires it", () => {
+    vi.useFakeTimers()
+    try {
+      const live = (end: number) => ({ ...session, endTime: end, serverRecording: { id: "recording", accountKey: "controller", live: true, open: 1 } }) as Session
+      // As in App: the context comes from the 20 s analysis session, the scan gets the 60 s scan session.
+      const { result, rerender } = renderHook(({ current }: { current: Session }) => {
+        const analysis = useLiveThrottle(current, 20_000)
+        const scanned = useLiveThrottle(current, 60_000)
+        const context = useMemo(() => (analysis ? { data: { ...EMPTY_CONTEXT }, key: "none|airports" } : null), [analysis])
+        return useSeparationScan({ session: scanned, enabled: true, ...base, context })
+      }, { initialProps: { current: live(session.endTime) } })
+      expect(FakeWorker.all).toHaveLength(1)
+      for (let update = 1; update <= 11; update++) {
+        rerender({ current: live(session.endTime + update * 5) })
+        act(() => vi.advanceTimersByTime(5000))
+      }
+      // 55 s of updates, three new analysis contexts: still the first scan, never aborted.
+      expect(FakeWorker.all).toHaveLength(1)
+      expect(FakeWorker.all[0].terminated).toBe(false)
+      expect(FakeWorker.all[0].sent.map((m) => m.type)).toEqual(["start"])
+      act(() => FakeWorker.all[0].reply({ type: "done", id: FakeWorker.all[0].start.id, result: RESULT }))
+      act(() => vi.advanceTimersByTime(5000))
+      expect(FakeWorker.all).toHaveLength(2)
+      // The previous result stays on screen while the new scan runs.
+      expect(result.current).toEqual({ status: "done", result: RESULT })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("shows no earlier result when the settings of a private archive change", () => {

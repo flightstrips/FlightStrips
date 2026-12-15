@@ -249,6 +249,27 @@ describe("PlaybackEngine.resizeRange", () => {
       expect(engine.getSnapshot().playing).toBe(true)
     })
 
+    it("keeps playing when Go live ends a scrub that started while playing", () => {
+      const { engine, advance } = setup(0, 10)
+      engine.setLive(true)
+      engine.goLive()
+      engine.scrub(4)
+      engine.goLive()
+      expect(engine.getSnapshot()).toMatchObject({ playing: true, scrubbing: false, following: true })
+      engine.seek(5)
+      advance(100)
+      advance(100)
+      // The clock runs again: time moves on from where the seek put it.
+      expect(engine.time).toBeCloseTo(5.2)
+    })
+
+    it("replays from the start when play is pressed at the end of a recording that is not live", () => {
+      const { engine } = setup(0, 10)
+      engine.seek(10)
+      engine.play()
+      expect(engine.time).toBe(0)
+    })
+
     it("stops at the end once the recording is finished, and a new timeline is not live", () => {
       const { engine, advance } = setup(0, 10)
       engine.setLive(true)

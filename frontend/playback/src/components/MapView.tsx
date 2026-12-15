@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react"
+import { useSessionFraming } from "./use-session-framing"
 import {
   Map as MapLibreMap,
   addProtocol,
@@ -107,6 +108,8 @@ interface MapViewProps {
   paused?: boolean
   /** Fitted once whenever this reference changes (a session was opened). */
   sessionBounds: BoundsTuple | null
+  /** Changes each time a session is opened (not when a live recording grows): the map fits or restores only then. */
+  sessionOpen?: number
   /** Where the user left the map in this session: restored instead of fitting `sessionBounds` when that changes. */
   sessionCamera?: MapCamera | null
   /** The map stopped moving (by the user or by the app). */
@@ -187,6 +190,7 @@ export function MapView({
   onToggleSeparation,
   paused = false,
   sessionBounds,
+  sessionOpen,
   sessionCamera = null,
   onCameraChange,
   onSelect,
@@ -1088,12 +1092,11 @@ export function MapView({
   }, [followId])
 
   // A session was opened: back to where the user left its map, or the whole session when it has not been looked at before.
-  useEffect(() => {
-    applyMaxBounds()
-    if (sessionCamera) restoreCamera(sessionCamera)
-    else if (sessionBounds) fit(sessionBounds, false)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionBounds])
+  useSessionFraming(sessionOpen ?? sessionBounds, sessionBounds, sessionCamera, {
+    applyMaxBounds,
+    fit: (bounds) => fit(bounds, false),
+    restore: restoreCamera,
+  })
 
   // Basemap mode / place names: toggle basemap layer visibility in place (the style is never reloaded).
   useEffect(() => {

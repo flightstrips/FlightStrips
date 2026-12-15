@@ -4,13 +4,15 @@ import type { Session } from "@/lib/core-types"
 /**
  * A recording followed live grows every few seconds, and each update is a new session. Whole-session analyses (runway
  * use, movements, the separation scan) would start over on every update; they get the growing session at most every
- * `intervalMs` instead. Anything else passes straight through: another session, and the final update when the
- * recording ends.
+ * `intervalMs` instead. Anything else passes straight through: another session, the same recording opened again, and
+ * the final update when the recording ends.
  */
 export function useLiveThrottle(session: Session | null, intervalMs: number): Session | null {
   const [held, setHeld] = useState(session)
   const accepted = useRef(0)
+  // Another session, or the same recording opened again (a new open number), is never held back.
   const passThrough = !session?.serverRecording?.live || held?.id !== session.id
+    || held?.serverRecording?.open !== session.serverRecording.open
 
   useEffect(() => {
     if (passThrough) {

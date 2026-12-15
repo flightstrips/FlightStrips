@@ -103,7 +103,11 @@ export class PlaybackEngine {
     }
     if (!this._state.following) this.setState({ following: true })
     if (!this._state.playing) this.play()
-    else if (moved) this.emitTick()
+    else {
+      // Playing, but a scrub that just ended above had detached the clock: start it again.
+      this.startLoop()
+      if (moved) this.emitTick()
+    }
   }
 
   /**

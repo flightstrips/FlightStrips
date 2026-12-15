@@ -42,6 +42,13 @@ describe("sessions in progress", () => {
     expect(onOpen).toHaveBeenCalledWith("b")
     expect(screen.getByRole("button", { name: `Replay ${recording.name}` })).toBeInTheDocument()
   })
+
+  it("names an interrupted session for what opening does, not as a replay", () => {
+    const interrupted = { ...recording, id: "c", endedAt: null, status: "interrupted" as const }
+    render(<ServerLibraryPanel library={library({ recordings: [interrupted] })} onOpen={vi.fn()} />)
+    expect(screen.getByRole("button", { name: `Open ${interrupted.name}, interrupted` })).toBeInTheDocument()
+    expect(screen.queryByTestId("live-badge")).toBeNull()
+  })
 })
 
 describe("server library deletion", () => {

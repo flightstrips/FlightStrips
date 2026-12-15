@@ -407,7 +407,8 @@ export function TransportBar({
                   size="sm"
                   variant={following && !livePaused ? "default" : "outline"}
                   className={cn("ml-1 h-7 gap-1.5 rounded-full px-2.5 text-xs font-semibold tracking-wide uppercase", following && !livePaused && "bg-live text-live-foreground hover:bg-live/90")}
-                  aria-label="Go live"
+                  // The name starts with the visible text, so voice control finds it by what it shows.
+                  aria-label={livePaused ? "Paused, go live" : "Go live"}
                   aria-describedby={liveStatusId}
                   data-testid="live-control"
                   data-following={following}

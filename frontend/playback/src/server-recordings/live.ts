@@ -15,6 +15,11 @@ export const MAX_RETRY_MS = 60_000
 export const SETTLE_READS = 2
 /** A recording found ended on open that ended longer ago than this is complete as loaded. */
 export const SETTLED_AFTER_MS = 30_000
+/**
+ * An interrupted recording may resume when the plugin reconnects, so it is followed. One that has saved nothing for
+ * this long is treated as finished and opens as a normal replay.
+ */
+export const STALE_INTERRUPTED_MS = 10 * 60_000
 
 export interface LivePage {
   name: string
@@ -86,7 +91,10 @@ export class LiveRecordingFeed {
   private readsAfterEnd = 0
   private pending = false
   private endedAt: number | null = null
+  private capturedThrough = 0
   private finished = false
+  /** The recording had already ended when it was opened. */
+  private endedAtOpen = false
   /** Pages applied to the decoder that no update has reported yet (a later page of the same read may fail). */
   private dirty = false
   private status: LivePage["status"] = "recording"
@@ -124,6 +132,7 @@ export class LiveRecordingFeed {
       // A quiet period still moves the end of the timeline.
       if (page.events.length > 0 || this.decoder.end !== end) this.dirty = true
       this.cursor = page.cursor
+      this.capturedThrough = page.capturedThrough
       this.status = page.status
       this.pending = page.pending ?? false
       if (page.endedAt !== null) {
@@ -147,9 +156,17 @@ export class LiveRecordingFeed {
     await this.read(signal)
     // A recording that ended a while ago has nothing left to settle.
     if (this.serverEnded && !this.pending && this.endedAt !== null && Date.now() - this.endedAt > SETTLED_AFTER_MS) this.finished = true
+    // Interrupted long ago: the plugin is not coming back to it.
+    if (!this.serverEnded && this.status === "interrupted" && Date.now() - this.capturedThrough > STALE_INTERRUPTED_MS) this.finished = true
+    this.endedAtOpen = this.serverEnded
     this.dirty = false
     this.reportedStatus = this.status
     return { session: this.snapshot(), ended: this.finished }
+  }
+
+  /** The recording had already ended when it was opened (it was only settling). */
+  get endedWhenOpened(): boolean {
+    return this.endedAtOpen
   }
 
   /** The server's status as last read. */

@@ -138,28 +138,37 @@ from the old cluster, which may be ahead of the new one: run
 treat them as long committed, and open sessions followed live again.
 
 Pages are ordered like the download within themselves; across pages, late rows come
-after earlier pages. The player places late reports and activity at their recorded
-time, and the strip board puts a late snapshot before changes at the same instant.
-One rare case differs from a download: a late position after an already received
-disconnect starts a new track.
+after earlier pages. The player places late activity at its recorded time, and the
+strip board puts a late snapshot before changes at the same instant. A radar report
+or disconnect older than one already received (an upload retry, a late batch) makes
+the player rebuild the tracks from every radar event in time order, so the result
+equals a download: a late report joins the connection it belongs to and a late
+disconnect splits its track.
 
 The player follows a session the library lists as being recorded, and one listed as
-interrupted (its plugin stopped uploading; it may resume). It opens it at the newest
+interrupted (its plugin stopped uploading; it may resume) that saved data in the last
+ten minutes; an older interrupted session opens as a normal replay at its first
+report. It opens a followed session at the newest
 data, playing and following live, and polls every five seconds (every 30 seconds
 while the recording shows as interrupted, when the Live control reads Paused;
 backing off to a minute after errors; not at all while the tab is hidden). New data
-extends the timeline and the strip board without moving the playhead. While
+extends the timeline and the strip board without moving the playhead or the map view
+(the map is framed only when a session opens). While
 following live, the playhead stays on the newest data whatever the speed, and after
 a hidden tab or a slow update it jumps to it. Pausing, scrubbing, or seeking or
 skipping back leaves the live edge; Go live returns to it, and playback that catches
 up with the end follows again. When the plugin ends the recording and the session
-has settled, it becomes a normal replay. The library list refreshes itself every 30
-seconds while it is shown and when the window regains focus, quietly (no busy
+has settled, it becomes a normal replay; the notice says whether the controller ended
+it, it had already ended when opened, or it was interrupted. The library list
+refreshes itself every 30 seconds while it is shown and when the window regains focus
+(at most every five seconds), quietly (no busy
 controls and no alert if a refresh fails), and marks sessions being recorded as
 Live. Each update builds a new session snapshot. The track index, traffic density,
 holds and the map update with it; runway use, assignments, movements and the
 separation context follow at most every 20 seconds, and the separation scan at most
-once a minute, keeping its previous result on screen while it runs again.
+once a minute (a new context alone does not restart it), keeping its previous result
+on screen while it runs again. Opening the same recording again shows its newest data
+at once.
 
 Controllers can delete their own recordings from the playback library through
 `DELETE /api/recordings/{id}`; absent and other owners' IDs return 404. Deleting a

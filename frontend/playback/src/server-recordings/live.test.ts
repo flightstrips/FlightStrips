@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { decodeRecording, RecordingDecoder } from "./decode"
-import { decodeLivePage, LIVE_POLL_MS, LiveRecordingFeed, SETTLE_READS, STALE_POLL_MS } from "./live"
+import { decodeLivePage, LIVE_POLL_MS, LiveRecordingFeed, SETTLE_READS, STALE_INTERRUPTED_MS, STALE_POLL_MS } from "./live"
 
 const start = Date.UTC(2026, 11, 15, 12)
 const point = (time: number, callsign = "SAS123", extra: Record<string, unknown> = {}) => ({
@@ -49,7 +49,11 @@ describe("incremental decoding", () => {
     expect(second.tracks[1]).toBe(first.tracks[1])
     expect(second.tracks[0].points).toHaveLength(2)
     expect(second.endTime - second.startTime).toBe(9)
-    expect(second.serverRecording).toEqual({ id: "rec", accountKey: "a", live: true })
+    expect(second.serverRecording).toEqual({ id: "rec", accountKey: "a", live: true, open: expect.any(Number) })
+    expect(second.serverRecording!.open).toBe(first.serverRecording!.open)
+    const reopened = new RecordingDecoder({ name: "EKCH_TWR", startedAt: start, endedAt: null }, "rec", "a")
+    reopened.append([point(start + 1000)])
+    expect(reopened.session(true).serverRecording!.open).not.toBe(first.serverRecording!.open)
   })
 
   it("places late reports and activity at their recorded time", () => {
@@ -66,6 +70,64 @@ describe("incremental decoding", () => {
     expect(after.diagnostics.gapBreaks).toBe(1)
     expect(after.activityEvents!.map((e) => e.description)).toEqual(["Earlier", "Later"])
     expect(after.stripEvents!.map((e) => e.data.description)).toEqual(["Earlier", "Later"])
+  })
+})
+
+describe("late radar events", () => {
+  const disconnect = (time: number, callsign = "SAS123") => ({ time, type: "disconnect", callsign, data: {} })
+  const whole = (events: unknown[]) =>
+    decodeRecording({ version: 1, id: "rec", name: "EKCH_TWR", startedAt: start, endedAt: null, events }, "rec", "a")
+  const parts = (...chunks: unknown[][]) => {
+    const decoder = new RecordingDecoder({ name: "EKCH_TWR", startedAt: start, endedAt: null }, "rec", "a")
+    let last = decoder.session(true)
+    for (const chunk of chunks) {
+      decoder.append(chunk)
+      last = decoder.session(true)
+    }
+    return { session: decoder.session(), last }
+  }
+  const comparable = (session: ReturnType<typeof whole>) => ({ ...session, importedAt: 0 })
+
+  it("joins a late report to the connection it belongs to, across a disconnect and reconnect", () => {
+    const early = [point(start + 1000), point(start + 5000), disconnect(start + 6000), point(start + 400_000)]
+    const late = [point(start + 3000)]
+    const { session, last } = parts(early, late)
+    expect(comparable(session)).toEqual(comparable(whole([...early, ...late])))
+    const clock = (time: number) => session.startTime + (time - start) / 1000
+    expect(session.tracks.map((track) => track.points.map((p) => p.time))).toEqual([
+      [clock(start + 1000), clock(start + 3000), clock(start + 5000)],
+      [clock(start + 400_000)],
+    ])
+    expect(last.tracks).toHaveLength(2)
+  })
+
+  it("splits a track at a late disconnect, as a download would", () => {
+    const early = [point(start + 1000), point(start + 5000), point(start + 9000), point(start + 13_000)]
+    const late = [disconnect(start + 7000)]
+    const { session } = parts(early, late)
+    expect(comparable(session)).toEqual(comparable(whole([...early, ...late])))
+    expect(session.tracks).toHaveLength(2)
+    expect(session.tracks[0].endTime).toBe(session.startTime + 7)
+  })
+
+  it("starts a track earlier for a late report before the first connection, and counts nothing twice", () => {
+    const early = [point(start + 5000), { time: start + 6000, type: "position", callsign: "SAS123", data: { lat: "x" } }, point(start + 9000, "NAX1")]
+    const late = [point(start + 2000, "NAX1"), point(start + 1000)]
+    const { session } = parts(early, late)
+    const download = whole([...early, ...late])
+    expect(comparable(session)).toEqual(comparable(download))
+    expect(session.diagnostics.malformed).toBe(1)
+    expect(session.reportCount).toBe(4)
+  })
+
+  it("leaves sessions handed out before a rebuild unchanged", () => {
+    const decoder = new RecordingDecoder({ name: "EKCH_TWR", startedAt: start, endedAt: null }, "rec", "a")
+    decoder.append([point(start + 1000), point(start + 5000), disconnect(start + 6000), point(start + 400_000)])
+    const before = decoder.session(true)
+    const frozen = JSON.stringify(before)
+    decoder.append([point(start + 3000)])
+    decoder.session(true)
+    expect(JSON.stringify(before)).toBe(frozen)
   })
 })
 
@@ -194,7 +256,8 @@ describe("live feed", () => {
   })
 
   it("reports pages applied before a failed page on the next successful read", async () => {
-    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)], { status: "interrupted" })))
+    // Interrupted moments ago: still followed.
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)], { status: "interrupted", capturedThrough: Date.now() - 60_000 })))
     const live = feed()
     await live.load(new AbortController().signal)
     const onUpdate = vi.fn()
@@ -211,6 +274,28 @@ describe("live feed", () => {
     expect(onUpdate).toHaveBeenCalledOnce()
     expect(onUpdate.mock.calls[0][0].tracks[0].points).toHaveLength(2)
     live.stop()
+  })
+
+  it("opens a recording interrupted long ago as a normal replay, without polling", async () => {
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)], { status: "interrupted", capturedThrough: Date.now() - STALE_INTERRUPTED_MS - 1000 })))
+    const live = feed()
+    const opened = await live.load(new AbortController().signal)
+    expect(opened.ended).toBe(true)
+    expect(opened.session.serverRecording?.live).toBeUndefined()
+    live.start({ onUpdate: vi.fn(), onGone: vi.fn() })
+    await vi.advanceTimersByTimeAsync(STALE_POLL_MS * 2)
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it("tells whether the recording had already ended when it was opened", async () => {
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)], { endedAt: Date.now() - 1000, capturedThrough: Date.now() - 1000, status: "complete" })))
+    const ended = feed()
+    await ended.load(new AbortController().signal)
+    expect(ended.endedWhenOpened).toBe(true)
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)])))
+    const running = feed()
+    await running.load(new AbortController().signal)
+    expect(running.endedWhenOpened).toBe(false)
   })
 
   it("reports a status change without new data, and stops on a cursor the server rejects", async () => {

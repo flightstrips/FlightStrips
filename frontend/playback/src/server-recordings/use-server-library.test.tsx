@@ -4,7 +4,7 @@ import type { RecordingAuth } from "./auth"
 
 const auth = vi.hoisted(() => ({ value: {} as RecordingAuth }))
 vi.mock("./auth", () => ({ useRecordingAuth: () => auth.value }))
-import { LIBRARY_REFRESH_MS, useServerLibrary } from "./use-server-library"
+import { FOCUS_REFRESH_MIN_MS, LIBRARY_REFRESH_MS, useServerLibrary } from "./use-server-library"
 
 const start = Date.UTC(2026, 11, 14, 18)
 const summary = { id: "a", name: "EKDK_CTR", startedAt: start, endedAt: null, status: "recording", aircraftCount: 1, eventCount: 1 }
@@ -89,6 +89,50 @@ describe("private server library", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS * 3) })
       act(() => window.dispatchEvent(new Event("focus")))
       expect(fetch).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("refreshes on window focus at most every few seconds", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const fetch = vi.fn().mockImplementation(async () => response({ recordings: [summary] }))
+      vi.stubGlobal("fetch", fetch)
+      const { result } = renderHook(() => useServerLibrary(true))
+      await waitFor(() => expect(result.current.recordings).toHaveLength(1))
+      // Focus coming back from the strip board frame right after the list loaded: no new request.
+      act(() => window.dispatchEvent(new Event("focus")))
+      act(() => window.dispatchEvent(new Event("focus")))
+      expect(fetch).toHaveBeenCalledTimes(1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(FOCUS_REFRESH_MIN_MS) })
+      act(() => window.dispatchEvent(new Event("focus")))
+      act(() => window.dispatchEvent(new Event("focus")))
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps an older loaded row that shares its start time with the last row of a refreshed page", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const first = Array.from({ length: 100 }, (_, i) => ({ ...summary, id: `r${i}`, status: "complete", endedAt: start, startedAt: start - i * 1000 }))
+      // The second page starts with a row at the same time as the last row of the first.
+      const tie = { ...first[99], id: "tie" }
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(response({ recordings: first }))
+        .mockResolvedValueOnce(response({ recordings: [tie] }))
+        .mockResolvedValueOnce(response({ recordings: first }))
+      vi.stubGlobal("fetch", fetch)
+      const { result } = renderHook(() => useServerLibrary(true))
+      await waitFor(() => expect(result.current.recordings).toHaveLength(100))
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.recordings).toHaveLength(101))
+      await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS) })
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+      expect(result.current.recordings).toHaveLength(101)
+      expect(result.current.recordings?.at(-1)?.id).toBe("tie")
     } finally {
       vi.useRealTimers()
     }

@@ -76,8 +76,14 @@ export function useSeparationScan({ session, enabled, context, aerodrome, margin
   // A recording followed live is scanned again as it grows. The previous scan of the same session and settings stays
   // on screen until the new one finishes, instead of the list emptying on every rescan.
   const previous = useRef<{ base: string; result: SepScanResult } | null>(null)
+  // The context's key is part of the scan key. Its data object is rebuilt whenever the session it was derived from
+  // changes, which for a live recording is more often than the scan's own session: reading it through a ref keeps the
+  // scan from restarting on every rebuild.
+  const contextRef = useRef(context)
+  contextRef.current = context
 
   useEffect(() => {
+    const context = contextRef.current
     if (!key || !session || !context) {
       setState(null)
       return
@@ -146,9 +152,10 @@ export function useSeparationScan({ session, enabled, context, aerodrome, margin
         worker.terminate()
       }
     }
-    // createWorker and the warning margins are intentionally not dependencies (events do not depend on the margins).
+    // createWorker and the warning margins are intentionally not dependencies (events do not depend on the margins);
+    // the context comes in through `key` (see contextRef).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, session, context, ex, agl, radius, airspace, finalKey, finalRunways, stepSeconds])
+  }, [key, session, ex, agl, radius, airspace, finalKey, finalRunways, stepSeconds])
 
   const value = state && state.key === key ? state.value : SCAN_IDLE
   if (value.status === "done" && base) previous.current = { base, result: value.result }

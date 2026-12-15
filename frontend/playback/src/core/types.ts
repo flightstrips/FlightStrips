@@ -162,7 +162,8 @@ export interface Session {
    * Private server recordings stay in memory and are cleared when this account signs out. `live`: the recording is still
    * being written and this session grows as it arrives.
    */
-  serverRecording?: { id: string; accountKey: string; live?: boolean }
+  /** `open` numbers each open of a live recording, so opening the same one again is told apart from an update. */
+  serverRecording?: { id: string; accountKey: string; live?: boolean; open?: number }
 }
 
 export type SessionSummary = Omit<Session, 'tracks'>

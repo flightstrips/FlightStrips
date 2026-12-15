@@ -92,7 +92,7 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
                     type="button"
                     onClick={() => onOpen(recording.id)}
                     disabled={busy}
-                    aria-label={recording.status === "recording" ? `Follow ${recording.name} live` : `Replay ${recording.name}`}
+                    aria-label={recording.status === "recording" ? `Follow ${recording.name} live` : recording.status === "interrupted" ? `Open ${recording.name}, interrupted` : `Replay ${recording.name}`}
                     className="flex w-full items-center gap-2 rounded-xl border px-3.5 py-3 text-left transition-colors duration-150 hover:bg-accent disabled:text-ink-off"
                   >
                     <span className="min-w-0 flex-1 space-y-0.5">

@@ -69,10 +69,17 @@ export function validRecordingHeader(value: unknown, expectedId: string): value 
     && timestamp(value.startedAt) && (value.endedAt === null || (timestamp(value.endedAt) && value.endedAt >= value.startedAt))
 }
 
+/** Numbers each decoder, so a recording opened again is a new open even with the same id. */
+let opens = 0
+
 /**
  * Converts timestamped SDK observations to the same UTC log clock used by local recordings. Events can be added in
  * parts, as a recording in progress arrives: each `session()` is a new snapshot, and tracks changed after it are copied
  * rather than modified, so a session already handed out never changes under its reader.
+ *
+ * Radar events are kept as they arrive. A part that brings a radar event older than one already applied (an upload
+ * retry, a late batch) rebuilds the tracks from all of them in time order, exactly as one complete download would: a
+ * report from before a disconnect joins that connection, and a late disconnect splits the track it belongs to.
  */
 export class RecordingDecoder {
   private readonly midnight: number
@@ -94,8 +101,13 @@ export class RecordingDecoder {
   private activityEvents: NonNullable<Session["activityEvents"]> = []
   private stripEvents: NonNullable<Session["stripEvents"]> = []
   private published = new WeakSet<AircraftTrack>()
+  /** Every radar event so far, in arrival order (storage order on the server). */
+  private radar: RecordingEvent[] = []
+  /** Newest radar event time applied (epoch milliseconds). */
+  private radarThrough = -Infinity
   private readonly expectedId: string
   private readonly accountKey: string
+  private readonly open = ++opens
 
   constructor(header: RecordingHeader, expectedId: string, accountKey: string) {
     this.expectedId = expectedId
@@ -139,7 +151,29 @@ export class RecordingDecoder {
     }
     // Upload retries and independently recorded activity can arrive out of clock order. Stable sorting preserves ties.
     events.sort((a, b) => a.time - b.time)
-    for (const event of events) this.apply(event)
+    const radar = events.filter((event) => event.type !== "activity")
+    const late = radar.length > 0 && radar[0].time < this.radarThrough
+    for (const event of events) {
+      if (event.type === "activity") this.apply(event)
+      else if (!late) this.apply(event)
+    }
+    for (const event of radar) this.radar.push(event)
+    if (radar.length) this.radarThrough = Math.max(this.radarThrough, radar[radar.length - 1].time)
+    if (late) this.rebuild()
+  }
+
+  /** Builds the tracks again from every radar event in time order, as one complete download would. */
+  private rebuild() {
+    const malformed = this.malformed
+    this.tracks = []
+    this.active = new Map()
+    this.reportCount = 0
+    this.gapBreaks = 0
+    this.pressureKnown = 0
+    // Stable: events at the same time keep their storage order, as in the download.
+    for (const event of this.radar.slice().sort((a, b) => a.time - b.time)) this.apply(event)
+    // These events were counted when they first arrived.
+    this.malformed = malformed
   }
 
   /** The track at `index`, copied first if a published session holds it. */
@@ -188,13 +222,6 @@ export class RecordingDecoder {
     }
     const track = this.writable(index)
     const previous = track.points.at(-1)
-    if (previous && time < previous.time) {
-      this.insertLate(track, point)
-      // The plugin sends a plan only when it first sees an aircraft or the plan changes: never drop one.
-      const latePlan = flightPlan(event.data.flightPlan)
-      if (latePlan) insertLatePlan(track, latePlan, time)
-      return
-    }
     if (previous && time - previous.time > GAP_SECONDS) {
       point.breakBefore = true
       this.gapBreaks++
@@ -217,39 +244,6 @@ export class RecordingDecoder {
     }
   }
 
-  /** A report older than the track's newest one, from a later part of a recording in progress. Kept in time order. */
-  private insertLate(track: AircraftTrack, point: TrackPoint) {
-    const points = track.points
-    let at = 0
-    while (at < points.length && points[at].time < point.time) at++
-    const before = points[at - 1]
-    if (points[at].time === point.time) {
-      const replaced = points[at]
-      if (replaced.breakBefore) point.breakBefore = true
-      if (replaced.pressureAltitude !== undefined) this.pressureKnown--
-      points[at] = point
-    } else {
-      if (before && point.time - before.time > GAP_SECONDS) {
-        point.breakBefore = true
-        this.gapBreaks++
-      }
-      const after = points[at]
-      const wasBreak = !!after.breakBefore
-      const isBreak = point.time < after.time - GAP_SECONDS
-      if (wasBreak !== isBreak) {
-        // Point objects are shared with published sessions: replace, never modify.
-        const next: TrackPoint = { ...after }
-        if (isBreak) next.breakBefore = true
-        else delete next.breakBefore
-        points[at] = next
-        this.gapBreaks += isBreak ? 1 : -1
-      }
-      points.splice(at, 0, point)
-      this.reportCount++
-    }
-    if (point.pressureAltitude !== undefined) this.pressureKnown++
-  }
-
   session(live = false): Session {
     for (const track of this.tracks) this.published.add(track)
     const warnings: string[] = []
@@ -260,7 +254,7 @@ export class RecordingDecoder {
       startTime: this.startTime, endTime: this.endTime,
       aircraftCount: this.tracks.length, reportCount: this.reportCount, tracks: this.tracks.slice(),
       activityEvents: this.activityEvents.slice(), stripEvents: this.stripEvents.slice(),
-      serverRecording: live ? { id: this.expectedId, accountKey: this.accountKey, live: true } : { id: this.expectedId, accountKey: this.accountKey },
+      serverRecording: live ? { id: this.expectedId, accountKey: this.accountKey, live: true, open: this.open } : { id: this.expectedId, accountKey: this.accountKey },
       recorderCallsigns: this.recorder.slice(),
       diagnostics: {
         totalMessages: this.totalMessages, positionReports: this.reportCount, fastReports: 0, malformed: this.malformed, unsupported: 0,
@@ -269,30 +263,6 @@ export class RecordingDecoder {
       },
     }
   }
-}
-
-type PlanEntry = NonNullable<AircraftTrack["flightPlans"]>[number]
-type Plan = NonNullable<AircraftTrack["flightPlan"]>
-
-/** A plan reported before the track's newest report: placed in the plan history by time, as a full download would. */
-function insertLatePlan(track: AircraftTrack, plan: Plan, time: number) {
-  const plans = (track.flightPlans ??= [])
-  let at = 0
-  while (at < plans.length && plans[at].time <= time) at++
-  const same = (entry: PlanEntry | undefined) => {
-    if (!entry) return false
-    const { time: _time, message: _message, ...rest } = entry
-    return JSON.stringify(rest) === JSON.stringify(plan)
-  }
-  // Already the plan in effect then: nothing changed.
-  if (same(plans[at - 1])) return
-  plans.splice(at, 0, { ...plan, time, message: at === 0 ? "FP" : "AM" })
-  const next = plans[at + 1]
-  // The next revision repeated this plan; in time order it was no change.
-  if (same(next)) plans.splice(at + 1, 1)
-  // The plan that was first is now an amendment. Entries are shared with published sessions: replace, never modify.
-  else if (at === 0 && next?.message === "FP") plans[at + 1] = { ...next, message: "AM" }
-  if (at === plans.length - 1) track.flightPlan = plan
 }
 
 /** Appends in time order; an earlier item goes after any of the same time, so ties keep arrival order. */

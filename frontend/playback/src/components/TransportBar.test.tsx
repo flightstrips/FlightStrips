@@ -63,7 +63,7 @@ describe("TransportBar", () => {
         <TransportBar engine={engine} enabled livePaused />
       </TooltipProvider>,
     )
-    const live = screen.getByRole("button", { name: "Go live" })
+    const live = screen.getByRole("button", { name: "Paused, go live" })
     expect(live).toHaveTextContent("Paused")
     expect(live).toHaveAccessibleDescription("Recording paused: no new data from the controller's plugin")
   })

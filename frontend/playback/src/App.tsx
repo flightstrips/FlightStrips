@@ -155,6 +155,8 @@ export default function App() {
   savedIdRef.current = savedId
   /** Where the map was left in the session being opened (null = fit the session's traffic). Read by the map on open only. */
   const [resumeCamera, setResumeCamera] = useState<MapCamera | null>(null)
+  /** Counts opens, so the map fits a session when it opens but not when a recording followed live grows. */
+  const [sessionOpen, setSessionOpen] = useState(0)
   const [saveState, setSaveState] = useState<SaveState>({ status: "none" })
   const [storageKey, setStorageKey] = useState(0)
   /** Outcome of the automatic persistent-storage request made after the first successful save (null = not asked). */
@@ -700,6 +702,7 @@ export default function App() {
       const resume = reopening ? null : loadResume(next.id, { start, end })
       engine.setRange(start, end, resume?.time ?? initial)
       setResumeCamera(resume?.camera ?? null)
+      setSessionOpen((count) => count + 1)
       controller.setSession(next)
       setSession(next)
       setStripBoardVisible(!!next.stripEvents?.length)
@@ -749,13 +752,16 @@ export default function App() {
       setLivePaused(false)
       engine.setLive(false)
       toast.dismiss(LIVE_TOAST)
-      toast.info("The controller ended this session. It is complete now.")
+      toast.info(status === "interrupted"
+        ? "The recording stopped without the plugin ending it. The session plays as saved."
+        : feed.endedWhenOpened ? "This session has ended. It plays as a normal replay now." : "The controller ended this session. It is complete now.")
     }
   }, [controller, engine])
 
   const openServerRecording = useCallback(async (id: string) => {
     const epoch = epochRef.current
-    // An interrupted recording may resume (the plugin reconnects), so it is followed too, less often.
+    // An interrupted recording may resume (the plugin reconnects), so it is followed too, less often. One that saved
+    // nothing for a long time opens as a normal replay (the feed reports it as ended).
     const listed = serverLibrary.recordings?.find((recording) => recording.id === id)?.status
     const live = listed === "recording" || listed === "interrupted"
     if (!live) {
@@ -1165,6 +1171,7 @@ export default function App() {
             separationSet={sepSet}
             onToggleSeparation={toggleSeparation}
             sessionBounds={sessionBounds}
+            sessionOpen={sessionOpen}
             sessionCamera={resumeCamera}
             onCameraChange={resumeSaver.touch}
             onSelect={select}

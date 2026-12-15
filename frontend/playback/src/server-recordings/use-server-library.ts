@@ -10,6 +10,8 @@ import type { ServerRecordingSummary } from "./types"
 
 /** While the list is shown it refreshes itself this often, so new and live sessions appear without a click. */
 export const LIBRARY_REFRESH_MS = 30_000
+/** Window focus refreshes the list at most this often (focus also returns from the strip board frame). */
+export const FOCUS_REFRESH_MIN_MS = 5_000
 
 interface LibraryState {
   accountKey: string | null
@@ -43,6 +45,8 @@ export function useServerLibrary(active: boolean) {
   // list started afterwards is the server's word, so a re-upload from another
   // tab, a cancelled upload or another device shows up again.
   const clock = useRef(0)
+  /** When the list was last requested, so focus changes (for example back from the strip board frame) do not flood it. */
+  const lastListed = useRef(0)
   const deletedAt = useRef(new Map<string, number>())
   const deletedSince = (id: string, started: number) => (deletedAt.current.get(id) ?? -1) > started
 
@@ -62,6 +66,7 @@ export function useServerLibrary(active: boolean) {
     const controller = new AbortController()
     listing.current = controller
     const started = ++clock.current
+    lastListed.current = Date.now()
     // A background refresh is invisible: no busy controls (a focused button would lose focus), no alert if it fails.
     if (!background) setState((old) => ({ ...(old.accountKey === accountKey ? old : empty), accountKey, loading: true, error: null, actionError: null }))
     try {
@@ -75,7 +80,8 @@ export function useServerLibrary(active: boolean) {
       setState((old) => {
         // A background refresh updates the newest page and keeps older pages the controller already loaded.
         const older = background && listed.length === 100 && old.recordings && old.recordings.length > 100
-          ? old.recordings.filter((recording) => !recordings.some((fresh) => fresh.id === recording.id) && recording.startedAt < listed[listed.length - 1].startedAt)
+          // A row that shares the last fetched row's start time is still older: it sorted after it on the server.
+          ? old.recordings.filter((recording) => !listed.some((fresh) => fresh.id === recording.id) && recording.startedAt <= listed[listed.length - 1].startedAt)
           : []
         return {
           ...old, error: null, recordings: offset ? [...new Map([...(old.recordings ?? []), ...recordings].map((recording) => [recording.id, recording])).values()] : [...recordings, ...older],
@@ -107,11 +113,14 @@ export function useServerLibrary(active: boolean) {
       if (document.visibilityState === "hidden" || current.loading) return
       void page(0, true)
     }
+    const focused = () => {
+      if (Date.now() - lastListed.current >= FOCUS_REFRESH_MIN_MS) background()
+    }
     const timer = setInterval(background, LIBRARY_REFRESH_MS)
-    window.addEventListener("focus", background)
+    window.addEventListener("focus", focused)
     return () => {
       clearInterval(timer)
-      window.removeEventListener("focus", background)
+      window.removeEventListener("focus", focused)
     }
   }, [active, accountKey, page])
 

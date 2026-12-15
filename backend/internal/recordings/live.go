@@ -23,7 +23,9 @@ const (
 // LivePage is one incremental read of a recording, normally one still being
 // written. Events holds only what earlier pages did not return; Cursor asks
 // for the next part. More means the page was cut short and the next page is
-// already available.
+// already available. Pending means activity inside the returned window is
+// already stored but held back until older transactions finish: a client
+// that has seen the recording end keeps reading while Pending is set.
 type LivePage struct {
 	Version            int     `json:"version"`
 	ID                 string  `json:"id"`
@@ -37,6 +39,7 @@ type LivePage struct {
 	Events             []Event `json:"events"`
 	Cursor             string  `json:"cursor"`
 	More               bool    `json:"more"`
+	Pending            bool    `json:"pending"`
 }
 
 // liveCursor records what a client already holds.
@@ -112,6 +115,18 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 	if err != nil {
 		return p, err
 	}
+	if cursor.xmin > xmin {
+		// A snapshot's xmin never moves backwards on one cluster, so this
+		// cursor came from another database, for example before a restore.
+		// Rows committed here with smaller transaction ids would be skipped.
+		return p, fmt.Errorf("%w: live cursor is ahead of the database", ErrConflict)
+	}
+	// pgx reuses named prepared statements, and after five runs Postgres may
+	// switch them to a generic plan that cannot use the xact index for the
+	// bound transaction ids. Plan each read with its real values.
+	if _, err = tx.Exec(ctx, `SET LOCAL plan_cache_mode = force_custom_plan`); err != nil {
+		return p, err
+	}
 	type ordered struct {
 		event          Event
 		snapshot, from int
@@ -126,12 +141,20 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 			merged = append(merged, ordered{event: e, snapshot: 1})
 		}
 	}
-	next := liveCursor{radar: cursor.radar + int64(len(radar)), journal: cursor.journal, xmin: max(xmin, cursor.xmin)}
+	next := liveCursor{radar: cursor.radar + int64(len(radar)), journal: cursor.journal, xmin: xmin}
 	journalMore := false
 	if p.Source == "plugin" {
 		var rows []journalRow
 		rows, next.journal, journalMore, err = liveJournal(ctx, tx, owner, p.ControllerCallsign, p.StartedAt, p.CapturedThrough, cursor, next.xmin, journalLimit)
 		if err != nil {
+			return p, err
+		}
+		// Rows inside the window that this snapshot sees but holds back.
+		// Rows from transactions still running are invisible here; they are
+		// covered by the client's read after the end (see live.ts).
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_activity_journal
+            WHERE owner_cid=$1 AND controller_callsign=$2 AND happened_at BETWEEN $3 AND $4 AND xact >= $5::text::xid8)`,
+			owner, p.ControllerCallsign, p.StartedAt, next.journal, strconv.FormatUint(next.xmin, 10)).Scan(&p.Pending); err != nil {
 			return p, err
 		}
 		for _, row := range rows {
@@ -162,21 +185,32 @@ func liveRadar(ctx context.Context, tx pgx.Tx, id string, skip int64, limit int)
 		count int64
 	}
 	var chunks []meta
-	rows, err := tx.Query(ctx, `SELECT chunk,event_count FROM controller_recording_chunks WHERE recording_id=$1 ORDER BY chunk`, id)
-	if err != nil {
+	var chunked int64
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(event_count),0) FROM controller_recording_chunks WHERE recording_id=$1`, id).Scan(&chunked); err != nil {
 		return nil, false, err
 	}
-	for rows.Next() {
-		var m meta
-		if err = rows.Scan(&m.chunk, &m.count); err != nil {
-			rows.Close()
+	var rows pgx.Rows
+	var err error
+	if skip >= chunked {
+		// A client past the compressed part skips it as a whole.
+		chunks = []meta{{chunk: -1, count: chunked}}
+	} else {
+		rows, err = tx.Query(ctx, `SELECT chunk,event_count FROM controller_recording_chunks WHERE recording_id=$1 ORDER BY chunk`, id)
+		if err != nil {
 			return nil, false, err
 		}
-		chunks = append(chunks, m)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return nil, false, err
+		for rows.Next() {
+			var m meta
+			if err = rows.Scan(&m.chunk, &m.count); err != nil {
+				rows.Close()
+				return nil, false, err
+			}
+			chunks = append(chunks, m)
+		}
+		rows.Close()
+		if err = rows.Err(); err != nil {
+			return nil, false, err
+		}
 	}
 	events := []Event{}
 	var position int64
@@ -243,11 +277,11 @@ func liveRadar(ctx context.Context, tx pgx.Tx, id string, skip int64, limit int)
 	if tail == 0 && offset > 0 {
 		// A cursor beyond the stored reports belongs to other data, for
 		// example a recording deleted and uploaded again under the same id.
-		var stored int64
-		if err = tx.QueryRow(ctx, `SELECT count(*) FROM controller_recording_events WHERE recording_id=$1`, id).Scan(&stored); err != nil {
+		var reached bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_recording_events WHERE recording_id=$1 ORDER BY id OFFSET $2)`, id, offset-1).Scan(&reached); err != nil {
 			return nil, false, err
 		}
-		if offset > stored {
+		if !reached {
 			return nil, false, fmt.Errorf("%w: live cursor is ahead of the recording", ErrConflict)
 		}
 	}

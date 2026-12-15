@@ -83,35 +83,71 @@ pagination. The response is gzip-compressed when the client accepts it. It never
 both return 404. Recording responses use `Cache-Control: private, no-store`.
 
 `GET /api/recordings/{id}/live?cursor=C` returns only what an earlier read did not:
-`{version:1,id,name,startedAt,endedAt,controllerCallsign,source,status,capturedThrough,events,cursor,more}`.
+`{version:1,id,name,startedAt,endedAt,controllerCallsign,source,status,capturedThrough,events,cursor,more,pending}`.
 Omit `cursor` for the first read; pass the returned `cursor` (opaque) to the next.
 `more` means the page was cut short and the next page is ready now: radar pages
 hold at most 20,000 reports and activity pages at most 2,000 journal rows, cut
-between timestamps. Owner checks, 404s, gzip and cache headers match the download.
-An invalid cursor is 400; a cursor ahead of the stored reports (the id was deleted
-and uploaded again) is 409, and the client opens the recording again. The cursor
-counts radar reports in storage order, chunks then tail, which compaction keeps.
-Journal rows are not written in id or timestamp order (the archiver stamps
-activity when it is published and writes it later), so each row records its
-writing transaction (migration 0073). A read returns only rows whose transaction
-is older than its snapshot's xmin; a row committed late, even with an earlier
-timestamp, arrives on a later read and is never skipped or repeated. A long
-transaction anywhere in the database delays journal rows on live reads until it
-finishes; downloads are unaffected. As in a download, activity after
-`capturedThrough` waits until the plugin's uploads cover it.
+between timestamps (more than a page of rows in one millisecond comes as one page;
+the row limit does not bound bytes, so a page of board snapshots can be large, never
+larger than the download). Owner checks, 404s, gzip and cache headers match the
+download. An invalid cursor is 400. A cursor ahead of the stored reports (the id was
+deleted and uploaded again) or ahead of the database's transaction ids (a cursor
+from before a restore) is 409; the client opens the recording again.
 
-The player follows a session marked live (status `recording`) through this API.
-It opens it at the newest data, playing, and polls every five seconds (every 30
-seconds once the plugin has not uploaded for two minutes, backing off to a minute
-after errors, and not at all while the tab is hidden). New data extends the
-timeline and the strip board without moving the playhead: playback that reaches
-the end of a live session waits there and continues as data arrives, which is
-how it follows live. Pausing or seeking back leaves the live edge; the Live
-control returns to it. When the plugin ends the recording, the session becomes a
-normal replay. The library list refreshes itself every 30 seconds while it is
-shown and when the window regains focus, and marks sessions being recorded as
-Live. Each update builds a new session snapshot, so whole-session analyses
-(movement and runway detection, the separation scan) recompute on every update.
+The cursor counts radar reports in storage order, chunks then tail, which
+compaction keeps. Journal rows are not written in id or timestamp order (the
+archiver stamps activity when it is published and writes it later), so each row
+records its writing transaction (migration 0074). A read returns only rows whose
+transaction is older than its snapshot's xmin; a row committed late, even with an
+earlier timestamp, arrives on a later read and is never skipped or repeated.
+The xmin covers every transaction holding a transaction id in the whole Postgres
+cluster, not just this database: a long or idle-in-transaction session anywhere
+delays journal rows on live reads until it ends (downloads are unaffected). Set
+`idle_in_transaction_session_timeout` (for example `5min`) on the server so a leaked
+session cannot hold live delivery back indefinitely. As in a download, activity
+after `capturedThrough` waits until the plugin's uploads cover it.
+
+`pending` is true when this read's snapshot holds stored activity inside the
+returned window back (its transaction is not yet older than xmin). Once a client
+has seen `endedAt`, it reads at least twice more, five seconds apart, and keeps
+reading while `pending` is set, so activity committed just before or after the end
+still arrives. Activity the archiver writes after that (it writes in one worker,
+normally within a second) shows only when the session is opened again. Journal
+reads plan each query with its real values (`plan_cache_mode = force_custom_plan`),
+so pgx's reused prepared statements cannot fall back to a generic plan that scans
+the session's whole journal instead of the `xact` index.
+
+Live reads need Postgres 13 or later (`xid8`, `pg_current_xact_id()`); production
+runs 14. Migration 0074 adds a nullable column and a partial index that skips every
+existing row, so its exclusive lock on the journal is short however large the table
+is. After restoring a dump into a new cluster, journal rows keep transaction ids
+from the old cluster, which may be ahead of the new one: run
+`UPDATE controller_activity_journal SET xact = NULL` after the restore, so live reads
+treat them as long committed, and open sessions followed live again.
+
+Pages are ordered like the download within themselves; across pages, late rows come
+after earlier pages. The player places late reports and activity at their recorded
+time, and the strip board puts a late snapshot before changes at the same instant.
+One rare case differs from a download: a late position after an already received
+disconnect starts a new track.
+
+The player follows a session the library lists as being recorded, and one listed as
+interrupted (its plugin stopped uploading; it may resume). It opens it at the newest
+data, playing and following live, and polls every five seconds (every 30 seconds
+while the recording shows as interrupted, when the Live control reads Paused;
+backing off to a minute after errors; not at all while the tab is hidden). New data
+extends the timeline and the strip board without moving the playhead. While
+following live, the playhead stays on the newest data whatever the speed, and after
+a hidden tab or a slow update it jumps to it. Pausing, scrubbing, or seeking or
+skipping back leaves the live edge; Go live returns to it, and playback that catches
+up with the end follows again. When the plugin ends the recording and the session
+has settled, it becomes a normal replay. The library list refreshes itself every 30
+seconds while it is shown and when the window regains focus, quietly (no busy
+controls and no alert if a refresh fails), and marks sessions being recorded as
+Live. Each update builds a new session snapshot. The track index, traffic density,
+holds and the map update with it; runway use, assignments, movements and the
+separation context follow at most every 20 seconds, and the separation scan at most
+once a minute, keeping its previous result on screen while it runs again.
 
 Controllers can delete their own recordings from the playback library through
 `DELETE /api/recordings/{id}`; absent and other owners' IDs return 404. Deleting a

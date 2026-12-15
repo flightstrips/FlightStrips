@@ -268,3 +268,53 @@ func TestPostgresLiveOwnerCursorAndRoute(t *testing.T) {
 	require.Equal(t, 404, get("/recordings/not-a-uuid/live").Code)
 	require.Equal(t, 404, get("/recordings/00000000-0000-0000-0000-000000000000/live").Code)
 }
+
+func TestPostgresLiveReportsHeldBackActivityAfterTheEnd(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	traffic := syntheticTraffic(started+1, 2, 50)
+	appendTraffic(t, store, 0, started, traffic)
+	reader := &liveReader{t: t, store: store}
+	_, page := reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	require.False(t, page.Pending)
+
+	// An unrelated older transaction holds the snapshot xmin back while the
+	// archiver commits the last activity and the recording ends.
+	blocker, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer blocker.Rollback(ctx)
+	_, err = blocker.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data) VALUES('7654321','EKDK_CTR',$1,'{}')`, started)
+	require.NoError(t, err)
+	journal(t, ctx, poolExec(pool), traffic[40].Time, "HELD")
+	ended := traffic[len(traffic)-1].Time + 1
+	final := Batch{Scope: "LIVE", ControllerCallsign: "EKCH_A_APP", StartedAt: started, EndedAt: &ended, Events: []Event{}}
+	require.NoError(t, final.validate(time.Now()))
+	require.NoError(t, store.Append(ctx, "1234567", recordingID, 1, final))
+
+	got, page := reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	require.Empty(t, labels(got))
+	require.Equal(t, "complete", page.Status)
+	require.True(t, page.Pending, "the ended page must say activity is still held back")
+
+	require.NoError(t, blocker.Rollback(ctx))
+	got, page = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	require.Equal(t, []string{"HELD"}, labels(got))
+	require.False(t, page.Pending)
+}
+
+func TestPostgresLiveRejectsCursorFromAnotherDatabase(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	appendTraffic(t, store, 0, started, syntheticTraffic(started+1, 1, 10))
+	page, err := store.Live(ctx, "1234567", recordingID, "")
+	require.NoError(t, err)
+	// The same cursor with an xmin far beyond this cluster's.
+	_, err = store.Live(ctx, "1234567", recordingID, fmt.Sprintf("1.10.%d.%d", started, uint64(1)<<60))
+	require.ErrorIs(t, err, ErrConflict)
+	_, err = store.Live(ctx, "1234567", recordingID, page.Cursor)
+	require.NoError(t, err)
+}

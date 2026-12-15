@@ -150,9 +150,10 @@ describe("private server library", () => {
     expect(result.current.recordings).toEqual([summary])
   })
 
-  it("refuses to open a recording while a slow deletion runs, and never opens it afterwards", async () => {
+  it("refuses to open a recording only while its deletion runs", async () => {
     const pending = deferred<Response>()
     const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: [summary] })).mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(new Response("", { status: 404 }))
     vi.stubGlobal("fetch", fetch)
     const { result } = renderHook(() => useServerLibrary(true))
     await waitFor(() => expect(result.current.recordings).toHaveLength(1))
@@ -160,13 +161,16 @@ describe("private server library", () => {
     act(() => { removing = result.current.remove("a") })
     await waitFor(() => expect(result.current.deletingId).toBe("a"))
     await act(async () => { await expect(result.current.open("a")).resolves.toBeUndefined() })
-    await act(async () => { pending.resolve(new Response(null, { status: 204 })); await removing })
-    await act(async () => { await expect(result.current.open("a")).resolves.toBeUndefined() })
     expect(fetch).toHaveBeenCalledTimes(2)
+    await act(async () => { pending.resolve(new Response(null, { status: 204 })); await removing })
+    // Afterwards the server decides: the id may have been uploaded again elsewhere.
+    await act(async () => { await expect(result.current.open("a")).resolves.toBeUndefined() })
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetch.mock.calls[2][0]).toBe("https://backend.example/api/recordings/a")
     expect(result.current.openingId).toBeNull()
   })
 
-  it("keeps a deleted row out of a list that was already loading, until it is uploaded again", async () => {
+  it("keeps a deleted row out of a list that was already loading, but not out of later lists", async () => {
     const other = { ...summary, id: "b", name: "EKCH_TWR" }
     const slowList = deferred<Response>()
     const fetch = vi.fn()
@@ -183,8 +187,44 @@ describe("private server library", () => {
     await act(async () => { await result.current.remove("a") })
     await act(async () => { slowList.resolve(response({ recordings: [summary, other] })); await refreshing })
     expect(result.current.recordings).toEqual([other])
-    await act(async () => { await result.current.uploaded("a") })
+    // Re-uploaded from another tab or device, or by an upload that was cancelled after it reached the server.
+    await act(async () => { await result.current.refresh() })
     expect(result.current.recordings).toEqual([summary, other])
+  })
+
+  it("lists an own re-upload again even while an older list is still loading", async () => {
+    const slowList = deferred<Response>()
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ recordings: [summary] }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockReturnValueOnce(slowList.promise)
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.recordings).toHaveLength(1))
+    await act(async () => { await result.current.remove("a") })
+    let uploading!: Promise<void>
+    act(() => { uploading = result.current.uploaded("a") })
+    await act(async () => { slowList.resolve(response({ recordings: [summary] })); await uploading })
+    expect(result.current.recordings).toEqual([summary])
+  })
+
+  it("keeps offering older sessions when a full page arrives with a just-deleted row", async () => {
+    const page = Array.from({ length: 100 }, (_, i) => ({ ...summary, id: `recording-${i}` }))
+    const slowList = deferred<Response>()
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ recordings: page }))
+      .mockReturnValueOnce(slowList.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.recordings).toHaveLength(100))
+    let refreshing!: Promise<void>
+    act(() => { refreshing = result.current.refresh() })
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    await act(async () => { await result.current.remove("recording-0") })
+    await act(async () => { slowList.resolve(response({ recordings: page })); await refreshing })
+    expect(result.current.recordings).toHaveLength(99)
+    expect(result.current.hasMore).toBe(true)
   })
 
   it("loads older pages, removes duplicate rows, and refreshes from the newest page", async () => {

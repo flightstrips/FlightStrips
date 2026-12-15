@@ -23,9 +23,17 @@ export function isSignInExpired(reason: unknown): boolean {
   return (typeof error === "string" && expiredCodes.has(error)) || name === "MissingRefreshTokenError"
 }
 
-/** fetch() rejects with a TypeError whose text differs per browser. */
+// fetch() rejects with a TypeError whose text differs per browser: Chromium,
+// Firefox, and Safari (two variants). Any other TypeError is a code fault.
+const networkFailures = [
+  /^Failed to fetch$/,
+  /^NetworkError when attempting to fetch resource\.?$/,
+  /^Load failed$/,
+  /^The network connection was lost\.?$/,
+]
+
 export function isNetworkFailure(reason: unknown): boolean {
-  return reason instanceof TypeError && /fetch|network|load failed|connection/i.test(reason.message)
+  return reason instanceof TypeError && networkFailures.some((pattern) => pattern.test(reason.message.trim()))
 }
 
 /** Plain, actionable text for any failure on the recording server paths. */

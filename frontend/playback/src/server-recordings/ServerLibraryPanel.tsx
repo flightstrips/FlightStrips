@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { ChevronRight, Loader2, LogIn, RefreshCw, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useEscapeGuard } from "@/components/escape-guard"
 import { formatClock, formatCount, formatDuration } from "@/lib/format"
 import { useRecordingAuth } from "./auth"
 import { SIGN_IN_EXPIRED } from "./errors"
@@ -38,6 +39,13 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
     if (removed) title.current?.focus()
     else trashButtons.current.get(id)?.focus()
   }
+  // Inside the Library dialog, Escape cancels the confirm instead of closing the dialog, and never closes it mid-delete.
+  useEscapeGuard(() => {
+    if (library.deletingId !== null) return true
+    if (!confirmingId) return false
+    closeConfirm(confirmingId, false)
+    return true
+  })
   const confirmDelete = async (id: string) => {
     const removed = await library.remove(id)
     if (removed) onDeleted?.(id)
@@ -116,7 +124,8 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
                     <div
                       id={`delete-confirm-${recording.id}`} role="group" aria-label={`Confirm deleting ${recording.name}`}
                       onKeyDown={(event) => {
-                        if (event.key !== "Escape" || library.deletingId !== null) return
+                        // Already handled by the dialog's escape guard when the panel is inside one.
+                        if (event.key !== "Escape" || event.nativeEvent.defaultPrevented || library.deletingId !== null) return
                         event.stopPropagation()
                         closeConfirm(recording.id, false)
                       }}
@@ -142,7 +151,7 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
       {(auth.error || library.error) && (
         <div role="alert" className="space-y-2 text-sm text-destructive">
           <p>{auth.error ?? library.error}</p>
-          {(auth.error || library.error === SIGN_IN_EXPIRED) && <Button size="xs" variant="outline" onClick={() => void auth.login()}>Sign in again</Button>}
+          {(auth.error ?? library.error) === SIGN_IN_EXPIRED && <Button size="xs" variant="outline" onClick={() => void auth.login()}>Sign in again</Button>}
         </div>
       )}
     </section>

@@ -1,11 +1,25 @@
 import { describe, expect, it } from "vitest"
-import { isSignInExpired, RecordingApiError, recordingErrorMessage, SERVER_UNREACHABLE, SIGN_IN_EXPIRED, SignInExpiredError } from "./errors"
+import { isNetworkFailure, isSignInExpired, RecordingApiError, recordingErrorMessage, SERVER_UNREACHABLE, SIGN_IN_EXPIRED, SignInExpiredError } from "./errors"
 
 const auth0Error = (error: string, name = "GenericError") => Object.assign(new Error(`Auth0 says ${error}`), { error, name })
 
 describe("recording server error text", () => {
-  it.each(["Failed to fetch", "NetworkError when attempting to fetch resource.", "Load failed"])("explains the browser network failure %j", (message) => {
+  it.each(["Failed to fetch", "NetworkError when attempting to fetch resource.", "Load failed", "The network connection was lost."])("explains the browser network failure %j", (message) => {
+    expect(isNetworkFailure(new TypeError(message))).toBe(true)
     expect(recordingErrorMessage(new TypeError(message), "fallback")).toBe(SERVER_UNREACHABLE)
+  })
+
+  it.each([
+    "Cannot read properties of undefined (reading 'connection')",
+    "network is not a function",
+    "fetchRecording is not defined",
+  ])("does not mistake the code fault %j for a network failure", (message) => {
+    expect(isNetworkFailure(new TypeError(message))).toBe(false)
+    expect(recordingErrorMessage(new TypeError(message), "fallback")).toBe(message)
+  })
+
+  it("only treats TypeErrors as network failures", () => {
+    expect(isNetworkFailure(new Error("Failed to fetch"))).toBe(false)
   })
 
   it.each(["login_required", "consent_required", "interaction_required", "missing_refresh_token", "invalid_grant"])("treats Auth0 %s as an expired sign-in", (code) => {

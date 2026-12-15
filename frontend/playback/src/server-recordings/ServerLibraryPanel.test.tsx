@@ -6,6 +6,12 @@ import type { ServerLibraryApi } from "./use-server-library"
 
 const auth = vi.hoisted(() => ({ value: {} as RecordingAuth }))
 vi.mock("./auth", () => ({ useRecordingAuth: () => auth.value }))
+// The Library dialog's other sections need browser storage and importers; only its Escape handling matters here.
+vi.mock("@/components/ImportPanel", () => ({ ImportPanel: () => null }))
+vi.mock("@/components/LibraryList", () => ({ LibraryList: () => null }))
+vi.mock("@/components/SectorPanel", () => ({ SectorPanel: () => null }))
+vi.mock("@/components/StoragePanel", () => ({ StoragePanel: () => null }))
+import { LibraryDialog, type LibraryDialogProps } from "@/components/LibraryDialog"
 import { ServerLibraryPanel } from "./ServerLibraryPanel"
 
 const start = Date.UTC(2026, 11, 14, 18)
@@ -82,6 +88,42 @@ describe("server library deletion", () => {
     rerender(<ServerLibraryPanel library={library({ recordings: [recording, opening], openingId: "b" })} onOpen={vi.fn()} />)
     await userEvent.click(screen.getByRole("button", { name: `Delete ${recording.name}` }))
     expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled()
+  })
+
+  it("inside the Library dialog, Escape cancels the confirm first and closes the dialog only afterwards", async () => {
+    const onOpenChange = vi.fn()
+    const props = { open: true, onOpenChange, library: { sessions: [] }, storageRefreshKey: 0, autoPersist: null } as unknown as LibraryDialogProps
+    render(<LibraryDialog {...props} serverRecordings={<ServerLibraryPanel library={library()} onOpen={vi.fn()} />} />)
+    const trash = screen.getByRole("button", { name: `Delete ${recording.name}` })
+    await userEvent.click(trash)
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus()
+    await userEvent.keyboard("{Escape}")
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(screen.queryByRole("group", { name: `Confirm deleting ${recording.name}` })).toBeNull()
+    expect(trash).toHaveFocus()
+    await userEvent.keyboard("{Escape}")
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it("keeps the Library dialog open on Escape while a deletion runs", async () => {
+    const onOpenChange = vi.fn()
+    const props = { open: true, onOpenChange, library: { sessions: [] }, storageRefreshKey: 0, autoPersist: null } as unknown as LibraryDialogProps
+    const { rerender } = render(<LibraryDialog {...props} serverRecordings={<ServerLibraryPanel library={library()} onOpen={vi.fn()} />} />)
+    await userEvent.click(screen.getByRole("button", { name: `Delete ${recording.name}` }))
+    rerender(<LibraryDialog {...props} serverRecordings={<ServerLibraryPanel library={library({ deletingId: "a" })} onOpen={vi.fn()} />} />)
+    await userEvent.keyboard("{Escape}")
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(screen.getByRole("group", { name: `Confirm deleting ${recording.name}` })).toBeInTheDocument()
+  })
+
+  it.each([
+    "Sign-out could not finish. Close this tab to clear the open recording.",
+    "VATSIM sign-in did not finish. Try signing in again.",
+  ])("does not offer sign-in again for the auth error %j", (message) => {
+    auth.value = { ...auth.value, error: message }
+    render(<ServerLibraryPanel library={library()} onOpen={vi.fn()} />)
+    expect(screen.getByRole("alert")).toHaveTextContent(message)
+    expect(screen.queryByRole("button", { name: "Sign in again" })).toBeNull()
   })
 
   it("offers sign-in again only when the sign-in expired", () => {

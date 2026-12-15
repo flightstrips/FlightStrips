@@ -53,13 +53,16 @@ export function ServerUpload({ onUploaded }: { onUploaded: (id: string) => void 
         body: payload, signal: controller.signal, credentials: "omit", redirect: "error", cache: "no-store",
       })
       if (response.status === 401) throw new SignInExpiredError()
-      if (response.status !== 204) throw new Error(await uploadFailure(response))
+      if (response.status !== 204) throw new UploadRefusedError(await uploadFailure(response), response.status === 404)
       if (controller.signal.aborted || account.current !== owner) return
       setProgress(100)
       setSuccess(true)
       onUploaded(id)
     } catch (reason) {
-      if (!controller.signal.aborted && account.current === owner) setError({ message: recordingErrorMessage(reason, "The session could not be uploaded. Try again."), signIn: isSignInExpired(reason) })
+      if (!controller.signal.aborted && account.current === owner) setError({
+        message: recordingErrorMessage(reason, "The session could not be uploaded. Try again."),
+        signIn: isSignInExpired(reason) || (reason instanceof UploadRefusedError && reason.signIn),
+      })
     } finally {
       if (!controller.signal.aborted && account.current === owner) setBusy(false)
     }
@@ -95,6 +98,10 @@ export function ServerUpload({ onUploaded }: { onUploaded: (id: string) => void 
   )
 }
 
+class UploadRefusedError extends Error {
+  constructor(message: string, readonly signIn: boolean) { super(message) }
+}
+
 // The server's 400/413 text names the rule that failed (for example the event
 // or the per-account limit), so show it instead of a generic hint.
 async function uploadFailure(response: Response): Promise<string> {
@@ -106,7 +113,11 @@ async function uploadFailure(response: Response): Promise<string> {
       ? "Your account has reached its limit of uploaded recordings, so this one was not saved."
       : "The converted recording exceeds the server's upload limit. You can still open it locally."
     case 400: return `The server refused this recording${detail ? `: ${detail}` : ""}. Check the UTC date you picked, or open the file locally.`
-    case 409: return "The server has conflicting data for this upload. Check the recording date or contact support."
-    default: return "The server could not save this recording. Retry when the connection is available."
+    case 409: return "This recording conflicts with one already stored for your account. Reload the library and try again."
+    // The owner comes from the token, so a 404 means the account behind it was not accepted.
+    case 404: return "Your account couldn't store this recording. Sign in again and retry."
+    default: return response.status >= 500
+      ? "The FlightStrips server is unavailable. Try again later."
+      : "The server could not save this recording. Try again."
   }
 }

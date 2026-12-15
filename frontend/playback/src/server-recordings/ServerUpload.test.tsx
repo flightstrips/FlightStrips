@@ -32,7 +32,7 @@ describe('private external session uploads', () => {
     expect(screen.getByRole('button', {name: 'Upload to my account'})).toBeDisabled()
     await choose()
     await userEvent.click(screen.getByRole('button', {name: 'Upload to my account'}))
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not save')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The FlightStrips server is unavailable. Try again later.')
     expect(uploaded).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', {name: 'Upload to my account'}))
     await waitFor(() => expect(uploaded).toHaveBeenCalledOnce())
@@ -51,6 +51,11 @@ describe('private external session uploads', () => {
     [400, 'invalid recording: invalid event 3', 'The server refused this recording: invalid recording: invalid event 3.'],
     [413, 'recording too large: maximum 1000 uploaded recordings per account', 'reached its limit of uploaded recordings'],
     [413, 'request body too large', "exceeds the server's upload limit"],
+    [409, 'recording conflict', 'This recording conflicts with one already stored for your account. Reload the library and try again.'],
+    [404, 'not found', "Your account couldn't store this recording. Sign in again and retry."],
+    [503, 'recording unavailable', 'The FlightStrips server is unavailable. Try again later.'],
+    [502, '', 'The FlightStrips server is unavailable. Try again later.'],
+    [429, '', 'The server could not save this recording. Try again.'],
   ])('explains a %i response from the server', async (status, body, message) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, {status})))
     const uploaded = vi.fn()
@@ -64,6 +69,8 @@ describe('private external session uploads', () => {
   it.each([
     ['an expired sign-in', () => vi.fn().mockResolvedValue(new Response('', {status: 401})), 'Your sign-in has expired. Sign in again to continue.', true],
     ['an unreachable server', () => vi.fn().mockRejectedValue(new TypeError('Failed to fetch')), "Couldn't reach the FlightStrips server. Check your connection and try again.", false],
+    ['an account the server did not accept', () => vi.fn().mockResolvedValue(new Response('not found', {status: 404})), "Your account couldn't store this recording. Sign in again and retry.", true],
+    ['an unavailable server', () => vi.fn().mockResolvedValue(new Response('', {status: 503})), 'The FlightStrips server is unavailable. Try again later.', false],
   ])('explains %s in plain words', async (_, fetch, message, signIn) => {
     vi.stubGlobal('fetch', fetch())
     render(<ServerUpload onUploaded={vi.fn()}/>)

@@ -1,9 +1,10 @@
-import type { ReactNode } from "react"
+import { useRef, type ReactNode } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { ImportPanel } from "@/components/ImportPanel"
 import { LibraryList } from "@/components/LibraryList"
 import { SectorPanel } from "@/components/SectorPanel"
 import { StoragePanel } from "@/components/StoragePanel"
+import { EscapeGuardContext, type EscapeHandler } from "@/components/escape-guard"
 import type { ImporterApi } from "@/hooks/use-importer"
 import type { LibraryApi } from "@/hooks/use-library"
 import type { SectorsApi } from "@/hooks/use-sectors"
@@ -35,9 +36,14 @@ export interface LibraryDialogProps {
  */
 export function LibraryDialog(p: LibraryDialogProps) {
   const hasSaved = !!p.library.sessions && p.library.sessions.length > 0
+  const escapeGuard = useRef<EscapeHandler | null>(null)
   return (
     <Dialog open={p.open} onOpenChange={p.onOpenChange}>
-      <DialogContent className="flex max-h-[min(44rem,calc(100dvh-2rem))] flex-col gap-0 p-0 sm:max-w-lg" data-testid="library-dialog">
+      <DialogContent
+        className="flex max-h-[min(44rem,calc(100dvh-2rem))] flex-col gap-0 p-0 sm:max-w-lg" data-testid="library-dialog"
+        onEscapeKeyDown={(event) => { if (escapeGuard.current?.()) event.preventDefault() }}
+      >
+        <EscapeGuardContext.Provider value={escapeGuard}>
         <DialogHeader className="border-b px-5 py-4">
           <DialogTitle>Library</DialogTitle>
           <DialogDescription>Open recordings and manage your sector files.</DialogDescription>
@@ -60,6 +66,7 @@ export function LibraryDialog(p: LibraryDialogProps) {
           </section>
           <StoragePanel refreshKey={p.storageRefreshKey} autoResult={p.autoPersist} hasSavedData={hasSaved} />
         </div>
+        </EscapeGuardContext.Provider>
       </DialogContent>
     </Dialog>
   )

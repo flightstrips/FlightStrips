@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,28 +41,55 @@ func syntheticTraffic(start int64, aircraft, sweeps int) []Event {
 
 func TestChunksRoundTripAndShrinkRadar(t *testing.T) {
 	events := syntheticTraffic(time.Now().Add(-time.Hour).UnixMilli(), 120, 50)
+	chunks, err := splitChunks(events, compactAfterEvents)
+	require.NoError(t, err)
+	require.Len(t, chunks, 3)
 	var raw, stored int
-	for first := 0; first < len(events); first += compactAfterEvents {
-		part := events[first:min(first+compactAfterEvents, len(events))]
-		c, err := encodeChunk(part)
+	var decoded []Event
+	for _, c := range chunks {
+		part, err := decodeChunk(c.blob)
 		require.NoError(t, err)
-		decoded, err := decodeChunk(c.blob)
-		require.NoError(t, err)
-		require.Len(t, decoded, len(part))
-		for i := range part {
-			require.Equal(t, part[i].Time, decoded[i].Time)
-			require.Equal(t, part[i].Callsign, decoded[i].Callsign)
-			require.JSONEq(t, string(part[i].Data), string(decoded[i].Data))
-		}
+		require.Len(t, part, c.count)
 		require.LessOrEqual(t, c.firstAt, c.lastAt)
+		decoded = append(decoded, part...)
 		raw += c.rawBytes
 		stored += len(c.blob)
+	}
+	require.Len(t, decoded, len(events))
+	for i := range events {
+		require.Equal(t, events[i].Time, decoded[i].Time)
+		require.Equal(t, events[i].Callsign, decoded[i].Callsign)
+		require.JSONEq(t, string(events[i].Data), string(decoded[i].Data))
 	}
 	ratio := float64(raw) / float64(stored)
 	t.Logf("%d radar reports: %d bytes JSON -> %d bytes stored (%.1fx)", len(events), raw, stored, ratio)
 	require.Greater(t, ratio, 5.0)
-	_, err := decodeChunk([]byte("not zstd"))
+	_, err = decodeChunk([]byte("not zstd"))
 	require.Error(t, err)
+}
+
+func TestChunksSplitBySizeWithoutEscapingHTML(t *testing.T) {
+	// 300 reports of about 60 KiB each: far fewer than the event limit, but
+	// together beyond one chunk's byte budget.
+	route := strings.Repeat("<A&B> ", 10000)
+	events := make([]Event, 300)
+	for i := range events {
+		// As jsonb returns it: literal characters, not \u escapes.
+		events[i] = Event{Time: int64(i), Type: "activity", Callsign: "SAS1", Data: json.RawMessage(`{"route":"` + route + `"}`)}
+	}
+	chunks, err := splitChunks(events, compactAfterEvents)
+	require.NoError(t, err)
+	require.Greater(t, len(chunks), 2)
+	total := 0
+	for _, c := range chunks {
+		require.LessOrEqual(t, c.rawBytes, chunkTargetBytes)
+		require.Empty(t, c.callsigns)
+		part, err := decodeChunk(c.blob)
+		require.NoError(t, err)
+		require.Contains(t, string(part[0].Data), "<A&B>")
+		total += len(part)
+	}
+	require.Equal(t, len(events), total)
 }
 
 func TestPostgresTailCompactsIntoChunksWithoutChangingDownloads(t *testing.T) {
@@ -134,7 +162,7 @@ func TestAPIDownloadIsGzippedWhenAccepted(t *testing.T) {
 	}
 	plain := get("")
 	require.Empty(t, plain.Header().Get("Content-Encoding"))
-	for _, refused := range []string{"identity", "gzip;q=0", "br"} {
+	for _, refused := range []string{"identity", "gzip;q=0", "gzip; Q=0.000", "gzip;q=0;x=1", "br"} {
 		require.Empty(t, get(refused).Header().Get("Content-Encoding"), refused)
 	}
 	compressed := get("br, GZIP;q=0.8")

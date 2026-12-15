@@ -1,6 +1,7 @@
 package recordings
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -19,8 +20,12 @@ const (
 	compactAfterEvents = 2000
 	// importChunkEvents sizes the chunks of an uploaded log.
 	importChunkEvents = 5000
+	// chunkTargetBytes caps a chunk's uncompressed JSON regardless of event
+	// count, so a tail of unusually large reports still splits into chunks
+	// well inside maxChunkBytes.
+	chunkTargetBytes = 8 << 20
 	// maxChunkBytes guards decompression of a corrupt or hostile chunk.
-	maxChunkBytes = 256 << 20
+	maxChunkBytes = 64 << 20
 )
 
 // EncodeAll and DecodeAll are safe for concurrent use.
@@ -31,18 +36,48 @@ var (
 
 type chunk struct {
 	firstAt, lastAt int64
-	rawBytes        int
+	count, rawBytes int
 	callsigns       []string
 	blob            []byte
 }
 
-// encodeChunk compresses events, in order, as one JSON array.
-func encodeChunk(events []Event) (chunk, error) {
-	raw, err := json.Marshal(events)
-	if err != nil {
-		return chunk{}, err
+// splitChunks compresses events, in order, as JSON arrays of at most
+// maxEvents events and about chunkTargetBytes each.
+func splitChunks(events []Event, maxEvents int) ([]chunk, error) {
+	var piece bytes.Buffer
+	encoder := json.NewEncoder(&piece)
+	// HTML escaping would store each <, > and & in six bytes.
+	encoder.SetEscapeHTML(false)
+	var chunks []chunk
+	raw := []byte{'['}
+	first := 0
+	seal := func(end int) {
+		raw = append(raw, ']')
+		chunks = append(chunks, newChunk(events[first:end], raw))
+		raw, first = append(raw[:0], '['), end
 	}
-	c := chunk{firstAt: events[0].Time, lastAt: events[0].Time, rawBytes: len(raw), callsigns: []string{}}
+	for i, e := range events {
+		piece.Reset()
+		if err := encoder.Encode(e); err != nil {
+			return nil, err
+		}
+		encoded := bytes.TrimSuffix(piece.Bytes(), []byte{'\n'})
+		if i > first && (i-first >= maxEvents || len(raw)+len(encoded)+2 > chunkTargetBytes) {
+			seal(i)
+		}
+		if i > first {
+			raw = append(raw, ',')
+		}
+		raw = append(raw, encoded...)
+	}
+	if first < len(events) {
+		seal(len(events))
+	}
+	return chunks, nil
+}
+
+func newChunk(events []Event, raw []byte) chunk {
+	c := chunk{firstAt: events[0].Time, lastAt: events[0].Time, count: len(events), rawBytes: len(raw), callsigns: []string{}}
 	for _, e := range events {
 		c.firstAt = min(c.firstAt, e.Time)
 		c.lastAt = max(c.lastAt, e.Time)
@@ -53,7 +88,7 @@ func encodeChunk(events []Event) (chunk, error) {
 	slices.Sort(c.callsigns)
 	c.callsigns = slices.Compact(c.callsigns)
 	c.blob = chunkEncoder.EncodeAll(raw, make([]byte, 0, len(raw)/8))
-	return c, nil
+	return c
 }
 
 func decodeChunk(blob []byte) ([]Event, error) {
@@ -68,20 +103,22 @@ func decodeChunk(blob []byte) ([]Event, error) {
 	return events, nil
 }
 
-// appendChunk stores events as the recording's next chunk. The caller holds
+// appendChunks stores events as the recording's next chunks. The caller holds
 // the recording row lock, so chunk numbers cannot race.
-func appendChunk(ctx context.Context, tx pgx.Tx, id string, events []Event) error {
-	if len(events) == 0 {
-		return nil
-	}
-	c, err := encodeChunk(events)
+func appendChunks(ctx context.Context, tx pgx.Tx, id string, events []Event, maxEvents int) error {
+	chunks, err := splitChunks(events, maxEvents)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO controller_recording_chunks(recording_id,chunk,first_at,last_at,event_count,raw_bytes,callsigns,events)
-        SELECT $1,COALESCE(max(chunk)+1,0),$2,$3,$4,$5,$6,$7 FROM controller_recording_chunks WHERE recording_id=$1`,
-		id, c.firstAt, c.lastAt, len(events), c.rawBytes, c.callsigns, c.blob)
-	return err
+	for _, c := range chunks {
+		_, err = tx.Exec(ctx, `INSERT INTO controller_recording_chunks(recording_id,chunk,first_at,last_at,event_count,raw_bytes,callsigns,events)
+            SELECT $1,COALESCE(max(chunk)+1,0),$2,$3,$4,$5,$6,$7 FROM controller_recording_chunks WHERE recording_id=$1`,
+			id, c.firstAt, c.lastAt, c.count, c.rawBytes, c.callsigns, c.blob)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // compactTail moves a recording's raw tail into a compressed chunk once it is
@@ -124,5 +161,5 @@ func compactTail(ctx context.Context, tx pgx.Tx, id string, force bool) error {
 	for i, t := range tail {
 		events[i] = t.event
 	}
-	return appendChunk(ctx, tx, id, events)
+	return appendChunks(ctx, tx, id, events, len(events))
 }

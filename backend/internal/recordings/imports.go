@@ -122,10 +122,8 @@ func (s *Store) Import(ctx context.Context, owner, id string, upload Import) err
 		return pgx.ErrNoRows
 	}
 	// An upload is complete on arrival, so it goes straight to compressed chunks.
-	for first := 0; first < len(upload.Events); first += importChunkEvents {
-		if err = appendChunk(ctx, tx, id, upload.Events[first:min(first+importChunkEvents, len(upload.Events))]); err != nil {
-			return err
-		}
+	if err = appendChunks(ctx, tx, id, upload.Events, importChunkEvents); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }

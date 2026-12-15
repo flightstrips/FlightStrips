@@ -45,7 +45,9 @@ to `POST /api/recordings/telemetry`. The backend exports
 pipeline. Reports include only an event, a recording source, and elapsed time
 for successful opens. The dashboard measures signed-in playback of server
 recordings. It does not measure anonymous visits, local imports, unique
-controllers, or time spent watching.
+controllers, or time spent watching. Approved reviewers opening and playing
+another controller's sessions count in the same series, indistinguishable from
+controllers replaying their own.
 
 After both backend and frontend deploy, open an automatic recording and an
 uploaded recording from the playback library. Press Play, pause, and resume

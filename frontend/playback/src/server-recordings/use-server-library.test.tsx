@@ -432,12 +432,31 @@ describe("another controller's shared library", () => {
     vi.stubGlobal("fetch", vi.fn().mockReturnValue(pending.promise))
     const { result } = renderHook(() => useServerLibrary(false))
     act(() => { result.current.view("7654321") })
+    const install = vi.fn()
     let opening!: ReturnType<typeof result.current.open>
-    act(() => { opening = result.current.open("a") })
+    act(() => { opening = result.current.open("a", { isCurrent: () => true, install }) })
     act(() => { result.current.view(null) })
     await act(async () => pending.resolve(response(body)))
     expect(await opening).toBeUndefined()
     expect(result.current.openingId).toBeNull()
+    expect(install).not.toHaveBeenCalled()
+    expect(reportPlaybackEvent).not.toHaveBeenCalled()
+  })
+
+  it("sends no playback start when the account changes before its token arrives", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => response({ recordings: [] })))
+    const token = deferred<string>()
+    auth.value = { ...auth.value, getToken: vi.fn(() => token.promise) }
+    const { result, rerender } = renderHook(() => useServerLibrary(false))
+    act(() => result.current.reportStart({ id: "a", accountKey: "user-a", source: "plugin" }))
+    expect(reportPlaybackEvent).toHaveBeenCalledExactlyOnceWith("https://backend.example", expect.any(Function), "plugin", { event: "started" })
+    const authorize = reportPlaybackEvent.mock.calls[0][1] as () => Promise<string | null>
+    const pendingToken = authorize()
+    auth.value = { ...auth.value, accountKey: "user-b" }
+    rerender()
+    token.resolve("user-a-token")
+    // The telemetry helper sends nothing when its token step yields null.
+    await expect(pendingToken).resolves.toBeNull()
   })
 
   it("does not switch views while a delete runs", async () => {

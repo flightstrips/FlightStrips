@@ -10,6 +10,8 @@ vi.mock("@/components/LazyMap", () => ({ LazyMap: () => <div data-testid="map" /
 vi.mock("@/lib/sector-api", async () => (await import("@/test/sector-mock")).sectorApiMock)
 const recordingAuth = vi.hoisted(() => ({ value: {} as RecordingAuth }))
 vi.mock("@/server-recordings/auth", () => ({ useRecordingAuth: () => recordingAuth.value }))
+const reportPlaybackEvent = vi.hoisted(() => vi.fn())
+vi.mock("@/server-recordings/telemetry", () => ({ reportPlaybackEvent }))
 
 const store = vi.hoisted(() => ({
   sessions: new Map<string, unknown>(),
@@ -79,6 +81,7 @@ describe("App", () => {
     recordingAuth.value = { configured: false, loading: false, accountKey: null, name: null, error: null, apiUrl: "", login: vi.fn(), logout: vi.fn(), getToken: vi.fn() }
     store.saveError = null
     importRecording.mockReset()
+    reportPlaybackEvent.mockClear()
     Object.values(toast).forEach((f) => f.mockReset())
     localStorage.clear()
     localStorage.setItem(WELCOME_KEY, "1") // not a first visit
@@ -107,7 +110,7 @@ describe("App", () => {
     const user = userEvent.setup()
     recordingAuth.value = { ...recordingAuth.value, configured: true, accountKey: "vatsim|123", name: "Controller", apiUrl: "https://backend.example", getToken: vi.fn(async () => "test-token") }
     const startedAt = Date.UTC(2026, 11, 14, 18)
-    const summary = { id: "server-1", name: "Server EKDK_CTR", startedAt, endedAt: startedAt + 60_000, status: "complete", aircraftCount: 1, eventCount: 2 }
+    const summary = { id: "server-1", name: "Server EKDK_CTR", startedAt, endedAt: startedAt + 60_000, status: "complete", aircraftCount: 1, eventCount: 2, source: "plugin" }
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => new Response(JSON.stringify(String(url).endsWith("/server-1") ? {
       version: 1, id: summary.id, name: summary.name, startedAt, endedAt: summary.endedAt,
       events: [
@@ -120,6 +123,13 @@ describe("App", () => {
       await user.click(await screen.findByRole("button", { name: "View my server sessions" }))
       await user.click(await screen.findByRole("button", { name: "Replay Server EKDK_CTR" }))
       expect(await screen.findByRole("button", { name: "Library, current recording Server EKDK_CTR" })).toBeInTheDocument()
+      expect(reportPlaybackEvent).toHaveBeenCalledExactlyOnceWith("https://backend.example", "test-token", "plugin", { event: "opened", durationMs: expect.any(Number) })
+      await user.click(screen.getByRole("button", { name: "Play" }))
+      await user.click(screen.getByRole("button", { name: "Pause" }))
+      await user.click(screen.getByRole("button", { name: "Play" }))
+      await user.click(screen.getByRole("button", { name: "Pause" }))
+      expect(reportPlaybackEvent).toHaveBeenCalledTimes(2)
+      expect(reportPlaybackEvent).toHaveBeenLastCalledWith("https://backend.example", expect.any(Function), "plugin", { event: "started" })
       expect(store.sessions.size).toBe(0)
       await user.click(screen.getByRole("tab", { name: "Activity" }))
       await user.click(await screen.findByRole("button", { name: "Jump to 18:00:20: SAS123 Moved to taxi" }))

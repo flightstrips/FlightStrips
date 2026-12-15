@@ -14,8 +14,52 @@ rules live in [prometheus/connection-alerts.yml](prometheus/connection-alerts.ym
 | `flightstrips-backend.json` | Are connections, messages and PDC healthy? |
 | `flightstrips-traffic.json` | What is the traffic situation at the airport? |
 | `flightstrips-usage.json` | Who is connected, and for how long? |
+| `flightstrips-playback.json` | How often do controllers replay saved recordings, and how quickly do recordings open? |
 | `flightstrips-performance.json` | Why is the backend busy? |
 | `flightstrips-aman.json` | Did a prediction spike, STAR exchange, promotion or spacing change move arrival guidance? |
+
+## Playback usage and load performance
+
+Import [FlightStrips Playback](grafana/dashboards/flightstrips-playback.json) into
+the Grafana Cloud stack that contains `grafanacloud-prom`. It defaults to 30 days
+in production. The top row summarizes the selected range. The trend panels show
+rolling 24-hour windows at each point.
+
+- **Playback starts** count the first time a controller plays the timeline after
+  opening a server recording. Opening the same recording again can count again.
+  Pause and resume do not add starts. The source split compares automatic plugin
+  recordings with uploads, with an unknown series for missing metadata.
+- **Recordings opened** and **Open failures** count reported download and decode
+  outcomes. Cancellations, superseded downloads, and attempts without an access
+  token are excluded. Report delivery is best effort, so a failed load during an
+  API outage can also lose its telemetry report.
+- **Open time** runs from the open action through token lookup, download and
+  decode. It does not include rendering the first map or strip board frame.
+  p50 and p95 are histogram estimates for successful loads. Quiet periods can
+  have no percentile or success-rate value.
+
+The player sends authenticated reports from `https://playback.flightstrips.dk`
+to `POST /api/recordings/telemetry`. The backend exports
+`playback_events_total{event,source}` and
+`playback_open_duration_seconds_bucket{source,le}` over the existing OTLP
+pipeline. Reports include only an event, a recording source, and elapsed time
+for successful opens. The dashboard measures signed-in playback of server
+recordings. It does not measure anonymous visits, local imports, unique
+controllers, or time spent watching.
+
+After both backend and frontend deploy, open an automatic recording and an
+uploaded recording from the playback library. Press Play, pause, and resume
+each one. In Grafana Explore, confirm that
+`playback_events_total{deployment_environment="production"}` increases once
+per source for `event="opened"` and `event="started"`, and that
+`playback_open_duration_seconds_count{deployment_environment="production"}`
+increases for each successful open. Allow for the metrics export interval.
+The first successful open should appear in both percentile panels once exported.
+To verify failures, temporarily block a single recording download request
+(`GET /api/recordings/{id}`) in a test browser while allowing the telemetry and
+library routes. Try opening the recording and confirm one `event="open_failed"`
+increment. Unblock the request and retry to verify a successful open.
+The dashboard starts accumulating data after rollout.
 
 ## AMAN stability diagnostics
 

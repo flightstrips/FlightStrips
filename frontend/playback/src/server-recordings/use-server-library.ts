@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import type { Session } from "@/core/types"
 import { useRecordingAuth } from "./auth"
 import { deleteRecording, fetchRecordingJson, fetchRecordingResponse } from "./api"
 import { recordingErrorMessage } from "./errors"
 import { decodeRecordingList } from "./decode"
 import { parseRecording } from "./parse"
+import { reportPlaybackEvent } from "./telemetry"
 import type { ServerRecordingSummary } from "./types"
 
 interface LibraryState {
@@ -82,27 +84,52 @@ export function useServerLibrary(active: boolean) {
     if (active && accountKey) void refresh()
   }, [active, accountKey, refresh])
 
-  const open = useCallback(async (id: string) => {
+  const open = useCallback(async (id: string, viewer?: { isCurrent: () => boolean; install: (session: Session) => void }) => {
     // An id cannot be opened while it is being deleted.
     if (!accountKey || stateRef.current.deletingId === id) return
     download.current?.abort()
     const controller = new AbortController()
     download.current = controller
     const started = ++clock.current
+    const startedAt = performance.now()
+    const listedSource = stateRef.current.recordings?.find((recording) => recording.id === id)?.source
+    const isCurrent = () => !controller.signal.aborted && account.current === accountKey
+      && !deletedSince(id, started) && (viewer?.isCurrent() ?? true)
     setState((old) => ({ ...old, accountKey, openingId: id, error: null }))
+    let token: string | undefined
     try {
-      const token = await getToken()
-      if (controller.signal.aborted || account.current !== accountKey) return
+      token = await getToken()
+      if (!isCurrent()) return
       const response = await fetchRecordingResponse(apiUrl, `/${encodeURIComponent(id)}`, token, controller.signal)
       const data = await response.blob()
-      if (controller.signal.aborted || account.current !== accountKey) return
+      if (!isCurrent()) return
       const session = await parseRecording(data, id, accountKey, controller.signal)
-      if (!controller.signal.aborted && account.current === accountKey && !deletedSince(id, started)) return session
+      if (isCurrent()) {
+        const recording = session.serverRecording
+        if (recording && !recording.source && (listedSource === "plugin" || listedSource === "upload")) {
+          recording.source = listedSource
+        }
+        const durationMs = Math.round(performance.now() - startedAt)
+        viewer?.install(session)
+        void reportPlaybackEvent(apiUrl, token, recording?.source, { event: "opened", durationMs })
+        return session
+      }
     } catch (error) {
-      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, error: recordingErrorMessage(error, "Could not open the server recording. Try again.") }))
+      if (isCurrent()) {
+        if (token) void reportPlaybackEvent(apiUrl, token, listedSource, { event: "open_failed" })
+        setState((old) => ({ ...old, error: recordingErrorMessage(error, "Could not open the server recording. Try again.") }))
+      }
     } finally {
       if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, openingId: null }))
     }
+  }, [accountKey, apiUrl, getToken])
+
+  const reportStart = useCallback((recording: NonNullable<Session["serverRecording"]>) => {
+    if (!accountKey || recording.accountKey !== accountKey) return
+    void reportPlaybackEvent(apiUrl, async () => {
+      const token = await getToken()
+      return account.current === accountKey ? token : null
+    }, recording.source, { event: "started" })
   }, [accountKey, apiUrl, getToken])
 
   const cancel = useCallback(() => {
@@ -140,7 +167,7 @@ export function useServerLibrary(active: boolean) {
     return refresh()
   }, [refresh])
 
-  return { ...(state.accountKey === accountKey ? state : empty), refresh, loadMore, open, cancel, remove, uploaded }
+  return { ...(state.accountKey === accountKey ? state : empty), refresh, loadMore, open, reportStart, cancel, remove, uploaded }
 }
 
 export type ServerLibraryApi = ReturnType<typeof useServerLibrary>

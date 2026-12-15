@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -46,6 +47,9 @@ type LivePage struct {
 	Cursor             string  `json:"cursor"`
 	More               bool    `json:"more"`
 	Pending            bool    `json:"pending"`
+	// ServerTime is the server's clock (Unix ms) when the page was read, so
+	// clients judge how long ago a recording ended or stalled by server time.
+	ServerTime int64 `json:"serverTime"`
 }
 
 // liveCursor records what a client already holds.
@@ -138,7 +142,7 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 		return LivePage{}, err
 	}
 	defer tx.Rollback(ctx)
-	p := LivePage{Version: 1, Events: []Event{}}
+	p := LivePage{Version: 1, Events: []Event{}, ServerTime: time.Now().UnixMilli()}
 	var snapshotXmin, planMode, generation string
 	// The first statement takes the transaction's snapshot, so its xmin
 	// describes exactly the rows every later statement can see.

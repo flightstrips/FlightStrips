@@ -71,6 +71,7 @@ func TestPostgresLiveRadarSurvivesCompactionAndEnding(t *testing.T) {
 	got, page := reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
 	requireSameRadar(t, traffic[:1500], got)
 	require.Equal(t, "recording", page.Status)
+	require.InDelta(t, time.Now().UnixMilli(), page.ServerTime, 60_000)
 	require.Nil(t, page.EndedAt)
 	require.Equal(t, traffic[1499].Time, page.CapturedThrough)
 

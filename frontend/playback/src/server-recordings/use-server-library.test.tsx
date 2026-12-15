@@ -87,8 +87,9 @@ describe("private server library", () => {
       expect(result.current.recordings).toHaveLength(106)
       expect(result.current.recordings?.at(-1)?.id).toBe("r104")
       expect(fetch.mock.calls[2][0]).toBe("https://backend.example/api/recordings")
-      // Each later page starts at the previous page's last row, so a row moved by a deletion is not skipped.
-      expect(fetch.mock.calls[3][0]).toBe("https://backend.example/api/recordings?limit=100&offset=99")
+      // Each later page starts at the previous page's last row, so a row moved by a deletion is not skipped, and asks
+      // only for the loaded rows still unread plus one past them.
+      expect(fetch.mock.calls[3][0]).toBe("https://backend.example/api/recordings?limit=7&offset=99")
       rerender({ active: false })
       await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS * 3) })
       act(() => window.dispatchEvent(new Event("focus")))
@@ -214,9 +215,11 @@ describe("private server library", () => {
       const fetch = vi.fn()
         .mockResolvedValueOnce(response({ recordings: range(0, 100) }))
         .mockResolvedValueOnce(response({ recordings: range(100, 200, 150) }))
-        // Another device deleted r120 and the live r150 ended: the second page now ends with r200.
+        // Another device deleted r120 and the live r150 ended. Offset 99 now holds r99 to r199 without r120; the last
+        // page reads the rows the controller had loaded plus one past them.
         .mockResolvedValueOnce(response({ recordings: range(0, 100) }))
-        .mockResolvedValueOnce(response({ recordings: range(100, 201).filter((recording) => recording.id !== "r120") }))
+        .mockResolvedValueOnce(response({ recordings: range(99, 200).filter((recording) => recording.id !== "r120") }))
+        .mockResolvedValueOnce(response({ recordings: range(199, 202) }))
         .mockResolvedValueOnce(response({ recordings: range(201, 230) }))
       vi.stubGlobal("fetch", fetch)
       const { result } = renderHook(() => useServerLibrary(true))
@@ -230,9 +233,10 @@ describe("private server library", () => {
       expect(result.current.recordings?.some((recording) => recording.id === "r120")).toBe(false)
       expect(result.current.recordings?.find((recording) => recording.id === "r150")?.status).toBe("complete")
       expect(result.current.hasMore).toBe(true)
+      expect(fetch.mock.calls[4][0]).toBe("https://backend.example/api/recordings?limit=3&offset=198")
       act(() => result.current.loadMore())
       await waitFor(() => expect(result.current.recordings).toHaveLength(229))
-      expect(fetch.mock.calls[4][0]).toBe("https://backend.example/api/recordings?limit=100&offset=200")
+      expect(fetch.mock.calls[5][0]).toBe("https://backend.example/api/recordings?limit=100&offset=200")
       expect(result.current.hasMore).toBe(false)
     } finally {
       vi.useRealTimers()
@@ -260,6 +264,132 @@ describe("private server library", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS) })
       await waitFor(() => expect(result.current.recordings?.at(-1)?.id).toBe("imported"))
       expect(result.current.recordings).toHaveLength(106)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("offers older sessions again when one is imported below the end of an exhausted 200-row library", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const row = (n: number) => ({ ...summary, id: `r${n}`, status: "complete", endedAt: start, startedAt: start - n * 1000 })
+      const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => row(from + i))
+      const imported = { ...row(500), id: "imported" }
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(response({ recordings: range(0, 100) }))
+        .mockResolvedValueOnce(response({ recordings: range(100, 200) }))
+        .mockResolvedValueOnce(response({ recordings: [] }))
+        // Refresh: r199 is read (pages overlap, so it is on the third page) and one row past it, the imported session.
+        .mockResolvedValueOnce(response({ recordings: range(0, 100) }))
+        .mockResolvedValueOnce(response({ recordings: range(99, 199) }))
+        .mockResolvedValueOnce(response({ recordings: [row(198), row(199), imported] }))
+        .mockResolvedValueOnce(response({ recordings: [imported] }))
+      vi.stubGlobal("fetch", fetch)
+      const { result } = renderHook(() => useServerLibrary(true))
+      await waitFor(() => expect(result.current.recordings).toHaveLength(100))
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.recordings).toHaveLength(200))
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.hasMore).toBe(false))
+      await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS) })
+      await waitFor(() => expect(result.current.hasMore).toBe(true))
+      expect(fetch.mock.calls.slice(3, 6).map(([url]) => url)).toEqual([
+        "https://backend.example/api/recordings",
+        "https://backend.example/api/recordings?limit=100&offset=99",
+        "https://backend.example/api/recordings?limit=3&offset=198",
+      ])
+      expect(result.current.recordings).toHaveLength(200)
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.recordings?.at(-1)?.id).toBe("imported"))
+      expect(fetch.mock.calls[6][0]).toBe("https://backend.example/api/recordings?limit=100&offset=200")
+      expect(result.current.hasMore).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("re-reads the last row of a full loaded page, so its status stays current", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const row = (n: number, status = "complete") => ({ ...summary, id: `r${n}`, status, endedAt: status === "complete" ? start : null, startedAt: start - n * 1000 })
+      const range = (from: number, to: number, live?: number) => Array.from({ length: to - from }, (_, i) => row(from + i, from + i === live ? "recording" : "complete"))
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(response({ recordings: range(0, 100) }))
+        .mockResolvedValueOnce(response({ recordings: range(100, 200, 199) }))
+        // r199 has ended since; the server lists nothing below it.
+        .mockResolvedValueOnce(response({ recordings: range(0, 100) }))
+        .mockResolvedValueOnce(response({ recordings: range(99, 199) }))
+        .mockResolvedValueOnce(response({ recordings: range(198, 200) }))
+      vi.stubGlobal("fetch", fetch)
+      const { result } = renderHook(() => useServerLibrary(true))
+      await waitFor(() => expect(result.current.recordings).toHaveLength(100))
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.recordings).toHaveLength(200))
+      expect(result.current.recordings?.at(-1)?.status).toBe("recording")
+      await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS) })
+      await waitFor(() => expect(result.current.recordings?.at(-1)?.status).toBe("complete"))
+      expect(result.current.recordings).toHaveLength(200)
+      expect(result.current.hasMore).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not skip a row when the last loaded row was deleted elsewhere before loading older sessions", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const row = (n: number) => ({ ...summary, id: `r${n}`, status: "complete", endedAt: start, startedAt: start - n * 1000 })
+      const range = (from: number, to: number, without?: number) => Array.from({ length: to - from }, (_, i) => row(from + i)).filter((r) => r.id !== `r${without}`)
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(response({ recordings: range(0, 100) }))
+        .mockResolvedValueOnce(response({ recordings: range(100, 200) }))
+        // Another device deleted r199, the last loaded row: r200 moved up to offset 199 and r201 to offset 200.
+        .mockResolvedValueOnce(response({ recordings: range(0, 100) }))
+        .mockResolvedValueOnce(response({ recordings: range(99, 199) }))
+        .mockResolvedValueOnce(response({ recordings: range(198, 202, 199) }))
+        .mockResolvedValueOnce(response({ recordings: range(201, 250) }))
+      vi.stubGlobal("fetch", fetch)
+      const { result } = renderHook(() => useServerLibrary(true))
+      await waitFor(() => expect(result.current.recordings).toHaveLength(100))
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.recordings).toHaveLength(200))
+      await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS) })
+      await waitFor(() => expect(result.current.recordings?.at(-1)?.id).toBe("r200"))
+      expect(result.current.recordings?.some((recording) => recording.id === "r199")).toBe(false)
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.recordings).toHaveLength(249))
+      expect(fetch.mock.calls[5][0]).toBe("https://backend.example/api/recordings?limit=100&offset=200")
+      expect(result.current.recordings?.map((recording) => recording.id)).toEqual(range(0, 250, 199).map((recording) => recording.id))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not count rows past the refresh page limit when loading older sessions", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const row = (n: number) => ({ ...summary, id: `r${n}`, status: "complete", endedAt: start, startedAt: start - n * 1000 })
+      const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => row(from + i))
+      const fetch = vi.fn()
+      for (let p = 0; p < LIBRARY_REFRESH_PAGES; p++) fetch.mockResolvedValueOnce(response({ recordings: range(p * 100, p * 100 + 100) }))
+      // The refresh stops at its page limit: pages overlap by a row, so the last rows it reads end at r990.
+      for (let p = 0; p < LIBRARY_REFRESH_PAGES; p++) fetch.mockResolvedValueOnce(response({ recordings: range(p * 99, p * 99 + 100) }))
+      fetch.mockResolvedValueOnce(response({ recordings: range(991, 1050) }))
+      vi.stubGlobal("fetch", fetch)
+      const { result } = renderHook(() => useServerLibrary(true))
+      await waitFor(() => expect(result.current.recordings).toHaveLength(100))
+      for (let loaded = 200; loaded <= LIBRARY_REFRESH_PAGES * 100; loaded += 100) {
+        act(() => result.current.loadMore())
+        await waitFor(() => expect(result.current.recordings).toHaveLength(loaded))
+      }
+      await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS) })
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(LIBRARY_REFRESH_PAGES * 2))
+      // The rows below the limit stay shown, but the next page starts after the last row the refresh confirmed.
+      expect(result.current.recordings).toHaveLength(LIBRARY_REFRESH_PAGES * 100)
+      expect(result.current.hasMore).toBe(true)
+      act(() => result.current.loadMore())
+      await waitFor(() => expect(result.current.recordings).toHaveLength(1050))
+      expect(fetch.mock.calls.at(-1)?.[0]).toBe("https://backend.example/api/recordings?limit=100&offset=991")
     } finally {
       vi.useRealTimers()
     }

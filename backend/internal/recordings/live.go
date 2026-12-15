@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -137,12 +136,24 @@ func (s *Store) Live(ctx context.Context, owner, id, cursor string) (LivePage, e
 }
 
 func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLimit, journalLimit int) (LivePage, error) {
+	// Look at this process's archive queue before the snapshot exists. A job
+	// still queued now is reported as pending below. A job that leaves the
+	// queue before this check has committed, so the snapshot taken after it
+	// sees the row (or holds it back, which the xact rule reports). Checked
+	// after the snapshot instead, a job committing in between would be in
+	// neither.
+	var backlogOldest int64
+	backlogQueued := false
+	if s.archiveBacklog != nil {
+		backlogOldest, backlogQueued = s.archiveBacklog()
+	}
+	checkedAt := s.clock().UnixMilli()
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return LivePage{}, err
 	}
 	defer tx.Rollback(ctx)
-	p := LivePage{Version: 1, Events: []Event{}, ServerTime: time.Now().UnixMilli()}
+	p := LivePage{Version: 1, Events: []Event{}, ServerTime: checkedAt}
 	var snapshotXmin, planMode, generation string
 	// The first statement takes the transaction's snapshot, so its xmin
 	// describes exactly the rows every later statement can see.
@@ -160,6 +171,9 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 		Scan(&p.ID, &p.Name, &p.StartedAt, &p.EndedAt, &p.ControllerCallsign, &p.CapturedThrough, &p.Source, &p.Status, &snapshotXmin, &generation, &planMode)
 	if err != nil {
 		return p, err
+	}
+	if s.afterLiveSnapshot != nil {
+		s.afterLiveSnapshot()
 	}
 	if p.EndedAt != nil {
 		p.CapturedThrough = *p.EndedAt
@@ -244,9 +258,12 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 	}
 	// Activity the hub accepted inside the window but the archiver has not
 	// written yet is not in the journal at all. Report it as pending so a
-	// client that has seen the end keeps reading until it is stored.
+	// client that has seen the end keeps reading until it is stored. Activity
+	// accepted after the check is stamped at or after checkedAt, so it can
+	// still fall inside the window only while checkedAt has not passed the
+	// window's end (a plugin clock slightly ahead of the server's).
 	if p.Source == "plugin" && !p.Pending && s.archiveBacklog != nil {
-		if oldest, queued := s.archiveBacklog(); queued && oldest <= p.CapturedThrough {
+		if (backlogQueued && backlogOldest <= p.CapturedThrough) || checkedAt <= p.CapturedThrough {
 			p.Pending = true
 		}
 	}

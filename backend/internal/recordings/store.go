@@ -23,6 +23,18 @@ type Store struct {
 	// archiveBacklog reports the acceptance time of the oldest activity this
 	// process has accepted but not yet written. Nil without an archiver.
 	archiveBacklog func() (int64, bool)
+	// now is the server clock; nil means time.Now.
+	now func() time.Time
+	// afterLiveSnapshot runs in tests right after a live read takes its
+	// snapshot, to force a write between the snapshot and the rest of the read.
+	afterLiveSnapshot func()
+}
+
+func (s *Store) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 // SetArchiveBacklog is called once at assembly, before the API starts. Live

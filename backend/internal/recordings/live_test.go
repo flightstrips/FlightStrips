@@ -549,6 +549,60 @@ func TestPostgresLiveReportsActivityStillQueuedForTheArchiveAsPending(t *testing
 	require.False(t, read())
 }
 
+func TestPostgresLiveChecksTheArchiveQueueBeforeItsSnapshot(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	traffic := syntheticTraffic(started+1, 1, 10)
+	appendTraffic(t, store, 0, started, traffic)
+	captured := traffic[len(traffic)-1].Time
+	settle(t, pool)
+	// One job inside the window is queued. Right after the read's snapshot,
+	// the archiver commits it and removes it from the queue: the snapshot
+	// cannot see the row, and the queue is empty by the end of the read.
+	queued := true
+	store.SetArchiveBacklog(func() (int64, bool) { return captured, queued })
+	store.afterLiveSnapshot = func() {
+		journal(t, ctx, poolExec(pool), captured-500, "QUEUED")
+		queued = false
+	}
+	reader := &liveReader{t: t, store: store}
+	got, page := reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	require.Empty(t, labels(got))
+	require.True(t, page.Pending, "the job was queued when the read checked, before its snapshot")
+	store.afterLiveSnapshot = nil
+	settle(t, pool)
+	got, page = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	require.Equal(t, []string{"QUEUED"}, labels(got))
+	require.False(t, page.Pending)
+}
+
+func TestPostgresLiveStaysPendingWhileActivityCanStillLandInTheWindow(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	traffic := syntheticTraffic(started+1, 1, 10)
+	appendTraffic(t, store, 0, started, traffic)
+	captured := traffic[len(traffic)-1].Time
+	store.SetArchiveBacklog(func() (int64, bool) { return 0, false })
+	settle(t, pool)
+	read := func() bool {
+		page, err := store.Live(ctx, "1234567", recordingID, "")
+		require.NoError(t, err)
+		return page.Pending
+	}
+	// The plugin's checkpoint is ahead of the server clock: activity the hub
+	// accepts from now on can still be stamped inside the window.
+	store.now = func() time.Time { return time.UnixMilli(captured - 1000) }
+	require.True(t, read())
+	store.now = func() time.Time { return time.UnixMilli(captured) }
+	require.True(t, read())
+	store.now = func() time.Time { return time.UnixMilli(captured + 1) }
+	require.False(t, read())
+}
+
 func TestPostgresLiveOrdersSameTimeLateRowsLikeTheDownload(t *testing.T) {
 	pool, _ := testdata.SetupTestDB(t)
 	ctx := context.Background()

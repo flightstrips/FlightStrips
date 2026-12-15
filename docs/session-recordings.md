@@ -121,7 +121,12 @@ after `capturedThrough` waits until the plugin's uploads cover it.
 `pending` is true when this read's snapshot holds stored activity inside the
 returned window back (its transaction is not yet older than xmin), or when the
 archiver of the backend that answered still has accepted activity at or before
-`capturedThrough` queued for writing. The archiver's queue lives in memory, so with
+`capturedThrough` queued for writing. The queue is checked before the read takes its
+snapshot: a job that leaves the queue before the check has committed and is in the
+snapshot, and one still queued at the check makes the read `pending`. Activity
+accepted after the check is stamped no earlier than the check, so `pending` also
+stays set while the check's time has not passed `capturedThrough` (a plugin clock
+slightly ahead of the server's). The archiver's queue lives in memory, so with
 more than one backend replica a read cannot see what another replica has queued; it
 then relies on the settle reads below. A recording that had already ended when it
 was opened (its `endedAt` more than 30 seconds before `serverTime`) and is not
@@ -196,12 +201,17 @@ it, it had already ended when opened, or it was interrupted. The library list
 refreshes itself every 30 seconds while it is shown and when the window regains focus
 (at most every five seconds), quietly (no busy
 controls and no alert if a refresh fails), and marks sessions being recorded as
-Live. A refresh re-reads every page already loaded (up to ten pages, newest first;
-rows below are kept as they were), so a session further down shows its current
-status, one deleted elsewhere leaves, one imported below the end appears, and Load
-older sessions continues from the right row. Each later page starts at the previous
-page's last row; when a deletion elsewhere moves rows past that boundary during the
+Live. A refresh re-reads every row already loaded plus one past them (up to ten
+pages, newest first), so a session further down, the last loaded one included, shows
+its current status, one deleted elsewhere leaves, one imported below the end makes
+Load older sessions appear, and Load older sessions continues from the right row. The
+list keeps its length; the row read past it only tells whether older sessions exist.
+Each later page starts at the previous page's last row and asks only for the rows
+still unread; when a deletion elsewhere moves rows past that boundary during the
 refresh, rows that may have been skipped stay as they were until the next refresh.
+Rows a refresh did not confirm (below its page limit, or beside such a boundary) stay
+shown but are not counted when Load older sessions picks its offset, so it never
+skips a row; the page it loads confirms them again.
 A refresh still running when the next one is due is left to finish, unless it has
 run for more than a minute (presumed stuck), when it is started again; Refresh and
 Load older sessions replace it. The server computes the per-row counts of a list

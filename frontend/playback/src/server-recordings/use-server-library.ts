@@ -35,9 +35,15 @@ interface LibraryState {
   /** Opening or deleting a session failed; the list itself is fine. */
   actionError: string | null
   hasMore: boolean
+  /**
+   * Rows shown but not confirmed by the last read: below a background refresh's page limit, or beside a page boundary a
+   * deletion shifted. They stay visible, but "Load older sessions" does not count them, so it never skips a row.
+   */
+  unverified: ReadonlySet<string>
 }
 
-const empty: LibraryState = { accountKey: null, recordings: null, loading: false, openingId: null, deletingId: null, error: null, actionError: null, hasMore: false }
+const none: ReadonlySet<string> = new Set()
+const empty: LibraryState = { accountKey: null, recordings: null, loading: false, openingId: null, deletingId: null, error: null, actionError: null, hasMore: false, unverified: none }
 
 /** Results are bound to an account even during the render before its effect cleanup runs. */
 export function useServerLibrary(active: boolean) {
@@ -87,28 +93,41 @@ export function useServerLibrary(active: boolean) {
     try {
       const token = await getToken()
       if (stale()) return
-      // A background refresh re-reads every page the controller has loaded, not only the newest: a row further down
-      // gets its current status, a row deleted elsewhere leaves, a row imported below the end appears, and the next
-      // "Load older sessions" offset counts only rows the server still lists.
+      // A background refresh re-reads every row the controller has loaded, not only the newest page: a row further
+      // down gets its current status, a row deleted elsewhere leaves, a row imported below the end appears, and the
+      // next "Load older sessions" offset counts only rows the server still lists. It reads one row past them too, so
+      // "Load older sessions" is offered exactly when older sessions exist.
       const loaded = stateRef.current.accountKey === accountKey ? stateRef.current.recordings?.length ?? 0 : 0
-      const pages = background ? Math.min(LIBRARY_REFRESH_PAGES, Math.max(1, Math.ceil(loaded / PAGE))) : 1
+      const target = Math.max(loaded, PAGE)
+      const need = target + 1
+      const pages = background ? LIBRARY_REFRESH_PAGES : 1
       const listed: ServerRecordingSummary[] = []
+      const seen = new Set<string>()
       /** Pairs of rows that should be adjacent on the server but were read from two pages with rows missing between. */
       const gaps: Array<[ServerRecordingSummary, ServerRecordingSummary]> = []
-      let last = 0
+      /** The server ran out of rows inside what was read: everything it lists from `offset` on was read. */
+      let exhausted = false
       let at = offset
       for (let index = 0; index < pages; index++) {
-        const rows = decodeRecordingList(await fetchRecordingJson(apiUrl, at ? `?limit=${PAGE}&offset=${at}` : "", token, controller.signal))
+        // Later pages overlap the previous one by a row, so each asks only for the rows still missing plus that row.
+        const limit = index === 0 ? PAGE : Math.min(PAGE, need - seen.size + 1)
+        const rows = decodeRecordingList(await fetchRecordingJson(apiUrl, at ? `?limit=${limit}&offset=${at}` : "", token, controller.signal))
         if (stale()) return
         // Each later page starts at the previous page's last row. If that row is not first, rows above it changed
         // between the reads: a deletion shifts rows up past the boundary, and the rows just after it were never read.
         const previous = listed[listed.length - 1]
         if (index > 0 && previous && rows[0] && rows[0].id !== previous.id && serverOrder(previous, rows[0]) < 0) gaps.push([previous, rows[0]])
         listed.push(...rows)
-        last = rows.length
-        if (rows.length < PAGE) break
+        for (const recording of rows) seen.add(recording.id)
+        if (rows.length < limit) {
+          exhausted = true
+          break
+        }
+        if (seen.size >= need) break
         at += rows.length - 1
       }
+      /** The page limit stopped a background refresh before it covered every loaded row. */
+      const capped = background && !exhausted && seen.size < need
       // A session imported between two page reads shifts a row onto the next page; it is listed once.
       const fresh = new Map(listed.filter((recording) => !deletedSince(recording.id, started)).map((recording) => [recording.id, recording]))
       const read = fresh.size
@@ -120,16 +139,26 @@ export function useServerLibrary(active: boolean) {
         // deletion elsewhere during the refresh does not hide a neighbour. A row deleted in this tab is still dropped.
         const skipped = gaps.length ? before.filter((recording) => !fresh.has(recording.id) && !deletedSince(recording.id, started)
           && gaps.some(([above, below]) => serverOrder(above, recording) < 0 && serverOrder(recording, below) < 0)) : []
-        const recordings = [...fresh.values(), ...skipped].sort(serverOrder)
+        let recordings = [...fresh.values(), ...skipped].sort(serverOrder)
         // Rows below the pages a background refresh re-read (only past its page limit) are kept as they were.
         const lowest = listed[listed.length - 1]
-        const older = background && last === PAGE && lowest && before.length > read
+        const older = capped && lowest && before.length > read
           ? before.filter((recording) => !fresh.has(recording.id) && !skipped.includes(recording) && serverOrder(lowest, recording) < 0)
           : []
-        return {
-          ...old, error: null, recordings: offset ? [...new Map([...before, ...recordings].map((recording) => [recording.id, recording])).values()] : [...recordings, ...older],
+        // The row read past the loaded ones only answers whether older sessions exist; the list keeps its length.
+        if (background && !exhausted && !capped) recordings = recordings.slice(0, target)
+        const unread = [...skipped, ...older].map((recording) => recording.id)
+        if (offset) {
+          const merged = [...new Map([...before, ...recordings].map((recording) => [recording.id, recording])).values()]
+          const unverified = new Set([...old.unverified].filter((id) => !fresh.has(id)))
+          for (const id of unread) unverified.add(id)
           // A full server page means more may follow, even if a row was filtered.
-          hasMore: older.length ? old.hasMore : last === PAGE, loading: false,
+          return { ...old, error: null, recordings: merged, unverified, hasMore: !exhausted, loading: false }
+        }
+        return {
+          ...old, error: null, recordings: [...recordings, ...older], unverified: unread.length ? new Set(unread) : none,
+          // Past the page limit nothing new is known about older sessions; otherwise the read row past the list tells.
+          hasMore: capped ? old.hasMore : !exhausted, loading: false,
         }
       })
     } catch (error) {
@@ -145,7 +174,10 @@ export function useServerLibrary(active: boolean) {
   const refresh = useCallback(() => page(0), [page])
   const loadMore = useCallback(() => {
     const current = stateRef.current
-    if (current.accountKey === accountKey && current.hasMore && !current.loading) void page(current.recordings?.length ?? 0)
+    // Only rows the server confirmed count: an unconfirmed row may be gone, and counting it would skip the next one.
+    if (current.accountKey === accountKey && current.hasMore && !current.loading) {
+      void page((current.recordings ?? []).filter((recording) => !current.unverified.has(recording.id)).length)
+    }
   }, [accountKey, page])
 
   useEffect(() => {
@@ -264,7 +296,8 @@ export function useServerLibrary(active: boolean) {
     return refresh()
   }, [refresh])
 
-  return { ...(state.accountKey === accountKey ? state : empty), refresh, loadMore, open, openLive, cancel, remove, uploaded }
+  const { unverified: _unverified, ...shown } = state.accountKey === accountKey ? state : empty
+  return { ...shown, refresh, loadMore, open, openLive, cancel, remove, uploaded }
 }
 
 export type ServerLibraryApi = ReturnType<typeof useServerLibrary>

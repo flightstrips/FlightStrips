@@ -6,6 +6,7 @@ export class PlaybackClock {
 
   get now(): number { return this.time * 1000 + (this.epochOffset ?? 0); }
   get hasCalendarDate(): boolean { return this.epochOffset !== null; }
+  get offset(): number | null { return this.epochOffset; }
   setOffset(offset: number | null): void { this.epochOffset = offset; }
   setTime(time: number): void { this.time = time; }
   publish(): void { for (const listener of this.listeners) listener(); }

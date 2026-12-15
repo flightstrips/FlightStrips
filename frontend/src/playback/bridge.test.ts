@@ -43,6 +43,28 @@ describe('isolated historical board bridge', () => {
     expect(replay.clear).toHaveBeenCalledTimes(2);
   });
 
+  it('validates appends of a recording in progress', () => {
+    const target = new EventTarget();
+    const parent = {postMessage: vi.fn()};
+    const host = Object.assign(target, {parent, location: {origin: 'https://playback.flightstrips.dk'}}) as unknown as Window;
+    const replay = {load: vi.fn(), seek: vi.fn(), clear: vi.fn(), append: vi.fn()} as unknown as BoardReplay;
+    const off = attachPlaybackBridge(replay, host, () => () => {});
+    const send = (data: unknown, origin = host.location.origin) => {
+      const event = new MessageEvent('message', {data, origin});
+      Object.defineProperty(event, 'source', {value: parent});
+      target.dispatchEvent(event);
+    };
+    const update = {type: 'flightstrips-playback/append', sessionId: 'private-recording', endTime: 210, events: []};
+    send(update, 'https://another.example');
+    send({...update, endTime: Infinity});
+    send({...update, events: {}});
+    send({...update, sessionId: ''});
+    expect(replay.append).not.toHaveBeenCalled();
+    send(update);
+    expect(replay.append).toHaveBeenCalledExactlyOnceWith(update);
+    off();
+  });
+
   it('keeps applying times when the scheduler runs its callback synchronously', () => {
     const target = new EventTarget();
     const parent = {postMessage: vi.fn()};

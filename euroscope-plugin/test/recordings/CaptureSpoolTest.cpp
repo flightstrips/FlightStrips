@@ -3,6 +3,12 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX 1
+#endif
+#include <Windows.h>
+#endif
 
 using FlightStrips::recordings::CaptureSpool;
 using nlohmann::json;
@@ -108,8 +114,32 @@ int main() {
         pending=spool.Pending("2222222");
         Require(!std::filesystem::exists(stale) && pending.size()==5 && pending[3].sequence==3 && pending[3].batch==batch,
             "Interrupted swap lost the original");
+#ifdef _WIN32
+        // A file locked by antivirus or a backup tool is neither quarantined
+        // nor replaced: its recording waits, other recordings continue.
+        spool.Persist("3333333","session-e",0,batch);
+        spool.Persist("3333333","session-e",1,batch);
+        spool.Persist("3333333","session-f",0,batch);
+        const auto before=quarantineCount();
+        const auto lockedPath=root/"3333333"/"session-e"/"000000000000.json";
+        const auto handle=CreateFileW(lockedPath.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        Require(handle!=INVALID_HANDLE_VALUE,"Could not lock a spool file");
+        quarantined=0;
+        pending=spool.Pending("3333333",&quarantined);
+        const bool heldBack=quarantined==0 && quarantineCount()==before && pending.size()==1 && pending[0].recordingId=="session-f";
+        bool persistRefused=false;
+        try {spool.Persist("3333333","session-e",0,batch);} catch (const std::runtime_error&) {persistRefused=true;}
+        const auto recoveredLocked=spool.RecoverInterrupted();
+        CloseHandle(handle);
+        Require(heldBack,"A locked file was quarantined or its recording was not held back");
+        Require(persistRefused,"A locked file was replaced");
+        Require(recoveredLocked==0 && quarantineCount()==before,"Recovery set aside a locked file");
+        pending=spool.Pending("3333333");
+        Require(pending.size()>=3 && pending[0].recordingId=="session-e" && pending[0].sequence==0 && pending[0].batch==batch &&
+            pending[1].sequence==1,"The locked recording did not resume once released");
+#endif
         std::filesystem::remove_all(root);
-        std::cout << "recording spool durability, retry, owner isolation, quarantine, gap filling and crash recovery passed\n";
+        std::cout << "recording spool durability, retry, owner isolation, quarantine, locked files, gap filling and crash recovery passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

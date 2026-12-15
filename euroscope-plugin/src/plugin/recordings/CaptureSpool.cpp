@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <sstream>
 #include <stdexcept>
 #include <chrono>
@@ -101,7 +102,10 @@ namespace FlightStrips::recordings {
             {"writerProcessId",processId},{"writerStartedAt",processStart},
             {"sequence",sequence},{"batch",batch}}.dump(-1,' ',false,nlohmann::json::error_handler_t::replace);
         if (std::filesystem::exists(target)) {
-            const auto existing=TryRead(target,Read);
+            Readability state;
+            const auto existing=Load(target,state);
+            // A locked file's content is unknown: retry later, never replace it.
+            if (state==Readability::Locked) throw std::runtime_error("Recording spool file is locked");
             if (existing && existing->batch != batch) throw std::runtime_error("Conflicting recording spool batch");
             if (existing) return;
             WriteDurably(temporary, content);
@@ -120,6 +124,38 @@ namespace FlightStrips::recordings {
         return {path,json.at("owner").get<std::string>(),json.at("recordingId").get<std::string>(),
             json.at("sequence").get<long long>(),json.at("capturedThrough").get<long long>(),json.at("batch"),
             json.value("writerProcessId",0UL),json.value("writerStartedAt",std::uint64_t{0})};
+    }
+    std::optional<PendingBatch> CaptureSpool::Load(const std::filesystem::path& path, Readability& state) {
+        std::string content;
+        {
+            std::ifstream in(path, std::ios::binary);
+            if (!in.is_open()) {state=Readability::Locked;return std::nullopt;}
+            content.assign(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
+            if (in.bad()) {state=Readability::Locked;return std::nullopt;}
+        }
+        try {
+            const auto json=nlohmann::json::parse(content);
+            PendingBatch batch{path,json.at("owner").get<std::string>(),json.at("recordingId").get<std::string>(),
+                json.at("sequence").get<long long>(),json.at("capturedThrough").get<long long>(),json.at("batch"),
+                json.value("writerProcessId",0UL),json.value("writerStartedAt",std::uint64_t{0})};
+            state=Readability::Ok;
+            return batch;
+        } catch (const nlohmann::json::exception&) {
+            state=Readability::Unreadable;
+            return std::nullopt;
+        }
+    }
+    bool CaptureSpool::QuarantineQuietly(const std::filesystem::path& path) const {
+        try {Quarantine(path);return true;}
+        catch (const std::exception&) {return false;}
+    }
+    bool CaptureSpool::SetAside(const std::filesystem::path& path) const {
+        try {QuarantineUnreadable(path);return true;}
+        catch (const std::exception&) {}
+        // No placeholder could be written (or the copy into quarantine
+        // failed): move the file away instead. The server then reports the
+        // gap and FillGap supplies the sequence.
+        return QuarantineQuietly(path);
     }
     std::filesystem::path CaptureSpool::QuarantineTarget(const std::filesystem::path& path) const {
         const auto directory=root/"quarantine";
@@ -227,17 +263,31 @@ namespace FlightStrips::recordings {
             }
         }
         std::sort(paths.begin(),paths.end());
+        // Recordings with a file that is skipped this pass: their later
+        // batches wait too, so a skipped file never turns into a gap.
+        std::vector<std::filesystem::path> held;
+        const auto hold=[&](const std::filesystem::path& recording) {held.push_back(recording);};
         for (const auto& path : paths) {
-                auto batch = TryRead(path,Read);
-                if (!batch || batch->owner != owner) {
-                    if (batch) Quarantine(path); else QuarantineUnreadable(path);
-                    if (quarantined) ++*quarantined;
-                    // Rescan, so a placeholder keeps its place before later
-                    // batches of the same recording. Each pass removes one bad file.
-                    return Pending(owner, quarantined);
-                }
-                batches.push_back(std::move(*batch));
-                if (batches.size()>=32) break;
+            const auto recording=path.parent_path();
+            if (std::find(held.begin(),held.end(),recording)!=held.end()) continue;
+            Readability state;
+            auto batch=Load(path,state);
+            if (state==Readability::Locked) {hold(recording);continue;}
+            if (!batch) {
+                if (!SetAside(path)) {hold(recording);continue;}
+                if (quarantined) ++*quarantined;
+                // A placeholder now holds this sequence; if the file was moved
+                // away instead, the server's gap answer supplies it.
+                batch=Load(path,state);
+                if (!batch) continue;
+            }
+            if (batch->owner != owner) {
+                if (!QuarantineQuietly(path)) {hold(recording);continue;}
+                if (quarantined) ++*quarantined;
+                continue;
+            }
+            batches.push_back(std::move(*batch));
+            if (batches.size()>=32) break;
         }
         std::sort(batches.begin(),batches.end(),[](const auto& left,const auto& right) {
             return left.recordingId == right.recordingId ? left.sequence < right.sequence : left.recordingId < right.recordingId;
@@ -258,9 +308,13 @@ namespace FlightStrips::recordings {
         // when there are no pending files. Never delete unacknowledged files.
         for (const auto& entry : std::filesystem::directory_iterator(ack.parent_path())) {
             if (entry.path().extension()==".acked" && entry.path()!=ack) {
-                const auto previous = TryRead(entry.path(),Read);
-                if (!previous) Quarantine(entry.path());
-                else if (previous->sequence < batch.sequence) std::filesystem::remove(entry.path());
+                Readability state;
+                const auto previous = Load(entry.path(),state);
+                if (state==Readability::Unreadable) QuarantineQuietly(entry.path());
+                else if (previous && previous->sequence < batch.sequence) {
+                    std::error_code ignored;
+                    std::filesystem::remove(entry.path(),ignored);
+                }
             }
         }
     }
@@ -275,10 +329,13 @@ namespace FlightStrips::recordings {
                 if (!recording.is_directory()) continue;
                 std::optional<PendingBatch> last;
                 std::vector<std::filesystem::path> temporary, unreadable;
+                bool locked=false;
                 for (const auto& entry : std::filesystem::directory_iterator(recording.path())) {
                     const auto extension=entry.path().extension();
                     if (extension!=".json" && extension!=".acked" && extension!=".tmp") continue;
-                    auto batch=TryRead(entry.path(),Read);
+                    Readability state;
+                    auto batch=Load(entry.path(),state);
+                    if (state==Readability::Locked) {locked=true;continue;}
                     if (!batch) {
                         // A partial .tmp is an unfinished write and never uploaded.
                         if (extension!=".tmp") unreadable.push_back(entry.path());
@@ -287,7 +344,14 @@ namespace FlightStrips::recordings {
                     if (!last || batch->sequence > last->sequence) last=std::move(*batch);
                     if (extension==".tmp") temporary.push_back(entry.path());
                 }
-                for (const auto& path : unreadable) {QuarantineUnreadable(path);++quarantined;}
+                // Without every file's content the latest sequence is unknown:
+                // leave this recording for the next launch.
+                if (locked) continue;
+                for (const auto& path : unreadable) {
+                    if (!SetAside(path)) {locked=true;continue;}
+                    ++quarantined;
+                }
+                if (locked) continue;
                 if (!unreadable.empty()) {
                     // Re-read: placeholders may now be the latest batch.
                     last.reset();

@@ -6,6 +6,7 @@ import (
 	"FlightStrips/internal/config"
 	"FlightStrips/internal/envconfig"
 	"FlightStrips/internal/navigation"
+	"FlightStrips/internal/recordings"
 	"FlightStrips/internal/telemetry"
 	"context"
 	"flag"
@@ -52,6 +53,11 @@ func main() {
 	selectedAirports := splitEnvList(os.Getenv("AIRPORT_CONFIG_FILES"))
 	if len(selectedAirports) == 0 {
 		slog.Error("AIRPORT_CONFIG_FILES must explicitly select combined airport files")
+		os.Exit(1)
+	}
+	recordingReviewers, err := recordings.ParseReviewerCIDs(os.Getenv("RECORDING_REVIEWER_CIDS"))
+	if err != nil {
+		slog.Error("Invalid recording reviewer configuration", slog.Any("error", err))
 		os.Exit(1)
 	}
 	environment := getEnv("ENVIRONMENT", "development")
@@ -128,6 +134,7 @@ func main() {
 		EnableStandAssignmentPrefiles:   envBool("ENABLE_STAND_ASSIGNMENT_PREFILES", false),
 		EnableTestTools:                 enableTestTools,
 		EnableDBSeed:                    true,
+		RecordingReviewerCIDs:           recordingReviewers,
 		StandAssignmentAircraftJSON:     standAssignmentAircraftJSON,
 		AMAN:                            amanConfig,
 		Navigation:                      navigationConfig,

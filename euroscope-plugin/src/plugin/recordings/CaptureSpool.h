@@ -51,7 +51,9 @@ namespace FlightStrips::recordings {
         // valid batch (empty, truncated or damaged).
         enum class Readability {Ok, Locked, Unreadable};
         static std::optional<PendingBatch> Load(const std::filesystem::path& path, Readability& state);
-        void QuarantineUnreadable(const std::filesystem::path& path) const;
+        void PersistBatch(const std::string& owner, const std::string& id, long long sequence,
+                          const nlohmann::json& batch, bool recovery) const;
+        bool QuarantineUnreadable(const std::filesystem::path& path) const;
         // Quarantines an unreadable file, keeping its sequence with a
         // placeholder when possible, else moving it away. Returns false, and
         // leaves the file in place, when neither works; never throws.
@@ -63,6 +65,5 @@ namespace FlightStrips::recordings {
         // never missing from the queue.
         void ReplaceKeepingCopy(const std::filesystem::path& original, const std::filesystem::path& temporary) const;
         std::filesystem::path root;
-        static PendingBatch Read(const std::filesystem::path& path);
     };
 }

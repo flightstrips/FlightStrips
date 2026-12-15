@@ -1,0 +1,345 @@
+package recordings
+
+import (
+	"FlightStrips/internal/pdc/testdata"
+	"FlightStrips/internal/shared"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	accessOwner    = "1111111"
+	accessReviewer = "2222222"
+	accessOutsider = "3333333"
+)
+
+// cidAuth accepts "cid-<CID>" tokens.
+type cidAuth struct{}
+
+func (cidAuth) Validate(token string) (shared.AuthenticatedUser, error) {
+	cid, ok := strings.CutPrefix(token, "cid-")
+	if !ok {
+		return shared.AuthenticatedUser{}, errors.New("bad token")
+	}
+	return shared.NewAuthenticatedUser(cid, 5, nil), nil
+}
+
+func accessRequest(t *testing.T, store Archive, reviewers []string, method, path, cid, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	mux := http.NewServeMux()
+	NewAPI(cidAuth{}, store, reviewers...).RegisterRoutes(mux)
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if cid != "" {
+		req.Header.Set("Authorization", "Bearer cid-"+cid)
+	}
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, req)
+	return response
+}
+
+func decodeOverview(t *testing.T, response *httptest.ResponseRecorder) accessOverview {
+	t.Helper()
+	require.Equal(t, 200, response.Code, response.Body.String())
+	var overview accessOverview
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &overview))
+	return overview
+}
+
+func TestParseReviewerCIDs(t *testing.T) {
+	cids, err := ParseReviewerCIDs(" 1581824, 1234567 1581824;\n7654321 ")
+	require.NoError(t, err)
+	require.Equal(t, []string{"1581824", "1234567", "7654321"}, cids)
+	cids, err = ParseReviewerCIDs("")
+	require.NoError(t, err)
+	require.Empty(t, cids)
+	for _, invalid := range []string{"abc", "123x", "0123456", "12345678901", "-1"} {
+		_, err = ParseReviewerCIDs("1581824," + invalid)
+		require.Error(t, err, invalid)
+	}
+}
+
+func TestAPIAccessNeedsAccessStore(t *testing.T) {
+	store := &archiveStub{}
+	require.Equal(t, 404, accessRequest(t, store, []string{accessReviewer}, "GET", "/recordings/access", accessReviewer, "").Code)
+	require.Equal(t, 403, accessRequest(t, store, []string{accessReviewer}, "GET", "/recordings?owner="+accessOwner, accessReviewer, "").Code)
+	require.Equal(t, 401, accessRequest(t, store, []string{accessReviewer}, "GET", "/recordings/access", "", "").Code)
+	require.Zero(t, store.calls)
+	// The caller's own CID as owner is the ordinary owner read.
+	require.Equal(t, 200, accessRequest(t, store, nil, "GET", "/recordings?owner="+accessOwner, accessOwner, "").Code)
+	require.Equal(t, accessOwner, store.owner)
+}
+
+func TestPostgresReviewerAccessLifecycle(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	require.NoError(t, store.Append(ctx, accessOwner, recordingID, 0, validBatch()))
+	listed := []string{accessReviewer}
+	call := func(method, path, cid, body string) *httptest.ResponseRecorder {
+		return accessRequest(t, store, listed, method, path, cid, body)
+	}
+	list := "/recordings?owner=" + accessOwner
+	download := "/recordings/" + recordingID + "?owner=" + accessOwner
+	requestPath := "/recordings/access/requests/" + accessOwner
+	grantPath := "/recordings/access/grants/" + accessReviewer
+	// decide is the body the player sends: the decision and the request time
+	// the owner saw, read the same way the overview reports it.
+	decide := func(reviewer, status string) string {
+		var requested int64
+		require.NoError(t, pool.QueryRow(ctx, `SELECT floor(extract(epoch FROM requested_at)*1000)::bigint FROM controller_recording_access
+            WHERE owner_cid=$1 AND reviewer_cid=$2`, accessOwner, reviewer).Scan(&requested))
+		return fmt.Sprintf(`{"status":%q,"requestedAt":%d}`, status, requested)
+	}
+
+	// No access yet: lists are refused, downloads look missing.
+	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
+	require.Equal(t, 404, call("GET", download, accessReviewer, "").Code)
+	require.Equal(t, 404, call("GET", "/recordings/"+recordingID, accessReviewer, "").Code)
+	// A malformed owner is a client error on lists and looks missing on downloads.
+	require.Equal(t, 400, call("GET", "/recordings?owner=abc", accessReviewer, "").Code)
+	require.Equal(t, 400, call("GET", "/recordings?owner=", accessReviewer, "").Code)
+	require.Equal(t, 400, call("GET", "/recordings?owner="+accessOwner+"&owner="+accessOwner, accessReviewer, "").Code)
+	noAccess := call("GET", download, accessReviewer, "")
+	require.Equal(t, 404, call("GET", "/recordings/"+recordingID+"?owner=abc", accessReviewer, "").Code)
+
+	// Only listed reviewers may ask, and never themselves.
+	require.Equal(t, 403, call("POST", requestPath, accessOutsider, "").Code)
+	require.Equal(t, 400, call("POST", "/recordings/access/requests/"+accessReviewer, accessReviewer, "").Code)
+	require.Equal(t, 400, call("POST", "/recordings/access/requests/not-a-cid", accessReviewer, "").Code)
+	response := call("POST", requestPath, accessReviewer, "")
+	require.Equal(t, 200, response.Code)
+	require.JSONEq(t, `{"status":"pending","created":true}`, response.Body.String())
+	// Asking again changes nothing.
+	require.JSONEq(t, `{"status":"pending","created":false}`, call("POST", requestPath, accessReviewer, "").Body.String())
+	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
+
+	overview := decodeOverview(t, call("GET", "/recordings/access", accessOwner, ""))
+	require.True(t, overview.Enabled)
+	require.False(t, overview.IsReviewer)
+	require.Len(t, overview.Incoming, 1)
+	require.Equal(t, accessReviewer, overview.Incoming[0].CID)
+	require.Equal(t, AccessPending, overview.Incoming[0].Status)
+	require.True(t, overview.Incoming[0].Active)
+	require.Empty(t, overview.Outgoing)
+	overview = decodeOverview(t, call("GET", "/recordings/access", accessReviewer, ""))
+	require.True(t, overview.IsReviewer)
+	require.Len(t, overview.Outgoing, 1)
+	require.Equal(t, accessOwner, overview.Outgoing[0].CID)
+
+	// Decide: only the owner of the request can, with a valid decision.
+	require.Equal(t, 400, call("PUT", grantPath, accessOwner, `{"status":"granted"}`).Code)
+	require.Equal(t, 400, call("PUT", grantPath, accessOwner, `{"status":"approved","extra":1}`).Code)
+	require.Equal(t, 404, call("PUT", grantPath, accessOutsider, `{"status":"approved","requestedAt":1}`).Code)
+	// Approving and declining need the request time the owner saw.
+	require.Equal(t, 400, call("PUT", grantPath, accessOwner, `{"status":"approved"}`).Code)
+	require.Equal(t, 400, call("PUT", grantPath, accessOwner, `{"status":"declined"}`).Code)
+	require.Equal(t, 409, call("PUT", grantPath, accessOwner, `{"status":"revoked"}`).Code)
+
+	// Decline, then the reviewer asks again.
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, decide(accessReviewer, "declined")).Code)
+	require.Empty(t, decodeOverview(t, call("GET", "/recordings/access", accessOwner, "")).Incoming)
+	overview = decodeOverview(t, call("GET", "/recordings/access", accessReviewer, ""))
+	require.Equal(t, AccessDeclined, overview.Outgoing[0].Status)
+	require.NotNil(t, overview.Outgoing[0].DecidedAt)
+	require.Equal(t, 409, call("PUT", grantPath, accessOwner, decide(accessReviewer, "approved")).Code)
+	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
+	// Asking again after a decline creates a new pending request.
+	require.JSONEq(t, `{"status":"pending","created":true}`, call("POST", requestPath, accessReviewer, "").Body.String())
+	overview = decodeOverview(t, call("GET", "/recordings/access", accessReviewer, ""))
+	require.Equal(t, AccessPending, overview.Outgoing[0].Status)
+	require.Nil(t, overview.Outgoing[0].DecidedAt)
+
+	// Approved: the reviewer reads, but never writes or deletes.
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, decide(accessReviewer, "approved")).Code)
+	response = call("GET", list, accessReviewer, "")
+	require.Equal(t, 200, response.Code)
+	require.Contains(t, response.Body.String(), recordingID)
+	// The list names whose library it is, so the player can refuse a list
+	// from a backend that ignored ?owner=.
+	var shared struct {
+		Owner string `json:"owner"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &shared))
+	require.Equal(t, accessOwner, shared.Owner)
+	response = call("GET", download, accessReviewer, "")
+	require.Equal(t, 200, response.Code)
+	require.Contains(t, response.Body.String(), `"id":"`+recordingID+`"`)
+	// With access, a missing recording looks exactly like having no access.
+	missing := call("GET", "/recordings/2f0c4b8e-6f7a-4c1d-9e2b-3a4b5c6d7e8f?owner="+accessOwner, accessReviewer, "")
+	require.Equal(t, noAccess.Code, missing.Code)
+	require.Equal(t, noAccess.Body.String(), missing.Body.String())
+	require.Equal(t, 404, call("GET", "/recordings/"+recordingID, accessReviewer, "").Code, "without owner the reviewer reads their own archive")
+	require.Equal(t, 403, call("DELETE", "/recordings/"+recordingID+"?owner="+accessOwner, accessReviewer, "").Code)
+	require.Equal(t, 200, call("GET", download, accessOwner, "").Code, "the owner's recording survives the reviewer's delete")
+	require.JSONEq(t, `{"status":"approved","created":false}`, call("POST", requestPath, accessReviewer, "").Body.String())
+	// Another listed reviewer gets nothing from this grant.
+	listed = []string{accessReviewer, accessOutsider}
+	require.Equal(t, 403, call("GET", list, accessOutsider, "").Code)
+
+	// A backend running without the reviewer in its list (after the restart
+	// that applies the change) refuses them; the grant stays visible to the
+	// owner, marked inactive, so it can still be revoked.
+	listed = []string{accessOutsider}
+	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
+	require.Equal(t, 404, call("GET", download, accessReviewer, "").Code)
+	require.Equal(t, 403, call("POST", requestPath, accessReviewer, "").Code)
+	overview = decodeOverview(t, call("GET", "/recordings/access", accessOwner, ""))
+	require.Len(t, overview.Incoming, 1)
+	require.Equal(t, AccessApproved, overview.Incoming[0].Status)
+	require.False(t, overview.Incoming[0].Active)
+	require.False(t, decodeOverview(t, call("GET", "/recordings/access", accessReviewer, "")).IsReviewer)
+
+	// Listed again, then revoked by the owner. Revoking also works while the
+	// reviewer is unlisted, so check that on a second reviewer's grant.
+	listed = []string{accessReviewer, accessOutsider}
+	require.Equal(t, 200, call("POST", "/recordings/access/requests/"+accessOwner, accessOutsider, "").Code)
+	require.Equal(t, 204, call("PUT", "/recordings/access/grants/"+accessOutsider, accessOwner, decide(accessOutsider, "approved")).Code)
+	listed = []string{accessReviewer}
+	require.Equal(t, 204, call("PUT", "/recordings/access/grants/"+accessOutsider, accessOwner, `{"status":"revoked"}`).Code)
+	require.Equal(t, 200, call("GET", list, accessReviewer, "").Code)
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, `{"status":"revoked"}`).Code)
+	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
+	require.Equal(t, 404, call("GET", download, accessReviewer, "").Code)
+	require.JSONEq(t, `{"status":"pending","created":true}`, call("POST", requestPath, accessReviewer, "").Body.String())
+
+	// A pending request from a reviewer who is no longer listed is hidden
+	// from the owner and cannot be approved.
+	// With nobody listed the feature is off.
+	listed = nil
+	overview = decodeOverview(t, call("GET", "/recordings/access", accessOwner, ""))
+	require.False(t, overview.Enabled)
+	require.Empty(t, overview.Incoming)
+	require.Equal(t, 409, call("PUT", grantPath, accessOwner, decide(accessReviewer, "approved")).Code)
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, decide(accessReviewer, "declined")).Code)
+
+	// The reviewer can always withdraw, even when no longer listed.
+	// Withdrawing reports what was removed: here the declined request.
+	response = call("DELETE", requestPath, accessReviewer, "")
+	require.Equal(t, 200, response.Code)
+	require.JSONEq(t, `{"status":"declined"}`, response.Body.String())
+	require.Equal(t, 404, call("DELETE", requestPath, accessReviewer, "").Code)
+	require.Equal(t, 404, call("DELETE", "/recordings/access/requests/not-a-cid", accessReviewer, "").Code)
+	require.Empty(t, decodeOverview(t, call("GET", "/recordings/access", accessReviewer, "")).Outgoing)
+
+	// A request the owner approved before the reviewer withdrew reports
+	// approved, so the reviewer learns they gave up access.
+	listed = []string{accessReviewer}
+	require.Equal(t, 200, call("POST", requestPath, accessReviewer, "").Code)
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, decide(accessReviewer, "approved")).Code)
+	response = call("DELETE", requestPath, accessReviewer, "")
+	require.Equal(t, 200, response.Code)
+	require.JSONEq(t, `{"status":"approved"}`, response.Body.String())
+	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
+}
+
+func TestPostgresDecisionNeedsTheRequestTheOwnerSaw(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	store := NewStore(pool)
+	listed := []string{accessReviewer}
+	call := func(method, path, cid, body string) *httptest.ResponseRecorder {
+		return accessRequest(t, store, listed, method, path, cid, body)
+	}
+	requestPath := "/recordings/access/requests/" + accessOwner
+	grantPath := "/recordings/access/grants/" + accessReviewer
+	require.Equal(t, 200, call("POST", requestPath, accessReviewer, "").Code)
+	seen := decodeOverview(t, call("GET", "/recordings/access", accessOwner, "")).Incoming[0].RequestedAt
+
+	// The reviewer withdraws and asks again after the owner loaded the list.
+	time.Sleep(5 * time.Millisecond)
+	require.Equal(t, 200, call("DELETE", requestPath, accessReviewer, "").Code)
+	require.Equal(t, 200, call("POST", requestPath, accessReviewer, "").Code)
+	newer := decodeOverview(t, call("GET", "/recordings/access", accessOwner, "")).Incoming[0].RequestedAt
+	require.Greater(t, newer, seen)
+
+	// A decision made on the old view is refused and changes nothing.
+	for _, status := range []string{"approved", "declined"} {
+		response := call("PUT", grantPath, accessOwner, fmt.Sprintf(`{"status":%q,"requestedAt":%d}`, status, seen))
+		require.Equal(t, 409, response.Code)
+		require.Contains(t, response.Body.String(), "access request changed")
+	}
+	overview := decodeOverview(t, call("GET", "/recordings/access", accessOwner, ""))
+	require.Equal(t, AccessPending, overview.Incoming[0].Status)
+	require.Nil(t, overview.Incoming[0].DecidedAt)
+
+	// Deciding on what the owner now sees works.
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, fmt.Sprintf(`{"status":"approved","requestedAt":%d}`, newer)).Code)
+	// A request already decided is a state conflict, not a changed request.
+	response := call("PUT", grantPath, accessOwner, fmt.Sprintf(`{"status":"declined","requestedAt":%d}`, newer))
+	require.Equal(t, 409, response.Code)
+	require.NotContains(t, response.Body.String(), "access request changed")
+	// Revoking acts on the approved grant and ignores any time sent with it.
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, fmt.Sprintf(`{"status":"revoked","requestedAt":%d}`, seen)).Code)
+}
+
+func TestPostgresConcurrentAccessRequests(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	store := NewStore(pool)
+	// A double click or two tabs: every concurrent request must report the
+	// stored status, and exactly one of them creates it.
+	for round := 0; round < 5; round++ {
+		owner := "44444" + string(rune('0'+round))
+		const requests = 8
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		changed := 0
+		start := make(chan struct{})
+		errs := make(chan error, requests)
+		for i := 0; i < requests; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				status, created, err := store.RequestAccess(context.Background(), owner, accessReviewer)
+				if err == nil && status != AccessPending {
+					err = errors.New("unexpected status " + status)
+				}
+				if created {
+					mu.Lock()
+					changed++
+					mu.Unlock()
+				}
+				errs <- err
+			}()
+		}
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			require.NoError(t, err)
+		}
+		require.Equal(t, 1, changed)
+	}
+}
+
+func TestAPIWritesRefuseAnotherOwner(t *testing.T) {
+	store := &archiveStub{}
+	reviewers := []string{accessReviewer}
+	other := "?owner=" + accessOwner
+	require.Equal(t, 403, accessRequest(t, store, reviewers, "DELETE", "/recordings/"+recordingID+other, accessReviewer, "").Code)
+	require.Equal(t, 403, accessRequest(t, store, reviewers, "PUT", "/recordings/"+recordingID+"/batches/0"+other, accessReviewer, "{}").Code)
+	require.Equal(t, 403, accessRequest(t, store, reviewers, "POST", "/recordings/imports/"+recordingID+other, accessReviewer, "{}").Code)
+	require.Zero(t, store.calls)
+	// Naming yourself is the ordinary write.
+	raw, err := json.Marshal(validBatch())
+	require.NoError(t, err)
+	response := accessRequest(t, store, reviewers, "PUT", "/recordings/"+recordingID+"/batches/0?owner="+accessReviewer, accessReviewer, string(raw))
+	require.Equal(t, 204, response.Code, response.Body.String())
+	require.Equal(t, accessReviewer, store.owner)
+}
+
+func TestAPIOwnCIDBypassesCIDFormat(t *testing.T) {
+	store := &archiveStub{}
+	// Test-mode accounts are not VATSIM CIDs; naming yourself still reads your own archive.
+	require.Equal(t, 200, accessRequest(t, store, nil, "GET", "/recordings?owner=test-cid", "test-cid", "").Code)
+	require.Equal(t, "test-cid", store.owner)
+}

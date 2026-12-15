@@ -269,6 +269,14 @@ type ControllerRecording struct {
 	ImportDigest       []byte
 }
 
+type ControllerRecordingAccess struct {
+	OwnerCid    string
+	ReviewerCid string
+	Status      string
+	RequestedAt pgtype.Timestamptz
+	DecidedAt   pgtype.Timestamptz
+}
+
 type ControllerRecordingBatch struct {
 	RecordingID pgtype.UUID
 	Sequence    int64

@@ -370,9 +370,10 @@ namespace FlightStrips::recordings {
                 }
             }
             return false;
-        } catch (...) {
-            ReportError("Session recording spool upload failed; local files were retained.");
-            return true;
-        }
+        } catch (const std::exception& error) {
+            Logger::Error("Session recording spool upload exception: {}",error.what());
+        } catch (...) {}
+        ReportError("Session recording spool upload failed; local files were retained.");
+        return true;
     }
 }

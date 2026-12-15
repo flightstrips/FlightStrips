@@ -103,6 +103,9 @@ type Config struct {
 
 	StandAssignmentAircraftJSON string
 
+	// RecordingReviewerCIDs may ask controllers for read access to their recordings.
+	RecordingReviewerCIDs []string
+
 	StandAssignmentHoldDuration   time.Duration
 	StandAssignmentBlockExtension time.Duration
 	StandAssignmentSweepInterval  time.Duration
@@ -735,7 +738,7 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 		amanRuntime:              amanRuntime,
 		amanArrivalETA:           amanArrivalETA,
 		handler: buildHandler(buildHandlerConfig{
-			recordingsAPI: recordings.NewAPI(authService, recordingStore),
+			recordingsAPI: recordings.NewAPI(authService, recordingStore, cfg.RecordingReviewerCIDs...),
 			weatherPoller: metarPoller,
 			amanRuntime:   amanRuntime,
 			now:           satNow,

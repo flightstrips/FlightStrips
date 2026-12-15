@@ -28,13 +28,26 @@ type Archive interface {
 	Live(context.Context, string, string, string) (LivePage, error)
 }
 type API struct {
-	auth  shared.AuthenticationService
-	store Archive
+	auth      shared.AuthenticationService
+	store     Archive
+	reviewers map[string]struct{}
 }
 
-func NewAPI(auth shared.AuthenticationService, store Archive) *API { return &API{auth, store} }
+// NewAPI serves the recording archive. Reviewers are the CIDs that may ask
+// controllers for read access to their recordings; none disables it.
+func NewAPI(auth shared.AuthenticationService, store Archive, reviewers ...string) *API {
+	listed := make(map[string]struct{}, len(reviewers))
+	for _, cid := range reviewers {
+		listed[cid] = struct{}{}
+	}
+	return &API{auth, store, listed}
+}
 func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /recordings", a.list)
+	mux.HandleFunc("GET /recordings/access", a.accessOverview)
+	mux.HandleFunc("POST /recordings/access/requests/{owner}", a.requestAccess)
+	mux.HandleFunc("DELETE /recordings/access/requests/{owner}", a.withdrawAccess)
+	mux.HandleFunc("PUT /recordings/access/grants/{reviewer}", a.decideAccess)
 	mux.HandleFunc("GET /recordings/{id}", a.download)
 	mux.HandleFunc("GET /recordings/{id}/live", a.live)
 	mux.HandleFunc("PUT /recordings/{id}/batches/{sequence}", a.append)
@@ -69,7 +82,7 @@ func (a *API) owner(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return user.GetCid(), true
 }
 func (a *API) list(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	_, owner, ok := a.reader(w, r, http.StatusForbidden)
 	if !ok {
 		return
 	}
@@ -116,7 +129,9 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 	if recordings == nil {
 		recordings = []Summary{}
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"recordings": recordings})
+	// owner names whose library this is, so a client viewing another
+	// controller can refuse a list from a backend that ignored ?owner=.
+	_ = json.NewEncoder(w).Encode(map[string]any{"recordings": recordings, "owner": owner})
 }
 
 // listCursor parses before=<startedAtMs>,<uuid>: the row the page continues
@@ -144,7 +159,7 @@ func listCursor(values []string) (ListCursor, bool, error) {
 }
 
 func (a *API) importRecording(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	owner, ok := a.writer(w, r)
 	if !ok {
 		return
 	}
@@ -173,7 +188,9 @@ func (a *API) importRecording(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 func (a *API) download(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	// Without access another controller's recording is indistinguishable from
+	// a missing one.
+	caller, owner, ok := a.reader(w, r, http.StatusNotFound)
 	if !ok {
 		return
 	}
@@ -185,11 +202,15 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) {
 	if apiError(w, err) {
 		return
 	}
+	if caller != owner {
+		slog.Info("Reviewer downloaded recording", "reviewer", caller, "owner", owner, "recording", recording.ID)
+	}
 	writeJSON(w, r, recording)
 }
 
 // live returns the part of a recording after the client's cursor, so a
-// recording in progress can be followed without downloading it again.
+// recording in progress can be followed without downloading it again. An
+// approved reviewer follows another controller's recording with ?owner=.
 func (a *API) live(w http.ResponseWriter, r *http.Request) {
 	owner, ok := a.owner(w, r)
 	if !ok {
@@ -236,7 +257,7 @@ func writeJSON(w http.ResponseWriter, r *http.Request, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 func (a *API) deleteRecording(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	owner, ok := a.writer(w, r)
 	if !ok {
 		return
 	}
@@ -251,7 +272,7 @@ func (a *API) deleteRecording(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 func (a *API) append(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	owner, ok := a.writer(w, r)
 	if !ok {
 		return
 	}
@@ -312,6 +333,8 @@ func apiError(w http.ResponseWriter, err error) bool {
 		http.Error(w, "not found", 404)
 	case errors.Is(err, ErrStaleCursor):
 		http.Error(w, "live cursor no longer matches this recording; open it again", 409)
+	case errors.Is(err, ErrAccessChanged), errors.Is(err, ErrAccessState):
+		http.Error(w, err.Error(), 409)
 	case errors.Is(err, ErrConflict):
 		http.Error(w, "recording conflict: this id already contains different data", 409)
 	case errors.Is(err, ErrInvalid):

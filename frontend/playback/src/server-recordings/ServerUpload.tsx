@@ -9,7 +9,7 @@ import { useRecordingAuth } from "./auth"
 import { isSignInExpired, recordingErrorMessage, SignInExpiredError } from "./errors"
 import { MAX_UPLOAD_BYTES, radarUploadId, recordingUpload } from "./upload"
 
-export function ServerUpload({ onUploaded }: { onUploaded: (id: string) => void }) {
+export function ServerUpload({ onUploaded, onBusyChange }: { onUploaded: (id: string) => void; onBusyChange?: (busy: boolean) => void }) {
   const auth = useRecordingAuth()
   const [file, setFile] = useState<File | null>(null)
   const [date, setDate] = useState("")
@@ -18,6 +18,13 @@ export function ServerUpload({ onUploaded }: { onUploaded: (id: string) => void 
   const [error, setError] = useState<{ message: string; signIn: boolean } | null>(null)
   const [success, setSuccess] = useState(false)
   const run = useRef<AbortController | null>(null)
+  const busyChange = useRef(onBusyChange)
+  busyChange.current = onBusyChange
+  // The library must not switch away while an upload runs: that would cancel it.
+  useEffect(() => {
+    busyChange.current?.(busy)
+  }, [busy])
+  useEffect(() => () => busyChange.current?.(false), [])
   const account = useRef(auth.accountKey)
   account.current = auth.accountKey
   useEffect(() => {

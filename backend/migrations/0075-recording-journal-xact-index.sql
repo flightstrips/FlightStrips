@@ -9,8 +9,9 @@
 -- second for 4M rows on a warm cache). Activity the archiver cannot write
 -- within its 5 s limit is dropped and logged, so deploy outside busy hours on
 -- a large journal. lock_timeout only bounds the wait for the lock, not the
--- build.
-SET LOCAL lock_timeout = '5s';
+-- build; it stays well below the archiver's 5 s limit, because journal writes
+-- queue behind the waiting lock request too.
+SET LOCAL lock_timeout = '2s';
 CREATE INDEX controller_activity_journal_owner_xact
     ON controller_activity_journal(owner_cid, controller_callsign, xact)
     WHERE xact IS NOT NULL;

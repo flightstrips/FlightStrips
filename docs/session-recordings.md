@@ -124,8 +124,10 @@ index. A caught-up read costs about six queries.
 
 Live reads need Postgres 13 or later (`xid8`, `pg_current_xact_id()`); production
 runs 14. Migration 0074 only adds the nullable column and its default, a catalog
-change, under `lock_timeout = 5s`: if a long download holds the journal, the deploy
+change, under `lock_timeout = 2s`: if a long download holds the journal, the deploy
 fails fast instead of blocking journal writes while it queues, and can be run again.
+Journal writes queue behind the waiting lock request for up to those 2 s, well inside
+the archiver's 5 s write limit. Migration 0075 uses the same timeout for its lock.
 Migration 0075 builds the partial `xact` index separately. The runner wraps each
 migration in a transaction, so it cannot use `CONCURRENTLY`; the build holds a SHARE
 lock that lets reads and downloads continue but makes journal writes wait for one
@@ -143,14 +145,23 @@ strip board puts a late snapshot before changes at the same instant. A radar rep
 or disconnect older than one already received (an upload retry, a late batch) makes
 the player rebuild the tracks from every radar event in time order, so the result
 equals a download: a late report joins the connection it belongs to and a late
-disconnect splits its track.
+disconnect splits its track. A rebuild replaces every track and track ids follow
+connection order (`CALLSIGN#n`), so a late disconnect that splits a track renumbers
+later tracks of that callsign, and a selected or followed aircraft or a picked
+separation pair may need to be picked again. A rebuild of a 3-hour session takes
+about 50–150 ms; the plugin's timestamps never go backwards within a recording, so
+it only happens after an out-of-order upload. Late activity that shares a
+millisecond with activity already received is placed after it, while a download
+orders same-millisecond rows by snapshot first, then id; only the player's activity
+list shows the difference (the strip board orders snapshots first itself).
 
 The player follows a session the library lists as being recorded, and one listed as
 interrupted (its plugin stopped uploading; it may resume) that saved data in the last
 ten minutes; an older interrupted session opens as a normal replay at its first
 report. It opens a followed session at the newest
 data, playing and following live, and polls every five seconds (every 30 seconds
-while the recording shows as interrupted, when the Live control reads Paused;
+while the recording shows as interrupted, when the Live control reads Paused, until
+it has saved nothing for ten minutes and plays as a normal replay;
 backing off to a minute after errors; not at all while the tab is hidden). New data
 extends the timeline and the strip board without moving the playhead or the map view
 (the map is framed only when a session opens). While

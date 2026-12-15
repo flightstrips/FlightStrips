@@ -143,11 +143,14 @@ describe("separation scan hook (worker protocol)", () => {
     vi.useFakeTimers()
     try {
       const live = (end: number) => ({ ...session, endTime: end, serverRecording: { id: "recording", accountKey: "controller", live: true, open: 1 } }) as Session
-      // As in App: the context comes from the 20 s analysis session, the scan gets the 60 s scan session.
+      // As in App: the context comes from the 20 s analysis session, and the scan session is throttled from it.
       const { result, rerender } = renderHook(({ current }: { current: Session }) => {
         const analysis = useLiveThrottle(current, 20_000)
-        const scanned = useLiveThrottle(current, 60_000)
-        const context = useMemo(() => (analysis ? { data: { ...EMPTY_CONTEXT }, key: "none|airports" } : null), [analysis])
+        const scanned = useLiveThrottle(analysis, 60_000)
+        const context = useMemo(
+          () => (analysis ? { data: { ...EMPTY_CONTEXT, builtFrom: analysis.endTime } as typeof EMPTY_CONTEXT, key: "none|airports" } : null),
+          [analysis],
+        )
         return useSeparationScan({ session: scanned, enabled: true, ...base, context })
       }, { initialProps: { current: live(session.endTime) } })
       expect(FakeWorker.all).toHaveLength(1)
@@ -164,6 +167,42 @@ describe("separation scan hook (worker protocol)", () => {
       expect(FakeWorker.all).toHaveLength(2)
       // The previous result stays on screen while the new scan runs.
       expect(result.current).toEqual({ status: "done", result: RESULT })
+      // Every scan ran with a context built from the scanned snapshot or a newer one, never an older one.
+      for (const worker of FakeWorker.all) {
+        const builtFrom = (worker.start.context as unknown as { builtFrom: number }).builtFrom
+        expect(builtFrom).toBeGreaterThanOrEqual(worker.start.session.endTime)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("never scans a live snapshot newer than its separation context, even when the two throttles drift apart", () => {
+    vi.useFakeTimers()
+    try {
+      const live = (end: number) => ({ ...session, endTime: end, serverRecording: { id: "recording", accountKey: "controller", live: true, open: 1 } }) as Session
+      const { rerender } = renderHook(({ current }: { current: Session }) => {
+        const analysis = useLiveThrottle(current, 20_000)
+        // 50 s instead of App's 60 s: two throttles that do not fire together, which is how late timers leave them in
+        // practice. Throttled from the analysis session, the scan can only ever see a snapshot the context was built from.
+        const scanned = useLiveThrottle(analysis, 50_000)
+        const context = useMemo(
+          () => (analysis ? { data: { ...EMPTY_CONTEXT, builtFrom: analysis.endTime } as typeof EMPTY_CONTEXT, key: "none|airports" } : null),
+          [analysis],
+        )
+        return useSeparationScan({ session: scanned, enabled: true, ...base, context })
+      }, { initialProps: { current: live(session.endTime) } })
+      for (let update = 1; update <= 36; update++) {
+        rerender({ current: live(session.endTime + update * 5) })
+        act(() => vi.advanceTimersByTime(5000))
+        const running = FakeWorker.all.at(-1)
+        if (running && !running.terminated) act(() => running.reply({ type: "done", id: running.start.id, result: RESULT }))
+      }
+      expect(FakeWorker.all.length).toBeGreaterThan(1)
+      for (const worker of FakeWorker.all) {
+        const builtFrom = (worker.start.context as unknown as { builtFrom: number }).builtFrom
+        expect(builtFrom).toBeGreaterThanOrEqual(worker.start.session.endTime)
+      }
     } finally {
       vi.useRealTimers()
     }

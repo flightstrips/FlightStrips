@@ -144,7 +144,9 @@ export default function App() {
   }, [])
   // Whole-session analyses of a session followed live: see LIVE_ANALYSIS_MS.
   const analysisSession = useLiveThrottle(session, LIVE_ANALYSIS_MS)
-  const scanSession = useLiveThrottle(session, LIVE_SCAN_MS)
+  // Throttled from the analysis session, so every scanned snapshot is one the separation context was already built from
+  // (two independent timers let the scan run ahead of its context, and new aircraft missed the aerodrome exclusion).
+  const scanSession = useLiveThrottle(analysisSession, LIVE_SCAN_MS)
   useEffect(() => stopLiveFeed, [stopLiveFeed])
   useEffect(() => {
     sessionIdRef.current = session?.id ?? null

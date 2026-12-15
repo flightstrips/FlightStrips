@@ -147,6 +147,15 @@ export class LiveRecordingFeed {
     }
   }
 
+  /**
+   * Interrupted for longer than STALE_INTERRUPTED_MS: the plugin is not coming back to it, and nothing on the server
+   * ends it. Checked on open and after every read, so a recording abandoned while it is followed finishes the same way
+   * as one opened after it was abandoned.
+   */
+  private finishIfAbandoned() {
+    if (!this.serverEnded && this.status === "interrupted" && Date.now() - this.capturedThrough > STALE_INTERRUPTED_MS) this.finished = true
+  }
+
   private snapshot(): Session {
     return this.decoder!.session(!this.finished)
   }
@@ -156,8 +165,7 @@ export class LiveRecordingFeed {
     await this.read(signal)
     // A recording that ended a while ago has nothing left to settle.
     if (this.serverEnded && !this.pending && this.endedAt !== null && Date.now() - this.endedAt > SETTLED_AFTER_MS) this.finished = true
-    // Interrupted long ago: the plugin is not coming back to it.
-    if (!this.serverEnded && this.status === "interrupted" && Date.now() - this.capturedThrough > STALE_INTERRUPTED_MS) this.finished = true
+    this.finishIfAbandoned()
     this.endedAtOpen = this.serverEnded
     this.dirty = false
     this.reportedStatus = this.status
@@ -222,6 +230,7 @@ export class LiveRecordingFeed {
     try {
       await this.read(request.signal)
       if (this.stopped || request.signal.aborted) return
+      this.finishIfAbandoned()
       if (this.failures) this.handlers?.onError?.(null)
       this.failures = 0
       if (this.dirty || this.finished || this.status !== this.reportedStatus) {

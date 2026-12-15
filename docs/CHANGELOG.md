@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.13.1...docs/v1.14.0) (2026-12-15)
+
+
+### Features
+
+* **playback:** replay strip boards alongside radar ([#1368](https://github.com/flightstrips/FlightStrips/issues/1368)) ([3cbfa4f](https://github.com/flightstrips/FlightStrips/commit/3cbfa4fea500eaf1a6a6c5611f8ba433ad9029f7))
+
 ## [1.13.1](https://github.com/flightstrips/FlightStrips/compare/docs/v1.13.0...docs/v1.13.1) (2026-12-14)
 
 

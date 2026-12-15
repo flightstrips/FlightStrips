@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.17.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.16.0...frontend/v2.17.0) (2026-12-15)
+
+
+### Features
+
+* **playback:** add the session player with private uploads ([#1367](https://github.com/flightstrips/FlightStrips/issues/1367)) ([8dcc9f2](https://github.com/flightstrips/FlightStrips/commit/8dcc9f260c2943343f75d2ba96335f2a56a43d8a))
+* **playback:** replay strip boards alongside radar ([#1368](https://github.com/flightstrips/FlightStrips/issues/1368)) ([3cbfa4f](https://github.com/flightstrips/FlightStrips/commit/3cbfa4fea500eaf1a6a6c5611f8ba433ad9029f7))
+
 ## [2.16.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.15.0...frontend/v2.16.0) (2026-12-14)
 
 

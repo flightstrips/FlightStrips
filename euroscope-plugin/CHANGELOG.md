@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.9.1](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.9.0...plugin/v2.9.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **playback:** prevent competing EuroScope recording uploads ([#1382](https://github.com/flightstrips/FlightStrips/issues/1382)) ([552572a](https://github.com/flightstrips/FlightStrips/commit/552572ad6ce49985fd30f4acdef84ec82878f75a))
+
 ## [2.9.0](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.8.0...plugin/v2.9.0) (2026-12-15)
 
 

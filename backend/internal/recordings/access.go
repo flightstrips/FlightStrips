@@ -12,8 +12,9 @@ import (
 
 // Reviewer access: a CID listed in RECORDING_REVIEWER_CIDS asks a controller
 // for read access to their recordings and the controller decides. Access needs
-// both an approved grant and the reviewer still being listed, so removing a
-// CID from the list ends its access at once without touching stored grants.
+// both an approved grant and the reviewer still being listed. The list is read
+// at startup, so removing a CID ends its access, approvals included, once the
+// backend restarts with the new list; stored grants are left untouched.
 
 const (
 	AccessPending  = "pending"
@@ -25,6 +26,10 @@ const (
 // ErrAccessState is returned when a decision does not apply to the request's
 // current state, such as approving a revoked grant.
 var ErrAccessState = errors.New("the access request is not in a state that allows this")
+
+// ErrAccessChanged is returned when the reviewer asked again after the owner
+// loaded the request, so the decision would apply to a request they never saw.
+var ErrAccessChanged = errors.New("access request changed: the reviewer sent a new request")
 
 // AccessGrant is one owner and reviewer pair as stored.
 type AccessGrant struct {
@@ -39,7 +44,7 @@ type AccessGrant struct {
 type AccessArchive interface {
 	RequestAccess(ctx context.Context, owner, reviewer string) (status string, changed bool, err error)
 	WithdrawAccess(ctx context.Context, owner, reviewer string) (status string, err error)
-	DecideAccess(ctx context.Context, owner, reviewer, status string) error
+	DecideAccess(ctx context.Context, owner, reviewer, status string, requestedAt *int64) error
 	AccessGrants(ctx context.Context, cid string) ([]AccessGrant, error)
 	HasAccess(ctx context.Context, owner, reviewer string) (bool, error)
 }
@@ -115,8 +120,11 @@ func (s *Store) WithdrawAccess(ctx context.Context, owner, reviewer string) (sta
 }
 
 // DecideAccess applies the owner's decision: a pending request is approved or
-// declined, and an approved grant can be revoked.
-func (s *Store) DecideAccess(ctx context.Context, owner, reviewer, status string) error {
+// declined, and an approved grant can be revoked. RequestedAt, when given, is
+// the request time the owner saw, in Unix milliseconds as the overview reports
+// it. A request sent again since then has a newer time, so the decision is
+// refused with ErrAccessChanged instead of applying to it.
+func (s *Store) DecideAccess(ctx context.Context, owner, reviewer, status string, requestedAt *int64) error {
 	var from string
 	switch status {
 	case AccessApproved, AccessDeclined:
@@ -126,19 +134,24 @@ func (s *Store) DecideAccess(ctx context.Context, owner, reviewer, status string
 	default:
 		return ErrInvalid
 	}
+	// floor() matches time.UnixMilli, which the overview uses for requestedAt.
 	tag, err := s.pool.Exec(ctx, `UPDATE controller_recording_access SET status=$3,decided_at=now()
-        WHERE owner_cid=$1 AND reviewer_cid=$2 AND status=$4`, owner, reviewer, status, from)
+        WHERE owner_cid=$1 AND reviewer_cid=$2 AND status=$4
+        AND ($5::bigint IS NULL OR floor(extract(epoch FROM requested_at)*1000)::bigint=$5)`, owner, reviewer, status, from, requestedAt)
 	if err != nil || tag.RowsAffected() == 1 {
 		return err
 	}
-	var exists bool
-	if err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_recording_access WHERE owner_cid=$1 AND reviewer_cid=$2)`, owner, reviewer).Scan(&exists); err != nil {
+	var current string
+	var requested int64
+	err = s.pool.QueryRow(ctx, `SELECT status,floor(extract(epoch FROM requested_at)*1000)::bigint FROM controller_recording_access
+        WHERE owner_cid=$1 AND reviewer_cid=$2`, owner, reviewer).Scan(&current, &requested)
+	if err != nil {
 		return err
 	}
-	if exists {
-		return ErrAccessState
+	if current == from && requestedAt != nil && requested != *requestedAt {
+		return ErrAccessChanged
 	}
-	return pgx.ErrNoRows
+	return ErrAccessState
 }
 
 // AccessGrants lists every request where cid is the owner or the reviewer.

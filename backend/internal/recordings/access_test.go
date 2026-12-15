@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -90,6 +92,14 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	download := "/recordings/" + recordingID + "?owner=" + accessOwner
 	requestPath := "/recordings/access/requests/" + accessOwner
 	grantPath := "/recordings/access/grants/" + accessReviewer
+	// decide is the body the player sends: the decision and the request time
+	// the owner saw, read the same way the overview reports it.
+	decide := func(reviewer, status string) string {
+		var requested int64
+		require.NoError(t, pool.QueryRow(ctx, `SELECT floor(extract(epoch FROM requested_at)*1000)::bigint FROM controller_recording_access
+            WHERE owner_cid=$1 AND reviewer_cid=$2`, accessOwner, reviewer).Scan(&requested))
+		return fmt.Sprintf(`{"status":%q,"requestedAt":%d}`, status, requested)
+	}
 
 	// No access yet: lists are refused, downloads look missing.
 	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
@@ -129,16 +139,19 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	// Decide: only the owner of the request can, with a valid decision.
 	require.Equal(t, 400, call("PUT", grantPath, accessOwner, `{"status":"granted"}`).Code)
 	require.Equal(t, 400, call("PUT", grantPath, accessOwner, `{"status":"approved","extra":1}`).Code)
-	require.Equal(t, 404, call("PUT", grantPath, accessOutsider, `{"status":"approved"}`).Code)
+	require.Equal(t, 404, call("PUT", grantPath, accessOutsider, `{"status":"approved","requestedAt":1}`).Code)
+	// Approving and declining need the request time the owner saw.
+	require.Equal(t, 400, call("PUT", grantPath, accessOwner, `{"status":"approved"}`).Code)
+	require.Equal(t, 400, call("PUT", grantPath, accessOwner, `{"status":"declined"}`).Code)
 	require.Equal(t, 409, call("PUT", grantPath, accessOwner, `{"status":"revoked"}`).Code)
 
 	// Decline, then the reviewer asks again.
-	require.Equal(t, 204, call("PUT", grantPath, accessOwner, `{"status":"declined"}`).Code)
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, decide(accessReviewer, "declined")).Code)
 	require.Empty(t, decodeOverview(t, call("GET", "/recordings/access", accessOwner, "")).Incoming)
 	overview = decodeOverview(t, call("GET", "/recordings/access", accessReviewer, ""))
 	require.Equal(t, AccessDeclined, overview.Outgoing[0].Status)
 	require.NotNil(t, overview.Outgoing[0].DecidedAt)
-	require.Equal(t, 409, call("PUT", grantPath, accessOwner, `{"status":"approved"}`).Code)
+	require.Equal(t, 409, call("PUT", grantPath, accessOwner, decide(accessReviewer, "approved")).Code)
 	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
 	// Asking again after a decline creates a new pending request.
 	require.JSONEq(t, `{"status":"pending","created":true}`, call("POST", requestPath, accessReviewer, "").Body.String())
@@ -147,7 +160,7 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	require.Nil(t, overview.Outgoing[0].DecidedAt)
 
 	// Approved: the reviewer reads, but never writes or deletes.
-	require.Equal(t, 204, call("PUT", grantPath, accessOwner, `{"status":"approved"}`).Code)
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, decide(accessReviewer, "approved")).Code)
 	response = call("GET", list, accessReviewer, "")
 	require.Equal(t, 200, response.Code)
 	require.Contains(t, response.Body.String(), recordingID)
@@ -173,8 +186,9 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	listed = []string{accessReviewer, accessOutsider}
 	require.Equal(t, 403, call("GET", list, accessOutsider, "").Code)
 
-	// Removing the reviewer from the list ends access at once; the grant stays
-	// visible to the owner, marked inactive, so it can still be revoked.
+	// A backend running without the reviewer in its list (after the restart
+	// that applies the change) refuses them; the grant stays visible to the
+	// owner, marked inactive, so it can still be revoked.
 	listed = []string{accessOutsider}
 	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
 	require.Equal(t, 404, call("GET", download, accessReviewer, "").Code)
@@ -189,7 +203,7 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	// reviewer is unlisted, so check that on a second reviewer's grant.
 	listed = []string{accessReviewer, accessOutsider}
 	require.Equal(t, 200, call("POST", "/recordings/access/requests/"+accessOwner, accessOutsider, "").Code)
-	require.Equal(t, 204, call("PUT", "/recordings/access/grants/"+accessOutsider, accessOwner, `{"status":"approved"}`).Code)
+	require.Equal(t, 204, call("PUT", "/recordings/access/grants/"+accessOutsider, accessOwner, decide(accessOutsider, "approved")).Code)
 	listed = []string{accessReviewer}
 	require.Equal(t, 204, call("PUT", "/recordings/access/grants/"+accessOutsider, accessOwner, `{"status":"revoked"}`).Code)
 	require.Equal(t, 200, call("GET", list, accessReviewer, "").Code)
@@ -205,8 +219,8 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	overview = decodeOverview(t, call("GET", "/recordings/access", accessOwner, ""))
 	require.False(t, overview.Enabled)
 	require.Empty(t, overview.Incoming)
-	require.Equal(t, 409, call("PUT", grantPath, accessOwner, `{"status":"approved"}`).Code)
-	require.Equal(t, 204, call("PUT", grantPath, accessOwner, `{"status":"declined"}`).Code)
+	require.Equal(t, 409, call("PUT", grantPath, accessOwner, decide(accessReviewer, "approved")).Code)
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, decide(accessReviewer, "declined")).Code)
 
 	// The reviewer can always withdraw, even when no longer listed.
 	// Withdrawing reports what was removed: here the declined request.
@@ -221,11 +235,50 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	// approved, so the reviewer learns they gave up access.
 	listed = []string{accessReviewer}
 	require.Equal(t, 200, call("POST", requestPath, accessReviewer, "").Code)
-	require.Equal(t, 204, call("PUT", grantPath, accessOwner, `{"status":"approved"}`).Code)
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, decide(accessReviewer, "approved")).Code)
 	response = call("DELETE", requestPath, accessReviewer, "")
 	require.Equal(t, 200, response.Code)
 	require.JSONEq(t, `{"status":"approved"}`, response.Body.String())
 	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
+}
+
+func TestPostgresDecisionNeedsTheRequestTheOwnerSaw(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	store := NewStore(pool)
+	listed := []string{accessReviewer}
+	call := func(method, path, cid, body string) *httptest.ResponseRecorder {
+		return accessRequest(t, store, listed, method, path, cid, body)
+	}
+	requestPath := "/recordings/access/requests/" + accessOwner
+	grantPath := "/recordings/access/grants/" + accessReviewer
+	require.Equal(t, 200, call("POST", requestPath, accessReviewer, "").Code)
+	seen := decodeOverview(t, call("GET", "/recordings/access", accessOwner, "")).Incoming[0].RequestedAt
+
+	// The reviewer withdraws and asks again after the owner loaded the list.
+	time.Sleep(5 * time.Millisecond)
+	require.Equal(t, 200, call("DELETE", requestPath, accessReviewer, "").Code)
+	require.Equal(t, 200, call("POST", requestPath, accessReviewer, "").Code)
+	newer := decodeOverview(t, call("GET", "/recordings/access", accessOwner, "")).Incoming[0].RequestedAt
+	require.Greater(t, newer, seen)
+
+	// A decision made on the old view is refused and changes nothing.
+	for _, status := range []string{"approved", "declined"} {
+		response := call("PUT", grantPath, accessOwner, fmt.Sprintf(`{"status":%q,"requestedAt":%d}`, status, seen))
+		require.Equal(t, 409, response.Code)
+		require.Contains(t, response.Body.String(), "access request changed")
+	}
+	overview := decodeOverview(t, call("GET", "/recordings/access", accessOwner, ""))
+	require.Equal(t, AccessPending, overview.Incoming[0].Status)
+	require.Nil(t, overview.Incoming[0].DecidedAt)
+
+	// Deciding on what the owner now sees works.
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, fmt.Sprintf(`{"status":"approved","requestedAt":%d}`, newer)).Code)
+	// A request already decided is a state conflict, not a changed request.
+	response := call("PUT", grantPath, accessOwner, fmt.Sprintf(`{"status":"declined","requestedAt":%d}`, newer))
+	require.Equal(t, 409, response.Code)
+	require.NotContains(t, response.Body.String(), "access request changed")
+	// Revoking acts on the approved grant and ignores any time sent with it.
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, fmt.Sprintf(`{"status":"revoked","requestedAt":%d}`, seen)).Code)
 }
 
 func TestPostgresConcurrentAccessRequests(t *testing.T) {

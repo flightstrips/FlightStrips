@@ -212,23 +212,33 @@ func (a *API) decideAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	var decision struct {
 		Status string `json:"status"`
+		// RequestedAt is the request time the owner saw. Approving or
+		// declining needs it, so a decision never applies to a request the
+		// reviewer sent again after the owner loaded the list. Revoking acts
+		// on the grant the owner already approved and does not need it.
+		RequestedAt *int64 `json:"requestedAt"`
 	}
 	if err = strictJSON(raw, &decision); err != nil {
 		http.Error(w, "invalid decision", 400)
 		return
 	}
 	switch decision.Status {
-	case AccessApproved:
-		if !a.isReviewer(reviewer) {
+	case AccessApproved, AccessDeclined:
+		if decision.RequestedAt == nil {
+			http.Error(w, "invalid decision: requestedAt is required", 400)
+			return
+		}
+		if decision.Status == AccessApproved && !a.isReviewer(reviewer) {
 			http.Error(w, "this CID is no longer allowed to review sessions", 409)
 			return
 		}
-	case AccessDeclined, AccessRevoked:
+	case AccessRevoked:
+		decision.RequestedAt = nil
 	default:
 		http.Error(w, "invalid decision", 400)
 		return
 	}
-	if apiError(w, access.DecideAccess(r.Context(), owner, reviewer, decision.Status)) {
+	if apiError(w, access.DecideAccess(r.Context(), owner, reviewer, decision.Status, decision.RequestedAt)) {
 		return
 	}
 	slog.Info("Recording access decided", "owner", owner, "reviewer", reviewer, "status", decision.Status)

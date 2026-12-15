@@ -70,9 +70,13 @@ before activating the prepared hostname route.
 `RECORDING_REVIEWER_CIDS` lists the VATSIM CIDs that may ask controllers for
 read access to their recordings, separated by commas or spaces. The backend
 refuses to start if an entry is not a CID. Leave it empty to turn reviewer access
-off. Removing a CID ends that reviewer's access at once; the controllers' stored
-approvals stay, so listing the CID again restores the access they approved. In
-production the variable belongs in the infrastructure stack.
+off. The backend reads the list when it starts, so a change takes effect with
+the redeploy that applies it: once the backend restarts without a CID, that
+reviewer's access ends, including sessions controllers had already approved.
+During a rolling deploy, replicas still running keep the old list until they are
+replaced. The controllers' stored approvals stay, so listing the CID again
+restores the access they approved. In production the variable belongs in the
+infrastructure stack.
 
 ## Consumer API (bearer authentication)
 
@@ -152,7 +156,9 @@ the reviewer, owner and recording id.
   `{status, created}`. A declined or revoked request becomes pending again;
   pending and approved ones are unchanged. `created` is true when this call made
   the request pending (new, or renewed after a decline or revoke) and false when
-  it was already pending or approved. Reviewers are trusted, so there is no cooldown
+  it was already pending or approved. If the owner decides between the two
+  statements the server uses, `status` can also be `declined` or `revoked` with
+  `created` false: the request was not reopened, and asking again reopens it. Reviewers are trusted, so there is no cooldown
   after a decline; the owner can decline again. Callers that are not listed get
   403; their own CID or an invalid CID gets 400.
 - `DELETE /api/recordings/access/requests/{ownerCid}` withdraws the reviewer's
@@ -161,10 +167,15 @@ the reviewer, owner and recording id.
   approved it in the meantime. It works even after the reviewer is no longer
   listed.
 - `PUT /api/recordings/access/grants/{reviewerCid}` with
-  `{"status":"approved"|"declined"|"revoked"}` records the owner's decision
-  (204). Approving and declining apply to pending requests, revoking to approved
-  grants; any other change returns 409, as does approving a reviewer who is no
-  longer listed. An unknown request returns 404.
+  `{"status":"approved"|"declined"|"revoked","requestedAt":ms}` records the
+  owner's decision (204). Approving and declining apply to pending requests and
+  need `requestedAt`, the request time from the owner's overview (400 without
+  it). If the reviewer withdrew and asked again since the owner loaded the
+  overview, the times differ and the decision is refused with 409 ("access
+  request changed"), leaving the new request pending for the owner to review.
+  Revoking applies to approved grants and ignores `requestedAt`. Any other change
+  returns 409, as does approving a reviewer who is no longer listed. An unknown
+  request returns 404.
 - `GET /api/recordings?owner={ownerCid}` and `GET /api/recordings/{id}?owner={ownerCid}`
   list and download another controller's recordings. Without access the list
   returns 403 and the download 404, the same as a missing recording. A malformed

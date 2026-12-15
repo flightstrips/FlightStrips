@@ -1,0 +1,270 @@
+package recordings
+
+import (
+	"FlightStrips/internal/pdc/testdata"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+)
+
+type liveReader struct {
+	t      *testing.T
+	store  *Store
+	cursor string
+	radar  int
+	pages  int
+}
+
+// poll reads pages until the server has nothing more right now and returns
+// everything new.
+func (r *liveReader) poll(radarLimit, journalLimit int) ([]Event, LivePage) {
+	r.t.Helper()
+	var events []Event
+	for {
+		page, err := r.store.live(context.Background(), "1234567", recordingID, r.cursor, radarLimit, journalLimit)
+		require.NoError(r.t, err)
+		r.pages++
+		r.cursor = page.Cursor
+		events = append(events, page.Events...)
+		if !page.More {
+			return events, page
+		}
+	}
+}
+
+func appendTraffic(t *testing.T, store *Store, sequence int64, started int64, part []Event) {
+	t.Helper()
+	batch := Batch{Scope: "LIVE", ControllerCallsign: "EKCH_A_APP", StartedAt: started, CapturedThrough: part[len(part)-1].Time, Events: part}
+	require.NoError(t, batch.validate(time.Now()))
+	require.NoError(t, store.Append(context.Background(), "1234567", recordingID, sequence, batch))
+}
+
+func requireSameRadar(t *testing.T, want, got []Event) {
+	t.Helper()
+	require.Len(t, got, len(want))
+	for i := range want {
+		require.Equal(t, want[i].Time, got[i].Time, i)
+		require.Equal(t, want[i].Callsign, got[i].Callsign, i)
+		require.JSONEq(t, string(want[i].Data), string(got[i].Data), i)
+	}
+}
+
+func TestPostgresLiveRadarSurvivesCompactionAndEnding(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	traffic := syntheticTraffic(started+1, 50, 60) // 3,000 reports
+	reader := &liveReader{t: t, store: store}
+
+	for sequence := range 3 {
+		appendTraffic(t, store, int64(sequence), started, traffic[sequence*500:(sequence+1)*500])
+	}
+	got, page := reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	requireSameRadar(t, traffic[:1500], got)
+	require.Equal(t, "recording", page.Status)
+	require.Nil(t, page.EndedAt)
+	require.Equal(t, traffic[1499].Time, page.CapturedThrough)
+
+	// The fourth batch compacts the 2,000 report tail into a chunk between
+	// two reads: the cursor still points after report 1,500.
+	appendTraffic(t, store, 3, started, traffic[1500:2000])
+	var chunks int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM controller_recording_chunks WHERE recording_id=$1`, recordingID).Scan(&chunks))
+	require.Equal(t, 1, chunks)
+	got, _ = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	requireSameRadar(t, traffic[1500:2000], got)
+
+	appendTraffic(t, store, 4, started, traffic[2000:2500])
+	got, _ = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	requireSameRadar(t, traffic[2000:2500], got)
+	got, _ = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	require.Empty(t, got)
+
+	// The recording ends between two reads; ending compacts the tail.
+	appendTraffic(t, store, 5, started, traffic[2500:])
+	ended := traffic[len(traffic)-1].Time + 1
+	final := Batch{Scope: "LIVE", ControllerCallsign: "EKCH_A_APP", StartedAt: started, EndedAt: &ended, Events: []Event{}}
+	require.NoError(t, final.validate(time.Now()))
+	require.NoError(t, store.Append(ctx, "1234567", recordingID, 6, final))
+	got, page = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	requireSameRadar(t, traffic[2500:], got)
+	require.Equal(t, "complete", page.Status)
+	require.Equal(t, ended, *page.EndedAt)
+	require.Equal(t, ended, page.CapturedThrough)
+
+	// Opening from scratch in small pages crosses chunk boundaries and the
+	// result equals the full download.
+	fresh := &liveReader{t: t, store: store}
+	got, _ = fresh.poll(700, LiveJournalPageEvents)
+	require.Equal(t, 5, fresh.pages)
+	download, err := store.Download(ctx, "1234567", recordingID)
+	require.NoError(t, err)
+	requireSameRadar(t, download.Events, got)
+	requireSameRadar(t, traffic, got)
+}
+
+func journal(t *testing.T, ctx context.Context, exec func(context.Context, string, ...any) error, at int64, label string) {
+	t.Helper()
+	data := fmt.Sprintf(`{"type":"strip_update","description":"strip update","sessionId":1,"state":{"callsign":%q}}`, label)
+	require.NoError(t, exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data) VALUES('1234567','EKCH_A_APP',$1,$2)`, at, data))
+}
+
+func poolExec(pool *pgxpool.Pool) func(context.Context, string, ...any) error {
+	return func(ctx context.Context, sql string, args ...any) error {
+		_, err := pool.Exec(ctx, sql, args...)
+		return err
+	}
+}
+
+func txExec(tx pgx.Tx) func(context.Context, string, ...any) error {
+	return func(ctx context.Context, sql string, args ...any) error {
+		_, err := tx.Exec(ctx, sql, args...)
+		return err
+	}
+}
+
+func labels(events []Event) []string {
+	result := []string{}
+	for _, e := range events {
+		if e.Type == "activity" {
+			result = append(result, e.Callsign)
+		}
+	}
+	return result
+}
+
+func TestPostgresLiveJournalReturnsLateCommitsExactlyOnce(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	traffic := syntheticTraffic(started+1, 2, 100) // reports every 5 s for ~8 minutes
+	appendTraffic(t, store, 0, started, traffic[:100])
+	reader := &liveReader{t: t, store: store}
+
+	journal(t, ctx, poolExec(pool), started+1000, "A")
+	// Rows written before the transaction column existed count as committed.
+	_, err := pool.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data,xact) VALUES('1234567','EKCH_A_APP',$1,'{"type":"strip_update","description":"x","state":{"callsign":"OLD"}}',NULL)`, started+500)
+	require.NoError(t, err)
+	got, _ := reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	require.Equal(t, []string{"OLD", "A"}, labels(got))
+
+	// A slow writer stamps its row inside the window already returned and
+	// commits after the next read. A faster writer commits meanwhile.
+	slow, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer slow.Rollback(ctx)
+	journal(t, ctx, txExec(slow), started+2000, "LATE")
+	journal(t, ctx, poolExec(pool), started+3000, "B")
+	got, _ = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	// B committed, but the slow transaction is older: B waits so that no row
+	// can slip behind the cursor.
+	require.Empty(t, labels(got))
+	require.NoError(t, slow.Commit(ctx))
+	got, _ = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	require.Equal(t, []string{"LATE", "B"}, labels(got))
+	got, _ = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	require.Empty(t, labels(got))
+
+	// Activity after the radar checkpoint waits until the plugin's upload
+	// covers it, as in a download.
+	journal(t, ctx, poolExec(pool), traffic[150].Time, "AHEAD")
+	got, _ = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	require.Empty(t, labels(got))
+	appendTraffic(t, store, 1, started, traffic[100:])
+	got, _ = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	require.Equal(t, []string{"AHEAD"}, labels(got))
+	requireSameRadar(t, traffic[100:], radarOnly(got))
+
+	// Everything read live equals a fresh read and the download.
+	fresh := &liveReader{t: t, store: store}
+	all, _ := fresh.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	download, err := store.Download(ctx, "1234567", recordingID)
+	require.NoError(t, err)
+	require.Equal(t, labels(download.Events), labels(all))
+	require.ElementsMatch(t, []string{"A", "LATE", "B", "AHEAD", "OLD"}, labels(all))
+}
+
+func newMux(store Archive) *http.ServeMux {
+	mux := http.NewServeMux()
+	NewAPI(authStub{}, store).RegisterRoutes(mux)
+	return mux
+}
+
+func radarOnly(events []Event) []Event {
+	var result []Event
+	for _, e := range events {
+		if e.Type == "position" {
+			result = append(result, e)
+		}
+	}
+	return result
+}
+
+func TestPostgresLiveJournalPagesBetweenTimestamps(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	traffic := syntheticTraffic(started+1, 1, 100)
+	appendTraffic(t, store, 0, started, traffic)
+	for i, at := range []int64{10, 20, 20, 20, 30, 40} {
+		journal(t, ctx, poolExec(pool), started+at, fmt.Sprintf("J%d", i))
+	}
+	reader := &liveReader{t: t, store: store}
+	got, _ := reader.poll(LiveRadarPageEvents, 2)
+	require.Equal(t, []string{"J0", "J1", "J2", "J3", "J4", "J5"}, labels(got))
+	// J0 | J1-J3 share a millisecond and stay together although the page
+	// limit is 2 | J4 J5.
+	require.Equal(t, 3, reader.pages)
+}
+
+func TestPostgresLiveOwnerCursorAndRoute(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	appendTraffic(t, store, 0, started, syntheticTraffic(started+1, 1, 10))
+	_, err := store.Live(ctx, "7654321", recordingID, "")
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	for _, bad := range []string{"x", "1.2.3", "2.0.0.0", "1.-1.0.0", "1.0.0.x", fmt.Sprintf("1.0.%d.0", started-5)} {
+		_, err = store.Live(ctx, "1234567", recordingID, bad)
+		require.ErrorIs(t, err, ErrInvalid, bad)
+	}
+	_, err = store.Live(ctx, "1234567", recordingID, fmt.Sprintf("1.50.%d.0", started))
+	require.ErrorIs(t, err, ErrConflict)
+
+	mux := newMux(store)
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("Authorization", "Bearer owner-token")
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, req)
+		return response
+	}
+	response := get("/recordings/" + recordingID + "/live")
+	require.Equal(t, 200, response.Code, response.Body.String())
+	require.Equal(t, "private, no-store", response.Header().Get("Cache-Control"))
+	var page LivePage
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
+	require.Len(t, page.Events, 10)
+	require.Equal(t, "recording", page.Status)
+	response = get("/recordings/" + recordingID + "/live?cursor=" + page.Cursor)
+	require.Equal(t, 200, response.Code)
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
+	require.Empty(t, page.Events)
+	require.Equal(t, 400, get("/recordings/"+recordingID+"/live?cursor=a&cursor=b").Code)
+	require.Equal(t, 400, get("/recordings/"+recordingID+"/live?cursor=nonsense").Code)
+	require.Equal(t, 409, get("/recordings/"+recordingID+fmt.Sprintf("/live?cursor=1.50.%d.0", started)).Code)
+	require.Equal(t, 404, get("/recordings/not-a-uuid/live").Code)
+	require.Equal(t, 404, get("/recordings/00000000-0000-0000-0000-000000000000/live").Code)
+}

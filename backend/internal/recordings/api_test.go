@@ -33,6 +33,7 @@ type archiveStub struct {
 	calls       int
 	upload      Import
 	importError error
+	cursor      string
 }
 
 func (s *archiveStub) Import(_ context.Context, owner, id string, upload Import) error {
@@ -56,6 +57,12 @@ func (s *archiveStub) Delete(_ context.Context, owner, id string) error {
 	s.owner = owner
 	s.calls++
 	return pgx.ErrNoRows
+}
+func (s *archiveStub) Live(_ context.Context, owner, id, cursor string) (LivePage, error) {
+	s.owner = owner
+	s.calls++
+	s.cursor = cursor
+	return LivePage{}, pgx.ErrNoRows
 }
 func (s *archiveStub) Append(_ context.Context, owner, id string, sequence int64, b Batch) error {
 	s.owner = owner

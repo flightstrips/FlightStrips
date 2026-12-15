@@ -24,6 +24,7 @@ type Archive interface {
 	Append(context.Context, string, string, int64, Batch) error
 	Import(context.Context, string, string, Import) error
 	Delete(context.Context, string, string) error
+	Live(context.Context, string, string, string) (LivePage, error)
 }
 type API struct {
 	auth  shared.AuthenticationService
@@ -34,6 +35,7 @@ func NewAPI(auth shared.AuthenticationService, store Archive) *API { return &API
 func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /recordings", a.list)
 	mux.HandleFunc("GET /recordings/{id}", a.download)
+	mux.HandleFunc("GET /recordings/{id}/live", a.live)
 	mux.HandleFunc("PUT /recordings/{id}/batches/{sequence}", a.append)
 	mux.HandleFunc("POST /recordings/imports/{id}", a.importRecording)
 	mux.HandleFunc("DELETE /recordings/{id}", a.deleteRecording)
@@ -144,17 +146,48 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) {
 	if apiError(w, err) {
 		return
 	}
-	// A long session is tens of MiB of JSON and the API host has no
-	// compressing proxy in front of it.
+	writeJSON(w, r, recording)
+}
+
+// live returns the part of a recording after the client's cursor, so a
+// recording in progress can be followed without downloading it again.
+func (a *API) live(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.owner(w, r)
+	if !ok {
+		return
+	}
+	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	values := r.URL.Query()["cursor"]
+	if len(values) > 1 || (len(values) == 1 && len(values[0]) > 128) {
+		http.Error(w, "invalid cursor", 400)
+		return
+	}
+	cursor := ""
+	if len(values) == 1 {
+		cursor = values[0]
+	}
+	page, err := a.store.Live(r.Context(), owner, r.PathValue("id"), cursor)
+	if apiError(w, err) {
+		return
+	}
+	writeJSON(w, r, page)
+}
+
+// A long session is tens of MiB of JSON and the API host has no compressing
+// proxy in front of it.
+func writeJSON(w http.ResponseWriter, r *http.Request, value any) {
 	w.Header().Add("Vary", "Accept-Encoding")
 	if acceptsGzip(r) {
 		w.Header().Set("Content-Encoding", "gzip")
 		gz, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
 		defer gz.Close()
-		_ = json.NewEncoder(gz).Encode(recording)
+		_ = json.NewEncoder(gz).Encode(value)
 		return
 	}
-	_ = json.NewEncoder(w).Encode(recording)
+	_ = json.NewEncoder(w).Encode(value)
 }
 func (a *API) deleteRecording(w http.ResponseWriter, r *http.Request) {
 	owner, ok := a.owner(w, r)

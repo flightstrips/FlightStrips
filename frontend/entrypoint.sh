@@ -23,31 +23,23 @@ playback_api_url="${PLAYBACK_API_BASE_URL:-https://api.flightstrips.dk}"
 playback_auth_domain="${PLAYBACK_OIDC_AUTH_DOMAIN:-auth.flightstrips.dk}"
 playback_pmtiles_url="${PLAYBACK_PMTILES_URL:-}"
 
-# Prints the https origin of a URL, or fails. Only a scheme, host and optional
-# port can reach the security headers, so no value can inject a directive.
-https_origin() {
-  origin=$(printf '%s' "$1" | sed -n 's#^\(https://[^/?#]*\).*$#\1#p')
-  printf '%s' "$origin" | grep -Eq '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$' || return 1
-  printf '%s' "$origin"
-}
-playback_api_origin=$(https_origin "$playback_api_url") || {
-  echo "PLAYBACK_API_BASE_URL must be an https URL with a plain host, got: $playback_api_url" >&2; exit 1; }
-playback_auth_origin=$(https_origin "https://$playback_auth_domain") \
-  && [ "$playback_auth_origin" = "https://$playback_auth_domain" ] || {
+# The sign-in domain is the only value written into the security headers, so it
+# must be a bare host[:port]. Reject whitespace and control characters first:
+# grep matches line by line, so a newline could otherwise smuggle a second line
+# past the pattern.
+case "$playback_auth_domain" in
+  *[![:graph:]]*|'')
+    echo "PLAYBACK_OIDC_AUTH_DOMAIN must be a plain host name, got: $playback_auth_domain" >&2; exit 1 ;;
+esac
+playback_auth_origin="https://$playback_auth_domain"
+printf '%s' "$playback_auth_origin" | grep -Eqx 'https://[A-Za-z0-9.-]+(:[0-9]{1,5})?' || {
   echo "PLAYBACK_OIDC_AUTH_DOMAIN must be a plain host name, got: $playback_auth_domain" >&2; exit 1; }
-playback_pmtiles_origin=""
-if [ -n "$playback_pmtiles_url" ]; then
-  playback_pmtiles_origin=$(https_origin "$playback_pmtiles_url") || {
-    echo "PLAYBACK_PMTILES_URL must be an https URL with a plain host, got: $playback_pmtiles_url" >&2; exit 1; }
-fi
 
-# Render the playback security headers from their template. Placeholders that
-# the template does not use are simply not substituted.
+# Render the playback security headers from their template on every start, so a
+# restart with a different domain never reuses an earlier rendering.
 headers_template=/etc/nginx/playback-headers.conf.template
 headers_file=/etc/nginx/playback-headers.conf
 sed -e "s#__PLAYBACK_AUTH_ORIGIN__#$playback_auth_origin#g" \
-  -e "s#__PLAYBACK_API_ORIGIN__#$playback_api_origin#g" \
-  -e "s#__PLAYBACK_PMTILES_ORIGIN__#$playback_pmtiles_origin#g" \
   "$headers_template" > "$headers_file.tmp" && mv "$headers_file.tmp" "$headers_file" || {
   echo "Could not write $headers_file from $headers_template" >&2; exit 1; }
 

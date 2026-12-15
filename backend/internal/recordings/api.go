@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,6 +32,9 @@ type API struct {
 	auth      shared.AuthenticationService
 	store     Archive
 	reviewers map[string]struct{}
+	// followed holds the reviewer, owner and recording of every shared live
+	// read this process has served, so each is logged once at info level.
+	followed sync.Map
 }
 
 // NewAPI serves the recording archive. Reviewers are the CIDs that may ask
@@ -40,7 +44,7 @@ func NewAPI(auth shared.AuthenticationService, store Archive, reviewers ...strin
 	for _, cid := range reviewers {
 		listed[cid] = struct{}{}
 	}
-	return &API{auth, store, listed}
+	return &API{auth: auth, store: store, reviewers: listed}
 }
 func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /recordings", a.list)
@@ -242,8 +246,15 @@ func (a *API) live(w http.ResponseWriter, r *http.Request) {
 	if apiError(w, err) {
 		return
 	}
-	if caller != owner && cursor == "" {
-		slog.Info("Reviewer followed recording", "reviewer", caller, "owner", owner, "recording", page.ID)
+	if caller != owner {
+		// Audit every shared read whatever cursor it carries, since a client
+		// can craft one: the first read of a recording by a reviewer in this
+		// process at info, the polls after it at debug.
+		level := slog.LevelDebug
+		if _, seen := a.followed.LoadOrStore(caller+" "+owner+" "+page.ID, struct{}{}); !seen {
+			level = slog.LevelInfo
+		}
+		slog.Log(r.Context(), level, "Reviewer followed recording", "reviewer", caller, "owner", owner, "recording", page.ID, "cursor", cursor)
 	}
 	writeJSON(w, r, page)
 }

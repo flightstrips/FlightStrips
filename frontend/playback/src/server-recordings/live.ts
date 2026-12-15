@@ -150,6 +150,7 @@ export class LiveRecordingFeed {
     const deadline = Math.min(LIVE_REQUEST_TIMEOUT_MAX_MS, LIVE_REQUEST_TIMEOUT_MS * 2 ** this.timeouts)
     const timer = setTimeout(() => { timedOut = true; request.abort() }, deadline)
     try {
+      // Unlike the library, live pages need no owner echo: recording ids are unique across owners, so a backend that ignores owner answers 404.
       const params = [
         this.options.owner ? `owner=${encodeURIComponent(this.options.owner)}` : "",
         this.cursor ? `cursor=${encodeURIComponent(this.cursor)}` : "",

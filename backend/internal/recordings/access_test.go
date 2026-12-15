@@ -3,10 +3,12 @@ package recordings
 import (
 	"FlightStrips/internal/pdc/testdata"
 	"FlightStrips/internal/shared"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -286,6 +288,78 @@ func TestPostgresReviewerFollowsLive(t *testing.T) {
 	require.Equal(t, 200, response.Code, response.Body.String())
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
 	require.Empty(t, page.Events)
+
+	// The reviewer reads the owner's activity journal, and pending follows the
+	// owner's rows only. An older transaction holds the snapshot back so
+	// committed rows are seen but not yet returned.
+	poll := func() []string {
+		t.Helper()
+		response := call(live+"&cursor="+page.Cursor, accessReviewer)
+		require.Equal(t, 200, response.Code, response.Body.String())
+		page = LivePage{}
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
+		return labels(page.Events)
+	}
+	activity := func(owner, label string) {
+		t.Helper()
+		data := fmt.Sprintf(`{"type":"strip_update","description":"strip update","sessionId":1,"state":{"callsign":%q}}`, label)
+		_, err := pool.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data) VALUES($1,'EKCH_A_APP',$2,$3)`,
+			owner, page.StartedAt+500, data)
+		require.NoError(t, err)
+	}
+	blocker, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer blocker.Rollback(ctx)
+	_, err = blocker.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data) VALUES('7654321','EKDK_CTR',$1,'{}')`, page.StartedAt)
+	require.NoError(t, err)
+	activity(accessOutsider, "OTHER")
+	require.Empty(t, poll())
+	require.False(t, page.Pending, "another controller's activity is not the owner's")
+	activity(accessOwner, "OWNER")
+	require.Empty(t, poll())
+	require.True(t, page.Pending, "the owner's held-back activity is pending")
+	require.NoError(t, blocker.Rollback(ctx))
+	settle(t, pool)
+	require.Equal(t, []string{"OWNER"}, poll())
+	require.False(t, page.Pending)
+
+	// Every shared read is audited, whatever cursor it carries: a crafted
+	// cursor that starts from the beginning is logged like an empty one.
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	mux := http.NewServeMux()
+	NewAPI(cidAuth{}, store, listed...).RegisterRoutes(mux)
+	serve := func(cursor string) {
+		t.Helper()
+		req := httptest.NewRequest("GET", live+"&cursor="+cursor, nil)
+		req.Header.Set("Authorization", "Bearer cid-"+accessReviewer)
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, req)
+		require.Equal(t, 200, response.Code, response.Body.String())
+	}
+	serve(fmt.Sprintf("2.p.0.%d.0", page.StartedAt-1))
+	serve(page.Cursor)
+	type record struct {
+		Level, Msg, Reviewer, Owner, Recording, Cursor string
+	}
+	var audited []record
+	for _, line := range bytes.Split(bytes.TrimSpace(logs.Bytes()), []byte("\n")) {
+		if len(line) == 0 {
+			continue
+		}
+		var entry record
+		require.NoError(t, json.Unmarshal(line, &entry), string(line))
+		if entry.Msg == "Reviewer followed recording" {
+			audited = append(audited, entry)
+		}
+	}
+	require.Equal(t, []record{
+		{Level: "INFO", Msg: "Reviewer followed recording", Reviewer: accessReviewer, Owner: accessOwner, Recording: recordingID, Cursor: fmt.Sprintf("2.p.0.%d.0", page.StartedAt-1)},
+		{Level: "DEBUG", Msg: "Reviewer followed recording", Reviewer: accessReviewer, Owner: accessOwner, Recording: recordingID, Cursor: page.Cursor},
+	}, audited, "the first read of a recording is logged at info, later polls at debug")
+
 	// With access, a missing recording still looks like having none.
 	response = call(missing, accessReviewer)
 	require.Equal(t, noAccess.Code, response.Code)

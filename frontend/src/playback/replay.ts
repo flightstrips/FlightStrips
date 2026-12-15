@@ -319,7 +319,12 @@ export class BoardReplay {
       stream.splice(at, 0, entry);
       this.streams.set(entry.sessionId, stream);
     }
-    if (this.clock.offset === null && offset.value !== null) this.clock.setOffset(offset.value);
+    if (this.clock.offset === null && offset.value !== null) {
+      // The calendar date arrived only now: strips already applied were built without it (no timers), so rebuild.
+      this.clock.setOffset(offset.value);
+      for (const key of [...this.segments.keys()]) this.segments.delete(key);
+      rewind = true;
+    }
     const choices = [...airports.values()];
     this.view = {...this.view, airports: choices, selectedAirport: this.view.selectedAirport ?? choices[0]?.sessionId ?? null,
       hasCalendarDate: this.clock.hasCalendarDate};

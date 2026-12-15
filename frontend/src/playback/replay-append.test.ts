@@ -75,4 +75,18 @@ describe('recordings in progress', () => {
     board.append({...append([activity(125, 'bay', {callsign: 'SAS123', bay: Bay.Taxi})], 130), sessionId: 'recording-b'});
     expect(bay(board)).toBe(Bay.Push);
   });
+  it('rebuilds the board once the calendar date first arrives with an append', () => {
+    const board = replay();
+    board.load(load([activity(100, 'board_snapshot', snapshot())], {endTime: 120}));
+    board.seek('recording-a', 120);
+    const before = board.getSnapshot();
+    expect(before.hasCalendarDate).toBe(false);
+    const dated = activity(115, 'bay', {callsign: 'SAS123', bay: Bay.Push});
+    dated.data.recordedAt = Date.UTC(2026, 11, 15, 12, 0, 0);
+    board.append(append([dated], 120));
+    expect(board.getSnapshot().hasCalendarDate).toBe(true);
+    // Built again from the snapshot with the date known, not patched.
+    expect(board.getSnapshot().store).not.toBe(before.store);
+    expect(bay(board)).toBe(Bay.Push);
+  });
 });

@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iterator>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <chrono>
@@ -71,11 +72,6 @@ namespace FlightStrips::recordings {
             name << std::setw(12) << std::setfill('0') << sequence;
             return name.str();
         }
-        template <typename Read> auto TryRead(const std::filesystem::path& path, Read read) -> std::optional<PendingBatch> {
-            try { return read(path); }
-            catch (const nlohmann::json::exception&) { return std::nullopt; }
-            catch (const std::ios_base::failure&) { return std::nullopt; }
-        }
         bool SafeComponent(const std::string& value) {
             return !value.empty() && value.size() <= 64 &&
                 std::all_of(value.begin(), value.end(), [](unsigned char ch) {
@@ -88,6 +84,10 @@ namespace FlightStrips::recordings {
 
     void CaptureSpool::Persist(const std::string& owner, const std::string& id,
                                long long sequence, const nlohmann::json& batch) const {
+        PersistBatch(owner,id,sequence,batch,false);
+    }
+    void CaptureSpool::PersistBatch(const std::string& owner, const std::string& id,
+                                    long long sequence, const nlohmann::json& batch, bool recovery) const {
         if (!SafeComponent(owner) || !SafeComponent(id) || sequence < 0)
             throw std::invalid_argument("Invalid recording spool identity");
         const auto directory = root / owner / id;
@@ -97,7 +97,9 @@ namespace FlightStrips::recordings {
         temporary += ".tmp";
         const auto capturedThrough = batch.value("capturedThrough",
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
-        const auto [processId,processStart]=WriterIdentity();
+        // Recovery runs for every account. The recovering process may never
+        // sign in as the owner, so another instance must be free to upload.
+        const auto [processId,processStart]=recovery ? std::make_pair(0UL,std::uint64_t{0}) : WriterIdentity();
         const auto content = nlohmann::json{{"owner",owner},{"recordingId",id},{"capturedThrough",capturedThrough},
             {"writerProcessId",processId},{"writerStartedAt",processStart},
             {"sequence",sequence},{"batch",batch}}.dump(-1,' ',false,nlohmann::json::error_handler_t::replace);
@@ -117,21 +119,29 @@ namespace FlightStrips::recordings {
         // crash can leave a .tmp, which is recovered on the next launch.
         AtomicReplace(temporary, target);
     }
-    PendingBatch CaptureSpool::Read(const std::filesystem::path& path) {
-        std::ifstream in(path, std::ios::binary);
-        in.exceptions(std::ios::badbit | std::ios::failbit);
-        const auto json = nlohmann::json::parse(in);
-        return {path,json.at("owner").get<std::string>(),json.at("recordingId").get<std::string>(),
-            json.at("sequence").get<long long>(),json.at("capturedThrough").get<long long>(),json.at("batch"),
-            json.value("writerProcessId",0UL),json.value("writerStartedAt",std::uint64_t{0})};
-    }
     std::optional<PendingBatch> CaptureSpool::Load(const std::filesystem::path& path, Readability& state) {
         std::string content;
         {
+#ifdef _WIN32
+            // A scan must not prevent another instance renaming an immutable
+            // batch to its checkpoint while we read the writer identity.
+            state=Readability::Locked;
+            const auto handle=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+                                          nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if (handle==INVALID_HANDLE_VALUE) return std::nullopt;
+            const std::unique_ptr<void,decltype(&CloseHandle)> file(handle,&CloseHandle);
+            char buffer[8192];
+            DWORD count=0;
+            do {
+                if (!ReadFile(file.get(),buffer,sizeof(buffer),&count,nullptr)) return std::nullopt;
+                content.append(buffer,count);
+            } while (count!=0);
+#else
             std::ifstream in(path, std::ios::binary);
             if (!in.is_open()) {state=Readability::Locked;return std::nullopt;}
             content.assign(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
             if (in.bad()) {state=Readability::Locked;return std::nullopt;}
+#endif
         }
         try {
             const auto json=nlohmann::json::parse(content);
@@ -150,7 +160,7 @@ namespace FlightStrips::recordings {
         catch (const std::exception&) {return false;}
     }
     bool CaptureSpool::SetAside(const std::filesystem::path& path) const {
-        try {QuarantineUnreadable(path);return true;}
+        try {return QuarantineUnreadable(path);}
         catch (const std::exception&) {}
         // No placeholder could be written (or the copy into quarantine
         // failed): move the file away instead. The server then reports the
@@ -179,7 +189,7 @@ namespace FlightStrips::recordings {
             throw;
         }
     }
-    void CaptureSpool::QuarantineUnreadable(const std::filesystem::path& path) const {
+    bool CaptureSpool::QuarantineUnreadable(const std::filesystem::path& path) const {
         // Keep the recording's sequence contiguous: an unreadable batch is
         // replaced by an empty one with the metadata of a readable sibling, so
         // later batches are not refused as a gap.
@@ -191,26 +201,30 @@ namespace FlightStrips::recordings {
             for (const auto& entry : std::filesystem::directory_iterator(path.parent_path())) {
                 const auto extension=entry.path().extension();
                 if (entry.path()==path || (extension!=".json" && extension!=".acked")) continue;
-                auto batch=TryRead(entry.path(),Read);
+                Readability state;
+                auto batch=Load(entry.path(),state);
+                if (state==Readability::Locked) return false;
                 if (!batch) continue;
+                if (OtherWriterIsAlive(*batch)) return false;
                 if (batch->sequence<sequence) checkpoint=std::max(checkpoint,batch->capturedThrough);
                 if (!sibling) sibling=std::move(batch);
             }
         }
         // Without a readable sibling there is no metadata for a placeholder,
         // and nothing else of this recording to keep in sequence.
-        if (!sibling || !sibling->batch.contains("startedAt")) {Quarantine(path);return;}
+        if (!sibling || !sibling->batch.contains("startedAt")) {Quarantine(path);return true;}
         auto placeholder=nlohmann::json{{"scope",sibling->batch.value("scope","LIVE")},{"startedAt",sibling->batch.at("startedAt")},
             {"controllerCallsign",sibling->batch.value("controllerCallsign","")},{"events",nlohmann::json::array()}};
         const auto startedAt=placeholder["startedAt"].get<long long>();
         placeholder["capturedThrough"]=std::max(checkpoint,startedAt);
         const auto content=nlohmann::json{{"owner",sibling->owner},{"recordingId",sibling->recordingId},
-            {"capturedThrough",placeholder["capturedThrough"]},{"writerProcessId",0},{"writerStartedAt",0},
+            {"capturedThrough",placeholder["capturedThrough"]},{"writerProcessId",sibling->writerProcessId},{"writerStartedAt",sibling->writerStartedAt},
             {"sequence",sequence},{"batch",placeholder}}.dump();
         auto temporary=path;
         temporary+=".tmp";
         WriteDurably(temporary,content);
         ReplaceKeepingCopy(path,temporary);
+        return true;
     }
     void CaptureSpool::StripEvents(const PendingBatch& batch) const {
         nlohmann::json content;
@@ -242,7 +256,7 @@ namespace FlightStrips::recordings {
                     {"controllerCallsign",batch.batch.value("controllerCallsign","")},{"capturedThrough",startedAt},
                     {"events",nlohmann::json::array()}};
                 const auto content=nlohmann::json{{"owner",batch.owner},{"recordingId",batch.recordingId},
-                    {"capturedThrough",startedAt},{"writerProcessId",0},{"writerStartedAt",0},
+                    {"capturedThrough",startedAt},{"writerProcessId",batch.writerProcessId},{"writerStartedAt",batch.writerStartedAt},
                     {"sequence",sequence},{"batch",placeholder}}.dump();
                 auto temporary=target;
                 temporary+=".tmp";
@@ -286,6 +300,8 @@ namespace FlightStrips::recordings {
                 if (quarantined) ++*quarantined;
                 continue;
             }
+            // Leave this recording to its live writer, including later sequences.
+            if (OtherWriterIsAlive(*batch)) {hold(recording);continue;}
             batches.push_back(std::move(*batch));
             if (batches.size()>=32) break;
         }
@@ -301,7 +317,16 @@ namespace FlightStrips::recordings {
         catch (const std::filesystem::filesystem_error&) {
             // Two EuroScope processes for the same owner may upload the same
             // immutable batch. Server idempotency makes either acknowledgement valid.
-            if (!std::filesystem::exists(batch.path) && std::filesystem::exists(ack)) return;
+            if (!std::filesystem::exists(batch.path)) {
+                // A faster uploader may already have pruned this checkpoint.
+                for (const auto& entry : std::filesystem::directory_iterator(ack.parent_path())) {
+                    if (entry.path().extension()!=".acked") continue;
+                    Readability state;
+                    const auto checkpoint=Load(entry.path(),state);
+                    if (checkpoint && checkpoint->owner==batch.owner && checkpoint->recordingId==batch.recordingId &&
+                        checkpoint->sequence>=batch.sequence) return;
+                }
+            }
             throw;
         }
         // Keep the latest acknowledgement as a tiny recovery checkpoint, even
@@ -346,7 +371,7 @@ namespace FlightStrips::recordings {
                 }
                 // Without every file's content the latest sequence is unknown:
                 // leave this recording for the next launch.
-                if (locked) continue;
+                if (locked || (last && OtherWriterIsAlive(*last))) continue;
                 for (const auto& path : unreadable) {
                     if (!SetAside(path)) {locked=true;continue;}
                     ++quarantined;
@@ -358,11 +383,13 @@ namespace FlightStrips::recordings {
                     for (const auto& entry : std::filesystem::directory_iterator(recording.path())) {
                         const auto extension=entry.path().extension();
                         if (extension!=".json" && extension!=".acked" && extension!=".tmp") continue;
-                        auto batch=TryRead(entry.path(),Read);
+                        Readability state;
+                        auto batch=Load(entry.path(),state);
+                        if (state==Readability::Locked) {locked=true;break;}
                         if (batch && (!last || batch->sequence > last->sequence)) last=std::move(batch);
                     }
                 }
-                if (!last || OtherWriterIsAlive(*last)) continue;
+                if (locked || !last || OtherWriterIsAlive(*last)) continue;
                 for (const auto& path : temporary) {
                     auto finalPath=path;finalPath.replace_extension("");
                     // An existing final file wins: the .tmp is a replacement
@@ -378,7 +405,7 @@ namespace FlightStrips::recordings {
                 finalBatch["capturedThrough"]=end;
                 finalBatch["interrupted"]=true;
                 finalBatch["events"]=nlohmann::json::array();
-                Persist(last->owner,last->recordingId,last->sequence+1,finalBatch);
+                PersistBatch(last->owner,last->recordingId,last->sequence+1,finalBatch,true);
             }
         }
         return quarantined;

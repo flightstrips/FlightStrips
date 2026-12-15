@@ -52,12 +52,20 @@ func (u *Import) validate(now time.Time) error {
 	}
 	// Reuse the exact plugin position schema, bounds and normalization. Process in
 	// plugin-sized slices without imposing the plugin's delivery-time policy.
+	// validate drops implausible reports, so keep only what each slice returns.
+	kept := make([]Event, 0, len(u.Events))
 	for first := 0; first < len(u.Events); first += 500 {
 		last := min(first+500, len(u.Events))
-		b := Batch{Scope: "LIVE", ControllerCallsign: "UPLOAD", StartedAt: u.StartedAt, EndedAt: &u.EndedAt, CapturedThrough: u.EndedAt, Events: u.Events[first:last]}
+		chunk := append([]Event(nil), u.Events[first:last]...)
+		b := Batch{Scope: "LIVE", ControllerCallsign: "UPLOAD", StartedAt: u.StartedAt, EndedAt: &u.EndedAt, CapturedThrough: u.EndedAt, Events: chunk}
 		if err := b.validate(now); err != nil {
 			return fmt.Errorf("%w: radar events %d–%d: %v", ErrInvalid, first, last-1, err)
 		}
+		kept = append(kept, b.Events...)
+	}
+	u.Events = kept
+	if len(u.Events) == 0 {
+		return fmt.Errorf("%w: no plausible radar reports remain after dropping out-of-range values", ErrInvalid)
 	}
 	return nil
 }

@@ -101,6 +101,27 @@ func TestRadarAltitudeNormalizationAndSharedSpeedLimit(t *testing.T) {
 	}
 }
 
+func TestImportStoresOnlyPlausibleRadarReports(t *testing.T) {
+	for _, glitchFirst := range []bool{true, false} {
+		u := historicalImport()
+		good := u.Events[0]
+		glitch := good
+		glitch.Data = json.RawMessage(`{"lat":55,"lon":12,"altitude":5000,"speed":2800,"heading":0}`)
+		u.Events = []Event{good, glitch}
+		if glitchFirst {
+			u.Events = []Event{glitch, good}
+		}
+		require.NoError(t, u.validate(time.Now()))
+		require.Len(t, u.Events, 1)
+		require.NotContains(t, string(u.Events[0].Data), "2800")
+	}
+	u := historicalImport()
+	glitch := u.Events[0]
+	glitch.Data = json.RawMessage(`{"lat":55,"lon":12,"altitude":5000,"speed":2800,"heading":0}`)
+	u.Events = []Event{glitch}
+	require.ErrorIs(t, u.validate(time.Now()), ErrInvalid)
+}
+
 func TestImplausibleRadarReportsAreDroppedNotRejected(t *testing.T) {
 	b := validBatch()
 	good := b.Events[0]

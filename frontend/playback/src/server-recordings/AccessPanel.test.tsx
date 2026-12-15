@@ -194,7 +194,7 @@ describe("focus after a change", () => {
             <div ref={root}>
               <h3 data-access-heading="requests" tabIndex={-1}>Access requests</h3>
               <ul data-access-list="requests">
-                {rows.map((cid) => <li key={cid}><button type="button">Approve CID {cid}</button></li>)}
+                {rows.map((cid) => <li key={cid}><button type="button" disabled={busy}>Approve CID {cid}</button></li>)}
               </ul>
             </div>
           </DialogContent>
@@ -208,6 +208,7 @@ describe("focus after a change", () => {
     // The reload removes the approved row; the dialog then focuses itself.
     rerender(<Rows rows={["3333333"]} busy />)
     await act(async () => { await Promise.resolve() })
+    expect(screen.getByRole("dialog")).toHaveFocus()
     rerender(<Rows rows={["3333333"]} busy={false} />)
     expect(screen.getByRole("button", { name: "Approve CID 3333333" })).toHaveFocus()
   })

@@ -127,6 +127,14 @@ func (b *Batch) validate(now time.Time) error {
 		}
 		end = *b.EndedAt
 	}
+	// Event and checkpoint times both come from the controller's clock. If a
+	// time sync stepped it back between an event and the flush, the checkpoint
+	// precedes its own events; that batch would be refused on every retry.
+	for _, e := range b.Events {
+		if e.Time > b.CapturedThrough {
+			b.CapturedThrough = e.Time
+		}
+	}
 	if b.CapturedThrough < b.StartedAt || b.CapturedThrough > end || b.CapturedThrough > now.Add(5*time.Minute).UnixMilli() {
 		return errors.New("invalid capture checkpoint")
 	}

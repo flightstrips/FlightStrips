@@ -23,6 +23,7 @@ type Archive interface {
 	Download(context.Context, string, string) (Download, error)
 	Append(context.Context, string, string, int64, Batch) error
 	Import(context.Context, string, string, Import) error
+	Delete(context.Context, string, string) error
 }
 type API struct {
 	auth  shared.AuthenticationService
@@ -35,6 +36,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /recordings/{id}", a.download)
 	mux.HandleFunc("PUT /recordings/{id}/batches/{sequence}", a.append)
 	mux.HandleFunc("POST /recordings/imports/{id}", a.importRecording)
+	mux.HandleFunc("DELETE /recordings/{id}", a.deleteRecording)
 }
 func strictJSON(raw []byte, target any) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -153,6 +155,21 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(recording)
+}
+func (a *API) deleteRecording(w http.ResponseWriter, r *http.Request) {
+	owner, ok := a.owner(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if apiError(w, a.store.Delete(r.Context(), owner, id.String())) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 func (a *API) append(w http.ResponseWriter, r *http.Request) {
 	owner, ok := a.owner(w, r)

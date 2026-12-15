@@ -91,6 +91,15 @@ func (s *Store) Import(ctx context.Context, owner, id string, upload Import) err
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "recording-import:"+owner); err != nil {
 		return err
 	}
+	if err = lockRecordingID(ctx, tx, id); err != nil {
+		return err
+	}
+	// A deleted upload's id is never reused, so a stale retry cannot restore it.
+	if deleted, err := tombstoned(ctx, tx, owner, id); err != nil {
+		return err
+	} else if deleted {
+		return ErrConflict
+	}
 	var existingOwner, source string
 	var existingDigest []byte
 	err = tx.QueryRow(ctx, `SELECT owner_cid,source,import_digest FROM controller_recordings WHERE id=$1 FOR UPDATE`, id).Scan(&existingOwner, &source, &existingDigest)

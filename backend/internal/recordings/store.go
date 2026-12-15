@@ -28,7 +28,7 @@ func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b 
 	var snapshots []Event
 	if sequence == 0 && b.EndedAt == nil {
 		var exists bool
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_recordings WHERE id=$1)`, id).Scan(&exists); err != nil {
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_recordings WHERE id=$1) OR EXISTS(SELECT 1 FROM controller_recording_tombstones WHERE id=$1)`, id).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
@@ -44,6 +44,15 @@ func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b 
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err = lockRecordingID(ctx, tx, id); err != nil {
+		return err
+	}
+	// A deleted recording accepts and discards the plugin's remaining batches,
+	// so a session still recording or recovered later neither retries forever
+	// nor recreates it.
+	if deleted, err := tombstoned(ctx, tx, owner, id); err != nil || deleted {
+		return err
+	}
 	if sequence == 0 {
 		_, err = tx.Exec(ctx, `INSERT INTO controller_recordings(id,owner_cid,name,controller_callsign,started_at,captured_through)
             VALUES($1,$2,$3,$4,$5,$5) ON CONFLICT DO NOTHING`, id, owner, fmt.Sprintf("%s %s", b.ControllerCallsign, time.UnixMilli(b.StartedAt).UTC().Format("2006-01-02 15:04 UTC")), b.ControllerCallsign, b.StartedAt)

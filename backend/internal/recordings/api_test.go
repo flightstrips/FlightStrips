@@ -52,6 +52,11 @@ func (s *archiveStub) Download(_ context.Context, owner, id string) (Download, e
 	s.calls++
 	return Download{}, pgx.ErrNoRows
 }
+func (s *archiveStub) Delete(_ context.Context, owner, id string) error {
+	s.owner = owner
+	s.calls++
+	return pgx.ErrNoRows
+}
 func (s *archiveStub) Append(_ context.Context, owner, id string, sequence int64, b Batch) error {
 	s.owner = owner
 	s.calls++

@@ -294,6 +294,12 @@ type ControllerRecordingEvent struct {
 	Data        []byte
 }
 
+type ControllerRecordingTombstone struct {
+	ID        pgtype.UUID
+	OwnerCid  string
+	DeletedAt pgtype.Timestamptz
+}
+
 type Coordination struct {
 	ID            int32
 	Session       int32

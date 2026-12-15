@@ -241,7 +241,7 @@ export class AircraftTags {
       updateText(tag.extra, extra)
       tag.details.toggleAttribute("hidden", !extra)
       tag.telemetry.toggleAttribute("hidden", !detail)
-      setField(tag.tracking, extended ? properties.tracking : "")
+      setField(tag.tracking, extended || (fullMode && properties.transfer) ? properties.tracking : "")
       setField(tag.type, extended ? properties.type : "")
       if (detail) {
         setField(tag.level, level)

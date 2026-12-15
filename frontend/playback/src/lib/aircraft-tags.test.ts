@@ -112,13 +112,15 @@ describe("aircraft map tags", () => {
     const visible = (row: string) => Array.from(tag.querySelectorAll(`.aircraft-tag__${row} span:not([hidden])`), (span) => span.textContent)
     expect(visible("telemetry")).toEqual(["100", "↑", "240", "250"])
     expect(visible("assigned")).toEqual(["H270", "S250"])
-    expect(tag.querySelector(".aircraft-tag__tracking")).toHaveAttribute("hidden")
+    expect(tag.querySelector(".aircraft-tag__tracking")).not.toHaveAttribute("hidden")
+    expect(tag.querySelector(".aircraft-tag__tracking")).toHaveTextContent("EKDK_CTR > ESMM_2_CTR")
 
     // A cleared level the aircraft is already at is left out of the standard label.
     view.tags.setPoints(buildPointCollection([{ ...assumed, control: { state: "assumed", clearedLevel: 10000 } }], null).features)
     view.render()
     expect(visible("telemetry")).toEqual(["100", "↑", "250"])
     expect(tag.querySelector(".aircraft-tag__assigned")).toHaveAttribute("hidden")
+    expect(tag.querySelector(".aircraft-tag__tracking")).toHaveAttribute("hidden")
     expect(tag).not.toHaveAttribute("data-transfer")
     view.tags.remove()
   })

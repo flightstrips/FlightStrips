@@ -47,6 +47,20 @@ describe('private external session uploads', () => {
     expect(body).not.toHaveProperty('ownerCid')
   })
 
+  it.each([
+    [400, 'invalid recording: invalid event 3', 'The server refused this recording: invalid recording: invalid event 3.'],
+    [413, 'recording too large: maximum 1000 uploaded recordings per account', 'reached its limit of uploaded recordings'],
+    [413, 'request body too large', "exceeds the server's upload limit"],
+  ])('explains a %i response from the server', async (status, body, message) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, {status})))
+    const uploaded = vi.fn()
+    render(<ServerUpload onUploaded={uploaded}/>)
+    await choose()
+    await userEvent.click(screen.getByRole('button', {name: 'Upload to my account'}))
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(uploaded).not.toHaveBeenCalled()
+  })
+
   it('aborts parsing on account changes and cannot upload a previous account\'s pending file', async () => {
     let resolve!: (session: ReturnType<typeof makeSession>) => void
     importer.mockReturnValue(new Promise((done) => {resolve = done}))

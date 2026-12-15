@@ -52,13 +52,7 @@ export function ServerUpload({ onUploaded }: { onUploaded: () => void }) {
         method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: payload, signal: controller.signal, credentials: "omit", redirect: "error", cache: "no-store",
       })
-      if (response.status !== 204) {
-        throw new Error(response.status === 401 ? "Your sign-in expired. Sign in with VATSIM again, then retry."
-          : response.status === 413 ? "The converted recording exceeds the server's upload limit. You can still open it locally."
-          : response.status === 400 ? "The server could not accept this recording. Check its UTC date and radar data."
-          : response.status === 409 ? "The server has conflicting data for this upload. Check the recording date or contact support."
-          : "The server could not save this recording. Retry when the connection is available.")
-      }
+      if (response.status !== 204) throw new Error(await uploadFailure(response))
       if (controller.signal.aborted || account.current !== owner) return
       setProgress(100)
       setSuccess(true)
@@ -93,4 +87,21 @@ export function ServerUpload({ onUploaded }: { onUploaded: () => void }) {
       {success && <p role="status" className="text-sm text-ok">Saved to your server sessions.</p>}
     </form>
   )
+}
+
+// The server's 400/413 text names the rule that failed (for example the event
+// or the per-account limit), so show it instead of a generic hint.
+async function uploadFailure(response: Response): Promise<string> {
+  const detail = response.status === 400 || response.status === 413
+    ? (await response.text().catch(() => "")).trim().slice(0, 200)
+    : ""
+  switch (response.status) {
+    case 401: return "Your sign-in expired. Sign in with VATSIM again, then retry."
+    case 413: return /per account/i.test(detail)
+      ? "Your account has reached its limit of uploaded recordings, so this one was not saved."
+      : "The converted recording exceeds the server's upload limit. You can still open it locally."
+    case 400: return `The server refused this recording${detail ? `: ${detail}` : ""}. Check the UTC date you picked, or open the file locally.`
+    case 409: return "The server has conflicting data for this upload. Check the recording date or contact support."
+    default: return "The server could not save this recording. Retry when the connection is available."
+  }
 }

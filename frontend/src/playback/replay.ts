@@ -307,9 +307,11 @@ export class BoardReplay {
       const entry = this.convert(event, airports, offset);
       if (!entry) continue;
       const stream = this.streams.get(entry.sessionId) ?? [];
-      // Snapshots go before changes at the same instant, as in a full load.
+      // Snapshots go before changes at the same instant, as in a full load, and after snapshots already there: the last
+      // snapshot to arrive is the one a seek restores.
       let at = stream.length;
-      while (at > 0 && (stream[at - 1].time > entry.time || (entry.kind === 'board_snapshot' && stream[at - 1].time === entry.time))) at--;
+      while (at > 0 && (stream[at - 1].time > entry.time
+        || (entry.kind === 'board_snapshot' && stream[at - 1].time === entry.time && stream[at - 1].kind !== 'board_snapshot'))) at--;
       if (at < stream.length) {
         // Activity recorded earlier arrived late: later indices shift, so this airport's checkpoints are stale, and a
         // board already past it is rebuilt.

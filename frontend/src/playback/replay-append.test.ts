@@ -75,6 +75,22 @@ describe('recordings in progress', () => {
     board.append({...append([activity(125, 'bay', {callsign: 'SAS123', bay: Bay.Taxi})], 130), sessionId: 'recording-b'});
     expect(bay(board)).toBe(Bay.Push);
   });
+  it('keeps snapshots recorded at the same instant in arrival order, matching a full replay', () => {
+    const first = activity(120, 'board_snapshot', snapshot({strips: [strip({bay: Bay.Cleared})]}));
+    const second = activity(120, 'board_snapshot', snapshot({strips: [strip({bay: Bay.Push})]}));
+    const change = activity(120, 'bay', {callsign: 'SAS123', bay: Bay.Taxi});
+    const board = replay();
+    board.load(load([activity(100, 'board_snapshot', snapshot())], {endTime: 130}));
+    board.seek('recording-a', 130);
+    board.append(append([first], 130));
+    board.append(append([second], 130));
+    expect(bay(board)).toBe(Bay.Push);
+    expect(bay(board)).toBe(fullReplay([activity(100, 'board_snapshot', snapshot()), first, second], 130, 130));
+    // A change at the same instant still applies after both.
+    board.append(append([change], 130));
+    expect(bay(board)).toBe(Bay.Taxi);
+    expect(bay(board)).toBe(fullReplay([activity(100, 'board_snapshot', snapshot()), first, second, change], 130, 130));
+  });
   it('rebuilds the board once the calendar date first arrives with an append', () => {
     const board = replay();
     board.load(load([activity(100, 'board_snapshot', snapshot())], {endTime: 120}));

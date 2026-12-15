@@ -32,7 +32,7 @@ kept, so a replay shows who made each change.
 
 ## Configuration
 
-Apply migrations `0069` to `0072` through the normal migration command before
+Apply migrations `0069` to `0073` through the normal migration command before
 running the updated backend. PostgreSQL stores metadata, ordered batch digests,
 radar events and the operational journal. Radar is stored in zstd-compressed
 chunks: a recording in progress keeps a short raw tail that is compacted every
@@ -66,6 +66,13 @@ policy, including range requests and exposed `ETag`/`Content-Range` headers.
 Read-only rollout verification found that the existing policy authorizes the
 former ESplayback origin but rejects the new playback origin. Update that policy
 before activating the prepared hostname route.
+
+`RECORDING_REVIEWER_CIDS` lists the VATSIM CIDs that may ask controllers for
+read access to their recordings, separated by commas or spaces. The backend
+refuses to start if an entry is not a CID. Leave it empty to turn reviewer access
+off. Removing a CID ends that reviewer's access at once; the controllers' stored
+approvals stay, so listing the CID again restores the access they approved. In
+production the variable belongs in the infrastructure stack.
 
 ## Consumer API (bearer authentication)
 
@@ -120,6 +127,37 @@ recording. Backend snapshots enter the journal and become visible when a later
 plugin checkpoint covers them; they never extend a recording into another login.
 Legacy incomplete
 `session_snapshot` events cannot reconstruct a board and are labelled unavailable.
+
+## Reviewer access
+
+A listed reviewer asks a controller for access, the controller decides, and the
+reviewer then reads that controller's recordings. Reading needs an approved
+grant and the reviewer still being listed. Reviewers never append, import or
+delete another controller's recordings. Each reviewer download is logged with
+the reviewer, owner and recording id.
+
+- `GET /api/recordings/access` returns `{isReviewer,incoming,outgoing}`.
+  `incoming` holds the caller's pending requests and approved grants as owner;
+  `outgoing` holds every request the caller made as reviewer. Each entry is
+  `{cid,status,requestedAt,decidedAt,active}` where `cid` is the other
+  controller, `status` is `pending`, `approved`, `declined` or `revoked`, times
+  are epoch milliseconds and `active` is false when the reviewer is no longer
+  listed. Pending requests from reviewers no longer listed are left out.
+- `POST /api/recordings/access/requests/{ownerCid}` asks for access and returns
+  `{status}`. A declined or revoked request becomes pending again; pending and
+  approved ones are unchanged. Callers that are not listed get 403; their own CID
+  or an invalid CID gets 400.
+- `DELETE /api/recordings/access/requests/{ownerCid}` withdraws the reviewer's
+  request or grant (204, or 404 if there is none). It works even after the
+  reviewer is no longer listed.
+- `PUT /api/recordings/access/grants/{reviewerCid}` with
+  `{"status":"approved"|"declined"|"revoked"}` records the owner's decision
+  (204). Approving and declining apply to pending requests, revoking to approved
+  grants; any other change returns 409, as does approving a reviewer who is no
+  longer listed. An unknown request returns 404.
+- `GET /api/recordings?owner={ownerCid}` and `GET /api/recordings/{id}?owner={ownerCid}`
+  list and download another controller's recordings. Without access the list
+  returns 403 and the download 404, the same as a missing recording.
 
 ## External uploads
 

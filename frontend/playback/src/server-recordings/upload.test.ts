@@ -33,6 +33,19 @@ describe('external radar upload conversion', () => {
     expect(JSON.stringify(upload)).not.toContain('aircraftRaw')
   })
 
+  it('skips reports the server would drop, so the plan rides on the first kept report', () => {
+    const session = makeSession({startTime: 100, endTime: 140, tracks: [track('one', 'SAS123', 100, 1, {
+      points: [point(100, 55, 12, {altitude: 150_000}), point(110, 55, 12, {speed: 2600}), point(120, 95, 12), point(130, 55.1, 12), point(140, 55.2, 12)],
+      flightPlan: {aircraft: 'A320', destination: 'EKCH', route: 'DCT'},
+    })]})
+    const upload = recordingUpload(session, '2018-07-05')
+    expect(upload.events.map((event) => event.time)).toEqual([Date.UTC(2018, 6, 5, 0, 2, 10), Date.UTC(2018, 6, 5, 0, 2, 20)])
+    expect(upload.events[0].data.flightPlan).toEqual({aircraft: 'A320', destination: 'EKCH', route: 'DCT'})
+    expect(upload.events[1].data).not.toHaveProperty('flightPlan')
+    const glitches = makeSession({startTime: 100, endTime: 110, tracks: [track('one', 'SAS123', 100, 1, {points: [point(100, 55, 12, {heading: 400})]})]})
+    expect(() => recordingUpload(glitches, '2018-07-05')).toThrow('no radar reports')
+  })
+
   it('orders a disconnect before a same-time reconnection without losing the new track', () => {
     const session = makeSession({startTime: 100, endTime: 120, tracks: [track('b', 'SAS123', 110, 1), track('a', 'SAS123', 100, 1, {endTime: 110})]})
     const upload = recordingUpload(session, '2018-07-05')

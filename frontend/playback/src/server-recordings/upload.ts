@@ -15,6 +15,13 @@ export async function radarUploadId(json: string, account: string): Promise<stri
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
+// The server drops reports outside these bounds (backend recordings model.go).
+// Skipping them here keeps a track's plan on the first report the server keeps.
+const plausible = (p: { lat: number; lon: number; altitude: number; speed: number; heading: number }) =>
+  [p.lat, p.lon, p.altitude, p.speed, p.heading].every(Number.isFinite) &&
+  Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 && p.altitude >= -2000 && p.altitude <= 100_000 &&
+  p.speed >= 0 && p.speed <= 2500 && p.heading >= 0 && p.heading <= 360
+
 export interface RecordingUpload {
   version: 1
   name: string
@@ -45,6 +52,7 @@ export function recordingUpload(session: Session, utcDate: string): RecordingUpl
     // Repeating it on every report made busy logs several times larger.
     let sentPlan: string | undefined
     for (const point of track.points) {
+      if (!plausible(point)) continue
       const observedPlan = flightPlanAt(track, point.time)
       const normalized = observedPlan ? Object.fromEntries(["aircraft", "departure", "destination", "route", "remarks", "cruiseAltitude"]
         .filter((key) => observedPlan[key as keyof typeof observedPlan] !== undefined)

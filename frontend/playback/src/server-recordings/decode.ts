@@ -177,10 +177,11 @@ export function decodeRecording(value: unknown, expectedId: string, accountKey: 
   const warnings: string[] = []
   if (malformed) warnings.push(`${malformed} invalid recording events were skipped.`)
   if (!reportCount) warnings.push("No radar position reports have been saved in this session.")
+  const source = value.source === "plugin" || value.source === "upload" ? value.source : undefined
   return {
     id: `server:${accountKey}:${expectedId}`, name: value.name, importedAt: Date.now(), startTime, endTime,
     aircraftCount: tracks.length, reportCount, tracks, activityEvents, stripEvents,
-    serverRecording: { id: expectedId, accountKey },
+    serverRecording: { id: expectedId, accountKey, ...(source ? { source } : {}) },
     recorderCallsigns: typeof value.controllerCallsign === "string" ? [value.controllerCallsign] : [],
     diagnostics: {
       totalMessages: value.events.length, positionReports: reportCount, fastReports: 0, malformed, unsupported: 0,

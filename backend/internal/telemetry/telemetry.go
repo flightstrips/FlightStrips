@@ -68,7 +68,7 @@ func Initialize(ctx context.Context, cfg Config) (*Telemetry, error) {
 	}
 
 	meterProvider := sdkmetric.NewMeterProvider(
-		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExporter)),
+		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metrics.WithPlaybackHistogramBaselines(metricExporter))),
 		sdkmetric.WithResource(res),
 	)
 	otel.SetMeterProvider(meterProvider)
@@ -94,12 +94,12 @@ func Initialize(ctx context.Context, cfg Config) (*Telemetry, error) {
 		propagation.Baggage{},
 	))
 
-	// Export actual zero samples before serving traffic: creating a counter with
-	// Add(0) alone can still combine the first burst into its first periodic export.
+	// Export actual zero samples for connection and playback event counters before
+	// serving traffic so the first burst has a baseline.
 	metrics.InitializeConnectionEvents()
 	baselineCtx, cancelBaseline := context.WithTimeout(ctx, 5*time.Second)
 	if err := meterProvider.ForceFlush(baselineCtx); err != nil {
-		slog.Warn("Failed to export connection-event zero baselines; startup alerts may undercount", "error", err)
+		slog.Warn("Failed to export event counter zero baselines; startup queries may undercount", "error", err)
 	}
 	cancelBaseline()
 

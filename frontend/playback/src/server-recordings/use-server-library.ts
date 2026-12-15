@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import type { Session } from "@/core/types"
 import { useRecordingAuth } from "./auth"
 import { RecordingApiError, deleteRecording, fetchRecordingJson, fetchRecordingResponse } from "./api"
 import { recordingErrorMessage } from "./errors"
 import { decodeRecordingList, listOwner } from "./decode"
 import { parseRecording } from "./parse"
+import { reportPlaybackEvent } from "./telemetry"
 import type { ServerRecordingSummary } from "./types"
 
 interface LibraryState {
@@ -37,6 +39,9 @@ export function useServerLibrary(active: boolean) {
   const accountScope = auth.accountKey ? `${auth.accountKey}\u0000${owner ?? ""}` : null
   const account = useRef(accountScope)
   account.current = accountScope
+  // Playback telemetry follows the signed-in account, whichever list is viewed.
+  const signedIn = useRef(auth.accountKey)
+  signedIn.current = auth.accountKey
   const listing = useRef<AbortController | null>(null)
   const download = useRef<AbortController | null>(null)
   const deletion = useRef<AbortController | null>(null)
@@ -112,28 +117,43 @@ export function useServerLibrary(active: boolean) {
     if (active && scope) void refresh()
   }, [active, scope, refresh])
 
-  const open = useCallback(async (id: string) => {
+  const open = useCallback(async (id: string, viewer?: { isCurrent: () => boolean; install: (session: Session) => void }) => {
     // An id cannot be opened while it is being deleted.
     if (!scope || !accountKey || stateRef.current.deletingId === id) return
     download.current?.abort()
     const controller = new AbortController()
     download.current = controller
     const started = ++clock.current
+    const startedAt = performance.now()
+    // The source comes from the list being viewed, including another controller's.
+    const listedSource = stateRef.current.scope === scope ? stateRef.current.recordings?.find((recording) => recording.id === id)?.source : undefined
+    const isCurrent = () => !controller.signal.aborted && account.current === scope
+      && !deletedSince(id, started) && (viewer?.isCurrent() ?? true)
     setState((old) => ({ ...old, scope, openingId: id, error: null }))
+    let token: string | undefined
     try {
-      const token = await getToken()
-      if (controller.signal.aborted || account.current !== scope) return
+      token = await getToken()
+      if (!isCurrent()) return
       const response = await fetchRecordingResponse(apiUrl, `/${encodeURIComponent(id)}${ownerQuery ? `?${ownerQuery}` : ""}`, token, controller.signal)
       const data = await response.blob()
-      if (controller.signal.aborted || account.current !== scope) return
-      const session = await parseRecording(data, id, accountKey, controller.signal)
-      if (controller.signal.aborted || account.current !== scope || deletedSince(id, started)) return
+      if (!isCurrent()) return
+      const parsed = await parseRecording(data, id, accountKey, controller.signal)
+      if (!isCurrent()) return
+      const listed = listedSource === "plugin" || listedSource === "upload" ? listedSource : undefined
+      const recording = parsed.serverRecording && (parsed.serverRecording.source || !listed)
+        ? parsed.serverRecording
+        : parsed.serverRecording && { ...parsed.serverRecording, source: listed }
       // Another controller's session says whose it is wherever its name shows.
-      return owner && session.serverRecording
-        ? { ...session, name: `${session.name} · CID ${owner}`, serverRecording: { ...session.serverRecording, ownerCid: owner } }
-        : session
+      const session: Session = owner && recording
+        ? { ...parsed, name: `${parsed.name} · CID ${owner}`, serverRecording: { ...recording, ownerCid: owner } }
+        : { ...parsed, ...(recording ? { serverRecording: recording } : {}) }
+      const durationMs = Math.round(performance.now() - startedAt)
+      viewer?.install(session)
+      void reportPlaybackEvent(apiUrl, token, session.serverRecording?.source, { event: "opened", durationMs })
+      return session
     } catch (error) {
-      if (!controller.signal.aborted && account.current === scope) {
+      if (isCurrent()) {
+        if (token) void reportPlaybackEvent(apiUrl, token, listedSource, { event: "open_failed" })
         const message = owner && error instanceof RecordingApiError && error.status === 404
           ? `This session is no longer shared with you, or CID ${owner} deleted it. Refresh the list.`
           : recordingErrorMessage(error, "Could not open the server recording. Try again.")
@@ -143,6 +163,14 @@ export function useServerLibrary(active: boolean) {
       if (!controller.signal.aborted && account.current === scope) setState((old) => ({ ...old, openingId: null }))
     }
   }, [scope, accountKey, owner, ownerQuery, apiUrl, getToken])
+
+  const reportStart = useCallback((recording: NonNullable<Session["serverRecording"]>) => {
+    if (!accountKey || recording.accountKey !== accountKey) return
+    void reportPlaybackEvent(apiUrl, async () => {
+      const token = await getToken()
+      return signedIn.current === accountKey ? token : null
+    }, recording.source, { event: "started" })
+  }, [accountKey, apiUrl, getToken])
 
   const cancel = useCallback(() => {
     download.current?.abort()
@@ -188,7 +216,7 @@ export function useServerLibrary(active: boolean) {
     return true
   }, [accountKey])
 
-  return { ...(state.scope === scope ? state : empty), owner, view, refresh, loadMore, open, cancel, remove, uploaded }
+  return { ...(state.scope === scope ? state : empty), owner, view, refresh, loadMore, open, reportStart, cancel, remove, uploaded }
 }
 
 export type ServerLibraryApi = ReturnType<typeof useServerLibrary>

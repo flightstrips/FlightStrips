@@ -7,6 +7,7 @@ export interface ServerRecordingSummary {
   status: "recording" | "complete" | "interrupted"
   aircraftCount: number
   eventCount: number
+  source?: "plugin" | "upload"
 }
 
 export interface RecordingEvent {

@@ -23,6 +23,7 @@ function library(over: Partial<ServerLibraryApi> = {}): ServerLibraryApi {
   return {
     scope: "user-a\u0000", owner: null, view: vi.fn(() => true), recordings: [recording], loading: false, openingId: null, deletingId: null, error: null, hasMore: false,
     refresh: vi.fn(async () => {}), uploaded: vi.fn(async () => {}), loadMore: vi.fn(), open: vi.fn(async () => undefined), cancel: vi.fn(), remove: vi.fn(async () => true),
+    reportStart: vi.fn(),
     ...over,
   }
 }

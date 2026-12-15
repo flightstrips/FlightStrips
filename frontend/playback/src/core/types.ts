@@ -160,7 +160,7 @@ export interface Session {
   stripEvents?: { time: number; type: "activity"; callsign?: string; data: Record<string, unknown> }[]
   /** Private server recordings stay in memory and are cleared when this account signs out. */
   /** ownerCid is set when a reviewer opened another controller's session. */
-  serverRecording?: { id: string; accountKey: string; ownerCid?: string }
+  serverRecording?: { id: string; accountKey: string; ownerCid?: string; source?: "plugin" | "upload" }
 }
 
 export type SessionSummary = Omit<Session, 'tracks'>

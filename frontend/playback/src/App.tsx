@@ -206,6 +206,13 @@ export default function App() {
   const [alignOpen, setAlignOpen] = useState(false)
   const audioSource = useMemo(() => (capture ? { timeline: capture.timeline, mapping: capture.mapping } : null), [capture])
   const engineState = useEngineState(engine)
+  const reportedPlayback = useRef(new WeakSet<Session>())
+  const { reportStart } = serverLibrary
+  useEffect(() => {
+    if (!session?.serverRecording || !engineState.playing || engineState.end <= engineState.start || reportedPlayback.current.has(session)) return
+    reportedPlayback.current.add(session)
+    reportStart(session.serverRecording)
+  }, [session, engineState, reportStart])
   const time = useThrottledTime(engine, 250)
   const states = useTrafficStates(controller, 1000)
   const liveStates = useTrafficStates(controller, 250)
@@ -712,9 +719,10 @@ export default function App() {
 
   const openServerRecording = useCallback(async (id: string) => {
     const epoch = epochRef.current
-    const loaded = await serverLibrary.open(id)
-    if (!loaded || epochRef.current !== epoch) return
-    openSession(loaded, false)
+    await serverLibrary.open(id, {
+      isCurrent: () => epochRef.current === epoch,
+      install: (loaded) => openSession(loaded, false),
+    })
   }, [serverLibrary.open, openSession])
 
   const persist = useCallback(

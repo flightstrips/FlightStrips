@@ -65,6 +65,33 @@ func TestPostgresDeleteRemovesOnlyUncoveredJournalAndTombstones(t *testing.T) {
 	require.ErrorIs(t, store.Append(ctx, "1234567", recordingID, 0, batch), ErrConflict)
 }
 
+func TestPostgresDeleteInProgressRemovesJournalUpToNow(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	now := time.Now().UnixMilli()
+	started, checkpoint := now-60*60*1000, now-30*60*1000
+	other := "22222222-2222-4222-8222-222222222222"
+	// The deleted recording is still open: its last checkpoint lags the journal.
+	// An earlier, ended recording of the same controller keeps its own rows.
+	_, err := pool.Exec(ctx, `INSERT INTO controller_recordings(id,owner_cid,name,controller_callsign,started_at,captured_through,ended_at,source)
+        VALUES($1,'1234567','A','EKCH_A_APP',$3,$4,NULL,'plugin'),($2,'1234567','B','EKCH_A_APP',$5,$6,$6,'plugin')`,
+		recordingID, other, started, checkpoint, started-10*60*1000, started+60*1000)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data) VALUES
+        ('1234567','EKCH_A_APP',$1,'{}'),('1234567','EKCH_A_APP',$2,'{}'),('1234567','EKCH_A_APP',$3,'{}'),('1234567','EKCH_A_APP',$4,'{}')`,
+		started+30*1000, checkpoint-1000, checkpoint+10*60*1000, now-1000)
+	require.NoError(t, err)
+	require.NoError(t, store.Delete(ctx, "1234567", recordingID))
+	rows, err := pool.Query(ctx, `SELECT happened_at FROM controller_activity_journal ORDER BY 1`)
+	require.NoError(t, err)
+	remaining, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	require.NoError(t, err)
+	// Only the row the ended recording still covers remains; activity after the
+	// open recording's last checkpoint is removed too.
+	require.Equal(t, []int64{started + 30*1000}, remaining)
+}
+
 func TestPostgresDeleteUploadKeepsJournal(t *testing.T) {
 	pool, _ := testdata.SetupTestDB(t)
 	ctx := context.Background()

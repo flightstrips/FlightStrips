@@ -146,6 +146,12 @@ func TestPostgresGapsAreDistinctFromConflicts(t *testing.T) {
 	moved := batch
 	moved.StartedAt--
 	require.ErrorIs(t, store.Append(ctx, "1234567", recordingID, 1, moved), ErrConflict)
+	// Wrong metadata that also arrives early is a conflict, not a gap, so the
+	// plugin never writes placeholders with it.
+	require.ErrorIs(t, store.Append(ctx, "1234567", recordingID, 3, moved), ErrConflict)
+	renamed := batch
+	renamed.ControllerCallsign = "EKCH_B_APP"
+	require.ErrorIs(t, store.Append(ctx, "1234567", recordingID, 3, renamed), ErrConflict)
 	// Filling the gap lets the later batch through.
 	empty := Batch{Scope: "LIVE", ControllerCallsign: batch.ControllerCallsign, StartedAt: batch.StartedAt, CapturedThrough: batch.StartedAt, Events: []Event{}}
 	require.NoError(t, empty.validate(time.Now()))

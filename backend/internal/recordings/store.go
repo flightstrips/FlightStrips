@@ -98,11 +98,13 @@ func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b 
 	if ended != nil {
 		return ErrConflict
 	}
-	if sequence > last+1 {
-		return &GapError{Expected: last + 1}
-	}
+	// A batch that can never belong to this recording is a conflict even when
+	// it also arrives early, so the plugin never fills a gap with it.
 	if started != b.StartedAt || callsign != b.ControllerCallsign {
 		return ErrConflict
+	}
+	if sequence > last+1 {
+		return &GapError{Expected: last + 1}
 	}
 	if b.EndedAt != nil {
 		// Only client capture checkpoints can extend a recovery terminal batch.

@@ -3,6 +3,7 @@ package recordings
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -45,10 +46,16 @@ func (s *Store) Delete(ctx context.Context, owner, id string) error {
 	}
 	var source, callsign string
 	var started, end int64
-	err = tx.QueryRow(ctx, `SELECT source,controller_callsign,started_at,COALESCE(ended_at,captured_through)
-        FROM controller_recordings WHERE id=$1 AND owner_cid=$2 FOR UPDATE`, id, owner).Scan(&source, &callsign, &started, &end)
+	var open bool
+	err = tx.QueryRow(ctx, `SELECT source,controller_callsign,started_at,COALESCE(ended_at,captured_through),ended_at IS NULL
+        FROM controller_recordings WHERE id=$1 AND owner_cid=$2 FOR UPDATE`, id, owner).Scan(&source, &callsign, &started, &end, &open)
 	if err != nil {
 		return err
+	}
+	if open {
+		// The journal runs ahead of the plugin's uploads: a recording still in
+		// progress covers activity up to now, not just its last checkpoint.
+		end = max(end, time.Now().UnixMilli())
 	}
 	if source == "plugin" {
 		_, err = tx.Exec(ctx, `DELETE FROM controller_activity_journal j

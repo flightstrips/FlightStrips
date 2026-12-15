@@ -83,7 +83,10 @@ pagination. The response is gzip-compressed when the client accepts it. It never
 both return 404. Recording responses use `Cache-Control: private, no-store`.
 
 Controllers can delete their own recordings from the playback library through
-`DELETE /api/recordings/{id}`; absent and other owners' IDs return 404.
+`DELETE /api/recordings/{id}`; absent and other owners' IDs return 404. Deleting a
+plugin recording also removes the journal rows only that recording covered. The ID
+is kept as a tombstone: later plugin batches for it are accepted and discarded, so a
+plugin that is still recording never retries forever, and an upload to it returns 409.
 
 Each event is `{time,type,callsign?,data}`. Positions/disconnects require the
 top-level callsign. Position data is

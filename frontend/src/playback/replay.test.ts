@@ -17,10 +17,10 @@ function replay() { const instance = new BoardReplay(); replays.push(instance); 
 afterEach(() => { for (const instance of replays.splice(0)) instance.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('recorded board replay', () => {
-  it('accepts anonymized production AMAN states and retains them across snapshot resets', () => {
+  it('accepts production AMAN states with controller attribution and retains them across snapshot resets', () => {
     const state = archived.aman.data.state;
     expect(isAMANStateEvent(state)).toBe(true);
-    expect(JSON.stringify(state)).not.toContain('1234567');
+    expect(JSON.stringify(state)).toContain('1234567');
     const board = replay();
     const captured = activity(140, 'board_snapshot', snapshot());
     captured.data.aman = state;
@@ -35,9 +35,9 @@ describe('recorded board replay', () => {
       const current = board.getSnapshot().store!.getState();
       expect(current.amanPresentationStatus).toBe('ready');
       expect(current.amanState?.revision).toBe(7);
-      expect(current.amanState?.runway_groups[0].gaps?.[0].created_by).toBe('recorded');
-      expect(current.amanState?.runway_groups[0].capacity_reservations?.[0].created_by).toBe('recorded');
-      expect(current.amanState?.flights[0].eta_review?.actor).toBe('recorded');
+      expect(current.amanState?.runway_groups[0].gaps?.[0].created_by).toBe('1234567');
+      expect(current.amanState?.runway_groups[0].capacity_reservations?.[0].created_by).toBe('1234567');
+      expect(current.amanState?.flights[0].eta_review?.actor).toBe('1234567');
       if (time === 145) expect(current.amanState?.coordination_revision).toBe(3);
     }
     board.seek('recording-a', 185);

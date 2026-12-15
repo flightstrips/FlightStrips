@@ -32,6 +32,27 @@ export interface ReplayView {
 }
 type ReplayEvent = { time: number; kind: string; sessionId: number; state: Record<string, unknown> | null; snapshot: FrontendInitialEvent | null; atis?: FrontendAtisUpdateEvent | null; aman?: Record<string, unknown> | null; amanCoordination?: Record<string, unknown> | null };
 
+/** Store data after replaying events up to `index` from the snapshot at `snapshotIndex`. */
+interface Checkpoint { index: number; data: Partial<WebSocketState> }
+interface CheckpointSegment { interval: number; checkpoints: Checkpoint[] }
+// A backward seek rebuilds from the nearest checkpoint instead of the snapshot.
+// Checkpoints sit every `interval` events after a snapshot; when a segment holds
+// too many, every other one is dropped and the interval doubles, so memory stays
+// bounded while long single-snapshot recordings keep evenly spaced checkpoints.
+export const CHECKPOINT_INTERVAL = 250;
+export const MAX_CHECKPOINTS_PER_SEGMENT = 32;
+const MAX_CHECKPOINT_SEGMENTS = 8;
+// Store fields that are not board data and cannot be cloned.
+const transientStoreKeys = new Set(['vacsClient']);
+
+function storeData(store: PlaybackStore): Partial<WebSocketState> {
+  const data: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(store.getState())) {
+    if (typeof value !== 'function' && !transientStoreKeys.has(key)) data[key] = value;
+  }
+  return structuredClone(data) as Partial<WebSocketState>;
+}
+
 export const EKCH_PLAYBACK_LAYOUTS = ['CLX', 'AAAD', 'AA', 'AD', 'SEQPLN', 'GEGW', 'TWTE', 'TWRGND', 'EST', 'AMAN'] as const;
 const acceptedKinds = new Set<string>([
   EventType.FrontendMasterInfo, EventType.FrontendStripUpdate,
@@ -123,9 +144,12 @@ function lockActions(store: PlaybackStore): void {
   vacs.start = () => {};
 }
 
-/** Latest-snapshot replay. Backward seeks always discard the later store. */
+/** Latest-snapshot replay. Backward seeks discard the later store and rebuild
+ * from the nearest checkpoint at or before the target time. */
 export class BoardReplay {
   private streams = new Map<number, ReplayEvent[]>();
+  // Keyed by `${airport}:${snapshotIndex}`; Map order doubles as LRU order.
+  private segments = new Map<string, CheckpointSegment>();
   private listeners = new Set<() => void>();
   private source: PassiveEventSource | null = null;
   private emptyStoreState: WebSocketState | null = null;
@@ -162,8 +186,48 @@ export class BoardReplay {
     this.cursor = -1;
     this.snapshotIndex = -1;
   }
+  private segment(snapshotIndex: number, create: boolean): CheckpointSegment | undefined {
+    const key = `${this.view.selectedAirport}:${snapshotIndex}`;
+    let segment = this.segments.get(key);
+    if (segment) this.segments.delete(key);
+    else if (create) segment = {interval: CHECKPOINT_INTERVAL, checkpoints: []};
+    if (!segment) return undefined;
+    this.segments.set(key, segment);
+    for (const oldest of this.segments.keys()) {
+      if (this.segments.size <= MAX_CHECKPOINT_SEGMENTS) break;
+      this.segments.delete(oldest);
+    }
+    return segment;
+  }
+  private checkpointAt(snapshotIndex: number, end: number): Checkpoint | null {
+    const checkpoints = this.segment(snapshotIndex, false)?.checkpoints ?? [];
+    let best: Checkpoint | null = null;
+    for (const checkpoint of checkpoints) if (checkpoint.index <= end) best = checkpoint;
+    return best;
+  }
+  private capture(store: PlaybackStore, index: number): void {
+    const segment = this.segment(this.snapshotIndex, true)!;
+    const offset = index - this.snapshotIndex;
+    if (offset % segment.interval !== 0 || segment.checkpoints.some(checkpoint => checkpoint.index === index)) return;
+    segment.checkpoints.push({index, data: storeData(store)});
+    segment.checkpoints.sort((a, b) => a.index - b.index);
+    if (segment.checkpoints.length > MAX_CHECKPOINTS_PER_SEGMENT) {
+      segment.interval *= 2;
+      segment.checkpoints = segment.checkpoints.filter(checkpoint => (checkpoint.index - this.snapshotIndex) % segment.interval === 0);
+    }
+  }
+  private apply(event: ReplayEvent, store: PlaybackStore): void {
+    if (!event.state || !acceptedKinds.has(event.kind)) return;
+    if (typeof event.state.airport === 'string' && event.state.airport !== store.getState().airport) return;
+    this.clock.setTime(event.time);
+    const payload: Record<string, unknown> = structuredClone({...event.state, type: event.kind});
+    if (event.kind === EventType.FrontendDisconnect) Object.assign(payload, {read_only: true});
+    if (!this.clock.hasCalendarDate && record(payload.strip) && 'timer_start' in payload.strip) payload.strip.timer_start = null;
+    this.source!.emit(event.kind as EventType, payload);
+  }
   clear(): void {
     this.dropStore();
+    this.segments.clear();
     this.streams.clear();
     this.layout = null;
     this.startTime = this.endTime = 0;
@@ -189,6 +253,7 @@ export class BoardReplay {
       if (state?.session_id !== undefined && state.session_id !== sessionId) continue;
       if (record(state?.board) && state.board.session_id !== sessionId) continue;
       const snapshot = data.type === 'board_snapshot' && fullSnapshot(state, sessionId) ? structuredClone(state) : null;
+      // A snapshot is restored from `snapshot` only; its raw state is never replayed.
       const airport = snapshot?.airport ?? (typeof legacy?.airport === 'string' ? legacy.airport : null);
       if (airport) airports.set(sessionId, {sessionId, airport});
       if (offset === null) {
@@ -201,7 +266,7 @@ export class BoardReplay {
         ? record(data[key]) ? structuredClone(data[key]) : null : undefined;
       // The public backend's accepted heading replacement uses "heading".
       const kind = data.type === 'heading' ? EventType.FrontendSetHeading : data.type;
-      stream.push({time: event.time, kind, sessionId, state: state ? structuredClone(state) : null, snapshot, atis,
+      stream.push({time: event.time, kind, sessionId, state: state && kind !== 'board_snapshot' ? structuredClone(state) : null, snapshot, atis,
         aman: auxiliary('aman'), amanCoordination: auxiliary('amanCoordination')});
       this.streams.set(sessionId, stream);
     }
@@ -214,6 +279,8 @@ export class BoardReplay {
   selectAirport(sessionId: number): void {
     if (!this.view.airports.some(airport => airport.sessionId === sessionId) || sessionId === this.view.selectedAirport) return;
     this.dropStore();
+    // Checkpoints carry the displayed layout of their airport.
+    this.segments.clear();
     this.layout = null;
     this.view = {...this.view, selectedAirport: sessionId, store: null};
     if (this.view.sessionId) this.seek(this.view.sessionId, this.view.time);
@@ -245,7 +312,11 @@ export class BoardReplay {
     }
     try {
       let store = this.view.store;
-      if (!store || time < this.view.time || snapshotIndex !== this.snapshotIndex) {
+      const checkpoint = this.checkpointAt(snapshotIndex, end);
+      const rebuild = !store || time < this.view.time || snapshotIndex !== this.snapshotIndex;
+      // A forward jump far past the current store also starts from a checkpoint.
+      const jump = !rebuild && checkpoint !== null && checkpoint.index - this.cursor > CHECKPOINT_INTERVAL * 4;
+      if (rebuild || jump) {
         this.dropStore();
         this.source = new PassiveEventSource();
         store = createWebSocketStore(this.source as unknown as WebSocketClient);
@@ -262,17 +333,19 @@ export class BoardReplay {
         }
         this.snapshotIndex = snapshotIndex;
         this.cursor = snapshotIndex;
+        if (checkpoint) {
+          // The snapshot above sets up the store's own lifecycle; the
+          // checkpoint then replaces all board data with its replayed state.
+          store.setState(structuredClone(checkpoint.data));
+          this.clock.setTime(stream[checkpoint.index].time);
+          this.cursor = checkpoint.index;
+        }
         this.view = {...this.view, store};
       }
+      if (!store) throw new Error('No playback store');
       for (let i = this.cursor + 1; i <= end; i++) {
-        const event = stream[i];
-        if (!event.state || !acceptedKinds.has(event.kind)) continue;
-        if (typeof event.state.airport === 'string' && event.state.airport !== store.getState().airport) continue;
-        this.clock.setTime(event.time);
-        const payload: Record<string, unknown> = structuredClone({...event.state, type: event.kind});
-        if (event.kind === EventType.FrontendDisconnect) Object.assign(payload, {read_only: true});
-        if (!this.clock.hasCalendarDate && record(payload.strip) && 'timer_start' in payload.strip) payload.strip.timer_start = null;
-        this.source!.emit(event.kind as EventType, payload);
+        this.apply(stream[i], store);
+        if ((i - this.snapshotIndex) % CHECKPOINT_INTERVAL === 0) this.capture(store, i);
       }
       this.cursor = end;
       lockActions(store);

@@ -8,7 +8,9 @@ describe('isolated historical board bridge', () => {
     const parent = {postMessage: vi.fn()};
     const host = Object.assign(target, {parent, location: {origin: 'https://playback.flightstrips.dk'}}) as unknown as Window;
     const replay = {load: vi.fn(), seek: vi.fn(), clear: vi.fn()} as unknown as BoardReplay;
-    const off = attachPlaybackBridge(replay, host);
+    const frames: (() => void)[] = [];
+    const off = attachPlaybackBridge(replay, host, callback => { frames.push(callback); return () => frames.splice(frames.indexOf(callback), 1); });
+    const frame = () => { for (const callback of frames.splice(0)) callback(); };
     expect(parent.postMessage).toHaveBeenCalledWith({type: 'flightstrips-playback/ready'}, host.location.origin);
     const send = (data: unknown, origin = host.location.origin, source: unknown = parent) => {
       const event = new MessageEvent('message', {data, origin});
@@ -23,9 +25,17 @@ describe('isolated historical board bridge', () => {
     expect(replay.load).not.toHaveBeenCalled();
     send(load);
     expect(replay.load).toHaveBeenCalledExactlyOnceWith(load);
-    send({type: 'flightstrips-playback/time', sessionId: 'private-recording', time: 150});
-    expect(replay.seek).toHaveBeenCalledWith('private-recording', 150);
+    // A burst of scrub positions seeks once, to the latest, on the next frame.
+    for (const time of [190, 170, 150]) send({type: 'flightstrips-playback/time', sessionId: 'private-recording', time});
+    expect(replay.seek).not.toHaveBeenCalled();
+    expect(frames).toHaveLength(1);
+    frame();
+    expect(replay.seek).toHaveBeenCalledExactlyOnceWith('private-recording', 150);
+    // Clearing or loading discards a time that has not been applied yet.
+    send({type: 'flightstrips-playback/time', sessionId: 'private-recording', time: 160});
     send({type: 'flightstrips-playback/clear'});
+    expect(frames).toHaveLength(0);
+    expect(replay.seek).toHaveBeenCalledOnce();
     expect(replay.clear).toHaveBeenCalledOnce();
     off();
     send(load);

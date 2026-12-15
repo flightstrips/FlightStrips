@@ -22,7 +22,8 @@ COPY --from=playback-builder /app/dist /usr/share/nginx/playback
 COPY --from=builder /app/dist-playback-board /usr/share/nginx/playback/_strip-board
 RUN if [ -f /usr/share/nginx/playback/_strip-board/playback-board.html ]; then mv /usr/share/nginx/playback/_strip-board/playback-board.html /usr/share/nginx/playback/_strip-board/index.html; fi
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY playback/nginx-headers.conf /etc/nginx/playback-headers.conf
+# Rendered to /etc/nginx/playback-headers.conf by the entrypoint at start.
+COPY playback/nginx-headers.conf /etc/nginx/playback-headers.conf.template
 
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

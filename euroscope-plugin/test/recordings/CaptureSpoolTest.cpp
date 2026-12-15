@@ -26,7 +26,7 @@ int main(int argc,char** argv) {
         }
         std::size_t quarantined=0;
         if (!child.Pending("4444444",&quarantined).empty() || quarantined!=0 || child.RecoverInterrupted()!=0) return 1;
-        child.Persist("5555555","child",0,json{{"events",json::array()}});
+        if (std::string(argv[2])=="write") child.Persist("5555555","child",0,json{{"events",json::array()}});
         return 0;
     }
 #endif
@@ -170,6 +170,12 @@ int main(int argc,char** argv) {
             return _spawnl(_P_WAIT,argv[0],("\""+std::string(argv[0])+"\"").c_str(),
                            ("\""+sharedRoot.string()+"\"").c_str(),mode,nullptr);
         };
+        const auto sibling=CreateFileW((sharedRoot/"4444444"/"damaged"/"000000000001.json").c_str(),
+            GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        Require(sibling!=INVALID_HANDLE_VALUE,"Could not lock the live sibling");
+        const auto lockedResult=runChild("probe");
+        CloseHandle(sibling);
+        Require(lockedResult==0,"A locked sibling allowed quarantine of a live recording");
         Require(runChild("write")==0,
             "Another process picked up the live writer's recording");
         Require(shared.Pending("5555555").size()==1,"Exited writer's recording was skipped");

@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iterator>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <chrono>
@@ -71,11 +72,6 @@ namespace FlightStrips::recordings {
             name << std::setw(12) << std::setfill('0') << sequence;
             return name.str();
         }
-        template <typename Read> auto TryRead(const std::filesystem::path& path, Read read) -> std::optional<PendingBatch> {
-            try { return read(path); }
-            catch (const nlohmann::json::exception&) { return std::nullopt; }
-            catch (const std::ios_base::failure&) { return std::nullopt; }
-        }
         bool SafeComponent(const std::string& value) {
             return !value.empty() && value.size() <= 64 &&
                 std::all_of(value.begin(), value.end(), [](unsigned char ch) {
@@ -123,21 +119,29 @@ namespace FlightStrips::recordings {
         // crash can leave a .tmp, which is recovered on the next launch.
         AtomicReplace(temporary, target);
     }
-    PendingBatch CaptureSpool::Read(const std::filesystem::path& path) {
-        std::ifstream in(path, std::ios::binary);
-        in.exceptions(std::ios::badbit | std::ios::failbit);
-        const auto json = nlohmann::json::parse(in);
-        return {path,json.at("owner").get<std::string>(),json.at("recordingId").get<std::string>(),
-            json.at("sequence").get<long long>(),json.at("capturedThrough").get<long long>(),json.at("batch"),
-            json.value("writerProcessId",0UL),json.value("writerStartedAt",std::uint64_t{0})};
-    }
     std::optional<PendingBatch> CaptureSpool::Load(const std::filesystem::path& path, Readability& state) {
         std::string content;
         {
+#ifdef _WIN32
+            // A scan must not prevent another instance renaming an immutable
+            // batch to its checkpoint while we read the writer identity.
+            state=Readability::Locked;
+            const auto handle=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+                                          nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if (handle==INVALID_HANDLE_VALUE) return std::nullopt;
+            const std::unique_ptr<void,decltype(&CloseHandle)> file(handle,&CloseHandle);
+            char buffer[8192];
+            DWORD count=0;
+            do {
+                if (!ReadFile(file.get(),buffer,sizeof(buffer),&count,nullptr)) return std::nullopt;
+                content.append(buffer,count);
+            } while (count!=0);
+#else
             std::ifstream in(path, std::ios::binary);
             if (!in.is_open()) {state=Readability::Locked;return std::nullopt;}
             content.assign(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
             if (in.bad()) {state=Readability::Locked;return std::nullopt;}
+#endif
         }
         try {
             const auto json=nlohmann::json::parse(content);
@@ -197,7 +201,9 @@ namespace FlightStrips::recordings {
             for (const auto& entry : std::filesystem::directory_iterator(path.parent_path())) {
                 const auto extension=entry.path().extension();
                 if (entry.path()==path || (extension!=".json" && extension!=".acked")) continue;
-                auto batch=TryRead(entry.path(),Read);
+                Readability state;
+                auto batch=Load(entry.path(),state);
+                if (state==Readability::Locked) return false;
                 if (!batch) continue;
                 if (OtherWriterIsAlive(*batch)) return false;
                 if (batch->sequence<sequence) checkpoint=std::max(checkpoint,batch->capturedThrough);
@@ -377,11 +383,13 @@ namespace FlightStrips::recordings {
                     for (const auto& entry : std::filesystem::directory_iterator(recording.path())) {
                         const auto extension=entry.path().extension();
                         if (extension!=".json" && extension!=".acked" && extension!=".tmp") continue;
-                        auto batch=TryRead(entry.path(),Read);
+                        Readability state;
+                        auto batch=Load(entry.path(),state);
+                        if (state==Readability::Locked) {locked=true;break;}
                         if (batch && (!last || batch->sequence > last->sequence)) last=std::move(batch);
                     }
                 }
-                if (!last || OtherWriterIsAlive(*last)) continue;
+                if (locked || !last || OtherWriterIsAlive(*last)) continue;
                 for (const auto& path : temporary) {
                     auto finalPath=path;finalPath.replace_extension("");
                     // An existing final file wins: the .tmp is a replacement

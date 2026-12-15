@@ -65,6 +65,5 @@ namespace FlightStrips::recordings {
         // never missing from the queue.
         void ReplaceKeepingCopy(const std::filesystem::path& original, const std::filesystem::path& temporary) const;
         std::filesystem::path root;
-        static PendingBatch Read(const std::filesystem::path& path);
     };
 }

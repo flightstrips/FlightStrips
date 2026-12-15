@@ -67,8 +67,9 @@ The container writes `/config.js` from public runtime settings:
 No client secret or access token belongs in these settings. Add
 `https://playback.flightstrips.dk/` to the SPA's allowed callback and logout URLs,
 and `https://playback.flightstrips.dk` to its allowed web origins. Add matching
-localhost URLs for development. Using another authority also requires updating
-the frame source in `nginx-headers.conf`.
+localhost URLs for development. The container writes the authority into the
+`frame-src` of `nginx-headers.conf` at start, so silent sign-in follows
+`PLAYBACK_OIDC_AUTH_DOMAIN`.
 
 Allow `https://playback.flightstrips.dk` in the PMTiles host's CORS policy before
 activation. Preserve GET/HEAD range requests, allowed request headers and the

@@ -264,6 +264,8 @@ func apiError(w http.ResponseWriter, err error) bool {
 		http.Error(w, gap.Error(), http.StatusPreconditionFailed)
 	case errors.Is(err, pgx.ErrNoRows):
 		http.Error(w, "not found", 404)
+	case errors.Is(err, ErrStaleCursor):
+		http.Error(w, "live cursor no longer matches this recording; open it again", 409)
 	case errors.Is(err, ErrConflict):
 		http.Error(w, "recording conflict: this id already contains different data", 409)
 	case errors.Is(err, ErrInvalid):

@@ -3,6 +3,7 @@ package recordings
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -19,6 +20,11 @@ const (
 	// read. Board snapshots are large, so this limit is much lower.
 	LiveJournalPageEvents = 2000
 )
+
+// ErrStaleCursor reports a live cursor that no longer describes this
+// recording, for example one from before a restore or a cursor the client
+// made up. The client reopens the recording from the start.
+var ErrStaleCursor = fmt.Errorf("%w: live cursor no longer matches this recording", ErrConflict)
 
 // LivePage is one incremental read of a recording, normally one still being
 // written. Events holds only what earlier pages did not return; Cursor asks
@@ -53,13 +59,26 @@ type LivePage struct {
 // holds every row with happened_at in [startedAt, journal] whose writing
 // transaction is older than xmin. Every such transaction had finished when the
 // earlier read took its snapshot, so none of these rows can appear later.
+//
+// When the rows that became visible inside the old window do not fit one page,
+// the cursor keeps xmin and journal and adds the last delivered (xact, id).
+// Those rows are delivered in (xact, id) order. Every row up to that key was
+// visible to the read that delivered it, because its transaction was older
+// than that read's xmin, so no row can later appear before the key.
 type liveCursor struct {
 	radar   int64
 	journal int64
 	xmin    uint64
+	// late is set while catching up on rows inside [startedAt, journal].
+	late     bool
+	lateXact uint64
+	lateID   int64
 }
 
 func (c liveCursor) String() string {
+	if c.late {
+		return fmt.Sprintf("1.%d.%d.%d.%d.%d", c.radar, c.journal, c.xmin, c.lateXact, c.lateID)
+	}
 	return fmt.Sprintf("1.%d.%d.%d", c.radar, c.journal, c.xmin)
 }
 
@@ -67,17 +86,27 @@ func parseLiveCursor(value string, startedAt int64) (liveCursor, error) {
 	if value == "" {
 		return liveCursor{journal: startedAt - 1}, nil
 	}
+	invalid := fmt.Errorf("%w: invalid live cursor", ErrInvalid)
 	parts := strings.Split(value, ".")
-	if len(parts) != 4 || parts[0] != "1" {
-		return liveCursor{}, fmt.Errorf("%w: invalid live cursor", ErrInvalid)
+	if (len(parts) != 4 && len(parts) != 6) || parts[0] != "1" {
+		return liveCursor{}, invalid
 	}
 	radar, err1 := strconv.ParseInt(parts[1], 10, 64)
 	journal, err2 := strconv.ParseInt(parts[2], 10, 64)
 	xmin, err3 := strconv.ParseUint(parts[3], 10, 64)
-	if err1 != nil || err2 != nil || err3 != nil || radar < 0 || journal < startedAt-1 {
-		return liveCursor{}, fmt.Errorf("%w: invalid live cursor", ErrInvalid)
+	if err := errors.Join(err1, err2, err3); err != nil || radar < 0 || journal < startedAt-1 {
+		return liveCursor{}, invalid
 	}
-	return liveCursor{radar: radar, journal: journal, xmin: xmin}, nil
+	c := liveCursor{radar: radar, journal: journal, xmin: xmin}
+	if len(parts) == 6 {
+		lateXact, err4 := strconv.ParseUint(parts[4], 10, 64)
+		lateID, err5 := strconv.ParseInt(parts[5], 10, 64)
+		if err := errors.Join(err4, err5); err != nil || lateXact < xmin || lateID < 0 {
+			return liveCursor{}, invalid
+		}
+		c.late, c.lateXact, c.lateID = true, lateXact, lateID
+	}
+	return c, nil
 }
 
 // Live returns the part of a recording that the cursor does not yet cover.
@@ -93,14 +122,20 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 	}
 	defer tx.Rollback(ctx)
 	p := LivePage{Version: 1, Events: []Event{}}
-	var snapshotXmin string
+	var snapshotXmin, planMode string
 	// The first statement takes the transaction's snapshot, so its xmin
 	// describes exactly the rows every later statement can see.
+	//
+	// pgx reuses named prepared statements, and after five runs Postgres may
+	// switch them to a generic plan that cannot use the xact index for the
+	// bound transaction ids. set_config(..., true) plans every later statement
+	// in this transaction with its real values, without another round trip.
 	err = tx.QueryRow(ctx, `SELECT id::text,name,started_at,ended_at,controller_callsign,captured_through,source,
         CASE WHEN interrupted THEN 'interrupted' WHEN ended_at IS NOT NULL THEN 'complete' WHEN updated_at < now()-interval '2 minutes' THEN 'interrupted' ELSE 'recording' END,
-        pg_snapshot_xmin(pg_current_snapshot())::text
+        pg_snapshot_xmin(pg_current_snapshot())::text,
+        set_config('plan_cache_mode','force_custom_plan',true)
         FROM controller_recordings WHERE owner_cid=$1 AND id=$2`, owner, id).
-		Scan(&p.ID, &p.Name, &p.StartedAt, &p.EndedAt, &p.ControllerCallsign, &p.CapturedThrough, &p.Source, &p.Status, &snapshotXmin)
+		Scan(&p.ID, &p.Name, &p.StartedAt, &p.EndedAt, &p.ControllerCallsign, &p.CapturedThrough, &p.Source, &p.Status, &snapshotXmin, &planMode)
 	if err != nil {
 		return p, err
 	}
@@ -115,17 +150,16 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 	if err != nil {
 		return p, err
 	}
-	if cursor.xmin > xmin {
+	if cursor.xmin > xmin || (cursor.late && cursor.lateXact >= xmin) {
 		// A snapshot's xmin never moves backwards on one cluster, so this
 		// cursor came from another database, for example before a restore.
 		// Rows committed here with smaller transaction ids would be skipped.
-		return p, fmt.Errorf("%w: live cursor is ahead of the database", ErrConflict)
+		return p, ErrStaleCursor
 	}
-	// pgx reuses named prepared statements, and after five runs Postgres may
-	// switch them to a generic plan that cannot use the xact index for the
-	// bound transaction ids. Plan each read with its real values.
-	if _, err = tx.Exec(ctx, `SET LOCAL plan_cache_mode = force_custom_plan`); err != nil {
-		return p, err
+	if cursor.journal > p.CapturedThrough {
+		// A real cursor never passes the recording's checkpoint, which only
+		// grows. A larger one would widen the journal read past this session.
+		return p, ErrStaleCursor
 	}
 	type ordered struct {
 		event          Event
@@ -145,17 +179,22 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 	journalMore := false
 	if p.Source == "plugin" {
 		var rows []journalRow
-		rows, next.journal, journalMore, err = liveJournal(ctx, tx, owner, p.ControllerCallsign, p.StartedAt, p.CapturedThrough, cursor, next.xmin, journalLimit)
+		var window liveCursor
+		rows, window, journalMore, err = liveJournal(ctx, tx, owner, p.ControllerCallsign, p.StartedAt, p.CapturedThrough, cursor, xmin, journalLimit)
 		if err != nil {
 			return p, err
 		}
+		next.journal, next.xmin, next.late, next.lateXact, next.lateID = window.journal, window.xmin, window.late, window.lateXact, window.lateID
 		// Rows inside the window that this snapshot sees but holds back.
 		// Rows from transactions still running are invisible here; they are
-		// covered by the client's read after the end (see live.ts).
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_activity_journal
+		// covered by the client's read after the end (see live.ts). While a
+		// catch-up page is cut, More already makes the client read on.
+		if !next.late {
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_activity_journal
             WHERE owner_cid=$1 AND controller_callsign=$2 AND happened_at BETWEEN $3 AND $4 AND xact >= $5::text::xid8)`,
-			owner, p.ControllerCallsign, p.StartedAt, next.journal, strconv.FormatUint(next.xmin, 10)).Scan(&p.Pending); err != nil {
-			return p, err
+				owner, p.ControllerCallsign, p.StartedAt, next.journal, strconv.FormatUint(next.xmin, 10)).Scan(&p.Pending); err != nil {
+				return p, err
+			}
 		}
 		for _, row := range rows {
 			o := ordered{event: Event{Time: row.time, Type: "activity", Callsign: row.callsign, Data: row.data}, snapshot: 1, from: 1}
@@ -251,15 +290,29 @@ func liveRadar(ctx context.Context, tx pgx.Tx, id string, skip int64, limit int)
 	if offset < 0 {
 		offset = 0
 	}
+	// With a cursor inside the tail, also read the last report the client
+	// already holds. If it is missing, the cursor is ahead of the stored
+	// reports and belongs to other data, for example a recording deleted and
+	// uploaded again under the same id. This avoids a second query on every
+	// caught-up read.
+	anchor := int64(0)
+	if offset > 0 {
+		anchor = 1
+	}
 	rows, err = tx.Query(ctx, `SELECT happened_at,event_type,COALESCE(callsign,''),data FROM controller_recording_events
-        WHERE recording_id=$1 ORDER BY id OFFSET $2 LIMIT $3`, id, offset, room+1)
+        WHERE recording_id=$1 ORDER BY id OFFSET $2 LIMIT $3`, id, offset-anchor, int64(room)+1+anchor)
 	if err != nil {
 		return nil, false, err
 	}
 	defer rows.Close()
 	tail := 0
 	more := false
+	reached := anchor == 0
 	for rows.Next() {
+		if !reached {
+			reached = true
+			continue
+		}
 		if tail == room {
 			more = true
 			break
@@ -274,16 +327,8 @@ func liveRadar(ctx context.Context, tx pgx.Tx, id string, skip int64, limit int)
 	if err = rows.Err(); err != nil {
 		return nil, false, err
 	}
-	if tail == 0 && offset > 0 {
-		// A cursor beyond the stored reports belongs to other data, for
-		// example a recording deleted and uploaded again under the same id.
-		var reached bool
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_recording_events WHERE recording_id=$1 ORDER BY id OFFSET $2)`, id, offset-1).Scan(&reached); err != nil {
-			return nil, false, err
-		}
-		if !reached {
-			return nil, false, fmt.Errorf("%w: live cursor is ahead of the recording", ErrConflict)
-		}
+	if !reached {
+		return nil, false, fmt.Errorf("%w: radar is behind the cursor", ErrStaleCursor)
 	}
 	return events, more, nil
 }
@@ -293,16 +338,22 @@ type journalRow struct {
 	callsign string
 	data     []byte
 	snapshot bool
+	xact     string
+	id       int64
 }
 
 // liveJournal returns the journal rows the cursor does not cover, up to
-// windowEnd, and the new journal window end. The client then holds every row
-// in [startedAt, end] whose transaction is older than xmin:
-//   - rows after the old window end, from transactions older than xmin;
+// windowEnd, and the cursor's new journal fields. The client then holds every
+// row in [startedAt, journal] whose transaction is older than xmin:
 //   - rows inside the old window whose transaction was not yet older than
-//     the old xmin but now is.
-func liveJournal(ctx context.Context, tx pgx.Tx, owner, callsign string, startedAt, windowEnd int64, cursor liveCursor, xmin uint64, limit int) ([]journalRow, int64, bool, error) {
-	end := max(windowEnd, cursor.journal)
+//     the old xmin but now is ("late" rows), in (xact, id) order;
+//   - rows after the old window end, from transactions older than xmin.
+//
+// Late rows come first. If they do not fit the page, the page holds only late
+// rows and the cursor keeps the old window and xmin plus the last delivered
+// (xact, id), so the next read continues the catch-up.
+func liveJournal(ctx context.Context, tx pgx.Tx, owner, callsign string, startedAt, windowEnd int64, cursor liveCursor, xmin uint64, limit int) ([]journalRow, liveCursor, bool, error) {
+	next := liveCursor{journal: cursor.journal, xmin: xmin}
 	scan := func(query string, args ...any) ([]journalRow, error) {
 		rows, err := tx.Query(ctx, query, args...)
 		if err != nil {
@@ -312,31 +363,53 @@ func liveJournal(ctx context.Context, tx pgx.Tx, owner, callsign string, started
 		var result []journalRow
 		for rows.Next() {
 			var r journalRow
-			if err = rows.Scan(&r.time, &r.callsign, &r.data, &r.snapshot); err != nil {
+			if err = rows.Scan(&r.time, &r.callsign, &r.data, &r.snapshot, &r.xact, &r.id); err != nil {
 				return nil, err
 			}
 			result = append(result, r)
 		}
 		return result, rows.Err()
 	}
-	const columns = `SELECT happened_at,COALESCE(data->'state'->>'callsign',''),data,COALESCE(data->>'type'='board_snapshot',false) FROM controller_activity_journal`
+	const columns = `SELECT happened_at,COALESCE(data->'state'->>'callsign',''),data,COALESCE(data->>'type'='board_snapshot',false),COALESCE(xact::text,''),id FROM controller_activity_journal`
 	xminText := strconv.FormatUint(xmin, 10)
 	var late []journalRow
 	if cursor.xmin < xmin && cursor.journal >= startedAt {
+		after, afterID := "0", int64(0)
+		if cursor.late {
+			after, afterID = strconv.FormatUint(cursor.lateXact, 10), cursor.lateID
+		}
 		var err error
 		late, err = scan(columns+` WHERE owner_cid=$1 AND controller_callsign=$2 AND happened_at BETWEEN $3 AND $4
-            AND xact >= $5::text::xid8 AND xact < $6::text::xid8 ORDER BY happened_at,id`,
-			owner, callsign, startedAt, cursor.journal, strconv.FormatUint(cursor.xmin, 10), xminText)
+            AND xact >= $5::text::xid8 AND xact < $6::text::xid8 AND (xact,id) > ($7::text::xid8,$8)
+            ORDER BY xact,id LIMIT $9`,
+			owner, callsign, startedAt, cursor.journal, strconv.FormatUint(cursor.xmin, 10), xminText, after, afterID, limit+1)
 		if err != nil {
-			return nil, 0, false, err
+			return nil, next, false, err
+		}
+		if len(late) > limit {
+			late = late[:limit]
+			last := late[len(late)-1]
+			lateXact, err := strconv.ParseUint(last.xact, 10, 64)
+			if err != nil {
+				return nil, next, false, err
+			}
+			// Keep the old xmin: rows between it and this snapshot's xmin
+			// after the key are still owed.
+			return late, liveCursor{journal: cursor.journal, xmin: cursor.xmin, late: true, lateXact: lateXact, lateID: last.id}, true, nil
 		}
 	}
+	// The page limit covers late and newer rows together. A page filled by
+	// late rows finishes the catch-up and leaves the window where it was.
+	if limit -= len(late); limit <= 0 {
+		return late, next, cursor.journal < windowEnd, nil
+	}
+	end := windowEnd
 	newer := columns + ` WHERE owner_cid=$1 AND controller_callsign=$2 AND happened_at > $3 AND happened_at <= $4
         AND (xact IS NULL OR xact < $5::text::xid8) ORDER BY happened_at,id`
 	from := max(cursor.journal, startedAt-1)
 	rows, err := scan(newer+` LIMIT $6`, owner, callsign, from, end, xminText, limit+1)
 	if err != nil {
-		return nil, 0, false, err
+		return nil, next, false, err
 	}
 	more := false
 	if len(rows) > limit {
@@ -347,7 +420,7 @@ func liveJournal(ctx context.Context, tx pgx.Tx, owner, callsign string, started
 			// More than a page shares one millisecond; return all of it.
 			cut = rows[limit].time
 			if rows, err = scan(newer, owner, callsign, from, cut, xminText); err != nil {
-				return nil, 0, false, err
+				return nil, next, false, err
 			}
 		} else {
 			kept := rows[:0]
@@ -361,5 +434,6 @@ func liveJournal(ctx context.Context, tx pgx.Tx, owner, callsign string, started
 		end = cut
 		more = end < windowEnd
 	}
-	return append(late, rows...), end, more, nil
+	next.journal = end
+	return append(late, rows...), next, more, nil
 }

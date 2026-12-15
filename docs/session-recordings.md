@@ -86,13 +86,17 @@ both return 404. Recording responses use `Cache-Control: private, no-store`.
 `{version:1,id,name,startedAt,endedAt,controllerCallsign,source,status,capturedThrough,events,cursor,more,pending}`.
 Omit `cursor` for the first read; pass the returned `cursor` (opaque) to the next.
 `more` means the page was cut short and the next page is ready now: radar pages
-hold at most 20,000 reports and activity pages at most 2,000 journal rows, cut
-between timestamps (more than a page of rows in one millisecond comes as one page;
-the row limit does not bound bytes, so a page of board snapshots can be large, never
-larger than the download). Owner checks, 404s, gzip and cache headers match the
-download. An invalid cursor is 400. A cursor ahead of the stored reports (the id was
-deleted and uploaded again) or ahead of the database's transaction ids (a cursor
-from before a restore) is 409; the client opens the recording again.
+hold at most 20,000 reports and activity pages at most about 2,000 journal rows,
+cut between timestamps (more than a page of rows in one millisecond comes as one
+page; the row limit does not bound bytes, so a page of board snapshots can be large,
+never larger than the download). Rows that committed late inside an earlier window
+come first and are paged too, in transaction order, so a long transaction that held
+many rows back cannot make one huge page. Owner checks, 404s, gzip and cache headers
+match the download. An invalid cursor is 400. A cursor that no longer matches the
+recording is 409 with its own message (`live cursor no longer matches this
+recording`): ahead of the stored reports (the id was deleted and uploaded again),
+past the recording's checkpoint, or ahead of the database's transaction ids (a
+cursor from before a restore). The client opens the recording again.
 
 The cursor counts radar reports in storage order, chunks then tail, which
 compaction keeps. Journal rows are not written in id or timestamp order (the
@@ -113,14 +117,22 @@ has seen `endedAt`, it reads at least twice more, five seconds apart, and keeps
 reading while `pending` is set, so activity committed just before or after the end
 still arrives. Activity the archiver writes after that (it writes in one worker,
 normally within a second) shows only when the session is opened again. Journal
-reads plan each query with its real values (`plan_cache_mode = force_custom_plan`),
-so pgx's reused prepared statements cannot fall back to a generic plan that scans
-the session's whole journal instead of the `xact` index.
+reads plan each query with its real values (`plan_cache_mode = force_custom_plan`,
+set in the read's first statement), so pgx's reused prepared statements cannot fall
+back to a generic plan that scans the session's whole journal instead of the `xact`
+index. A caught-up read costs about six queries.
 
 Live reads need Postgres 13 or later (`xid8`, `pg_current_xact_id()`); production
-runs 14. Migration 0074 adds a nullable column and a partial index that skips every
-existing row, so its exclusive lock on the journal is short however large the table
-is. After restoring a dump into a new cluster, journal rows keep transaction ids
+runs 14. Migration 0074 only adds the nullable column and its default, a catalog
+change, under `lock_timeout = 5s`: if a long download holds the journal, the deploy
+fails fast instead of blocking journal writes while it queues, and can be run again.
+Migration 0075 builds the partial `xact` index separately. The runner wraps each
+migration in a transaction, so it cannot use `CONCURRENTLY`; the build holds a SHARE
+lock that lets reads and downloads continue but makes journal writes wait for one
+scan of the table (about a second for 4M rows on a warm cache). Activity the
+archiver cannot write within its 5 s limit is dropped and logged, so apply it
+outside busy hours on a large journal. Live reads work before 0075, only slower.
+After restoring a dump into a new cluster, journal rows keep transaction ids
 from the old cluster, which may be ahead of the new one: run
 `UPDATE controller_activity_journal SET xact = NULL` after the restore, so live reads
 treat them as long committed, and open sessions followed live again.

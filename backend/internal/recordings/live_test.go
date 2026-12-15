@@ -318,3 +318,143 @@ func TestPostgresLiveRejectsCursorFromAnotherDatabase(t *testing.T) {
 	_, err = store.Live(ctx, "1234567", recordingID, page.Cursor)
 	require.NoError(t, err)
 }
+
+// pagedPoll reads like liveReader.poll but also checks that no page holds
+// more activity rows than the journal limit.
+func (r *liveReader) pagedPoll(journalLimit int) []Event {
+	r.t.Helper()
+	var events []Event
+	for {
+		page, err := r.store.live(context.Background(), "1234567", recordingID, r.cursor, LiveRadarPageEvents, journalLimit)
+		require.NoError(r.t, err)
+		r.pages++
+		require.LessOrEqual(r.t, len(labels(page.Events)), journalLimit, "page %d", r.pages)
+		r.cursor = page.Cursor
+		events = append(events, page.Events...)
+		if !page.More {
+			return events
+		}
+	}
+}
+
+func TestPostgresLiveJournalPagesLateRowsAndNewerRows(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	traffic := syntheticTraffic(started+1, 2, 100)
+	appendTraffic(t, store, 0, started, traffic[:100])
+	reader := &liveReader{t: t, store: store}
+	require.Empty(t, labels(reader.pagedPoll(2)))
+
+	// A slow writer holds five rows inside the returned window while faster
+	// writers commit three more there: all eight become visible together.
+	slow, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer slow.Rollback(ctx)
+	for i := range 5 {
+		journal(t, ctx, txExec(slow), started+int64(1000+i), fmt.Sprintf("L%d", i))
+	}
+	for i := range 3 {
+		journal(t, ctx, poolExec(pool), started+int64(2000+i), fmt.Sprintf("F%d", i))
+	}
+	require.Empty(t, labels(reader.pagedPoll(2)))
+	require.NoError(t, slow.Commit(ctx))
+
+	// New radar extends the window, with three newer rows after the old one.
+	appendTraffic(t, store, 1, started, traffic[100:])
+	for i := range 3 {
+		journal(t, ctx, poolExec(pool), traffic[150+i].Time, fmt.Sprintf("N%d", i))
+	}
+	reader.pages = 0
+	got := reader.pagedPoll(2)
+	// Late rows first, in transaction order, then the newer rows; every row
+	// once, at most two per page.
+	require.Equal(t, []string{"L0", "L1", "L2", "L3", "L4", "F0", "F1", "F2", "N0", "N1", "N2"}, labels(got))
+	require.GreaterOrEqual(t, reader.pages, 6)
+	requireSameRadar(t, traffic[100:], radarOnly(got))
+	require.Empty(t, labels(reader.pagedPoll(2)))
+
+	// A fresh reader in small pages gets the same rows as the download.
+	fresh := &liveReader{t: t, store: store}
+	all := fresh.pagedPoll(2)
+	download, err := store.Download(ctx, "1234567", recordingID)
+	require.NoError(t, err)
+	require.Equal(t, labels(download.Events), labels(all))
+}
+
+func TestPostgresLiveCutLateCatchUpSurvivesNewLateRows(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	appendTraffic(t, store, 0, started, syntheticTraffic(started+1, 2, 100))
+	reader := &liveReader{t: t, store: store}
+	reader.pagedPoll(2)
+
+	first, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer first.Rollback(ctx)
+	for i := range 4 {
+		journal(t, ctx, txExec(first), started+int64(1000+i), fmt.Sprintf("A%d", i))
+	}
+	second, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer second.Rollback(ctx)
+	journal(t, ctx, txExec(second), started+500, "B0")
+	reader.pagedPoll(2)
+	require.NoError(t, first.Commit(ctx))
+
+	// One cut page of the catch-up, then a row from a newer transaction with
+	// an earlier timestamp commits before the next read.
+	page, err := store.live(ctx, "1234567", recordingID, reader.cursor, LiveRadarPageEvents, 2)
+	require.NoError(t, err)
+	require.True(t, page.More)
+	require.Equal(t, []string{"A0", "A1"}, labels(page.Events))
+	reader.cursor = page.Cursor
+	require.NoError(t, second.Commit(ctx))
+	got := reader.pagedPoll(2)
+	require.Equal(t, []string{"A2", "A3", "B0"}, labels(got))
+	require.Empty(t, labels(reader.pagedPoll(2)))
+}
+
+func TestPostgresLiveRejectsJournalCursorAheadOfTheWindow(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	traffic := syntheticTraffic(started+1, 1, 10)
+	appendTraffic(t, store, 0, started, traffic)
+	page, err := store.Live(ctx, "1234567", recordingID, "")
+	require.NoError(t, err)
+	captured := traffic[len(traffic)-1].Time
+	_, err = store.Live(ctx, "1234567", recordingID, fmt.Sprintf("1.10.%d.0", captured+1))
+	require.ErrorIs(t, err, ErrStaleCursor)
+	require.ErrorIs(t, err, ErrConflict)
+	// A late key below the cursor's xmin is malformed.
+	_, err = store.Live(ctx, "1234567", recordingID, fmt.Sprintf("1.10.%d.100.99.1", captured))
+	require.ErrorIs(t, err, ErrInvalid)
+	_, err = store.Live(ctx, "1234567", recordingID, page.Cursor)
+	require.NoError(t, err)
+
+	req := httptest.NewRequest("GET", "/recordings/"+recordingID+fmt.Sprintf("/live?cursor=1.10.%d.0", captured+1), nil)
+	req.Header.Set("Authorization", "Bearer owner-token")
+	response := httptest.NewRecorder()
+	newMux(store).ServeHTTP(response, req)
+	require.Equal(t, 409, response.Code)
+	require.Contains(t, response.Body.String(), "live cursor no longer matches this recording")
+}
+
+func TestPostgresLiveWorksBeforeTheXactIndex(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	_, err := pool.Exec(ctx, `DROP INDEX controller_activity_journal_owner_xact`)
+	require.NoError(t, err)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	appendTraffic(t, store, 0, started, syntheticTraffic(started+1, 1, 10))
+	journal(t, ctx, poolExec(pool), started+100, "A")
+	reader := &liveReader{t: t, store: store}
+	got, _ := reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	require.Equal(t, []string{"A"}, labels(got))
+}

@@ -76,9 +76,9 @@ activation. Preserve GET/HEAD range requests, allowed request headers and the
 exposed `ETag`/`Content-Range` headers used by the archive reader. The former
 ESplayback origin being allowed does not authorize the new playback origin.
 
-Apply recording migrations `0069` to `0072` and `0074` before the updated backend
-(the runner applies files by number and skips missing numbers). Following a session
-live needs migration `0074` and a backend with
+Apply recording migrations `0069` to `0072`, `0074` and `0075` before the updated
+backend (the runner applies files by number and skips missing numbers). Following a
+session live needs migration `0074` (`0075` only adds its index) and a backend with
 `GET /api/recordings/{id}/live`; an older backend answers 404 there, and the player
 then opens the session as a download that does not update. Release
 the backend and frontend before enabling the prepared hostname route in the

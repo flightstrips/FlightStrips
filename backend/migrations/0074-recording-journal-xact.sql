@@ -6,12 +6,12 @@
 -- never has to revisit rows it may have missed. Rows written before this
 -- column existed are long committed and count as older than any reader.
 --
--- The migration runs in one transaction, so ADD COLUMN's exclusive lock lasts
--- until the index is built. Both column changes only touch the catalog, and
--- the partial index skips every existing row (their xact is NULL), so the
--- lock is short however large the journal is.
+-- Both statements only change the catalog: the column is nullable and the
+-- default applies to new rows. They still need an ACCESS EXCLUSIVE lock, which
+-- queues behind running reads such as a long download and blocks every journal
+-- write while it waits. lock_timeout makes the deploy fail fast instead; run
+-- the migration again when the table is quieter. The index is built in 0075,
+-- so this lock is held only for the catalog change.
+SET LOCAL lock_timeout = '5s';
 ALTER TABLE controller_activity_journal ADD COLUMN xact xid8;
 ALTER TABLE controller_activity_journal ALTER COLUMN xact SET DEFAULT pg_current_xact_id();
-CREATE INDEX controller_activity_journal_owner_xact
-    ON controller_activity_journal(owner_cid, controller_callsign, xact)
-    WHERE xact IS NOT NULL;

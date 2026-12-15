@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.15.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.14.0...docs/v1.15.0) (2026-12-15)
+
+
+### Features
+
+* **playback:** approved reviewer access to other controllers' sessions ([#1375](https://github.com/flightstrips/FlightStrips/issues/1375)) ([dfb39f9](https://github.com/flightstrips/FlightStrips/commit/dfb39f9cda2f5957352da0b379ca872528c4f245))
+* **playback:** follow a recording live while it is being captured ([#1376](https://github.com/flightstrips/FlightStrips/issues/1376)) ([71f8fb5](https://github.com/flightstrips/FlightStrips/commit/71f8fb5d07cd83fd8518dd4f2437414be7c2ad3f))
+
 ## [1.14.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.13.1...docs/v1.14.0) (2026-12-15)
 
 

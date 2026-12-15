@@ -166,8 +166,10 @@ namespace FlightStrips::recordings {
             {"altitude",position.GetPressureAltitude()},{"pressureAltitude",position.GetFlightLevel()},
             {"speed",target.GetGS()},{"heading",position.GetReportedHeadingTrueNorth()},
             {"squawk",position.GetSquawk()}};
-        const auto plan=target.GetCorrelatedFlightPlan();
-        if (plan.IsValid()) data["flightPlan"]=PlanData(plan);
+        if (const auto sdk=plugin.lock()) {
+            const auto plan=sdk->FlightPlanSelect(target.GetCallsign());
+            if (plan.IsValid()) data["flightPlan"]=PlanData(plan);
+        }
         Add("position",target.GetCallsign(),std::move(data));
     }
     void RecordingService::RadarTargetOutOfRangeEvent(EuroScopePlugIn::CRadarTarget target) {

@@ -121,12 +121,11 @@ func (s *Store) Import(ctx context.Context, owner, id string, upload Import) err
 	if result.RowsAffected() == 0 {
 		return pgx.ErrNoRows
 	}
-	rows := make([][]any, 0, len(upload.Events))
-	for _, e := range upload.Events {
-		rows = append(rows, []any{id, e.Time, e.Type, e.Callsign, e.Data})
-	}
-	if _, err = tx.CopyFrom(ctx, pgx.Identifier{"controller_recording_events"}, []string{"recording_id", "happened_at", "event_type", "callsign", "data"}, pgx.CopyFromRows(rows)); err != nil {
-		return err
+	// An upload is complete on arrival, so it goes straight to compressed chunks.
+	for first := 0; first < len(upload.Events); first += importChunkEvents {
+		if err = appendChunk(ctx, tx, id, upload.Events[first:min(first+importChunkEvents, len(upload.Events))]); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }

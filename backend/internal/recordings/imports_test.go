@@ -195,21 +195,29 @@ func TestPostgresImportAtomicIdempotencyOwnershipAndNoJournal(t *testing.T) {
 	page, err := store.ListPage(ctx, "1234567", 1, 1)
 	require.NoError(t, err)
 	require.Empty(t, page)
-	// Force a database rejection partway through COPY. Neither the metadata nor
-	// the earlier event can survive the failed transaction.
-	_, err = pool.Exec(ctx, `ALTER TABLE controller_recording_events ADD CONSTRAINT test_copy_failure CHECK(callsign<>'FAIL')`)
+	// Force a database rejection on the second chunk. Neither the metadata nor
+	// the first chunk can survive the failed transaction.
+	_, err = pool.Exec(ctx, `ALTER TABLE controller_recording_chunks ADD CONSTRAINT test_chunk_failure CHECK(chunk<1)`)
 	require.NoError(t, err)
 	id := "11111111-1111-4111-8111-111111111111"
-	u = historicalImport()
-	u.Events[1].Callsign = "FAIL"
-	require.Error(t, store.Import(ctx, "1234567", id, u))
+	long := historicalImport()
+	long.Events = syntheticTraffic(long.StartedAt, 60, 100) // two chunks
+	long.EndedAt = long.Events[len(long.Events)-1].Time
+	require.Error(t, store.Import(ctx, "1234567", id, long))
 	_, err = store.Download(ctx, "1234567", id)
 	require.ErrorIs(t, err, pgx.ErrNoRows)
 	var count int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM controller_recording_events WHERE recording_id=$1`, id).Scan(&count))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM controller_recording_chunks WHERE recording_id=$1`, id).Scan(&count))
 	require.Zero(t, count)
-	u.Events[1].Callsign = "SAS123"
-	require.NoError(t, store.Import(ctx, "1234567", id, u))
+	_, err = pool.Exec(ctx, `ALTER TABLE controller_recording_chunks DROP CONSTRAINT test_chunk_failure`)
+	require.NoError(t, err)
+	require.NoError(t, store.Import(ctx, "1234567", id, long))
+	download, err = store.Download(ctx, "1234567", id)
+	require.NoError(t, err)
+	require.Len(t, download.Events, len(long.Events))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM controller_recording_chunks WHERE recording_id=$1`, id).Scan(&count))
+	require.Equal(t, 2, count)
+	u = historicalImport()
 	u.Events[1].Type = "activity"
 	id = "22222222-2222-4222-8222-222222222222"
 	require.ErrorIs(t, store.Import(ctx, "1234567", id, u), ErrInvalid)

@@ -2,10 +2,12 @@ package recordings
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -96,6 +98,11 @@ func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b 
 			return err
 		}
 	}
+	// An ended recording compacts its whole tail; one in progress only once
+	// the tail is large enough to compress well.
+	if err = compactTail(ctx, tx, id, b.EndedAt != nil); err != nil {
+		return err
+	}
 	checkpoint := b.CapturedThrough
 	if checkpoint == 0 {
 		checkpoint = b.StartedAt
@@ -128,8 +135,12 @@ func (s *Store) List(ctx context.Context, owner string) ([]Summary, error) {
 func (s *Store) ListPage(ctx context.Context, owner string, limit, offset int) ([]Summary, error) {
 	rows, err := s.pool.Query(ctx, `SELECT r.id::text,r.name,r.started_at,r.ended_at,
         CASE WHEN r.interrupted THEN 'interrupted' WHEN r.ended_at IS NOT NULL THEN 'complete' WHEN r.updated_at < now()-interval '2 minutes' THEN 'interrupted' ELSE 'recording' END,
-        (SELECT count(DISTINCT callsign) FROM controller_recording_events e WHERE e.recording_id=r.id AND e.event_type='position' AND e.happened_at BETWEEN r.started_at AND COALESCE(r.ended_at,r.captured_through)),
-        (SELECT count(*) FROM controller_recording_events e WHERE e.recording_id=r.id AND e.happened_at BETWEEN r.started_at AND COALESCE(r.ended_at,r.captured_through)) +
+        (SELECT count(DISTINCT callsign) FROM (
+            SELECT unnest(k.callsigns) AS callsign FROM controller_recording_chunks k WHERE k.recording_id=r.id
+            UNION ALL
+            SELECT e.callsign FROM controller_recording_events e WHERE e.recording_id=r.id AND e.event_type='position') aircraft),
+        (SELECT COALESCE(sum(k.event_count),0) FROM controller_recording_chunks k WHERE k.recording_id=r.id) +
+        (SELECT count(*) FROM controller_recording_events e WHERE e.recording_id=r.id) +
         (SELECT count(*) FROM controller_activity_journal a WHERE a.owner_cid=r.owner_cid AND a.controller_callsign=r.controller_callsign
           AND r.source='plugin' AND a.happened_at BETWEEN r.started_at AND COALESCE(r.ended_at,r.captured_through)),r.source
         FROM controller_recordings r WHERE owner_cid=$1 ORDER BY started_at DESC,id LIMIT $2 OFFSET $3`, owner, limit, offset)
@@ -164,12 +175,33 @@ func (s *Store) Download(ctx context.Context, owner, id string) (Download, error
 	if r.EndedAt != nil {
 		capturedThrough = *r.EndedAt
 	}
-	rows, err := tx.Query(ctx, `SELECT happened_at,event_type,callsign,data FROM (
-        SELECT happened_at,event_type,COALESCE(callsign,'') AS callsign,data,0 AS source,id FROM controller_recording_events WHERE recording_id=$1 AND happened_at BETWEEN $4 AND $5
-        UNION ALL
-        SELECT happened_at,'activity',COALESCE(data->'state'->>'callsign',''),data,1 AS source,id FROM controller_activity_journal
-          WHERE $6='plugin' AND owner_cid=$2 AND controller_callsign=$3 AND happened_at BETWEEN $4 AND $5
-        ) events ORDER BY happened_at,CASE WHEN data->>'type'='board_snapshot' THEN 0 ELSE 1 END,source,id`, id, owner, r.ControllerCallsign, r.StartedAt, capturedThrough, r.Source)
+	// Recorded events in arrival order: compressed chunks, then the raw tail.
+	var recorded []Event
+	var blobs [][]byte
+	rows, err := tx.Query(ctx, `SELECT events FROM controller_recording_chunks WHERE recording_id=$1 ORDER BY chunk`, id)
+	if err != nil {
+		return r, err
+	}
+	for rows.Next() {
+		var blob []byte
+		if err = rows.Scan(&blob); err != nil {
+			rows.Close()
+			return r, err
+		}
+		blobs = append(blobs, blob)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return r, err
+	}
+	for _, blob := range blobs {
+		events, err := decodeChunk(blob)
+		if err != nil {
+			return r, err
+		}
+		recorded = append(recorded, events...)
+	}
+	rows, err = tx.Query(ctx, `SELECT happened_at,event_type,COALESCE(callsign,''),data FROM controller_recording_events WHERE recording_id=$1 ORDER BY id`, id)
 	if err != nil {
 		return r, err
 	}
@@ -179,12 +211,53 @@ func (s *Store) Download(ctx context.Context, owner, id string) (Download, error
 			rows.Close()
 			return r, err
 		}
-		r.Events = append(r.Events, e)
+		recorded = append(recorded, e)
 	}
-	err = rows.Err()
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return r, err
+	}
+	// Order by time; at one instant board snapshots precede the changes after
+	// them, and recorded events precede journal entries. Within each group the
+	// stable sort keeps arrival order.
+	type ordered struct {
+		event          Event
+		snapshot, from int
+	}
+	merged := make([]ordered, 0, len(recorded))
+	for _, e := range recorded {
+		if e.Time >= r.StartedAt && e.Time <= capturedThrough {
+			merged = append(merged, ordered{event: e, snapshot: 1})
+		}
+	}
+	rows, err = tx.Query(ctx, `SELECT happened_at,COALESCE(data->'state'->>'callsign',''),data,COALESCE(data->>'type'='board_snapshot',false) FROM controller_activity_journal
+        WHERE $4='plugin' AND owner_cid=$1 AND controller_callsign=$2 AND happened_at BETWEEN $3 AND $5 ORDER BY happened_at,id`,
+		owner, r.ControllerCallsign, r.StartedAt, r.Source, capturedThrough)
 	if err != nil {
 		return r, err
+	}
+	for rows.Next() {
+		o := ordered{event: Event{Type: "activity"}, snapshot: 1, from: 1}
+		var snapshot bool
+		if err = rows.Scan(&o.event.Time, &o.event.Callsign, &o.event.Data, &snapshot); err != nil {
+			rows.Close()
+			return r, err
+		}
+		if snapshot {
+			o.snapshot = 0
+		}
+		merged = append(merged, o)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return r, err
+	}
+	slices.SortStableFunc(merged, func(a, b ordered) int {
+		return cmp.Or(cmp.Compare(a.event.Time, b.event.Time), cmp.Compare(a.snapshot, b.snapshot), cmp.Compare(a.from, b.from))
+	})
+	r.Events = make([]Event, len(merged))
+	for i, o := range merged {
+		r.Events[i] = o.event
 	}
 	return r, tx.Commit(ctx)
 }

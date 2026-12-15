@@ -3,6 +3,7 @@ package recordings
 import (
 	"FlightStrips/internal/shared"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -141,6 +142,16 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) {
 	if apiError(w, err) {
 		return
 	}
+	// A long session is tens of MiB of JSON and the API host has no
+	// compressing proxy in front of it.
+	w.Header().Add("Vary", "Accept-Encoding")
+	if acceptsGzip(r) {
+		w.Header().Set("Content-Encoding", "gzip")
+		gz, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+		defer gz.Close()
+		_ = json.NewEncoder(gz).Encode(recording)
+		return
+	}
 	_ = json.NewEncoder(w).Encode(recording)
 }
 func (a *API) append(w http.ResponseWriter, r *http.Request) {
@@ -174,6 +185,16 @@ func (a *API) append(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		coding, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		if strings.EqualFold(strings.TrimSpace(coding), "gzip") {
+			q := strings.ReplaceAll(strings.TrimSpace(params), " ", "")
+			return q != "q=0" && q != "q=0.0" && q != "q=0.00" && q != "q=0.000"
+		}
+	}
+	return false
 }
 func apiError(w http.ResponseWriter, err error) bool {
 	if err == nil {

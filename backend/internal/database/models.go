@@ -274,6 +274,17 @@ type ControllerRecordingBatch struct {
 	Digest      []byte
 }
 
+type ControllerRecordingChunk struct {
+	RecordingID pgtype.UUID
+	Chunk       int32
+	FirstAt     int64
+	LastAt      int64
+	EventCount  int32
+	RawBytes    int32
+	Callsigns   []string
+	Events      []byte
+}
+
 type ControllerRecordingEvent struct {
 	ID          int64
 	RecordingID pgtype.UUID

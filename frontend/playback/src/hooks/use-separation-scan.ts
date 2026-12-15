@@ -73,9 +73,17 @@ export function useSeparationScan({ session, enabled, context, aerodrome, margin
     ? JSON.stringify([scanKey(session.id, context.key, aerodrome, finalKey), stepSeconds, airspace?.positionId])
     : null
   const key = base && JSON.stringify([base, privateRevision])
-  // A recording followed live is scanned again as it grows. The previous scan of the same session and settings stays
-  // on screen until the new one finishes, instead of the list emptying on every rescan.
-  const previous = useRef<{ base: string; result: SepScanResult } | null>(null)
+  // A recording followed live is scanned again as it grows. The previous scan of the same open of the recording and the
+  // same settings stays on screen until the new one finishes, instead of the list emptying on every rescan. It is
+  // released when the session closes (sign-out included) or another session or open replaces it, so a private
+  // recording's results are not kept after it.
+  const previous = useRef<{ base: string; open: number | undefined; result: SepScanResult } | null>(null)
+  const open = session?.serverRecording?.open
+  // The final snapshot of a recording that ended while followed carries no open number: it is still the same open.
+  if (!base || !session?.serverRecording || (previous.current
+    && (previous.current.base !== base || (open !== undefined && previous.current.open !== undefined && previous.current.open !== open)))) {
+    previous.current = null
+  }
   // The context's key is part of the scan key. Its data object is rebuilt whenever the session it was derived from
   // changes, which for a live recording is more often than the scan's own session: reading it through a ref keeps the
   // scan from restarting on every rebuild.
@@ -158,8 +166,8 @@ export function useSeparationScan({ session, enabled, context, aerodrome, margin
   }, [key, session, ex, agl, radius, airspace, finalKey, finalRunways, stepSeconds])
 
   const value = state && state.key === key ? state.value : SCAN_IDLE
-  if (value.status === "done" && base) previous.current = { base, result: value.result }
-  if ((value.status === "running" || value.status === "idle") && base && session?.serverRecording && previous.current?.base === base) {
+  if (value.status === "done" && base && session?.serverRecording) previous.current = { base, open: open ?? previous.current?.open, result: value.result }
+  if ((value.status === "running" || value.status === "idle") && previous.current) {
     return { status: "done", result: previous.current.result }
   }
   return value

@@ -42,6 +42,7 @@ import type { Session } from "@/lib/core-types"
 import { mapConfig } from "@/lib/config"
 import { boundsOfSession } from "@/lib/geo"
 import { PlaybackEngine } from "@/lib/playback-engine"
+import { carryTrackIds } from "@/lib/track-identity"
 import { withManualOffset } from "@/audio/clock-map"
 import { useAudioPlayback } from "@/audio/use-audio-playback"
 import { AlignmentDialog } from "@/desktop/AlignmentDialog"
@@ -82,7 +83,7 @@ import { SeparationLiveStore } from "@/lib/separation-live"
 import { eventSeekTime } from "@/lib/separation-format"
 import { toggleInSelection } from "@/lib/separation-selection"
 import { formatClock } from "@/lib/format"
-import { createAerodromeFilter, createClassifier } from "@/separation/aerodrome"
+import { createAerodromeFilter, createClassifier, extendAerodromeRefs } from "@/separation/aerodrome"
 import { createAirborneClassifier } from "@/separation/airborne"
 import { buildFinalApproaches, createFinalResolver, finalAirportOptions } from "@/separation/finals"
 import type { SepEvent } from "@/separation/types"
@@ -470,6 +471,9 @@ export default function App() {
     [sepFinals, sepContext],
   )
   const sepFinalAirports = useMemo(() => (sepFinalRunways ? finalAirportOptions(sepFinalRunways, sepContext?.data.elevations) : []), [sepFinalRunways, sepContext])
+  // The context follows a live session only every LIVE_ANALYSIS_MS; aircraft added since get references to the
+  // aerodromes it already knows, so the live check excludes them as aerodrome traffic straight away.
+  const sepRefs = useMemo(() => extendAerodromeRefs(sepContext?.data.refs ?? {}, session?.tracks ?? []), [sepContext, session])
   const sepScan = useSeparationScan({ session: scanSession, enabled: sepSettings.auto, context: sepContext, aerodrome: sepAerodrome, margins: sepMargins, airspace: sepAirspace, finals: sepFinals })
   const sepLive = useLiveSeparation(sepStore, 250)
   useEffect(() => controller.subscribe((s) => sepStore.update(s)), [controller, sepStore])
@@ -483,7 +487,7 @@ export default function App() {
         time: () => engine.time,
         tracks: index.byId,
         isAirborne: sepContext ? createClassifier(sepContext.data) : createAirborneClassifier(),
-        excluded: createAerodromeFilter(sepContext?.data.refs ?? {}, sepAerodrome),
+        excluded: createAerodromeFilter(sepRefs, sepAerodrome),
         auto: sepSettings.auto,
         inAirspace: inSepAirspace,
         final: sepFinalResolver,
@@ -494,7 +498,7 @@ export default function App() {
       },
       controller.states,
     )
-  }, [session, sepStore, engine, controller, index, sepContext, sepAerodrome, inSepAirspace, sepFinalResolver, sepSettings.auto, sepMargins, visibility, selectedId, sepSet])
+  }, [session, sepStore, engine, controller, index, sepContext, sepRefs, sepAerodrome, inSepAirspace, sepFinalResolver, sepSettings.auto, sepMargins, visibility, selectedId, sepSet])
   const patchSeparation = useCallback(
     (patch: Partial<SeparationSettings>) => setSettings((s) => ({ ...s, separation: { ...s.separation, ...patch } })),
     [],
@@ -746,6 +750,17 @@ export default function App() {
     setLivePaused(!ended && status === "interrupted")
     // The strip board opens by itself when the first board history arrives, as it would have on open.
     if (!currentSession.current?.stripEvents?.length && next.stripEvents?.length) setStripBoardVisible(true)
+    // A late report can rebuild the tracks with other ids: keep the same aircraft selected, followed and paired.
+    const previous = currentSession.current
+    if (previous) {
+      const carry = carryTrackIds(previous, next)
+      setSelectedId((id) => (id ? carry(id) : id))
+      setFollowId((id) => (id ? carry(id) : id))
+      setSepSet((ids) => {
+        const carried = [...new Set(ids.map(carry).filter((id): id is string => id !== null))]
+        return carried.length === ids.length && carried.every((id, i) => id === ids[i]) ? ids : carried
+      })
+    }
     controller.setSession(next)
     setSession(next)
     engine.resizeRange(next.startTime, next.endTime)

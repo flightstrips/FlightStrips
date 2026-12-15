@@ -155,6 +155,35 @@ export function buildContextData(
   return { movements, refs, ground, ...(elevationRecord ? { elevations: elevationRecord } : {}) }
 }
 
+/**
+ * Aerodrome references for tracks that `refs` does not cover yet, from the aerodromes it already knows (a live session's
+ * context is rebuilt only every so often, but a new aircraft at a known aerodrome is aerodrome traffic at once).
+ * Returns `refs` itself when nothing is added.
+ */
+export function extendAerodromeRefs(
+  refs: Readonly<Record<string, readonly AerodromeRef[]>>,
+  tracks: readonly AircraftTrack[],
+): Readonly<Record<string, readonly AerodromeRef[]>> {
+  let known: Map<string, AerodromeRef> | null = null
+  let extended: Record<string, readonly AerodromeRef[]> | null = null
+  for (const t of tracks) {
+    if (refs[t.id]) continue
+    const plan = planOf(t)
+    if (!plan) continue
+    if (!known) {
+      known = new Map()
+      for (const list of Object.values(refs)) for (const r of list) known.set(r.icao, r)
+    }
+    const list: AerodromeRef[] = []
+    for (const icao of [icaoOf(plan.departure), icaoOf(plan.destination)]) {
+      const r = icao ? known.get(icao) : undefined
+      if (r && !list.includes(r)) list.push(r)
+    }
+    if (list.length > 0) (extended ??= { ...refs })[t.id] = list
+  }
+  return extended ?? refs
+}
+
 /** Ground elevation at a position: the nearest known aerodrome within 10 NM, else undefined. */
 export function createGroundElevation(ground: readonly GroundPoint[]): (lat: number, lon: number) => number | undefined {
   return (lat, lon) => {

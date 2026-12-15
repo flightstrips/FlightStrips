@@ -208,6 +208,22 @@ describe("separation scan hook (worker protocol)", () => {
     }
   })
 
+  it("releases a live recording's earlier result when the session closes or the recording is opened again", () => {
+    const live = (end: number, open = 1) => ({ ...session, endTime: end, serverRecording: { id: "recording", accountKey: "controller", live: true, open } }) as Session
+    const hook = renderHook(({ current }: { current: Session | null }) => useSeparationScan({ session: current, enabled: true, ...base }), { initialProps: { current: live(session.endTime) as Session | null } })
+    act(() => FakeWorker.all[0].reply({ type: "done", id: FakeWorker.all[0].start.id, result: RESULT }))
+    // An update of the same open keeps the result on screen while it scans again.
+    hook.rerender({ current: live(session.endTime + 5) })
+    expect(hook.result.current).toEqual({ status: "done", result: RESULT })
+    // Closed (for example on sign-out): nothing is kept, so the same recording opened again starts empty.
+    hook.rerender({ current: null })
+    hook.rerender({ current: live(session.endTime + 5) })
+    expect(hook.result.current).toEqual({ status: "running", progress: 0 })
+    act(() => FakeWorker.all.at(-1)!.reply({ type: "done", id: FakeWorker.all.at(-1)!.start.id, result: RESULT }))
+    hook.rerender({ current: live(session.endTime + 10, 2) })
+    expect(hook.result.current).toEqual({ status: "running", progress: 0 })
+  })
+
   it("shows no earlier result when the settings of a private archive change", () => {
     const privateSession = { ...session, serverRecording: { id: "recording", accountKey: "controller" } }
     const hook = renderHook(({ aglFt }: { aglFt: number }) => useSeparationScan({ session: privateSession, enabled: true, ...base, aerodrome: { ...base.aerodrome, aglFt } }), { initialProps: { aglFt: 2000 } })

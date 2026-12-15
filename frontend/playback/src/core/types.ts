@@ -160,9 +160,9 @@ export interface Session {
   stripEvents?: { time: number; type: "activity"; callsign?: string; data: Record<string, unknown> }[]
   /**
    * Private server recordings stay in memory and are cleared when this account signs out. `live`: the recording is still
-   * being written and this session grows as it arrives. `source`: how it reached the server, when the server says.
+   * being written and this session grows as it arrives. `open` numbers each open of a live recording, so opening the
+   * same one again is told apart from an update. `source`: how it reached the server, when the server says.
    */
-  /** `open` numbers each open of a live recording, so opening the same one again is told apart from an update. */
   serverRecording?: { id: string; accountKey: string; live?: boolean; open?: number; source?: "plugin" | "upload" }
 }
 

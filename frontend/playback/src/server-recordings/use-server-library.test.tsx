@@ -130,6 +130,42 @@ describe("private server library", () => {
     stop.mockRestore()
   })
 
+  it("reports a failed live open once, using the source from the library", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ recordings: [{ ...summary, source: "upload" }] }))
+      .mockResolvedValueOnce(response({}, 503))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.recordings).toHaveLength(1))
+    const install = vi.fn()
+    await act(async () => { expect(await result.current.openLive("a", { isCurrent: () => true, install })).toBeUndefined() })
+    expect(fetch.mock.calls[1][0]).toBe("https://backend.example/api/recordings/a/live")
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(install).not.toHaveBeenCalled()
+    expect(result.current.actionError).not.toBeNull()
+    expect(reportPlaybackEvent).toHaveBeenCalledExactlyOnceWith("https://backend.example", "test-token", "upload", { event: "open_failed" })
+  })
+
+  it("reports opening the same live recording again as a new open", async () => {
+    const livePage = () => response({ ...body, source: "plugin", status: "recording", capturedThrough: start + 5000, cursor: "1.1.0.9", more: false,
+      events: [{ time: start + 1000, type: "position", callsign: "SAS1", data: { lat: 55, lon: 12, altitude: 3000, speed: 200, heading: 90 } }] })
+    const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: [summary] })).mockImplementation(async () => livePage())
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.recordings).toEqual([summary]))
+    const install = vi.fn()
+    for (let open = 0; open < 2; open++) {
+      let opened: Awaited<ReturnType<typeof result.current.openLive>>
+      await act(async () => { opened = await result.current.openLive("a", { isCurrent: () => true, install }) })
+      opened!.feed!.stop()
+    }
+    expect(install).toHaveBeenCalledTimes(2)
+    expect(reportPlaybackEvent.mock.calls).toEqual([
+      ["https://backend.example", "test-token", "plugin", { event: "opened", durationMs: expect.any(Number) }],
+      ["https://backend.example", "test-token", "plugin", { event: "opened", durationMs: expect.any(Number) }],
+    ])
+  })
+
   it("opens a live session as a download when the backend has no live reads yet", async () => {
     const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: [summary] })).mockResolvedValueOnce(response("not found", 404)).mockResolvedValueOnce(response(body))
     vi.stubGlobal("fetch", fetch)

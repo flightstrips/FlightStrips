@@ -200,6 +200,9 @@ describe("App", () => {
       await waitFor(() => expect(toast.info).toHaveBeenCalledWith("The controller ended this session. It is complete now."))
       expect(screen.queryByTestId("live-control")).toBeNull()
       expect(screen.getByTestId("session-end")).toHaveTextContent("18:00:32")
+      // Switching to normal replay at the end is not a new open or a new start.
+      expect(reported("opened")).toHaveLength(1)
+      expect(reported("started")).toHaveLength(1)
       const polls = fetch.mock.calls.length
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
       expect(fetch.mock.calls.filter(([url]) => String(url).includes("/live"))).toHaveLength(4 + SETTLE_READS)

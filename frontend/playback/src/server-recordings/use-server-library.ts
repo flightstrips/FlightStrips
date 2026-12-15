@@ -202,7 +202,7 @@ export function useServerLibrary(active: boolean) {
       if (recording && !recording.source && (listedSource === "plugin" || listedSource === "upload")) recording.source = listedSource
       const durationMs = Math.round(performance.now() - startedAt)
       viewer?.install(result)
-      void reportPlaybackEvent(apiUrl, token, recording?.source ?? listedSource, { event: "opened", durationMs })
+      void reportPlaybackEvent(apiUrl, token, recording?.source, { event: "opened", durationMs })
       return result
     } catch (error) {
       if (isCurrent()) {

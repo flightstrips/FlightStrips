@@ -159,7 +159,8 @@ export interface Session {
   /** Full recorded operational states for the historical strip board; never live commands. */
   stripEvents?: { time: number; type: "activity"; callsign?: string; data: Record<string, unknown> }[]
   /** Private server recordings stay in memory and are cleared when this account signs out. */
-  serverRecording?: { id: string; accountKey: string }
+  /** ownerCid is set when a reviewer opened another controller's session. */
+  serverRecording?: { id: string; accountKey: string; ownerCid?: string }
 }
 
 export type SessionSummary = Omit<Session, 'tracks'>

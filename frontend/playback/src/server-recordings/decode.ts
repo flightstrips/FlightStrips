@@ -1,5 +1,5 @@
 import type { AircraftTrack, FlightPlan, Session, TrackPoint } from "@/core/types"
-import type { RecordingEvent, ServerRecordingSummary } from "./types"
+import type { AccessEntry, AccessOverview, RecordingEvent, ServerRecordingSummary } from "./types"
 
 const DAY_MS = 86_400_000
 const GAP_SECONDS = 30
@@ -28,6 +28,29 @@ export function decodeRecordingList(value: unknown): ServerRecordingSummary[] {
     }
     return item as unknown as ServerRecordingSummary
   }).sort((a, b) => b.startedAt - a.startedAt)
+}
+
+const CID = /^[1-9][0-9]{0,9}$/
+const ACCESS_STATUSES = ["pending", "approved", "declined", "revoked"]
+
+function accessEntries(value: unknown): AccessEntry[] {
+  if (!Array.isArray(value)) throw new Error("The server returned unreadable access details.")
+  return value.map((item: unknown) => {
+    if (!object(item) || typeof item.cid !== "string" || !CID.test(item.cid) || !ACCESS_STATUSES.includes(String(item.status))
+      || !timestamp(item.requestedAt) || (item.decidedAt !== null && !timestamp(item.decidedAt)) || typeof item.active !== "boolean") {
+      throw new Error("The server returned unreadable access details.")
+    }
+    return { cid: item.cid, status: item.status as AccessEntry["status"], requestedAt: item.requestedAt, decidedAt: item.decidedAt as number | null, active: item.active }
+  })
+}
+
+export function decodeAccessOverview(value: unknown): AccessOverview {
+  if (!object(value) || typeof value.isReviewer !== "boolean") throw new Error("The server returned unreadable access details.")
+  return { isReviewer: value.isReviewer, incoming: accessEntries(value.incoming), outgoing: accessEntries(value.outgoing) }
+}
+
+export function isCid(value: string): boolean {
+  return CID.test(value)
 }
 
 const PLAN_FIELDS = ["aircraft", "aircraftRaw", "departure", "destination", "route", "remarks", "rules", "cruiseSpeed", "cruiseAltitude", "alternate", "departureTime", "enrouteTime"] as const

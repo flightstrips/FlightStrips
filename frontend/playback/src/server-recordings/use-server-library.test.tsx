@@ -246,3 +246,53 @@ describe("private server library", () => {
     expect(fetch.mock.calls[2][0]).toBe("https://backend.example/api/recordings")
   })
 })
+
+describe("another controller's shared library", () => {
+  it("lists and opens with the owner's CID, marks the session as theirs, and never deletes", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ recordings: [] }))
+      .mockResolvedValueOnce(response({ recordings: [summary] }))
+      .mockResolvedValueOnce(response(body))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.recordings).toEqual([]))
+    act(() => result.current.view("7654321"))
+    expect(result.current.owner).toBe("7654321")
+    await waitFor(() => expect(result.current.recordings).toEqual([summary]))
+    expect(fetch).toHaveBeenNthCalledWith(2, "https://backend.example/api/recordings?owner=7654321", expect.anything())
+    let session
+    await act(async () => { session = await result.current.open("a") })
+    expect(fetch).toHaveBeenNthCalledWith(3, "https://backend.example/api/recordings/a?owner=7654321", expect.anything())
+    expect(session).toMatchObject({ name: "EKDK_CTR · CID 7654321", serverRecording: { id: "a", accountKey: "user-a", ownerCid: "7654321" } })
+    await act(async () => { expect(await result.current.remove("a")).toBe(false) })
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it("pages another controller's sessions with the owner kept", async () => {
+    const page = Array.from({ length: 100 }, (_, index) => ({ ...summary, id: `r${index}` }))
+    const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: page })).mockResolvedValueOnce(response({ recordings: [] }))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(false))
+    act(() => result.current.view("7654321"))
+    await act(async () => { await result.current.refresh() })
+    act(() => result.current.loadMore())
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    expect(fetch.mock.calls[1][0]).toBe("https://backend.example/api/recordings?limit=100&offset=100&owner=7654321")
+  })
+
+  it("drops a late listing of the previous view and returns to the account's own sessions on sign-in change", async () => {
+    let resolveFirst!: (value: Response) => void
+    const fetch = vi.fn()
+      .mockReturnValueOnce(new Promise<Response>((done) => { resolveFirst = done }))
+      .mockResolvedValue(response({ recordings: [] }))
+    vi.stubGlobal("fetch", fetch)
+    const { result, rerender } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+    act(() => result.current.view("7654321"))
+    await act(async () => resolveFirst(response({ recordings: [summary] })))
+    await waitFor(() => expect(result.current.recordings).toEqual([]))
+    auth.value = { ...auth.value, accountKey: "user-b" }
+    rerender()
+    expect(result.current.owner).toBeNull()
+  })
+})

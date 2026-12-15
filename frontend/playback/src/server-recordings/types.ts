@@ -25,3 +25,23 @@ export interface ServerRecording {
   controllerCallsign?: string
   events: RecordingEvent[]
 }
+
+export type AccessStatus = "pending" | "approved" | "declined" | "revoked"
+
+export interface AccessEntry {
+  /** The other controller: the reviewer for incoming entries, the owner for outgoing ones. */
+  cid: string
+  status: AccessStatus
+  requestedAt: number
+  decidedAt: number | null
+  /** False when the reviewer is no longer allowed to review: the grant gives no access. */
+  active: boolean
+}
+
+export interface AccessOverview {
+  isReviewer: boolean
+  /** Requests and grants for the signed-in controller's own sessions. */
+  incoming: AccessEntry[]
+  /** The signed-in reviewer's requests to other controllers. */
+  outgoing: AccessEntry[]
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { ChevronRight, Loader2, LogIn, RefreshCw, Trash2 } from "lucide-react"
+import { ArrowLeft, ChevronRight, Loader2, LogIn, RefreshCw, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useEscapeGuard } from "@/components/escape-guard"
 import { formatClock, formatCount, formatDuration } from "@/lib/format"
@@ -7,6 +7,8 @@ import { useRecordingAuth } from "./auth"
 import { SIGN_IN_EXPIRED } from "./errors"
 import type { ServerLibraryApi } from "./use-server-library"
 import { ServerUpload } from "./ServerUpload"
+import { AccessPanel, AccessRequests } from "./AccessPanel"
+import { useRecordingAccess } from "./use-recording-access"
 
 export function ServerLibraryEntry({ onOpenLibrary }: { onOpenLibrary: () => void }) {
   const auth = useRecordingAuth()
@@ -26,6 +28,9 @@ export function ServerLibraryEntry({ onOpenLibrary }: { onOpenLibrary: () => voi
 
 export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: ServerLibraryApi; onOpen: (id: string) => void; onDeleted?: (id: string) => void }) {
   const auth = useRecordingAuth()
+  const access = useRecordingAccess(auth.configured)
+  // Another controller's sessions, shared with this reviewer: read-only.
+  const shared = library.owner
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const trashButtons = useRef(new Map<string, HTMLButtonElement>())
   const keepButton = useRef<HTMLButtonElement>(null)
@@ -52,13 +57,20 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
     closeConfirm(id, removed)
   }
   const busy = library.openingId !== null || library.deletingId !== null
+  const view = (owner: string | null) => {
+    setConfirmingId(null)
+    library.view(owner)
+    title.current?.focus()
+  }
   if (!auth.configured) return null
   return (
     <section aria-labelledby="server-recordings-title" className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="server-recordings-title" ref={title} tabIndex={-1} className="text-[13.5px] font-medium outline-none">FlightStrips sessions</h2>
+        <h2 id="server-recordings-title" ref={title} tabIndex={-1} className="tabular text-[13.5px] font-medium outline-none">
+          {shared ? `Sessions of CID ${shared}` : "FlightStrips sessions"}
+        </h2>
         {auth.accountKey && (
-          <Button size="xs" variant="ghost" onClick={() => void library.refresh()} disabled={library.loading}>
+          <Button size="xs" variant="ghost" onClick={() => { void library.refresh(); if (!shared) void access.refresh() }} disabled={library.loading}>
             <RefreshCw className={library.loading ? "animate-spin" : undefined} /> Refresh
           </Button>
         )}
@@ -76,11 +88,16 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
             <p className="min-w-0 truncate text-muted-foreground" title={auth.name ?? undefined}>Signed in as {auth.name}</p>
             <Button size="xs" variant="ghost" onClick={() => void auth.logout()}>Sign out</Button>
           </div>
-          <p className="text-xs text-muted-foreground">Only your account can access these sessions. Refresh to see the latest saved data.</p>
-          {library.recordings === null && library.loading && <p role="status" className="text-sm text-muted-foreground">Loading your sessions…</p>}
+          {shared ? (
+            <Button size="xs" variant="outline" onClick={() => view(null)}><ArrowLeft /> My sessions</Button>
+          ) : (
+            <p className="text-xs text-muted-foreground">Only you and reviewers you approve can access these sessions. Refresh to see the latest saved data.</p>
+          )}
+          {!shared && <AccessRequests access={access} />}
+          {library.recordings === null && library.loading && <p role="status" className="text-sm text-muted-foreground">{shared ? "Loading sessions…" : "Loading your sessions…"}</p>}
           {library.recordings?.length === 0 && (
             <div className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-sm text-muted-foreground">
-              No sessions saved yet. Your updated FlightStrips plugin saves them while you control.
+              {shared ? `CID ${shared} has no saved sessions.` : "No sessions saved yet. Your updated FlightStrips plugin saves them while you control."}
             </div>
           )}
           {!!library.recordings?.length && (
@@ -108,7 +125,7 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
                     </span>
                     {library.openingId === recording.id ? <Loader2 className="size-4 shrink-0 animate-spin" aria-label="Opening recording" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
                   </button>
-                  <Button
+                  {!shared && <Button
                     type="button" size="icon" variant="ghost" className="h-auto shrink-0"
                     ref={(button) => { if (button) trashButtons.current.set(recording.id, button); else trashButtons.current.delete(recording.id) }}
                     aria-label={`Delete ${recording.name}`}
@@ -118,7 +135,7 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
                     onClick={() => setConfirmingId(recording.id)}
                   >
                     <Trash2 />
-                  </Button>
+                  </Button>}
                   </div>
                   {confirmingId === recording.id && (
                     <div
@@ -145,7 +162,8 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
           )}
           {library.openingId && <Button size="sm" variant="outline" onClick={library.cancel}>Cancel opening</Button>}
           {library.hasMore && <Button size="sm" variant="ghost" disabled={library.loading} onClick={library.loadMore}>Load older sessions</Button>}
-          <ServerUpload onUploaded={(id) => void library.uploaded(id)} />
+          {!shared && <ServerUpload onUploaded={(id) => void library.uploaded(id)} />}
+          {!shared && <AccessPanel access={access} onView={view} />}
         </>
       )}
       {(auth.error || library.error) && (

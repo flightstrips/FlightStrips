@@ -7,7 +7,8 @@ import { parseRecording } from "./parse"
 import type { ServerRecordingSummary } from "./types"
 
 interface LibraryState {
-  accountKey: string | null
+  /** The signed-in account and the controller whose sessions are listed. */
+  scope: string | null
   recordings: ServerRecordingSummary[] | null
   loading: boolean
   openingId: string | null
@@ -16,14 +17,22 @@ interface LibraryState {
   hasMore: boolean
 }
 
-const empty: LibraryState = { accountKey: null, recordings: null, loading: false, openingId: null, deletingId: null, error: null, hasMore: false }
+const empty: LibraryState = { scope: null, recordings: null, loading: false, openingId: null, deletingId: null, error: null, hasMore: false }
 
-/** Results are bound to an account even during the render before its effect cleanup runs. */
+/**
+ * Results are bound to an account, and to the controller whose sessions are
+ * listed, even during the render before its effect cleanup runs. An owner
+ * other than the signed-in controller is a read-only view for a reviewer.
+ */
 export function useServerLibrary(active: boolean) {
   const auth = useRecordingAuth()
   const [state, setState] = useState<LibraryState>(empty)
-  const account = useRef(auth.accountKey)
-  account.current = auth.accountKey
+  const [viewed, setViewed] = useState<{ accountKey: string | null; owner: string | null }>({ accountKey: null, owner: null })
+  // Another account never inherits the previous account's view.
+  const owner = viewed.accountKey === auth.accountKey ? viewed.owner : null
+  const accountScope = auth.accountKey ? `${auth.accountKey}\u0000${owner ?? ""}` : null
+  const account = useRef(accountScope)
+  account.current = accountScope
   const listing = useRef<AbortController | null>(null)
   const download = useRef<AbortController | null>(null)
   const deletion = useRef<AbortController | null>(null)
@@ -38,28 +47,31 @@ export function useServerLibrary(active: boolean) {
   const deletedAt = useRef(new Map<string, number>())
   const deletedSince = (id: string, started: number) => (deletedAt.current.get(id) ?? -1) > started
 
+  const scope = accountScope
+  const ownerQuery = owner ? `owner=${encodeURIComponent(owner)}` : ""
   useEffect(() => {
     deletedAt.current = new Map()
-    setState({ ...empty, accountKey })
+    setState({ ...empty, scope })
     return () => {
       listing.current?.abort()
       download.current?.abort()
       deletion.current?.abort()
     }
-  }, [accountKey])
+  }, [scope])
 
   const page = useCallback(async (offset: number) => {
-    if (!accountKey) return
+    if (!scope) return
     listing.current?.abort()
     const controller = new AbortController()
     listing.current = controller
     const started = ++clock.current
-    setState((old) => ({ ...(old.accountKey === accountKey ? old : empty), accountKey, loading: true, error: null }))
+    setState((old) => ({ ...(old.scope === scope ? old : empty), scope, loading: true, error: null }))
     try {
       const token = await getToken()
-      if (controller.signal.aborted || account.current !== accountKey) return
-      const listed = decodeRecordingList(await fetchRecordingJson(apiUrl, offset ? `?limit=100&offset=${offset}` : "", token, controller.signal))
-      if (controller.signal.aborted || account.current !== accountKey) return
+      if (controller.signal.aborted || account.current !== scope) return
+      const query = [offset ? `limit=100&offset=${offset}` : "", ownerQuery].filter(Boolean).join("&")
+      const listed = decodeRecordingList(await fetchRecordingJson(apiUrl, query ? `?${query}` : "", token, controller.signal))
+      if (controller.signal.aborted || account.current !== scope) return
       const recordings = listed.filter((recording) => !deletedSince(recording.id, started))
       // Deletions older than this request no longer need filtering.
       for (const [id, at] of deletedAt.current) if (at < started) deletedAt.current.delete(id)
@@ -69,41 +81,45 @@ export function useServerLibrary(active: boolean) {
         hasMore: listed.length === 100, loading: false,
       }))
     } catch (error) {
-      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, loading: false, error: recordingErrorMessage(error, "Could not load server recordings. Try again.") }))
+      if (!controller.signal.aborted && account.current === scope) setState((old) => ({ ...old, loading: false, error: recordingErrorMessage(error, "Could not load server recordings. Try again.") }))
     }
-  }, [accountKey, apiUrl, getToken])
+  }, [scope, ownerQuery, apiUrl, getToken])
   const refresh = useCallback(() => page(0), [page])
   const loadMore = useCallback(() => {
     const current = stateRef.current
-    if (current.accountKey === accountKey && current.hasMore && !current.loading) void page(current.recordings?.length ?? 0)
-  }, [accountKey, page])
+    if (current.scope === scope && current.hasMore && !current.loading) void page(current.recordings?.length ?? 0)
+  }, [scope, page])
 
   useEffect(() => {
-    if (active && accountKey) void refresh()
-  }, [active, accountKey, refresh])
+    if (active && scope) void refresh()
+  }, [active, scope, refresh])
 
   const open = useCallback(async (id: string) => {
     // An id cannot be opened while it is being deleted.
-    if (!accountKey || stateRef.current.deletingId === id) return
+    if (!scope || !accountKey || stateRef.current.deletingId === id) return
     download.current?.abort()
     const controller = new AbortController()
     download.current = controller
     const started = ++clock.current
-    setState((old) => ({ ...old, accountKey, openingId: id, error: null }))
+    setState((old) => ({ ...old, scope, openingId: id, error: null }))
     try {
       const token = await getToken()
-      if (controller.signal.aborted || account.current !== accountKey) return
-      const response = await fetchRecordingResponse(apiUrl, `/${encodeURIComponent(id)}`, token, controller.signal)
+      if (controller.signal.aborted || account.current !== scope) return
+      const response = await fetchRecordingResponse(apiUrl, `/${encodeURIComponent(id)}${ownerQuery ? `?${ownerQuery}` : ""}`, token, controller.signal)
       const data = await response.blob()
-      if (controller.signal.aborted || account.current !== accountKey) return
+      if (controller.signal.aborted || account.current !== scope) return
       const session = await parseRecording(data, id, accountKey, controller.signal)
-      if (!controller.signal.aborted && account.current === accountKey && !deletedSince(id, started)) return session
+      if (controller.signal.aborted || account.current !== scope || deletedSince(id, started)) return
+      // Another controller's session says whose it is wherever its name shows.
+      return owner && session.serverRecording
+        ? { ...session, name: `${session.name} · CID ${owner}`, serverRecording: { ...session.serverRecording, ownerCid: owner } }
+        : session
     } catch (error) {
-      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, error: recordingErrorMessage(error, "Could not open the server recording. Try again.") }))
+      if (!controller.signal.aborted && account.current === scope) setState((old) => ({ ...old, error: recordingErrorMessage(error, "Could not open the server recording. Try again.") }))
     } finally {
-      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, openingId: null }))
+      if (!controller.signal.aborted && account.current === scope) setState((old) => ({ ...old, openingId: null }))
     }
-  }, [accountKey, apiUrl, getToken])
+  }, [scope, accountKey, owner, ownerQuery, apiUrl, getToken])
 
   const cancel = useCallback(() => {
     download.current?.abort()
@@ -112,15 +128,16 @@ export function useServerLibrary(active: boolean) {
 
   /** Resolves true once the recording is gone from the account, including when it already was. */
   const remove = useCallback(async (id: string): Promise<boolean> => {
-    if (!accountKey || stateRef.current.deletingId) return false
+    // Only the owner deletes; a reviewer's view is read-only.
+    if (!scope || owner || stateRef.current.deletingId) return false
     const controller = new AbortController()
     deletion.current = controller
-    setState((old) => ({ ...old, accountKey, deletingId: id, error: null }))
+    setState((old) => ({ ...old, scope, deletingId: id, error: null }))
     try {
       const token = await getToken()
-      if (controller.signal.aborted || account.current !== accountKey) return false
+      if (controller.signal.aborted || account.current !== scope) return false
       await deleteRecording(apiUrl, id, token, controller.signal)
-      if (controller.signal.aborted || account.current !== accountKey) return false
+      if (controller.signal.aborted || account.current !== scope) return false
       deletedAt.current.set(id, ++clock.current)
       if (stateRef.current.openingId === id) download.current?.abort()
       setState((old) => ({
@@ -129,10 +146,10 @@ export function useServerLibrary(active: boolean) {
       }))
       return true
     } catch (error) {
-      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, deletingId: null, error: recordingErrorMessage(error, "Could not delete the session. Try again.") }))
+      if (!controller.signal.aborted && account.current === scope) setState((old) => ({ ...old, deletingId: null, error: recordingErrorMessage(error, "Could not delete the session. Try again.") }))
       return false
     }
-  }, [accountKey, apiUrl, getToken])
+  }, [scope, owner, apiUrl, getToken])
 
   /** A re-upload of a deleted recording reuses its id, so it may be listed again. */
   const uploaded = useCallback((id: string) => {
@@ -140,7 +157,12 @@ export function useServerLibrary(active: boolean) {
     return refresh()
   }, [refresh])
 
-  return { ...(state.accountKey === accountKey ? state : empty), refresh, loadMore, open, cancel, remove, uploaded }
+  /** Lists another controller's sessions read-only, or the signed-in controller's own with null. */
+  const view = useCallback((next: string | null) => {
+    setViewed({ accountKey, owner: next })
+  }, [accountKey])
+
+  return { ...(state.scope === scope ? state : empty), owner, view, refresh, loadMore, open, cancel, remove, uploaded }
 }
 
 export type ServerLibraryApi = ReturnType<typeof useServerLibrary>

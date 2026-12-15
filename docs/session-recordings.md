@@ -83,8 +83,10 @@ pagination. The response is gzip-compressed when the client accepts it. It never
 both return 404. Recording responses use `Cache-Control: private, no-store`.
 
 `GET /api/recordings/{id}/live?cursor=C` returns only what an earlier read did not:
-`{version:1,id,name,startedAt,endedAt,controllerCallsign,source,status,capturedThrough,events,cursor,more,pending}`.
+`{version:1,id,name,startedAt,endedAt,controllerCallsign,source,status,capturedThrough,events,cursor,more,pending,serverTime}`.
 Omit `cursor` for the first read; pass the returned `cursor` (opaque) to the next.
+`serverTime` is the server's clock (epoch ms) when it answered; the player measures
+the age of `endedAt` and `capturedThrough` against it, not the browser's clock.
 `more` means the page was cut short and the next page is ready now: radar pages
 hold at most 20,000 reports and activity pages at most about 2,000 journal rows,
 cut between timestamps (more than a page of rows in one millisecond comes as one
@@ -92,11 +94,15 @@ page; the row limit does not bound bytes, so a page of board snapshots can be la
 never larger than the download). Rows that committed late inside an earlier window
 come first and are paged too, in transaction order, so a long transaction that held
 many rows back cannot make one huge page. Owner checks, 404s, gzip and cache headers
-match the download. An invalid cursor is 400. A cursor that no longer matches the
-recording is 409 with its own message (`live cursor no longer matches this
-recording`): ahead of the stored reports (the id was deleted and uploaded again),
-past the recording's checkpoint, or ahead of the database's transaction ids (a
-cursor from before a restore). The client opens the recording again.
+match the download. An invalid cursor or a malformed query string is 400. A cursor
+that no longer matches the recording is 409 with its own message (`live cursor no
+longer matches this recording`): from another copy of the recording (the id was
+deleted and uploaded or imported again), ahead of the stored reports, past the
+recording's checkpoint, or ahead of the database's transaction ids (a cursor from
+before a restore). The client opens the recording again. Cursors are version 2 and
+name the copy they belong to: the start of an imported recording's digest, or `p` for
+one the plugin records (its id is never reused), so no migration is needed. A
+version 1 cursor from before this change is 400; the player opens the recording again.
 
 The cursor counts radar reports in storage order, chunks then tail, which
 compaction keeps. Journal rows are not written in id or timestamp order (the
@@ -112,8 +118,14 @@ session cannot hold live delivery back indefinitely. As in a download, activity
 after `capturedThrough` waits until the plugin's uploads cover it.
 
 `pending` is true when this read's snapshot holds stored activity inside the
-returned window back (its transaction is not yet older than xmin). Once a client
-has seen `endedAt`, it reads at least twice more, five seconds apart, and keeps
+returned window back (its transaction is not yet older than xmin), or when the
+archiver of the backend that answered still has accepted activity at or before
+`capturedThrough` queued for writing. The archiver's queue lives in memory, so with
+more than one backend replica a read cannot see what another replica has queued; it
+then relies on the settle reads below. A recording that had already ended when it
+was opened (its `endedAt` more than 30 seconds before `serverTime`) and is not
+`pending` opens as a replay at once, without further reads. Once a client following a
+recording sees `endedAt`, it reads at least twice more, five seconds apart, and keeps
 reading while `pending` is set, so activity committed just before or after the end
 still arrives. Activity the archiver writes after that (it writes in one worker,
 normally within a second) shows only when the session is opened again. Journal
@@ -139,21 +151,25 @@ from the old cluster, which may be ahead of the new one: run
 `UPDATE controller_activity_journal SET xact = NULL` after the restore, so live reads
 treat them as long committed, and open sessions followed live again.
 
-Pages are ordered like the download within themselves; across pages, late rows come
-after earlier pages. The player places late activity at its recorded time, and the
-strip board puts a late snapshot before changes at the same instant. A radar report
+Pages are ordered like the download within themselves (time, snapshot first, then
+journal id); across pages, late rows come after earlier pages. The player places late activity at its recorded time, and the
+strip board puts a late snapshot before changes at the same instant and after
+snapshots it already has at that instant, so a seek restores the last one, as in a
+download. A radar report
 or disconnect older than one already received (an upload retry, a late batch) makes
 the player rebuild the tracks from every radar event in time order, so the result
 equals a download: a late report joins the connection it belongs to and a late
-disconnect splits its track. A rebuild replaces every track and track ids follow
-connection order (`CALLSIGN#n`), so a late disconnect that splits a track renumbers
-later tracks of that callsign, and a selected or followed aircraft or a picked
-separation pair may need to be picked again. A rebuild of a 3-hour session takes
+disconnect splits its track. Track ids count connections per callsign
+(`CALLSIGN#n`, the same in a download), and after a rebuild a selected or followed
+aircraft and a picked separation pair move to the new track of the same callsign that
+holds the old track's newest report (else the one sharing most of its time span); they
+clear only if the aircraft is gone. Reports a rebuild drops as malformed are counted
+once. A rebuild of a 3-hour session takes
 about 50–150 ms; the plugin's timestamps never go backwards within a recording, so
 it only happens after an out-of-order upload. Late activity that shares a
 millisecond with activity already received is placed after it, while a download
 orders same-millisecond rows by snapshot first, then id; only the player's activity
-list shows the difference (the strip board orders snapshots first itself).
+list shows the difference (the strip board orders snapshots itself, as above).
 
 The player follows a session the library lists as being recorded, and one listed as
 interrupted (its plugin stopped uploading; it may resume) that saved data in the last
@@ -162,7 +178,11 @@ report. It opens a followed session at the newest
 data, playing and following live, and polls every five seconds (every 30 seconds
 while the recording shows as interrupted, when the Live control reads Paused, until
 it has saved nothing for ten minutes and plays as a normal replay;
-backing off to a minute after errors; not at all while the tab is hidden). New data
+backing off to a minute after errors; not at all while the tab is hidden, which also
+pauses between the pages of a long catch-up). A read that gets no answer within 30
+seconds, including a response body that stalls, is abandoned and retried like an
+error. A recording interrupted for ten minutes is still followed while the server
+reports `pending`. New data
 extends the timeline and the strip board without moving the playhead or the map view
 (the map is framed only when a session opens). While
 following live, the playhead stays on the newest data whatever the speed, and after
@@ -174,11 +194,18 @@ it, it had already ended when opened, or it was interrupted. The library list
 refreshes itself every 30 seconds while it is shown and when the window regains focus
 (at most every five seconds), quietly (no busy
 controls and no alert if a refresh fails), and marks sessions being recorded as
-Live. Each update builds a new session snapshot. The track index, traffic density,
+Live. A refresh re-reads every page already loaded (up to ten pages, newest first;
+rows below are kept as they were), so a session further down shows its current
+status, one deleted elsewhere leaves, one imported below the end appears, and Load
+older sessions continues from the right row. A refresh still running when the next
+one is due is left to finish; Refresh and Load older sessions replace it. Each update builds a new session snapshot. The track index, traffic density,
 holds and the map update with it; runway use, assignments, movements and the
 separation context follow at most every 20 seconds, and the separation scan at most
 once a minute (a new context alone does not restart it), keeping its previous result
-on screen while it runs again. Opening the same recording again shows its newest data
+on screen while it runs again. Between context updates, a new aircraft still gets the
+aerodrome references already known for its airports, so the aerodrome exclusion
+applies to it at once. The previous result is released when the session closes (for
+example on sign-out) or the recording is opened again. Opening the same recording again shows its newest data
 at once.
 
 Controllers can delete their own recordings from the playback library through

@@ -28,6 +28,9 @@ export function ServerLibraryEntry({ onOpenLibrary }: { onOpenLibrary: () => voi
 
 export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: ServerLibraryApi; onOpen: (id: string) => void; onDeleted?: (id: string) => void }) {
   const auth = useRecordingAuth()
+  // A failed open or delete and a failed list load are shown together (each once), so an expired sign-in behind either
+  // always offers "Sign in again".
+  const errors = [...new Set([auth.error, library.error, library.actionError].filter((message): message is string => !!message))]
   const access = useRecordingAccess(auth.configured)
   // Another controller's sessions, shared with this reviewer: read-only.
   const shared = library.owner
@@ -83,7 +86,7 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
         </h2>
         {auth.accountKey && (
           <Button size="xs" variant="ghost" onClick={() => { void library.refresh(); if (!shared) void access.refresh() }} disabled={library.loading}>
-            <RefreshCw className={library.loading ? "animate-spin" : undefined} /> Refresh
+            <RefreshCw className={library.loading ? "motion-safe:animate-spin" : undefined} /> Refresh
           </Button>
         )}
       </div>
@@ -104,7 +107,7 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
             <Button size="xs" variant="outline" onClick={() => view(null)}><ArrowLeft /> My sessions</Button>
           ) : (
             <p className="text-xs text-muted-foreground">
-              {access.overview?.enabled ? "Only you and reviewers you approve can access these sessions." : "Only you can access these sessions."} Refresh to see the latest saved data.
+              {access.overview?.enabled ? "Only you and reviewers you approve can access these sessions." : "Only you can access these sessions."}
             </p>
           )}
           {!shared && <AccessRequests access={access} onChange={focusAfterChange} />}
@@ -123,17 +126,24 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
                     type="button"
                     onClick={() => onOpen(recording.id)}
                     disabled={busy}
-                    aria-label={`Replay ${recording.name}`}
+                    aria-label={recording.status === "recording" ? `Follow ${recording.name} live` : recording.status === "interrupted" ? `Open ${recording.name}, interrupted` : `Replay ${recording.name}`}
                     className="flex w-full items-center gap-2 rounded-xl border px-3.5 py-3 text-left transition-colors duration-150 hover:bg-accent disabled:text-ink-off"
                   >
                     <span className="min-w-0 flex-1 space-y-0.5">
-                      <span className="block truncate text-[13.5px] font-medium">{recording.name}</span>
+                      <span className="flex items-center gap-2">
+                        <span className="block min-w-0 truncate text-[13.5px] font-medium">{recording.name}</span>
+                        {recording.status === "recording" && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-live px-1.5 py-px text-[10.5px] font-semibold uppercase tracking-wide text-live-foreground" data-testid="live-badge">
+                            <span className="size-1.5 rounded-full bg-current motion-safe:animate-pulse" aria-hidden="true" />Live
+                          </span>
+                        )}
+                      </span>
                       <span className="tabular block text-xs text-muted-foreground">
                         {new Date(recording.startedAt).toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" })}
                         {" · "}{formatClock(recording.startedAt / 1000)} UTC
                       </span>
                       <span className="block text-xs text-muted-foreground">
-                        {recording.status === "recording" ? "Saving" : recording.status === "interrupted" ? "Interrupted" : formatDuration(((recording.endedAt ?? recording.startedAt) - recording.startedAt) / 1000)}
+                        {recording.status === "recording" ? "Recording now" : recording.status === "interrupted" ? "Interrupted" : formatDuration(((recording.endedAt ?? recording.startedAt) - recording.startedAt) / 1000)}
                         {" · "}{formatCount(recording.aircraftCount)} aircraft
                       </span>
                     </span>
@@ -181,16 +191,16 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
             <AccessPanel
               access={access} onView={view} onChange={focusAfterChange}
               viewDisabled={uploading || library.deletingId !== null}
-              shownErrors={[auth.error, library.error]}
+              shownErrors={[auth.error, library.error, library.actionError]}
             />
           )}
           {!shared && <p role="status" className="text-xs text-muted-foreground empty:hidden">{access.notice ?? ""}</p>}
         </>
       )}
-      {(auth.error || library.error) && (
+      {errors.length > 0 && (
         <div role="alert" className="space-y-2 text-sm text-destructive">
-          <p>{auth.error ?? library.error}</p>
-          {(auth.error ?? library.error) === SIGN_IN_EXPIRED && <Button size="xs" variant="outline" onClick={() => void auth.login()}>Sign in again</Button>}
+          {errors.map((message) => <p key={message}>{message}</p>)}
+          {errors.includes(SIGN_IN_EXPIRED) && <Button size="xs" variant="outline" onClick={() => void auth.login()}>Sign in again</Button>}
         </div>
       )}
     </section>

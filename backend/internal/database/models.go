@@ -251,6 +251,7 @@ type ControllerActivityJournal struct {
 	ControllerCallsign string
 	HappenedAt         int64
 	Data               []byte
+	Xact               interface{}
 }
 
 type ControllerRecording struct {

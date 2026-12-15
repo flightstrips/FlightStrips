@@ -1,13 +1,15 @@
 import { act, renderHook } from "@testing-library/react"
+import { useMemo } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { compactTrack } from "@/core/trackCodec"
 import type { AircraftTrack, Session } from "@/lib/core-types"
 import { SCAN_IDLE, clearScanCache, useSeparationScan, type ScanWorkerLike } from "@/hooks/use-separation-scan"
+import { useLiveThrottle } from "@/hooks/use-live-throttle"
 import { EMPTY_CONTEXT } from "@/separation/aerodrome"
 import { DEFAULT_FINAL, type FinalConfig, type FinalRunwayInput } from "@/separation/finals"
 import type { SepScanResult } from "@/separation/types"
 import type { SeparationReply, SeparationRequest, SeparationStartMessage } from "@/workers/separationMessages"
-import { makeSession } from "@/test/fixtures"
+import { makeSession, track } from "@/test/fixtures"
 
 class FakeWorker implements ScanWorkerLike {
   static all: FakeWorker[] = []
@@ -121,13 +123,148 @@ describe("separation scan hook (worker protocol)", () => {
     expect(first.result.current.status).toBe("done")
     first.rerender({ current: { ...privateSession, endTime: privateSession.endTime + 60 } })
     expect(FakeWorker.all).toHaveLength(2)
-    expect(first.result.current.status).toBe("running")
+    // The grown recording scans again; the previous result stays on screen meanwhile.
+    expect(first.result.current).toEqual({ status: "done", result: RESULT })
+    const grown: SepScanResult = { ...RESULT, pairSamples: 2 }
+    act(() => FakeWorker.all[1].reply({ type: "done", id: FakeWorker.all[1].start.id, result: grown }))
+    expect(first.result.current).toEqual({ status: "done", result: grown })
+    first.rerender({ current: { ...privateSession, endTime: privateSession.endTime + 120 } })
+    expect(FakeWorker.all).toHaveLength(3)
+    expect(first.result.current).toEqual({ status: "done", result: grown })
     first.rerender({ current: null })
     expect(first.result.current).toBe(SCAN_IDLE)
     first.unmount()
     // Even the exact same object must scan again after leaving the private recording.
     renderHook(() => useSeparationScan({ session: privateSession, enabled: true, ...base }))
-    expect(FakeWorker.all).toHaveLength(3)
+    expect(FakeWorker.all).toHaveLength(4)
+  })
+
+  it("restarts a live recording's scan only when the scan's own throttle passes a new session, as App wires it", () => {
+    vi.useFakeTimers()
+    try {
+      const live = (end: number) => ({ ...session, endTime: end, serverRecording: { id: "recording", accountKey: "controller", live: true, open: 1 } }) as Session
+      // As in App: the context comes from the 20 s analysis session, and the scan session is throttled from it.
+      const { result, rerender } = renderHook(({ current }: { current: Session }) => {
+        const analysis = useLiveThrottle(current, 20_000)
+        const scanned = useLiveThrottle(analysis, 60_000)
+        const context = useMemo(
+          () => (analysis ? { data: { ...EMPTY_CONTEXT, builtFrom: analysis.endTime } as typeof EMPTY_CONTEXT, key: "none|airports" } : null),
+          [analysis],
+        )
+        return useSeparationScan({ session: scanned, enabled: true, ...base, context })
+      }, { initialProps: { current: live(session.endTime) } })
+      expect(FakeWorker.all).toHaveLength(1)
+      for (let update = 1; update <= 11; update++) {
+        rerender({ current: live(session.endTime + update * 5) })
+        act(() => vi.advanceTimersByTime(5000))
+      }
+      // 55 s of updates, three new analysis contexts: still the first scan, never aborted.
+      expect(FakeWorker.all).toHaveLength(1)
+      expect(FakeWorker.all[0].terminated).toBe(false)
+      expect(FakeWorker.all[0].sent.map((m) => m.type)).toEqual(["start"])
+      act(() => FakeWorker.all[0].reply({ type: "done", id: FakeWorker.all[0].start.id, result: RESULT }))
+      act(() => vi.advanceTimersByTime(5000))
+      expect(FakeWorker.all).toHaveLength(2)
+      // The previous result stays on screen while the new scan runs.
+      expect(result.current).toEqual({ status: "done", result: RESULT })
+      // Every scan ran with a context built from the scanned snapshot or a newer one, never an older one.
+      for (const worker of FakeWorker.all) {
+        const builtFrom = (worker.start.context as unknown as { builtFrom: number }).builtFrom
+        expect(builtFrom).toBeGreaterThanOrEqual(worker.start.session.endTime)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("never scans a live snapshot newer than its separation context, even when the two throttles drift apart", () => {
+    vi.useFakeTimers()
+    try {
+      const live = (end: number) => ({ ...session, endTime: end, serverRecording: { id: "recording", accountKey: "controller", live: true, open: 1 } }) as Session
+      const { rerender } = renderHook(({ current }: { current: Session }) => {
+        const analysis = useLiveThrottle(current, 20_000)
+        // 50 s instead of App's 60 s: two throttles that do not fire together, which is how late timers leave them in
+        // practice. Throttled from the analysis session, the scan can only ever see a snapshot the context was built from.
+        const scanned = useLiveThrottle(analysis, 50_000)
+        const context = useMemo(
+          () => (analysis ? { data: { ...EMPTY_CONTEXT, builtFrom: analysis.endTime } as typeof EMPTY_CONTEXT, key: "none|airports" } : null),
+          [analysis],
+        )
+        return useSeparationScan({ session: scanned, enabled: true, ...base, context })
+      }, { initialProps: { current: live(session.endTime) } })
+      for (let update = 1; update <= 36; update++) {
+        rerender({ current: live(session.endTime + update * 5) })
+        act(() => vi.advanceTimersByTime(5000))
+        const running = FakeWorker.all.at(-1)
+        if (running && !running.terminated) act(() => running.reply({ type: "done", id: running.start.id, result: RESULT }))
+      }
+      expect(FakeWorker.all.length).toBeGreaterThan(1)
+      for (const worker of FakeWorker.all) {
+        const builtFrom = (worker.start.context as unknown as { builtFrom: number }).builtFrom
+        expect(builtFrom).toBeGreaterThanOrEqual(worker.start.session.endTime)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("releases a live recording's earlier result when the session closes or the recording is opened again", () => {
+    const live = (end: number, open = 1) => ({ ...session, endTime: end, serverRecording: { id: "recording", accountKey: "controller", live: true, open } }) as Session
+    const hook = renderHook(({ current }: { current: Session | null }) => useSeparationScan({ session: current, enabled: true, ...base }), { initialProps: { current: live(session.endTime) as Session | null } })
+    act(() => FakeWorker.all[0].reply({ type: "done", id: FakeWorker.all[0].start.id, result: RESULT }))
+    // An update of the same open keeps the result on screen while it scans again.
+    hook.rerender({ current: live(session.endTime + 5) })
+    expect(hook.result.current).toEqual({ status: "done", result: RESULT })
+    // Closed (for example on sign-out): nothing is kept, so the same recording opened again starts empty.
+    hook.rerender({ current: null })
+    hook.rerender({ current: live(session.endTime + 5) })
+    expect(hook.result.current).toEqual({ status: "running", progress: 0 })
+    act(() => FakeWorker.all.at(-1)!.reply({ type: "done", id: FakeWorker.all.at(-1)!.start.id, result: RESULT }))
+    hook.rerender({ current: live(session.endTime + 10, 2) })
+    expect(hook.result.current).toEqual({ status: "running", progress: 0 })
+  })
+
+  it("releases the kept result on any reopen, a download reopen without an open number included", () => {
+    // A download of a private recording carries no open number; only App's open counter tells a reopen from an update.
+    const download = (end: number) => ({ ...session, endTime: end, serverRecording: { id: "recording", accountKey: "controller" } }) as Session
+    const hook = renderHook(({ current, openKey }: { current: Session; openKey: number }) => useSeparationScan({ session: current, enabled: true, ...base, openKey }), { initialProps: { current: download(session.endTime), openKey: 1 } })
+    act(() => FakeWorker.all[0].reply({ type: "done", id: FakeWorker.all[0].start.id, result: RESULT }))
+    hook.rerender({ current: download(session.endTime + 5), openKey: 1 })
+    expect(hook.result.current).toEqual({ status: "done", result: RESULT })
+    hook.rerender({ current: download(session.endTime + 5), openKey: 2 })
+    expect(hook.result.current).toEqual({ status: "running", progress: 0 })
+  })
+
+  it("carries kept and fresh events to the same aircraft after a rebuild renumbers its tracks, and drops gone aircraft", () => {
+    const recording = { id: "recording", accountKey: "controller", live: true, open: 1 }
+    // Before: NAX1 has one connection (#0), SAS1 one (#0).
+    const before = makeSession({ serverRecording: recording, tracks: [track("NAX1#0", "NAX1", 1000, 6), track("SAS1#0", "SAS1", 1000, 6)] })
+    // After a late report: an earlier NAX1 connection appears, so the one the event named is now #1 and #0 is another.
+    const after = makeSession({ serverRecording: recording, tracks: [track("NAX1#0", "NAX1", 100, 3), track("NAX1#1", "NAX1", 1000, 6), track("SAS1#0", "SAS1", 1000, 6)] })
+    const gone = makeSession({ serverRecording: recording, tracks: [track("NAX1#0", "NAX1", 100, 3), track("NAX1#1", "NAX1", 1000, 6)] })
+    const event = { id: "e1", a: "NAX1#0", b: "SAS1#0", callsignA: "NAX1", callsignB: "SAS1" } as unknown as SepScanResult["events"][number]
+    const result: SepScanResult = { ...RESULT, events: [event] }
+    const hook = renderHook(({ scanned, current }: { scanned: Session; current: Session }) => useSeparationScan({ session: scanned, enabled: true, ...base, openKey: 1, current }), { initialProps: { scanned: before, current: before } })
+    act(() => FakeWorker.all[0].reply({ type: "done", id: FakeWorker.all[0].start.id, result }))
+    const shown = () => (hook.result.current as { result: SepScanResult }).result.events
+    expect(shown()[0]).toMatchObject({ a: "NAX1#0", b: "SAS1#0" })
+    // A fresh result scanned from an older snapshot than the one on screen.
+    hook.rerender({ scanned: before, current: after })
+    expect(shown()[0]).toMatchObject({ a: "NAX1#1", b: "SAS1#0" })
+    // The kept result while the rebuilt snapshot is scanned again.
+    hook.rerender({ scanned: after, current: after })
+    expect(hook.result.current.status).toBe("done")
+    expect(shown()[0]).toMatchObject({ a: "NAX1#1", b: "SAS1#0" })
+    hook.rerender({ scanned: after, current: gone })
+    expect(shown()).toEqual([])
+  })
+
+  it("shows no earlier result when the settings of a private archive change", () => {
+    const privateSession = { ...session, serverRecording: { id: "recording", accountKey: "controller" } }
+    const hook = renderHook(({ aglFt }: { aglFt: number }) => useSeparationScan({ session: privateSession, enabled: true, ...base, aerodrome: { ...base.aerodrome, aglFt } }), { initialProps: { aglFt: 2000 } })
+    act(() => FakeWorker.all[0].reply({ type: "done", id: FakeWorker.all[0].start.id, result: RESULT }))
+    hook.rerender({ aglFt: 3000 })
+    expect(hook.result.current.status).toBe("running")
   })
 
   it("scans the chosen airspace and restores the whole-session result independently", () => {

@@ -87,7 +87,12 @@ controller's sessions refuses a list whose `owner` is missing or different, so
 a backend that ignores `?owner=` can never show the reviewer's own sessions
 under someone else's CID. Times are epoch milliseconds; `endedAt` is nullable. Status is `recording`,
 `complete` or `interrupted`. The newest 100 recordings are returned by default;
-`?limit=1..100&offset=N` retrieves subsequent pages. Counts include
+`?limit=1..100&before=<startedAt>,<id>` retrieves the rows after that one in the
+list order (`startedAt` newest first, then `id`), so rows added or deleted above it
+never shift the next page; the row named need not exist any more. `startedAt` is in
+milliseconds and `id` is a uuid (any case; it is compared lowercased). A malformed or
+repeated `before`, or `before` together with a non-zero `offset`, is a 400; a store
+that cannot continue after a row answers 501. `?offset=N` still works. Counts include
 the whole available archive; aircraft count counts distinct position callsigns.
 
 `GET /api/recordings/{id}` returns
@@ -95,6 +100,164 @@ the whole available archive; aircraft count counts distinct position callsigns.
 download, sorted by timestamp and a stable source/event order. There is no event
 pagination. The response is gzip-compressed when the client accepts it. It never loads another owner's recording; absent and wrong-owner IDs
 both return 404. Recording responses use `Cache-Control: private, no-store`.
+
+`GET /api/recordings/{id}/live?cursor=C` returns only what an earlier read did not:
+`{version:1,id,name,startedAt,endedAt,controllerCallsign,source,status,capturedThrough,events,cursor,more,pending,serverTime}`.
+Omit `cursor` for the first read; pass the returned `cursor` (opaque) to the next.
+`serverTime` is the server's clock (epoch ms) read after the page's first query, so
+waiting for a database connection does not make it lag; the player measures
+the age of `endedAt` and `capturedThrough` against it, not the browser's clock.
+`more` means the page was cut short and the next page is ready now: radar pages
+hold at most 20,000 reports and activity pages at most about 2,000 journal rows,
+cut between timestamps (more than a page of rows in one millisecond comes as one
+page; the row limit does not bound bytes, so a page of board snapshots can be large,
+never larger than the download). Rows that committed late inside an earlier window
+come first and are paged too, in transaction order, so a long transaction that held
+many rows back cannot make one huge page. Owner checks, 404s, gzip and cache headers
+match the download. An invalid cursor or a malformed query string is 400. A cursor
+that no longer matches the recording is 409 with its own message (`live cursor no
+longer matches this recording`): from another copy of the recording (the id was
+deleted and uploaded or imported again), ahead of the stored reports, past the
+recording's checkpoint, or ahead of the database's transaction ids (a cursor from
+before a restore). The player stops following and asks for the recording to be
+opened again. Cursors are version 2 and
+name the copy they belong to: the start of an imported recording's digest, or `p` for
+one the plugin records (its id is never reused), so no migration is needed. A
+version 1 cursor from before this change is 400, which the player treats the same way.
+
+The cursor counts radar reports in storage order, chunks then tail, which
+compaction keeps. Journal rows are not written in id or timestamp order (the
+archiver stamps activity when it is published and writes it later), so each row
+records its writing transaction (migration 0074). A read returns only rows whose
+transaction is older than its snapshot's xmin; a row committed late, even with an
+earlier timestamp, arrives on a later read and is never skipped or repeated.
+The xmin covers every transaction holding a transaction id in the whole Postgres
+cluster, not just this database: a long or idle-in-transaction session anywhere
+delays journal rows on live reads until it ends (downloads are unaffected). Set
+`idle_in_transaction_session_timeout` (for example `5min`) on the server so a leaked
+session cannot hold live delivery back indefinitely. As in a download, activity
+after `capturedThrough` waits until the plugin's uploads cover it.
+
+`pending` is true when this read's snapshot holds stored activity inside the
+returned window back (its transaction is not yet older than xmin), or when the
+archiver of the backend that answered still has accepted activity at or before
+`capturedThrough` queued for writing. The queue is checked before the read takes its
+snapshot: a job that leaves the queue before the check has committed and is in the
+snapshot, and one still queued at the check makes the read `pending`. The read takes
+its clock reading before it looks at the queue, and the archiver stamps each job's
+acceptance time (the activity's journal time) while holding the queue's lock, so
+activity accepted after the check is stamped no earlier than the check. `pending` also
+stays set while the check's time has not passed `capturedThrough` (a plugin clock
+slightly ahead of the server's). The archiver's queue lives in memory, so with
+more than one backend replica a read cannot see what another replica has queued; it
+then relies on the settle reads below. A recording that had already ended when it
+was opened (its `endedAt` more than 30 seconds before `serverTime`) and is not
+`pending` opens as a replay at once, without further reads. Once a client following a
+recording sees `endedAt`, it reads at least twice more, five seconds apart, and keeps
+reading while `pending` is set, so activity committed just before or after the end
+still arrives. Activity the archiver writes after that (it writes in one worker,
+normally within a second) shows only when the session is opened again. Journal
+reads plan each query with its real values (`plan_cache_mode = force_custom_plan`,
+set in the read's first statement), so pgx's reused prepared statements cannot fall
+back to a generic plan that scans the session's whole journal instead of the `xact`
+index. A caught-up read costs about six queries.
+
+Live reads need Postgres 13 or later (`xid8`, `pg_current_xact_id()`); production
+runs 14. Migration 0074 only adds the nullable column and its default, a catalog
+change, under `lock_timeout = 2s`: if a long download holds the journal, the deploy
+fails fast instead of blocking journal writes while it queues, and can be run again.
+Journal writes queue behind the waiting lock request for up to those 2 s, well inside
+the archiver's 5 s write limit. Migration 0075 uses the same timeout for its lock.
+Migration 0075 builds the partial `xact` index separately. The runner wraps each
+migration in a transaction, so it cannot use `CONCURRENTLY`; the build holds a SHARE
+lock that lets reads and downloads continue but makes journal writes wait for one
+scan of the table (about a second for 4M rows on a warm cache). Activity the
+archiver cannot write within its 5 s limit is dropped and logged, so apply it
+outside busy hours on a large journal. Live reads work before 0075, only slower.
+After restoring a dump into a new cluster, journal rows keep transaction ids
+from the old cluster, which may be ahead of the new one: run
+`UPDATE controller_activity_journal SET xact = NULL` after the restore, so live reads
+treat them as long committed, and open sessions followed live again.
+
+Pages are ordered like the download within themselves (time, snapshot first, then
+journal id); across pages, late rows come after earlier pages. The player places late activity at its recorded time, and the
+strip board puts a late snapshot before changes at the same instant and after
+snapshots it already has at that instant, so a seek restores the last one, as in a
+download. A radar report
+or disconnect older than one already received (an upload retry, a late batch) makes
+the player rebuild the tracks from every radar event in time order, so the result
+equals a download: a late report joins the connection it belongs to and a late
+disconnect splits its track. Track ids count connections per callsign
+(`CALLSIGN#n`, the same in a download), and after a rebuild a selected or followed
+aircraft and a picked separation pair move to the new track of the same callsign that
+holds the old track's newest report (else the one sharing most of its time span); they
+clear only if the aircraft is gone. Reports a rebuild drops as malformed are counted
+once. A rebuild of a 3-hour session takes
+about 50–150 ms; the plugin's timestamps never go backwards within a recording, so
+it only happens after an out-of-order upload. Late activity that shares a
+millisecond with activity already received is placed after it, while a download
+orders same-millisecond rows by snapshot first, then id; only the player's activity
+list shows the difference (the strip board orders snapshots itself, as above).
+
+The player follows a session the library lists as being recorded, and one listed as
+interrupted (its plugin stopped uploading; it may resume) that saved data in the last
+ten minutes; an older interrupted session opens as a normal replay at its first
+report. It opens a followed session at the newest
+data, playing and following live, and polls every five seconds (every 30 seconds
+while the recording shows as interrupted, when the Live control reads Paused, until
+it has saved nothing for ten minutes and plays as a normal replay;
+backing off to a minute after errors; not at all while the tab is hidden, which also
+pauses between the pages of a long catch-up). A read that gets no answer within 30
+seconds, including a response body that stalls, is abandoned and retried like an
+error; each consecutive timeout doubles the next deadline, up to two minutes, so a
+slow link can still finish a large page. A recording interrupted for ten minutes is still followed while the server
+reports `pending`. New data
+extends the timeline and the strip board without moving the playhead or the map view
+(the map is framed only when a session opens). While
+following live, the playhead stays on the newest data whatever the speed, and after
+a hidden tab or a slow update it jumps to it. Pausing, scrubbing, or seeking or
+skipping back leaves the live edge; Go live returns to it, and playback that catches
+up with the end follows again. When the plugin ends the recording and the session
+has settled, it becomes a normal replay; the notice says whether the controller ended
+it, it had already ended when opened, or it was interrupted. The library list
+refreshes itself every 30 seconds while it is shown and when the window regains focus
+(at most every five seconds), quietly (no busy
+controls and no alert if a refresh fails), and marks sessions being recorded as
+Live. List pages continue after a row (`before`), never at an offset, so rows added
+or deleted elsewhere above a page cannot make it skip or repeat a row. A refresh
+re-reads every row already loaded from the top (up to ten pages) and reads one row past
+them; if a page ends exactly on the oldest loaded row, that row past it is asked for on
+its own, even after the tenth page. So a session further down, the last loaded one
+included, shows its current status, one deleted elsewhere leaves, one imported in
+between appears, one imported below the end makes Load older sessions appear, and the
+list keeps its length: the row read past it only tells whether older sessions exist.
+New sessions at the top lengthen the list instead of pushing loaded rows out. Within
+the range a read covered, the server's rows are the truth: a shown row it no longer
+lists is removed and a new one is added. When a refresh stops at its page limit
+before the oldest loaded row, the rows below stay shown, unconfirmed, and Load older
+sessions is offered. Load older sessions continues after the last confirmed
+row; the pages it loads confirm or remove the unconfirmed rows they cover. If a page
+holds only rows already shown, it reads on until a new one arrives. When nine pages
+pass without one, its tenth request continues after the oldest row shown instead, so
+each click adds sessions while older ones exist; the rows it skipped stay shown,
+unconfirmed, and the next click continues confirming them. While unconfirmed rows
+remain, Load older sessions stays offered. A page that does not start after the row it
+was asked to continue after means the server ignored `before` (a backend older than the
+player): the request fails with "The recording server is out of date; refresh later."
+and the list stays as it was, and a row id is never shown twice. Merged
+rows keep the server's order (ids compare as lowercase hex, the server's uuid order).
+A refresh still running when the next one is due is left to finish, unless it has
+run for more than a minute (presumed stuck), when it is started again; Refresh and
+Load older sessions replace it. The server computes the per-row counts of a list
+page only for the rows that page returns. Each update builds a new session snapshot. The track index, traffic density,
+holds and the map update with it; runway use, assignments, movements and the
+separation context follow at most every 20 seconds, and the separation scan at most
+once a minute (a new context alone does not restart it), keeping its previous result
+on screen while it runs again. Between context updates, a new aircraft still gets the
+aerodrome references already known for its airports, so the aerodrome exclusion
+applies to it at once. The previous result is released when the session closes (for
+example on sign-out) or the recording is opened again. Opening the same recording again shows its newest data
+at once.
 
 Controllers can delete their own recordings from the playback library through
 `DELETE /api/recordings/{id}`; absent and other owners' IDs return 404. Deleting a
@@ -140,8 +303,8 @@ Legacy incomplete
 A listed reviewer asks a controller for access, the controller decides, and the
 reviewer then reads that controller's recordings. Reading needs an approved
 grant and the reviewer still being listed. Reviewers never append, import or
-delete another controller's recordings. Each reviewer download is logged with
-the reviewer, owner and recording id.
+delete another controller's recordings. Each reviewer download, and the first
+read of each live follow, is logged with the reviewer, owner and recording id.
 
 - `GET /api/recordings/access` returns `{enabled,isReviewer,incoming,outgoing}`.
   `enabled` is false when `RECORDING_REVIEWER_CIDS` is empty: nobody can ask
@@ -182,6 +345,16 @@ the reviewer, owner and recording id.
   `owner` returns 400 on the list and 404 on the download. Uploads, batches and
   deletes always act on the caller's own recordings: an `owner` naming anyone
   else returns 403.
+- `GET /api/recordings/{id}/live?owner={ownerCid}&cursor=C` follows another
+  controller's recording in progress. Access is checked on every read, before
+  the cursor: without it every read is 404, the same as a missing recording,
+  so a malformed cursor cannot reveal whether a recording exists. Opened from
+  another controller's list, the player names that owner on every poll, so a
+  reviewer whose access ends (revoked, or no longer listed once the backend
+  restarts) is stopped by the next poll with "This session is no longer shared
+  with you, or CID X deleted it." Switching the library back to the reviewer's
+  own sessions does not stop a session already on screen; it keeps following
+  under the reviewer's access.
 
 ## External uploads
 
@@ -240,8 +413,9 @@ shown as interrupted after two minutes without uploads. Disk/HTTP failures are
 visible in EuroScope and retain pending files. Files that cannot be read and
 batches the server refuses with conflicting data are moved to the spool's
 `quarantine` folder, reported once, and uploading continues. An unavailable backend/database cannot journal accepted changes; such
-failures are logged. Large sessions are currently materialized as one download
-and may require substantial browser/server memory.
+failures are logged. Large finished sessions are materialized as one download
+and may require substantial browser/server memory; a session opened live loads
+in pages.
 The playback hostname's security headers are rendered at container start with
 the sign-in origin from `PLAYBACK_OIDC_AUTH_DOMAIN`, the only deployment value
 they contain. The container refuses to start unless that value is a bare host
@@ -263,7 +437,10 @@ Existing `internal/services` authentication tests verify JWT signatures/audience
 
 Run `npm test` from both `frontend/` and `frontend/playback/`. The recording
 regressions cover account cleanup, snapshot refresh, external upload conversion
-and retries, private pagination, frame isolation, and historical clock/seeking.
+and retries, private pagination, frame isolation, historical clock/seeking, and
+following a live session (incremental decoding, late activity, polling, ending).
+The live read tests in `internal/recordings/live_test.go` cover compaction and
+ending between reads, page cuts and journal rows committed late.
 `npm run build:playback-board` in `frontend/` builds the real passive board;
 the frontend Docker build compiles all three browser entry points together.
 

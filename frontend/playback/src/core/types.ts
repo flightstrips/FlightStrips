@@ -158,9 +158,13 @@ export interface Session {
   activityEvents?: { time: number; type: string; description: string; callsign?: string }[]
   /** Full recorded operational states for the historical strip board; never live commands. */
   stripEvents?: { time: number; type: "activity"; callsign?: string; data: Record<string, unknown> }[]
-  /** Private server recordings stay in memory and are cleared when this account signs out. */
-  /** ownerCid is set when a reviewer opened another controller's session. */
-  serverRecording?: { id: string; accountKey: string; ownerCid?: string; source?: "plugin" | "upload" }
+  /**
+   * Private server recordings stay in memory and are cleared when this account signs out. `live`: the recording is still
+   * being written and this session grows as it arrives. `open` numbers each open of a live recording, so opening the
+   * same one again is told apart from an update. `source`: how it reached the server, when the server says. `ownerCid`
+   * is set when a reviewer opened another controller's session.
+   */
+  serverRecording?: { id: string; accountKey: string; ownerCid?: string; live?: boolean; open?: number; source?: "plugin" | "upload" }
 }
 
 export type SessionSummary = Omit<Session, 'tracks'>

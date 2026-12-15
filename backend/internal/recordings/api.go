@@ -10,8 +10,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,11 +26,15 @@ type Archive interface {
 	Append(context.Context, string, string, int64, Batch) error
 	Import(context.Context, string, string, Import) error
 	Delete(context.Context, string, string) error
+	Live(context.Context, string, string, string) (LivePage, error)
 }
 type API struct {
 	auth      shared.AuthenticationService
 	store     Archive
 	reviewers map[string]struct{}
+	// followed holds the reviewer, owner and recording of every shared live
+	// read this process has served, so each is logged once at info level.
+	followed sync.Map
 }
 
 // NewAPI serves the recording archive. Reviewers are the CIDs that may ask
@@ -38,7 +44,7 @@ func NewAPI(auth shared.AuthenticationService, store Archive, reviewers ...strin
 	for _, cid := range reviewers {
 		listed[cid] = struct{}{}
 	}
-	return &API{auth, store, listed}
+	return &API{auth: auth, store: store, reviewers: listed}
 }
 func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /recordings", a.list)
@@ -47,6 +53,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /recordings/access/requests/{owner}", a.withdrawAccess)
 	mux.HandleFunc("PUT /recordings/access/grants/{reviewer}", a.decideAccess)
 	mux.HandleFunc("GET /recordings/{id}", a.download)
+	mux.HandleFunc("GET /recordings/{id}/live", a.live)
 	mux.HandleFunc("PUT /recordings/{id}/batches/{sequence}", a.append)
 	mux.HandleFunc("POST /recordings/imports/{id}", a.importRecording)
 	mux.HandleFunc("POST /recordings/telemetry", a.playbackTelemetry)
@@ -98,9 +105,22 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 			*target = value
 		}
 	}
+	cursor, hasCursor, err := listCursor(r.URL.Query()["before"])
+	if err != nil || (hasCursor && offset != 0) {
+		http.Error(w, "invalid before", 400)
+		return
+	}
 	var recordings []Summary
-	var err error
-	if paged, ok := a.store.(interface {
+	if hasCursor {
+		keyset, ok := a.store.(interface {
+			ListBefore(context.Context, string, int, ListCursor) ([]Summary, error)
+		})
+		if !ok {
+			http.Error(w, "listing after a row is not supported", http.StatusNotImplemented)
+			return
+		}
+		recordings, err = keyset.ListBefore(r.Context(), owner, limit, cursor)
+	} else if paged, ok := a.store.(interface {
 		ListPage(context.Context, string, int, int) ([]Summary, error)
 	}); ok {
 		recordings, err = paged.ListPage(r.Context(), owner, limit, offset)
@@ -116,6 +136,30 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 	// owner names whose library this is, so a client viewing another
 	// controller can refuse a list from a backend that ignored ?owner=.
 	_ = json.NewEncoder(w).Encode(map[string]any{"recordings": recordings, "owner": owner})
+}
+
+// listCursor parses before=<startedAtMs>,<uuid>: the row the page continues
+// after, as the list showed it.
+func listCursor(values []string) (ListCursor, bool, error) {
+	if len(values) == 0 {
+		return ListCursor{}, false, nil
+	}
+	if len(values) != 1 {
+		return ListCursor{}, true, errors.New("repeated cursor")
+	}
+	at, id, found := strings.Cut(values[0], ",")
+	if !found {
+		return ListCursor{}, true, errors.New("malformed cursor")
+	}
+	startedAt, err := strconv.ParseInt(at, 10, 64)
+	if err != nil {
+		return ListCursor{}, true, err
+	}
+	parsed, err := uuid.Parse(id)
+	if err != nil || len(id) != 36 {
+		return ListCursor{}, true, errors.New("malformed cursor id")
+	}
+	return ListCursor{StartedAt: startedAt, ID: parsed.String()}, true, nil
 }
 
 func (a *API) importRecording(w http.ResponseWriter, r *http.Request) {
@@ -165,17 +209,68 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) {
 	if caller != owner {
 		slog.Info("Reviewer downloaded recording", "reviewer", caller, "owner", owner, "recording", recording.ID)
 	}
-	// A long session is tens of MiB of JSON and the API host has no
-	// compressing proxy in front of it.
+	writeJSON(w, r, recording)
+}
+
+// live returns the part of a recording after the client's cursor, so a
+// recording in progress can be followed without downloading it again. An
+// approved reviewer follows another controller's recording with ?owner=.
+func (a *API) live(w http.ResponseWriter, r *http.Request) {
+	// Like a download: without access another controller's recording is
+	// indistinguishable from a missing one.
+	caller, owner, ok := a.reader(w, r, http.StatusNotFound)
+	if !ok {
+		return
+	}
+	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	// URL.Query drops pairs it cannot decode, which would turn a malformed
+	// cursor into "from the start".
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, "invalid cursor", 400)
+		return
+	}
+	values := query["cursor"]
+	if len(values) > 1 || (len(values) == 1 && len(values[0]) > 128) {
+		http.Error(w, "invalid cursor", 400)
+		return
+	}
+	cursor := ""
+	if len(values) == 1 {
+		cursor = values[0]
+	}
+	page, err := a.store.Live(r.Context(), owner, r.PathValue("id"), cursor)
+	if apiError(w, err) {
+		return
+	}
+	if caller != owner {
+		// Audit every shared read whatever cursor it carries, since a client
+		// can craft one: the first read of a recording by a reviewer in this
+		// process at info, the polls after it at debug.
+		level := slog.LevelDebug
+		if _, seen := a.followed.LoadOrStore(caller+" "+owner+" "+page.ID, struct{}{}); !seen {
+			level = slog.LevelInfo
+		}
+		slog.Log(r.Context(), level, "Reviewer followed recording", "reviewer", caller, "owner", owner, "recording", page.ID, "cursor", cursor)
+	}
+	writeJSON(w, r, page)
+}
+
+// A long session is tens of MiB of JSON and the API host has no compressing
+// proxy in front of it.
+func writeJSON(w http.ResponseWriter, r *http.Request, value any) {
 	w.Header().Add("Vary", "Accept-Encoding")
 	if acceptsGzip(r) {
 		w.Header().Set("Content-Encoding", "gzip")
 		gz, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
 		defer gz.Close()
-		_ = json.NewEncoder(gz).Encode(recording)
+		_ = json.NewEncoder(gz).Encode(value)
 		return
 	}
-	_ = json.NewEncoder(w).Encode(recording)
+	_ = json.NewEncoder(w).Encode(value)
 }
 func (a *API) deleteRecording(w http.ResponseWriter, r *http.Request) {
 	owner, ok := a.writer(w, r)
@@ -252,6 +347,8 @@ func apiError(w http.ResponseWriter, err error) bool {
 		http.Error(w, gap.Error(), http.StatusPreconditionFailed)
 	case errors.Is(err, pgx.ErrNoRows):
 		http.Error(w, "not found", 404)
+	case errors.Is(err, ErrStaleCursor):
+		http.Error(w, "live cursor no longer matches this recording; open it again", 409)
 	case errors.Is(err, ErrAccessChanged), errors.Is(err, ErrAccessState):
 		http.Error(w, err.Error(), 409)
 	case errors.Is(err, ErrConflict):

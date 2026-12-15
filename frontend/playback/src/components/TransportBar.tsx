@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Pause, Play, RotateCcw, RotateCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Slider } from "@/components/ui/slider"
@@ -40,6 +40,8 @@ interface TransportBarProps {
   /** Speed of the last speed button; right-click it (or pick "Custom…" on phones) to change it. */
   customSpeed?: number
   onCustomSpeedChange?: (speed: number) => void
+  /** A live recording whose plugin stopped uploading without ending it: it may resume. */
+  livePaused?: boolean
 }
 
 /** Small form for the custom speed. Applies on Enter or "Set"; out-of-range values are clamped. */
@@ -266,6 +268,7 @@ export function TransportBar({
   audio,
   customSpeed = DEFAULT_CUSTOM_SPEED,
   onCustomSpeedChange,
+  livePaused = false,
 }: TransportBarProps) {
   const [customOpen, setCustomOpen] = useState(false)
   const setCustom = (speed: number) => {
@@ -285,6 +288,9 @@ export function TransportBar({
   const endScrub = () => engine.endScrub()
   const duration = state.end - state.start
   const seekTo = useCallback((t: number) => engine.seek(t), [engine])
+  const following = state.live && state.following
+  const liveStatusId = useId()
+  const liveStatus = livePaused ? "Recording paused: no new data from the controller's plugin" : following ? "Following live" : "Behind live"
 
   return (
     <div
@@ -394,6 +400,33 @@ export function TransportBar({
           <IconButton label="Forward 10 seconds" shortcut="→" disabled={disabled} onClick={() => engine.skip(10)}>
             <RotateCw />
           </IconButton>
+          {state.live && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="sm"
+                  variant={following && !livePaused ? "default" : "outline"}
+                  className={cn("ml-1 h-7 gap-1.5 rounded-full px-2.5 text-xs font-semibold tracking-wide uppercase", following && !livePaused && "bg-live text-live-foreground hover:bg-live/90")}
+                  // The name starts with the visible text, so voice control finds it by what it shows.
+                  aria-label={livePaused ? "Paused, go live" : "Go live"}
+                  aria-describedby={liveStatusId}
+                  data-testid="live-control"
+                  data-following={following}
+                  disabled={disabled}
+                  onClick={() => engine.goLive()}
+                >
+                  <span className={cn("size-1.5 rounded-full bg-current", following && !livePaused && "motion-safe:animate-pulse")} aria-hidden="true" />
+                  {livePaused ? "Paused" : "Live"}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {livePaused ? "The controller's plugin has not uploaded for two minutes. Updates resume if it reconnects." : following ? "Following the session as it is recorded" : "Jump to the newest data and follow it"}
+              </TooltipContent>
+            </Tooltip>
+          )}
+          {state.live && (
+            <span id={liveStatusId} className="sr-only" aria-live="polite">{liveStatus}</span>
+          )}
         </div>
 
         {/* Speeds: segmented control on wider screens, compact select on phones. The last speed is the custom one. */}

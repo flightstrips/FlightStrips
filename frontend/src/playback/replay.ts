@@ -17,6 +17,13 @@ export interface PlaybackLoad {
   endTime: number;
   events: RecordingActivity[];
 }
+/** More of a recording still being written: events after the ones already loaded, and the new end of the timeline. */
+export interface PlaybackAppend {
+  type: 'flightstrips-playback/append';
+  sessionId: string;
+  endTime: number;
+  events: RecordingActivity[];
+}
 export interface RecordedAirport { sessionId: number; airport: string }
 export type PlaybackStore = ReturnType<typeof createWebSocketStore>;
 export interface ReplayView {
@@ -79,6 +86,12 @@ const acceptedKinds = new Set<string>([
 
 export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Valid recorded activity in time order; ECMAScript's stable sort preserves source order for tied timestamps. */
+function activities(events: RecordingActivity[]): RecordingActivity[] {
+  return [...events].filter(event => record(event) && Number.isFinite(event.time)
+    && event.type === 'activity' && record(event.data)).sort((a, b) => a.time - b.time);
 }
 const sessionNumber = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
@@ -238,45 +251,91 @@ export class BoardReplay {
       status: 'empty', message: 'Load a recording in FlightStrips playback to view its strip board.',
       hasCalendarDate: false, revision: this.view.revision + 1});
   }
+  /** Converts one recorded activity into its airport's replay event, noting airports and the calendar date. */
+  private convert(event: RecordingActivity, airports: Map<number, RecordedAirport>, offset: {value: number | null}): ReplayEvent | null {
+    const {data} = event;
+    const legacy = data.type === 'session_snapshot' && record(data.session) ? data.session : null;
+    const sessionId = data.sessionId ?? legacy?.id;
+    if (!sessionNumber(sessionId) || typeof data.type !== 'string') return null;
+    const state = record(data.state) ? data.state : null;
+    if (state?.session_id !== undefined && state.session_id !== sessionId) return null;
+    if (record(state?.board) && state.board.session_id !== sessionId) return null;
+    const snapshot = data.type === 'board_snapshot' && fullSnapshot(state, sessionId) ? structuredClone(state) : null;
+    // A snapshot is restored from `snapshot` only; its raw state is never replayed.
+    const airport = snapshot?.airport ?? (typeof legacy?.airport === 'string' ? legacy.airport : null);
+    if (airport) airports.set(sessionId, {sessionId, airport});
+    if (offset.value === null) {
+      const recordedAt = typeof data.recordedAt === 'string' ? Date.parse(data.recordedAt) : data.recordedAt;
+      if (typeof recordedAt === 'number' && Number.isFinite(recordedAt)) offset.value = recordedAt - event.time * 1000;
+    }
+    const atis = data.type === 'board_snapshot' && Object.hasOwn(data, 'atis') ? recordedAtis(data.atis) : undefined;
+    const auxiliary = (key: 'aman' | 'amanCoordination') => data.type === 'board_snapshot' && Object.hasOwn(data, key)
+      ? record(data[key]) ? structuredClone(data[key]) : null : undefined;
+    // The public backend's accepted heading replacement uses "heading".
+    const kind = data.type === 'heading' ? EventType.FrontendSetHeading : data.type;
+    return {time: event.time, kind, sessionId, state: state && kind !== 'board_snapshot' ? structuredClone(state) : null, snapshot, atis,
+      aman: auxiliary('aman'), amanCoordination: auxiliary('amanCoordination')};
+  }
   load(load: PlaybackLoad): void {
     this.clear();
     this.startTime = load.startTime;
     this.endTime = load.endTime;
     const airports = new Map<number, RecordedAirport>();
-    let offset: number | null = null;
+    const offset = {value: null as number | null};
     // ECMAScript's stable sort preserves source order for tied timestamps.
-    for (const event of [...load.events].filter(event => record(event) && Number.isFinite(event.time)
-      && event.type === 'activity' && record(event.data)).sort((a, b) => a.time - b.time)) {
-      const {data} = event;
-      const legacy = data.type === 'session_snapshot' && record(data.session) ? data.session : null;
-      const sessionId = data.sessionId ?? legacy?.id;
-      if (!sessionNumber(sessionId) || typeof data.type !== 'string') continue;
-      const state = record(data.state) ? data.state : null;
-      if (state?.session_id !== undefined && state.session_id !== sessionId) continue;
-      if (record(state?.board) && state.board.session_id !== sessionId) continue;
-      const snapshot = data.type === 'board_snapshot' && fullSnapshot(state, sessionId) ? structuredClone(state) : null;
-      // A snapshot is restored from `snapshot` only; its raw state is never replayed.
-      const airport = snapshot?.airport ?? (typeof legacy?.airport === 'string' ? legacy.airport : null);
-      if (airport) airports.set(sessionId, {sessionId, airport});
-      if (offset === null) {
-        const recordedAt = typeof data.recordedAt === 'string' ? Date.parse(data.recordedAt) : data.recordedAt;
-        if (typeof recordedAt === 'number' && Number.isFinite(recordedAt)) offset = recordedAt - event.time * 1000;
-      }
-      const stream = this.streams.get(sessionId) ?? [];
-      const atis = data.type === 'board_snapshot' && Object.hasOwn(data, 'atis') ? recordedAtis(data.atis) : undefined;
-      const auxiliary = (key: 'aman' | 'amanCoordination') => data.type === 'board_snapshot' && Object.hasOwn(data, key)
-        ? record(data[key]) ? structuredClone(data[key]) : null : undefined;
-      // The public backend's accepted heading replacement uses "heading".
-      const kind = data.type === 'heading' ? EventType.FrontendSetHeading : data.type;
-      stream.push({time: event.time, kind, sessionId, state: state && kind !== 'board_snapshot' ? structuredClone(state) : null, snapshot, atis,
-        aman: auxiliary('aman'), amanCoordination: auxiliary('amanCoordination')});
-      this.streams.set(sessionId, stream);
+    for (const event of activities(load.events)) {
+      const entry = this.convert(event, airports, offset);
+      if (!entry) continue;
+      const stream = this.streams.get(entry.sessionId) ?? [];
+      stream.push(entry);
+      this.streams.set(entry.sessionId, stream);
     }
-    this.clock.setOffset(offset);
+    this.clock.setOffset(offset.value);
     const choices = [...airports.values()];
     this.publish({sessionId: load.sessionId, airports: choices, selectedAirport: choices[0]?.sessionId ?? null,
       hasCalendarDate: this.clock.hasCalendarDate});
     this.seek(load.sessionId, load.startTime);
+  }
+  /** Adds what a recording in progress recorded since the last load or append, keeping the board where it is. */
+  append(update: PlaybackAppend): void {
+    if (update.sessionId !== this.view.sessionId) return;
+    this.endTime = Math.max(this.endTime, update.endTime);
+    const airports = new Map(this.view.airports.map(airport => [airport.sessionId, airport]));
+    const offset = {value: this.clock.offset};
+    let rewind = false;
+    for (const event of activities(update.events)) {
+      const entry = this.convert(event, airports, offset);
+      if (!entry) continue;
+      const stream = this.streams.get(entry.sessionId) ?? [];
+      // Snapshots go before changes at the same instant, as in a full load, and after snapshots already there: the last
+      // snapshot to arrive is the one a seek restores.
+      let at = stream.length;
+      while (at > 0 && (stream[at - 1].time > entry.time
+        || (entry.kind === 'board_snapshot' && stream[at - 1].time === entry.time && stream[at - 1].kind !== 'board_snapshot'))) at--;
+      if (at < stream.length) {
+        // Activity recorded earlier arrived late: later indices shift, so this airport's checkpoints are stale, and a
+        // board already past it is rebuilt.
+        for (const key of [...this.segments.keys()]) if (key.startsWith(`${entry.sessionId}:`)) this.segments.delete(key);
+        if (entry.sessionId === this.view.selectedAirport && at <= this.cursor) rewind = true;
+      }
+      stream.splice(at, 0, entry);
+      this.streams.set(entry.sessionId, stream);
+    }
+    if (this.clock.offset === null && offset.value !== null) {
+      // The calendar date arrived only now: strips already applied were built without it (no timers), so rebuild.
+      this.clock.setOffset(offset.value);
+      for (const key of [...this.segments.keys()]) this.segments.delete(key);
+      rewind = true;
+    }
+    const choices = [...airports.values()];
+    this.view = {...this.view, airports: choices, selectedAirport: this.view.selectedAirport ?? choices[0]?.sessionId ?? null,
+      hasCalendarDate: this.clock.hasCalendarDate};
+    if (rewind) {
+      this.dropStore();
+      this.view = {...this.view, store: null};
+    }
+    // Show what arrived at or before the current time.
+    this.seek(update.sessionId, Math.max(this.startTime, Math.min(this.view.time, this.endTime)));
   }
   selectAirport(sessionId: number): void {
     if (!this.view.airports.some(airport => airport.sessionId === sessionId) || sessionId === this.view.selectedAirport) return;

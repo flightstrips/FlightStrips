@@ -27,7 +27,8 @@ rolling 24-hour windows at each point.
 
 - **Playback starts** count the first time a controller plays the timeline after
   opening a server recording. Opening the same recording again can count again.
-  Pause and resume do not add starts. The source split compares automatic plugin
+  Pause and resume do not add starts. Live follows report a start when they
+  open, because following a recording plays it straight away. The source split compares automatic plugin
   recordings with uploads, with an unknown series for missing metadata.
 - **Recordings opened** and **Open failures** count reported download and decode
   outcomes. Cancellations, superseded downloads, and attempts without an access

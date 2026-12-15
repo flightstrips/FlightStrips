@@ -6,6 +6,7 @@ import {
   createClassifier,
   createGroundElevation,
   estimateAirportElevations,
+  extendAerodromeRefs,
   withAerodromeExclusion,
 } from './aerodrome.ts'
 import { scanSession } from './scan.ts'
@@ -114,6 +115,19 @@ describe('aerodrome elevation + context', () => {
     const fast = track('X', {}, [[0, 85 + 150, 200]])
     expect(isAirborne(fast, 0)).toBe(false)
     expect(isAirborne(track('Y', {}, [[0, 85 + 600, 200]]), 0)).toBe(true)
+  })
+  it('gives aircraft added to a live session the aerodromes the context already knows', () => {
+    const data = buildContextData([dep], { airports: (icao) => (icao === 'EKXX' ? { lat: LAT0, lon: LON0 } : undefined) })
+    expect(extendAerodromeRefs(data.refs, [dep])).toBe(data.refs)
+    const later = track('N1', { destination: 'EKXX' }, [[0, 1000, 150]])
+    const unknown = track('N2', { destination: 'ESSA' }, [[0, 1000, 150]])
+    const refs = extendAerodromeRefs(data.refs, [dep, later, unknown])
+    expect(refs.N1).toEqual(data.refs.D1)
+    expect(refs.N2).toBeUndefined()
+    expect(data.refs.N1).toBeUndefined()
+    // Both are aerodrome traffic now, so the live check ignores the pair.
+    const excluded = createAerodromeFilter(refs, { enabled: true, aglFt: 2000, radiusNm: 8 })
+    expect(excluded({ trackId: 'N1', lat: LAT0, lon: LON0, altitude: 600 })).toBe(true)
   })
   it('skips aerodromes without a position', () => {
     const data = buildContextData([dep], { airports: () => undefined })

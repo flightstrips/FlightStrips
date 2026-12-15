@@ -3,10 +3,12 @@ package recordings
 import (
 	"FlightStrips/internal/pdc/testdata"
 	"FlightStrips/internal/shared"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -240,6 +242,139 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	require.Equal(t, 200, response.Code)
 	require.JSONEq(t, `{"status":"approved"}`, response.Body.String())
 	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
+}
+
+func TestPostgresReviewerFollowsLive(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	require.NoError(t, store.Append(ctx, accessOwner, recordingID, 0, validBatch()))
+	settle(t, pool)
+	listed := []string{accessReviewer}
+	call := func(path, cid string) *httptest.ResponseRecorder {
+		return accessRequest(t, store, listed, "GET", path, cid, "")
+	}
+	live := "/recordings/" + recordingID + "/live?owner=" + accessOwner
+	missing := "/recordings/2f0c4b8e-6f7a-4c1d-9e2b-3a4b5c6d7e8f/live?owner=" + accessOwner
+
+	// Without access a live read looks exactly like a missing recording,
+	// whatever the cursor, so /live cannot tell whether a recording exists.
+	noAccess := call(live, accessReviewer)
+	require.Equal(t, 404, noAccess.Code)
+	for _, path := range []string{missing, live + "&cursor=nonsense", live + "&cursor=%zz", live + "&cursor=a&cursor=b", "/recordings/" + recordingID + "/live?owner=abc"} {
+		response := call(path, accessReviewer)
+		require.Equal(t, noAccess.Code, response.Code, path)
+		require.Equal(t, noAccess.Body.String(), response.Body.String(), path)
+	}
+	require.Equal(t, 404, call(live, accessOutsider).Code)
+
+	require.Equal(t, 200, accessRequest(t, store, listed, "POST", "/recordings/access/requests/"+accessOwner, accessReviewer, "").Code)
+	require.Equal(t, 404, call(live, accessReviewer).Code, "a pending request grants nothing")
+	var requested int64
+	require.NoError(t, pool.QueryRow(ctx, `SELECT floor(extract(epoch FROM requested_at)*1000)::bigint FROM controller_recording_access
+        WHERE owner_cid=$1 AND reviewer_cid=$2`, accessOwner, accessReviewer).Scan(&requested))
+	grant := "/recordings/access/grants/" + accessReviewer
+	require.Equal(t, 204, accessRequest(t, store, listed, "PUT", grant, accessOwner, fmt.Sprintf(`{"status":"approved","requestedAt":%d}`, requested)).Code)
+
+	// Approved: the reviewer follows the owner's recording page by page.
+	response := call(live, accessReviewer)
+	require.Equal(t, 200, response.Code, response.Body.String())
+	var page LivePage
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
+	require.Equal(t, recordingID, page.ID)
+	require.Equal(t, "recording", page.Status)
+	require.Len(t, page.Events, 1)
+	response = call(live+"&cursor="+page.Cursor, accessReviewer)
+	require.Equal(t, 200, response.Code, response.Body.String())
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
+	require.Empty(t, page.Events)
+
+	// The reviewer reads the owner's activity journal, and pending follows the
+	// owner's rows only. An older transaction holds the snapshot back so
+	// committed rows are seen but not yet returned.
+	poll := func() []string {
+		t.Helper()
+		response := call(live+"&cursor="+page.Cursor, accessReviewer)
+		require.Equal(t, 200, response.Code, response.Body.String())
+		page = LivePage{}
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
+		return labels(page.Events)
+	}
+	activity := func(owner, label string) {
+		t.Helper()
+		data := fmt.Sprintf(`{"type":"strip_update","description":"strip update","sessionId":1,"state":{"callsign":%q}}`, label)
+		_, err := pool.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data) VALUES($1,'EKCH_A_APP',$2,$3)`,
+			owner, page.StartedAt+500, data)
+		require.NoError(t, err)
+	}
+	blocker, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer blocker.Rollback(ctx)
+	_, err = blocker.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data) VALUES('7654321','EKDK_CTR',$1,'{}')`, page.StartedAt)
+	require.NoError(t, err)
+	activity(accessOutsider, "OTHER")
+	require.Empty(t, poll())
+	require.False(t, page.Pending, "another controller's activity is not the owner's")
+	activity(accessOwner, "OWNER")
+	require.Empty(t, poll())
+	require.True(t, page.Pending, "the owner's held-back activity is pending")
+	require.NoError(t, blocker.Rollback(ctx))
+	settle(t, pool)
+	require.Equal(t, []string{"OWNER"}, poll())
+	require.False(t, page.Pending)
+
+	// Every shared read is audited, whatever cursor it carries: a crafted
+	// cursor that starts from the beginning is logged like an empty one.
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	mux := http.NewServeMux()
+	NewAPI(cidAuth{}, store, listed...).RegisterRoutes(mux)
+	serve := func(cursor string) {
+		t.Helper()
+		req := httptest.NewRequest("GET", live+"&cursor="+cursor, nil)
+		req.Header.Set("Authorization", "Bearer cid-"+accessReviewer)
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, req)
+		require.Equal(t, 200, response.Code, response.Body.String())
+	}
+	serve(fmt.Sprintf("2.p.0.%d.0", page.StartedAt-1))
+	serve(page.Cursor)
+	type record struct {
+		Level, Msg, Reviewer, Owner, Recording, Cursor string
+	}
+	var audited []record
+	for _, line := range bytes.Split(bytes.TrimSpace(logs.Bytes()), []byte("\n")) {
+		if len(line) == 0 {
+			continue
+		}
+		var entry record
+		require.NoError(t, json.Unmarshal(line, &entry), string(line))
+		if entry.Msg == "Reviewer followed recording" {
+			audited = append(audited, entry)
+		}
+	}
+	require.Equal(t, []record{
+		{Level: "INFO", Msg: "Reviewer followed recording", Reviewer: accessReviewer, Owner: accessOwner, Recording: recordingID, Cursor: fmt.Sprintf("2.p.0.%d.0", page.StartedAt-1)},
+		{Level: "DEBUG", Msg: "Reviewer followed recording", Reviewer: accessReviewer, Owner: accessOwner, Recording: recordingID, Cursor: page.Cursor},
+	}, audited, "the first read of a recording is logged at info, later polls at debug")
+
+	// With access, a missing recording still looks like having none.
+	response = call(missing, accessReviewer)
+	require.Equal(t, noAccess.Code, response.Code)
+	require.Equal(t, noAccess.Body.String(), response.Body.String())
+	require.Equal(t, 404, call("/recordings/"+recordingID+"/live", accessReviewer).Code, "without owner the reviewer reads their own archive")
+	require.Equal(t, 200, call(live, accessOwner).Code, "the owner naming themselves reads as usual")
+
+	// Delisted (after the restart that applies it): the next poll is refused.
+	listed = []string{accessOutsider}
+	require.Equal(t, 404, call(live+"&cursor="+page.Cursor, accessReviewer).Code)
+	// Listed again, then revoked by the owner.
+	listed = []string{accessReviewer}
+	require.Equal(t, 200, call(live+"&cursor="+page.Cursor, accessReviewer).Code)
+	require.Equal(t, 204, accessRequest(t, store, listed, "PUT", grant, accessOwner, `{"status":"revoked"}`).Code)
+	require.Equal(t, 404, call(live+"&cursor="+page.Cursor, accessReviewer).Code)
 }
 
 func TestPostgresDecisionNeedsTheRequestTheOwnerSaw(t *testing.T) {

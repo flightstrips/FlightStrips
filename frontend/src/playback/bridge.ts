@@ -1,4 +1,4 @@
-import { BoardReplay, record, type PlaybackLoad } from './replay';
+import { BoardReplay, record, type PlaybackAppend, type PlaybackLoad } from './replay';
 
 type Schedule = (callback: () => void) => () => void;
 function nextFrame(host: Window): Schedule {
@@ -44,6 +44,11 @@ export function attachPlaybackBridge(replay: BoardReplay, host: Window = window,
           || typeof data.endTime !== 'number' || !Number.isFinite(data.endTime) || data.endTime < data.startTime) return;
         drop();
         replay.load(data as unknown as PlaybackLoad);
+        break;
+      case 'flightstrips-playback/append':
+        if (typeof data.sessionId !== 'string' || !data.sessionId || !Array.isArray(data.events)
+          || typeof data.endTime !== 'number' || !Number.isFinite(data.endTime)) return;
+        replay.append(data as unknown as PlaybackAppend);
         break;
       case 'flightstrips-playback/time':
         if (typeof data.sessionId === 'string' && typeof data.time === 'number') {

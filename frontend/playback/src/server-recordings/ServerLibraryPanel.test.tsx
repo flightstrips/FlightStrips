@@ -21,8 +21,8 @@ const recording = { id: "a", name: "EKDK_CTR 2026-12-14 18:00 UTC", startedAt: s
 
 function library(over: Partial<ServerLibraryApi> = {}): ServerLibraryApi {
   return {
-    scope: "user-a\u0000", owner: null, view: vi.fn(() => true), recordings: [recording], loading: false, openingId: null, deletingId: null, error: null, hasMore: false,
-    refresh: vi.fn(async () => {}), uploaded: vi.fn(async () => {}), loadMore: vi.fn(), open: vi.fn(async () => undefined), cancel: vi.fn(), remove: vi.fn(async () => true),
+    scope: "user-a\u0000", owner: null, view: vi.fn(() => true), recordings: [recording], loading: false, openingId: null, deletingId: null, error: null, actionError: null, hasMore: false,
+    refresh: vi.fn(async () => {}), uploaded: vi.fn(async () => {}), loadMore: vi.fn(), open: vi.fn(async () => undefined), openLive: vi.fn(async () => undefined), cancel: vi.fn(), remove: vi.fn(async () => true),
     reportStart: vi.fn(),
     ...over,
   }
@@ -37,6 +37,25 @@ beforeEach(() => {
     configured: true, loading: false, accountKey: "user-a", name: "Controller", error: null,
     apiUrl: "https://backend.example", getToken: vi.fn(async () => "token"), login: vi.fn(async () => {}), logout: vi.fn(async () => {}),
   }
+})
+
+describe("sessions in progress", () => {
+  it("marks a session being recorded as live and opens it to follow", async () => {
+    const live = { ...recording, id: "b", name: "EKCH_TWR 2026-12-15 13:00 UTC", endedAt: null, status: "recording" as const }
+    const onOpen = vi.fn()
+    render(<ServerLibraryPanel library={library({ recordings: [live, recording] })} onOpen={onOpen} />)
+    expect(screen.getAllByTestId("live-badge")).toHaveLength(1)
+    await userEvent.click(screen.getByRole("button", { name: `Follow ${live.name} live` }))
+    expect(onOpen).toHaveBeenCalledWith("b")
+    expect(screen.getByRole("button", { name: `Replay ${recording.name}` })).toBeInTheDocument()
+  })
+
+  it("names an interrupted session for what opening does, not as a replay", () => {
+    const interrupted = { ...recording, id: "c", endedAt: null, status: "interrupted" as const }
+    render(<ServerLibraryPanel library={library({ recordings: [interrupted] })} onOpen={vi.fn()} />)
+    expect(screen.getByRole("button", { name: `Open ${interrupted.name}, interrupted` })).toBeInTheDocument()
+    expect(screen.queryByTestId("live-badge")).toBeNull()
+  })
 })
 
 describe("server library deletion", () => {
@@ -144,6 +163,14 @@ describe("server library deletion", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Your sign-in has expired")
     await userEvent.click(screen.getByRole("button", { name: "Sign in again" }))
     expect(auth.value.login).toHaveBeenCalledOnce()
+  })
+
+  it("offers sign-in again when an open or delete finds the sign-in expired behind an earlier list error", () => {
+    const listError = "The recording server could not complete the request. Try again."
+    render(<ServerLibraryPanel library={library({ error: listError, actionError: "Your sign-in has expired. Sign in again to continue." })} onOpen={vi.fn()} />)
+    expect(screen.getByRole("alert")).toHaveTextContent(listError)
+    expect(screen.getByRole("alert")).toHaveTextContent("Your sign-in has expired")
+    expect(screen.getByRole("button", { name: "Sign in again" })).toBeInTheDocument()
   })
 })
 

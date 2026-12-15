@@ -20,7 +20,27 @@ type Store struct {
 	pool             *pgxpool.Pool
 	snapshotProvider SnapshotProvider
 	sessionLocks     sync.Map
+	// archiveBacklog reports the acceptance time of the oldest activity this
+	// process has accepted but not yet written. Nil without an archiver.
+	archiveBacklog func() (int64, bool)
+	// now is the server clock; nil means time.Now.
+	now func() time.Time
+	// afterLiveSnapshot runs in tests right after a live read takes its
+	// snapshot, to force a write between the snapshot and the rest of the read.
+	afterLiveSnapshot func()
 }
+
+func (s *Store) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+// SetArchiveBacklog is called once at assembly, before the API starts. Live
+// reads report activity still queued in this process as pending. Another
+// replica's queue is not visible here.
+func (s *Store) SetArchiveBacklog(oldest func() (int64, bool)) { s.archiveBacklog = oldest }
 
 func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b Batch) error {
@@ -162,7 +182,31 @@ func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b 
 func (s *Store) List(ctx context.Context, owner string) ([]Summary, error) {
 	return s.ListPage(ctx, owner, 100, 0)
 }
+
+// ListCursor is a list position: the next page holds the rows after this one in
+// list order (newest first, then by id).
+type ListCursor struct {
+	StartedAt int64
+	ID        string
+}
+
 func (s *Store) ListPage(ctx context.Context, owner string, limit, offset int) ([]Summary, error) {
+	return s.listPage(ctx, `SELECT * FROM controller_recordings WHERE owner_cid=$1 ORDER BY started_at DESC,id LIMIT $2 OFFSET $3`, owner, limit, offset)
+}
+
+// ListBefore returns the rows listed after the cursor. Unlike an offset, the
+// position does not move when rows above it are added or deleted, so paging
+// through a list that changes never skips or repeats a row.
+func (s *Store) ListBefore(ctx context.Context, owner string, limit int, cursor ListCursor) ([]Summary, error) {
+	// started_at<=$3 lets the owner index start at the cursor; the second
+	// condition then drops the rows at or above it within that millisecond.
+	return s.listPage(ctx, `SELECT * FROM controller_recordings WHERE owner_cid=$1 AND started_at<=$3 AND (started_at<$3 OR id>$4::uuid)
+        ORDER BY started_at DESC,id LIMIT $2`, owner, limit, cursor.StartedAt, cursor.ID)
+}
+
+func (s *Store) listPage(ctx context.Context, page string, args ...any) ([]Summary, error) {
+	// Page the rows first so the per-row counts run only for the rows returned,
+	// not for every row the page skips.
 	rows, err := s.pool.Query(ctx, `SELECT r.id::text,r.name,r.started_at,r.ended_at,
         CASE WHEN r.interrupted THEN 'interrupted' WHEN r.ended_at IS NOT NULL THEN 'complete' WHEN r.updated_at < now()-interval '2 minutes' THEN 'interrupted' ELSE 'recording' END,
         (SELECT count(DISTINCT callsign) FROM (
@@ -173,7 +217,8 @@ func (s *Store) ListPage(ctx context.Context, owner string, limit, offset int) (
         (SELECT count(*) FROM controller_recording_events e WHERE e.recording_id=r.id) +
         (SELECT count(*) FROM controller_activity_journal a WHERE a.owner_cid=r.owner_cid AND a.controller_callsign=r.controller_callsign
           AND r.source='plugin' AND a.happened_at BETWEEN r.started_at AND COALESCE(r.ended_at,r.captured_through)),r.source
-        FROM controller_recordings r WHERE owner_cid=$1 ORDER BY started_at DESC,id LIMIT $2 OFFSET $3`, owner, limit, offset)
+        FROM (`+page+`) r
+        ORDER BY r.started_at DESC,r.id`, args...)
 	if err != nil {
 		return nil, err
 	}

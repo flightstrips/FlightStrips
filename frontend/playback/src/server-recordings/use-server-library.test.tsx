@@ -980,6 +980,56 @@ describe("another controller's shared library", () => {
     expect(result.current.error).toBeNull()
   })
 
+  it("opens another controller's recording in progress live, with their CID on every read", async () => {
+    const livePage = { ...body, source: "plugin", status: "recording", capturedThrough: start + 5000, cursor: "1.1.0.9", more: false,
+      events: [{ time: start + 1000, type: "position", callsign: "SAS1", data: { lat: 55, lon: 12, altitude: 3000, speed: 200, heading: 90 } }] }
+    const fetch = vi.fn().mockResolvedValueOnce(response({ recordings: [summary], owner: "7654321" })).mockResolvedValueOnce(response(livePage))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(false))
+    act(() => { result.current.view("7654321") })
+    await act(async () => { await result.current.refresh() })
+    let opened: Awaited<ReturnType<typeof result.current.openLive>>
+    await act(async () => { opened = await result.current.openLive("a") })
+    expect(fetch.mock.calls[1][0]).toBe("https://backend.example/api/recordings/a/live?owner=7654321")
+    expect(opened!.feed).not.toBeNull()
+    expect(opened!.session).toMatchObject({ name: "EKDK_CTR · CID 7654321", serverRecording: { id: "a", accountKey: "user-a", ownerCid: "7654321", live: true } })
+    expect(reportPlaybackEvent).toHaveBeenCalledExactlyOnceWith("https://backend.example", "test-token", "plugin", { event: "opened", durationMs: expect.any(Number) })
+    opened!.feed!.stop()
+  })
+
+  it("explains a shared session in progress that can no longer be opened", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("not found", { status: 404 })))
+    const { result } = renderHook(() => useServerLibrary(false))
+    act(() => { result.current.view("7654321") })
+    await act(async () => { expect(await result.current.openLive("a")).toBeUndefined() })
+    // The live read and the download it falls back to both name the owner.
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual([
+      "https://backend.example/api/recordings/a/live?owner=7654321", "https://backend.example/api/recordings/a?owner=7654321",
+    ])
+    expect(result.current.actionError).toBe("This session is no longer shared with you, or CID 7654321 deleted it. Refresh the list.")
+  })
+
+  it("does not follow a live open started in the previous view", async () => {
+    const pending = deferred<Response>()
+    const fetch = vi.fn().mockReturnValue(pending.promise)
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(false))
+    act(() => { result.current.view("7654321") })
+    const install = vi.fn()
+    const stop = vi.spyOn(LiveRecordingFeed.prototype, "stop")
+    let opening!: ReturnType<typeof result.current.openLive>
+    act(() => { opening = result.current.openLive("a", { isCurrent: () => true, install }) })
+    // The feed's first read is under way when the reviewer goes back to their own sessions.
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+    act(() => { result.current.view(null) })
+    await act(async () => pending.resolve(response({ ...body, status: "recording", capturedThrough: start + 5000, cursor: "1.1.0.9", more: false })))
+    expect(await opening).toBeUndefined()
+    expect(install).not.toHaveBeenCalled()
+    expect(stop).toHaveBeenCalled()
+    expect(reportPlaybackEvent).not.toHaveBeenCalled()
+    stop.mockRestore()
+  })
+
   it("explains a shared session that can no longer be opened", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("not found", { status: 404 })))
     const { result } = renderHook(() => useServerLibrary(false))

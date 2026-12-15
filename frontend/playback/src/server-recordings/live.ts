@@ -1,6 +1,6 @@
 import type { Session } from "@/core/types"
 import { fetchRecordingJson, RecordingApiError } from "./api"
-import { RecordingDecoder, validRecordingHeader } from "./decode"
+import { RecordingDecoder, sharedSession, validRecordingHeader } from "./decode"
 import { recordingErrorMessage } from "./errors"
 
 /** A recording being written is polled this often (the plugin uploads every few seconds). */
@@ -75,6 +75,8 @@ export interface LiveFeedOptions {
   apiUrl: string
   id: string
   accountKey: string
+  /** Another controller's recording, followed by an approved reviewer: every read names its owner. */
+  owner?: string | null
   getToken: () => Promise<string>
   /** Defaults to the document's visibility: a hidden tab does not poll. */
   visibility?: { hidden: () => boolean; onVisible: (callback: () => void) => () => void }
@@ -148,7 +150,11 @@ export class LiveRecordingFeed {
     const deadline = Math.min(LIVE_REQUEST_TIMEOUT_MAX_MS, LIVE_REQUEST_TIMEOUT_MS * 2 ** this.timeouts)
     const timer = setTimeout(() => { timedOut = true; request.abort() }, deadline)
     try {
-      const query = this.cursor ? `?cursor=${encodeURIComponent(this.cursor)}` : ""
+      const params = [
+        this.options.owner ? `owner=${encodeURIComponent(this.options.owner)}` : "",
+        this.cursor ? `cursor=${encodeURIComponent(this.cursor)}` : "",
+      ].filter(Boolean)
+      const query = params.length ? `?${params.join("&")}` : ""
       const page = decodeLivePage(await fetchRecordingJson(this.options.apiUrl, `/${encodeURIComponent(this.options.id)}/live${query}`, token, request.signal), this.options.id)
       this.timeouts = 0
       return page
@@ -211,7 +217,7 @@ export class LiveRecordingFeed {
   }
 
   private snapshot(): Session {
-    return this.decoder!.session(!this.finished)
+    return sharedSession(this.decoder!.session(!this.finished), this.options.owner ?? null)
   }
 
   /** Everything saved so far. */
@@ -300,7 +306,9 @@ export class LiveRecordingFeed {
         // 400: the server no longer understands the cursor (for example after an upgrade); retrying cannot help.
         const handlers = this.handlers
         this.stop()
-        handlers?.onGone(error.status === 404 ? "This session was deleted from the server." : "This session changed on the server. Open it again.")
+        const owner = this.options.owner
+        handlers?.onGone(error.status !== 404 ? "This session changed on the server. Open it again."
+          : owner ? `This session is no longer shared with you, or CID ${owner} deleted it.` : "This session was deleted from the server.")
         return
       }
       this.failures++

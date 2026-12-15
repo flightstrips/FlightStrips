@@ -303,8 +303,8 @@ Legacy incomplete
 A listed reviewer asks a controller for access, the controller decides, and the
 reviewer then reads that controller's recordings. Reading needs an approved
 grant and the reviewer still being listed. Reviewers never append, import or
-delete another controller's recordings. Each reviewer download is logged with
-the reviewer, owner and recording id.
+delete another controller's recordings. Each reviewer download, and the first
+read of each live follow, is logged with the reviewer, owner and recording id.
 
 - `GET /api/recordings/access` returns `{enabled,isReviewer,incoming,outgoing}`.
   `enabled` is false when `RECORDING_REVIEWER_CIDS` is empty: nobody can ask
@@ -345,6 +345,16 @@ the reviewer, owner and recording id.
   `owner` returns 400 on the list and 404 on the download. Uploads, batches and
   deletes always act on the caller's own recordings: an `owner` naming anyone
   else returns 403.
+- `GET /api/recordings/{id}/live?owner={ownerCid}&cursor=C` follows another
+  controller's recording in progress. Access is checked on every read, before
+  the cursor: without it every read is 404, the same as a missing recording,
+  so a malformed cursor cannot reveal whether a recording exists. Opened from
+  another controller's list, the player names that owner on every poll, so a
+  reviewer whose access ends (revoked, or no longer listed once the backend
+  restarts) is stopped by the next poll with "This session is no longer shared
+  with you, or CID X deleted it." Switching the library back to the reviewer's
+  own sessions does not stop a session already on screen; it keeps following
+  under the reviewer's access.
 
 ## External uploads
 

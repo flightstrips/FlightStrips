@@ -242,6 +242,67 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
 }
 
+func TestPostgresReviewerFollowsLive(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	require.NoError(t, store.Append(ctx, accessOwner, recordingID, 0, validBatch()))
+	settle(t, pool)
+	listed := []string{accessReviewer}
+	call := func(path, cid string) *httptest.ResponseRecorder {
+		return accessRequest(t, store, listed, "GET", path, cid, "")
+	}
+	live := "/recordings/" + recordingID + "/live?owner=" + accessOwner
+	missing := "/recordings/2f0c4b8e-6f7a-4c1d-9e2b-3a4b5c6d7e8f/live?owner=" + accessOwner
+
+	// Without access a live read looks exactly like a missing recording,
+	// whatever the cursor, so /live cannot tell whether a recording exists.
+	noAccess := call(live, accessReviewer)
+	require.Equal(t, 404, noAccess.Code)
+	for _, path := range []string{missing, live + "&cursor=nonsense", live + "&cursor=%zz", live + "&cursor=a&cursor=b", "/recordings/" + recordingID + "/live?owner=abc"} {
+		response := call(path, accessReviewer)
+		require.Equal(t, noAccess.Code, response.Code, path)
+		require.Equal(t, noAccess.Body.String(), response.Body.String(), path)
+	}
+	require.Equal(t, 404, call(live, accessOutsider).Code)
+
+	require.Equal(t, 200, accessRequest(t, store, listed, "POST", "/recordings/access/requests/"+accessOwner, accessReviewer, "").Code)
+	require.Equal(t, 404, call(live, accessReviewer).Code, "a pending request grants nothing")
+	var requested int64
+	require.NoError(t, pool.QueryRow(ctx, `SELECT floor(extract(epoch FROM requested_at)*1000)::bigint FROM controller_recording_access
+        WHERE owner_cid=$1 AND reviewer_cid=$2`, accessOwner, accessReviewer).Scan(&requested))
+	grant := "/recordings/access/grants/" + accessReviewer
+	require.Equal(t, 204, accessRequest(t, store, listed, "PUT", grant, accessOwner, fmt.Sprintf(`{"status":"approved","requestedAt":%d}`, requested)).Code)
+
+	// Approved: the reviewer follows the owner's recording page by page.
+	response := call(live, accessReviewer)
+	require.Equal(t, 200, response.Code, response.Body.String())
+	var page LivePage
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
+	require.Equal(t, recordingID, page.ID)
+	require.Equal(t, "recording", page.Status)
+	require.Len(t, page.Events, 1)
+	response = call(live+"&cursor="+page.Cursor, accessReviewer)
+	require.Equal(t, 200, response.Code, response.Body.String())
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &page))
+	require.Empty(t, page.Events)
+	// With access, a missing recording still looks like having none.
+	response = call(missing, accessReviewer)
+	require.Equal(t, noAccess.Code, response.Code)
+	require.Equal(t, noAccess.Body.String(), response.Body.String())
+	require.Equal(t, 404, call("/recordings/"+recordingID+"/live", accessReviewer).Code, "without owner the reviewer reads their own archive")
+	require.Equal(t, 200, call(live, accessOwner).Code, "the owner naming themselves reads as usual")
+
+	// Delisted (after the restart that applies it): the next poll is refused.
+	listed = []string{accessOutsider}
+	require.Equal(t, 404, call(live+"&cursor="+page.Cursor, accessReviewer).Code)
+	// Listed again, then revoked by the owner.
+	listed = []string{accessReviewer}
+	require.Equal(t, 200, call(live+"&cursor="+page.Cursor, accessReviewer).Code)
+	require.Equal(t, 204, accessRequest(t, store, listed, "PUT", grant, accessOwner, `{"status":"revoked"}`).Code)
+	require.Equal(t, 404, call(live+"&cursor="+page.Cursor, accessReviewer).Code)
+}
+
 func TestPostgresDecisionNeedsTheRequestTheOwnerSaw(t *testing.T) {
 	pool, _ := testdata.SetupTestDB(t)
 	store := NewStore(pool)

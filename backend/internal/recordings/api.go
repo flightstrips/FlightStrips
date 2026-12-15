@@ -212,7 +212,9 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) {
 // recording in progress can be followed without downloading it again. An
 // approved reviewer follows another controller's recording with ?owner=.
 func (a *API) live(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	// Like a download: without access another controller's recording is
+	// indistinguishable from a missing one.
+	caller, owner, ok := a.reader(w, r, http.StatusNotFound)
 	if !ok {
 		return
 	}
@@ -239,6 +241,9 @@ func (a *API) live(w http.ResponseWriter, r *http.Request) {
 	page, err := a.store.Live(r.Context(), owner, r.PathValue("id"), cursor)
 	if apiError(w, err) {
 		return
+	}
+	if caller != owner && cursor == "" {
+		slog.Info("Reviewer followed recording", "reviewer", caller, "owner", owner, "recording", page.ID)
 	}
 	writeJSON(w, r, page)
 }

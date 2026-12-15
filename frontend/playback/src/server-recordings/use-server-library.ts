@@ -263,10 +263,11 @@ export function useServerLibrary(active: boolean) {
 
   /**
    * A recording still being written: everything saved so far, and a feed that follows it. A backend without live reads
-   * answers 404; the recording then opens as a download, without a feed.
+   * answers 404; the recording then opens as a download, without a feed. Opened from another controller's list, every
+   * read of the feed names that controller, so it keeps following under the reviewer's access, and stops once that ends.
    */
   const openLive = useCallback((id: string, viewer?: OpenViewer<LiveOpen>) => load(id, async (key, token, signal): Promise<LiveOpen | undefined> => {
-    const feed = new LiveRecordingFeed({ apiUrl, id, accountKey: key, getToken })
+    const feed = new LiveRecordingFeed({ apiUrl, id, accountKey: key, owner, getToken })
     try {
       const loaded = await feed.load(signal)
       if (signal.aborted || account.current !== scope) {
@@ -280,7 +281,7 @@ export function useServerLibrary(active: boolean) {
       const session = await readDownload(id, key, token, signal)
       return session && { session, ended: true, feed: null }
     }
-  }, (opened) => opened.session, viewer, (opened) => opened.feed?.stop()), [load, scope, apiUrl, getToken, readDownload])
+  }, (opened) => opened.session, viewer, (opened) => opened.feed?.stop()), [load, scope, owner, apiUrl, getToken, readDownload])
 
   const reportStart = useCallback((recording: NonNullable<Session["serverRecording"]>) => {
     if (!accountKey || recording.accountKey !== accountKey) return

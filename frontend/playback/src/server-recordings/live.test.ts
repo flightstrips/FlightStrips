@@ -399,6 +399,35 @@ describe("live feed", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  it("follows another controller's recording with their CID on every read, marks it as theirs, and stops once access ends", async () => {
+    fetchMock
+      .mockImplementationOnce(() => respond(page([point(start + 1000)], { cursor: "c/1", more: true })))
+      .mockImplementationOnce(() => respond(page([point(start + 6000)], { cursor: "c2" })))
+    const live = new LiveRecordingFeed({ apiUrl: "https://api.example", id: "rec", accountKey: "a", owner: "7654321", getToken: async () => "token", visibility })
+    const opened = await live.load(new AbortController().signal)
+    expect(opened.session.name).toBe("EKCH_TWR · CID 7654321")
+    expect(opened.session.serverRecording).toMatchObject({ id: "rec", accountKey: "a", ownerCid: "7654321", live: true })
+    const onUpdate = vi.fn()
+    const onGone = vi.fn()
+    live.start({ onUpdate, onGone })
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 11_000)], { cursor: "c3", capturedThrough: start + 70_000 })))
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS)
+    expect(onUpdate.mock.calls[0][0].name).toBe("EKCH_TWR · CID 7654321")
+    expect(onUpdate.mock.calls[0][0].serverRecording.ownerCid).toBe("7654321")
+    // The owner stops sharing (or the reviewer is delisted): the server answers 404, as for a deleted recording.
+    fetchMock.mockImplementationOnce(() => respond("not found", 404))
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS)
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "https://api.example/api/recordings/rec/live?owner=7654321",
+      "https://api.example/api/recordings/rec/live?owner=7654321&cursor=c%2F1",
+      "https://api.example/api/recordings/rec/live?owner=7654321&cursor=c2",
+      "https://api.example/api/recordings/rec/live?owner=7654321&cursor=c3",
+    ])
+    expect(onGone).toHaveBeenCalledExactlyOnceWith("This session is no longer shared with you, or CID 7654321 deleted it.")
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 10)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+  })
+
   it("pauses between pages when the tab is hidden, and continues from the last page applied", async () => {
     fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)])))
     const live = feed()

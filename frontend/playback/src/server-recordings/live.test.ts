@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { decodeRecording, RecordingDecoder } from "./decode"
-import { decodeLivePage, LIVE_POLL_MS, LiveRecordingFeed, STALE_POLL_MS } from "./live"
+import { decodeLivePage, LIVE_POLL_MS, LiveRecordingFeed, SETTLE_READS, STALE_POLL_MS } from "./live"
 
 const start = Date.UTC(2026, 11, 15, 12)
 const point = (time: number, callsign = "SAS123", extra: Record<string, unknown> = {}) => ({
@@ -15,7 +15,7 @@ const page = (events: unknown[], over: Record<string, unknown> = {}) => ({
 describe("live pages", () => {
   it("rejects unreadable pages and other recordings", () => {
     expect(decodeLivePage(page([]), "rec").cursor).toBe("1.0.0.1")
-    for (const bad of [page([], { id: "other" }), page([], { cursor: "" }), page([], { more: "no" }), page([], { status: "x" }), page([], { capturedThrough: null }), page([], { version: 2 })]) {
+    for (const bad of [page([], { id: "other" }), page([], { cursor: "" }), page([], { more: "no" }), page([], { status: "x" }), page([], { capturedThrough: null }), page([], { version: 2 }), page([], { pending: "yes" })]) {
       expect(() => decodeLivePage(bad, "rec")).toThrow("unreadable recording")
     }
   })
@@ -69,11 +69,45 @@ describe("incremental decoding", () => {
   })
 })
 
+describe("late flight plans", () => {
+  const plan = (route: string) => ({ flightPlan: { aircraft: "A320", departure: "EKCH", destination: "ESSA", route } })
+  it("keeps a plan carried by a report that arrives after newer reports, as a download would", () => {
+    const events = [point(start + 1000, "SAS123", plan("DCT")), point(start + 5000), point(start + 9000, "SAS123", plan("DCT TEST"))]
+    const whole = decodeRecording({ version: 1, id: "rec", name: "EKCH_TWR", startedAt: start, endedAt: null, events }, "rec", "a")
+    const decoder = new RecordingDecoder({ name: "EKCH_TWR", startedAt: start, endedAt: null }, "rec", "a")
+    decoder.append([events[1]])
+    decoder.session(true)
+    decoder.append([events[2]])
+    const before = decoder.session(true)
+    decoder.append([events[0]])
+    const parts = decoder.session()
+    expect(parts.tracks[0].flightPlans).toEqual(whole.tracks[0].flightPlans)
+    expect(parts.tracks[0].flightPlan).toEqual(whole.tracks[0].flightPlan)
+    expect(parts.tracks[0].flightPlans!.map((p) => p.message)).toEqual(["FP", "AM"])
+    // The session handed out earlier still shows its own history.
+    expect(before.tracks[0].flightPlans!.map((p) => p.message)).toEqual(["FP"])
+  })
+
+  it("drops a later revision that only repeated the late plan, and takes the newest plan when it is the last", () => {
+    const decoder = new RecordingDecoder({ name: "EKCH_TWR", startedAt: start, endedAt: null }, "rec", "a")
+    decoder.append([point(start + 9000, "SAS123", plan("DCT"))])
+    decoder.session(true)
+    decoder.append([point(start + 1000, "SAS123", plan("DCT"))])
+    let track = decoder.session(true).tracks[0]
+    expect(track.flightPlans!.map((p) => [p.time - track.points[0].time, p.message])).toEqual([[0, "FP"]])
+    decoder.append([point(start + 12_000), point(start + 10_000, "SAS123", plan("DCT NEW"))])
+    track = decoder.session(true).tracks[0]
+    expect(track.flightPlan?.route).toBe("DCT NEW")
+    expect(track.flightPlans!.map((p) => p.message)).toEqual(["FP", "AM"])
+  })
+})
+
 describe("live feed", () => {
   const fetchMock = vi.fn<typeof fetch>()
   let hidden = false
   let visible: (() => void) | null = null
   const visibility = { hidden: () => hidden, onVisible: (callback: () => void) => { visible = callback; return () => { visible = null } } }
+  const MAX_RETRY = 60_000
   const respond = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }))
   const feed = () => new LiveRecordingFeed({ apiUrl: "https://api.example", id: "rec", accountKey: "a", getToken: async () => "token", visibility })
 
@@ -114,13 +148,88 @@ describe("live feed", () => {
     await vi.advanceTimersByTimeAsync(LIVE_POLL_MS)
     expect(onUpdate).toHaveBeenCalledOnce()
 
-    fetchMock.mockImplementationOnce(() => respond(page([], { cursor: "c5", endedAt: start + 72_000, capturedThrough: start + 72_000, status: "complete" })))
+    const ended = page([], { cursor: "c5", endedAt: start + 72_000, capturedThrough: start + 72_000, status: "complete" })
+    fetchMock.mockImplementation(() => respond(ended))
     await vi.advanceTimersByTimeAsync(LIVE_POLL_MS)
+    // The end moves the timeline, but activity written just after the end may still come: not finished yet.
     expect(onUpdate).toHaveBeenCalledTimes(2)
-    expect(onUpdate.mock.calls[1][1]).toBe(true)
-    expect(onUpdate.mock.calls[1][0].serverRecording.live).toBeUndefined()
+    expect(onUpdate.mock.calls[1][1]).toBe(false)
+    for (let read = 1; read <= SETTLE_READS; read++) await vi.advanceTimersByTimeAsync(LIVE_POLL_MS)
+    expect(onUpdate).toHaveBeenCalledTimes(3)
+    expect(onUpdate.mock.calls[2][1]).toBe(true)
+    expect(onUpdate.mock.calls[2][2]).toBe("complete")
+    expect(onUpdate.mock.calls[2][0].serverRecording.live).toBeUndefined()
     await vi.advanceTimersByTimeAsync(STALE_POLL_MS * 4)
-    expect(fetchMock).toHaveBeenCalledTimes(5)
+    expect(fetchMock).toHaveBeenCalledTimes(5 + SETTLE_READS)
+  })
+
+  it("keeps reading after the end while the server holds activity back", async () => {
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)])))
+    const live = feed()
+    await live.load(new AbortController().signal)
+    const onUpdate = vi.fn()
+    live.start({ onUpdate, onGone: vi.fn() })
+    const ended = { endedAt: start + 30_000, capturedThrough: start + 30_000, status: "complete" }
+    fetchMock.mockImplementation(() => respond(page([], { ...ended, pending: true })))
+    for (let read = 0; read < SETTLE_READS * 3; read++) await vi.advanceTimersByTimeAsync(LIVE_POLL_MS)
+    expect(onUpdate.mock.calls.every(([, done]) => done === false)).toBe(true)
+    const reads = fetchMock.mock.calls.length
+    // Still held back: less often now.
+    await vi.advanceTimersByTimeAsync(STALE_POLL_MS)
+    expect(fetchMock.mock.calls.length).toBe(reads + 1)
+    fetchMock.mockImplementation(() => respond(page([activity(start + 20_000, "Held")], { ...ended, pending: false })))
+    await vi.advanceTimersByTimeAsync(STALE_POLL_MS)
+    const last = onUpdate.mock.calls.at(-1)!
+    expect(last[1]).toBe(true)
+    expect(last[0].activityEvents.map((e: { description: string }) => e.description)).toEqual(["Held"])
+  })
+
+  it("opens a recording that ended long ago as complete, and a just-ended one as still settling", async () => {
+    const now = start + 3_600_000
+    vi.setSystemTime(now)
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)], { endedAt: start + 60_000, status: "complete" })))
+    expect((await feed().load(new AbortController().signal)).ended).toBe(true)
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)], { endedAt: now - 2000, capturedThrough: now - 2000, status: "complete" })))
+    expect((await feed().load(new AbortController().signal)).ended).toBe(false)
+  })
+
+  it("reports pages applied before a failed page on the next successful read", async () => {
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)], { status: "interrupted" })))
+    const live = feed()
+    await live.load(new AbortController().signal)
+    const onUpdate = vi.fn()
+    live.start({ onUpdate, onGone: vi.fn(), onError: vi.fn() })
+    fetchMock
+      .mockImplementationOnce(() => respond(page([point(start + 2000)], { status: "interrupted", cursor: "c2", more: true })))
+      .mockImplementationOnce(() => respond("down", 503))
+    await vi.advanceTimersByTimeAsync(STALE_POLL_MS)
+    expect(onUpdate).not.toHaveBeenCalled()
+    // The retry from the second page's cursor brings nothing new, yet the first page's report must appear.
+    fetchMock.mockImplementationOnce(() => respond(page([], { status: "interrupted", cursor: "c3" })))
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 2)
+    expect(fetchMock.mock.calls.at(-1)![0]).toContain("cursor=c2")
+    expect(onUpdate).toHaveBeenCalledOnce()
+    expect(onUpdate.mock.calls[0][0].tracks[0].points).toHaveLength(2)
+    live.stop()
+  })
+
+  it("reports a status change without new data, and stops on a cursor the server rejects", async () => {
+    fetchMock.mockImplementationOnce(() => respond(page([point(start + 1000)])))
+    const live = feed()
+    await live.load(new AbortController().signal)
+    const onUpdate = vi.fn()
+    const onGone = vi.fn()
+    live.start({ onUpdate, onGone })
+    fetchMock.mockImplementationOnce(() => respond(page([], { status: "interrupted" })))
+    await vi.advanceTimersByTimeAsync(LIVE_POLL_MS)
+    expect(onUpdate).toHaveBeenCalledOnce()
+    expect(onUpdate.mock.calls[0][2]).toBe("interrupted")
+    fetchMock.mockImplementationOnce(() => respond("invalid cursor", 400))
+    await vi.advanceTimersByTimeAsync(STALE_POLL_MS)
+    expect(onGone).toHaveBeenCalledWith("This session changed on the server. Open it again.")
+    const reads = fetchMock.mock.calls.length
+    await vi.advanceTimersByTimeAsync(MAX_RETRY)
+    expect(fetchMock.mock.calls.length).toBe(reads)
   })
 
   it("backs off after failures, reports recovery, and checks a stalled recording less often", async () => {

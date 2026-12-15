@@ -37,17 +37,35 @@ describe("TransportBar", () => {
     expect(screen.queryByTestId("live-control")).toBeNull()
     act(() => engine.setLive(true))
     const live = screen.getByRole("button", { name: "Go live" })
-    expect(live).toHaveAttribute("aria-pressed", "false")
+    // A command, not a toggle: the name stays and the state is its description.
+    expect(live).not.toHaveAttribute("aria-pressed")
+    expect(live).toHaveAccessibleDescription("Behind live")
     engine.seek(1200)
     await user.click(live)
     expect(engine.time).toBe(2000)
-    expect(engine.getSnapshot().playing).toBe(true)
-    expect(await screen.findByRole("button", { name: "Following live" })).toHaveAttribute("aria-pressed", "true")
-    // Pausing, or seeking back, leaves live.
+    expect(engine.getSnapshot()).toMatchObject({ playing: true, following: true })
+    expect(screen.getByRole("button", { name: "Go live" })).toHaveAccessibleDescription("Following live")
+    // The state is announced politely when it changes.
+    expect(screen.getByText("Following live")).toHaveAttribute("aria-live", "polite")
+    // Pausing leaves live.
     await user.click(screen.getByRole("button", { name: "Pause" }))
-    expect(screen.getByRole("button", { name: "Go live" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Go live" })).toHaveAccessibleDescription("Behind live")
     act(() => engine.setLive(false))
     expect(screen.queryByTestId("live-control")).toBeNull()
+  })
+
+  it("shows a live recording whose plugin stopped uploading as paused", () => {
+    const engine = new PlaybackEngine(clock)
+    engine.setRange(1000, 2000)
+    engine.setLive(true)
+    render(
+      <TooltipProvider>
+        <TransportBar engine={engine} enabled livePaused />
+      </TooltipProvider>,
+    )
+    const live = screen.getByRole("button", { name: "Go live" })
+    expect(live).toHaveTextContent("Paused")
+    expect(live).toHaveAccessibleDescription("Recording paused: no new data from the controller's plugin")
   })
 
   it("±10 s buttons skip relative to the current time", async () => {

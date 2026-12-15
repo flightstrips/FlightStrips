@@ -121,13 +121,28 @@ describe("separation scan hook (worker protocol)", () => {
     expect(first.result.current.status).toBe("done")
     first.rerender({ current: { ...privateSession, endTime: privateSession.endTime + 60 } })
     expect(FakeWorker.all).toHaveLength(2)
-    expect(first.result.current.status).toBe("running")
+    // The grown recording scans again; the previous result stays on screen meanwhile.
+    expect(first.result.current).toEqual({ status: "done", result: RESULT })
+    const grown: SepScanResult = { ...RESULT, pairSamples: 2 }
+    act(() => FakeWorker.all[1].reply({ type: "done", id: FakeWorker.all[1].start.id, result: grown }))
+    expect(first.result.current).toEqual({ status: "done", result: grown })
+    first.rerender({ current: { ...privateSession, endTime: privateSession.endTime + 120 } })
+    expect(FakeWorker.all).toHaveLength(3)
+    expect(first.result.current).toEqual({ status: "done", result: grown })
     first.rerender({ current: null })
     expect(first.result.current).toBe(SCAN_IDLE)
     first.unmount()
     // Even the exact same object must scan again after leaving the private recording.
     renderHook(() => useSeparationScan({ session: privateSession, enabled: true, ...base }))
-    expect(FakeWorker.all).toHaveLength(3)
+    expect(FakeWorker.all).toHaveLength(4)
+  })
+
+  it("shows no earlier result when the settings of a private archive change", () => {
+    const privateSession = { ...session, serverRecording: { id: "recording", accountKey: "controller" } }
+    const hook = renderHook(({ aglFt }: { aglFt: number }) => useSeparationScan({ session: privateSession, enabled: true, ...base, aerodrome: { ...base.aerodrome, aglFt } }), { initialProps: { aglFt: 2000 } })
+    act(() => FakeWorker.all[0].reply({ type: "done", id: FakeWorker.all[0].start.id, result: RESULT }))
+    hook.rerender({ aglFt: 3000 })
+    expect(hook.result.current.status).toBe("running")
   })
 
   it("scans the chosen airspace and restores the whole-session result independently", () => {

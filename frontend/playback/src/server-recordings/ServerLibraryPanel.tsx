@@ -59,7 +59,7 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
         <h2 id="server-recordings-title" ref={title} tabIndex={-1} className="text-[13.5px] font-medium outline-none">FlightStrips sessions</h2>
         {auth.accountKey && (
           <Button size="xs" variant="ghost" onClick={() => void library.refresh()} disabled={library.loading}>
-            <RefreshCw className={library.loading ? "animate-spin" : undefined} /> Refresh
+            <RefreshCw className={library.loading ? "motion-safe:animate-spin" : undefined} /> Refresh
           </Button>
         )}
       </div>
@@ -155,10 +155,10 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
           <ServerUpload onUploaded={(id) => void library.uploaded(id)} />
         </>
       )}
-      {(auth.error || library.error) && (
+      {(auth.error || library.error || library.actionError) && (
         <div role="alert" className="space-y-2 text-sm text-destructive">
-          <p>{auth.error ?? library.error}</p>
-          {(auth.error ?? library.error) === SIGN_IN_EXPIRED && <Button size="xs" variant="outline" onClick={() => void auth.login()}>Sign in again</Button>}
+          <p>{auth.error ?? library.error ?? library.actionError}</p>
+          {(auth.error ?? library.error ?? library.actionError) === SIGN_IN_EXPIRED && <Button size="xs" variant="outline" onClick={() => void auth.login()}>Sign in again</Button>}
         </div>
       )}
     </section>

@@ -190,6 +190,9 @@ export class RecordingDecoder {
     const previous = track.points.at(-1)
     if (previous && time < previous.time) {
       this.insertLate(track, point)
+      // The plugin sends a plan only when it first sees an aircraft or the plan changes: never drop one.
+      const latePlan = flightPlan(event.data.flightPlan)
+      if (latePlan) insertLatePlan(track, latePlan, time)
       return
     }
     if (previous && time - previous.time > GAP_SECONDS) {
@@ -266,6 +269,30 @@ export class RecordingDecoder {
       },
     }
   }
+}
+
+type PlanEntry = NonNullable<AircraftTrack["flightPlans"]>[number]
+type Plan = NonNullable<AircraftTrack["flightPlan"]>
+
+/** A plan reported before the track's newest report: placed in the plan history by time, as a full download would. */
+function insertLatePlan(track: AircraftTrack, plan: Plan, time: number) {
+  const plans = (track.flightPlans ??= [])
+  let at = 0
+  while (at < plans.length && plans[at].time <= time) at++
+  const same = (entry: PlanEntry | undefined) => {
+    if (!entry) return false
+    const { time: _time, message: _message, ...rest } = entry
+    return JSON.stringify(rest) === JSON.stringify(plan)
+  }
+  // Already the plan in effect then: nothing changed.
+  if (same(plans[at - 1])) return
+  plans.splice(at, 0, { ...plan, time, message: at === 0 ? "FP" : "AM" })
+  const next = plans[at + 1]
+  // The next revision repeated this plan; in time order it was no change.
+  if (same(next)) plans.splice(at + 1, 1)
+  // The plan that was first is now an amendment. Entries are shared with published sessions: replace, never modify.
+  else if (at === 0 && next?.message === "FP") plans[at + 1] = { ...next, message: "AM" }
+  if (at === plans.length - 1) track.flightPlan = plan
 }
 
 /** Appends in time order; an earlier item goes after any of the same time, so ties keep arrival order. */

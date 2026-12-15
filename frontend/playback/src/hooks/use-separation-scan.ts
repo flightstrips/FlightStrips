@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type { Session } from "@/lib/core-types"
 import { compactTrack } from "@/core/trackCodec"
 import type { ScopedAirspaceVolume } from "@/separation/airspace"
@@ -69,9 +69,13 @@ export function useSeparationScan({ session, enabled, context, aerodrome, margin
   const finalKey = finals ? finalConfigKey(finals.config, (finalRunways?.length ?? 0) > 0) : "fin:off"
   // Server archives can grow between downloads. Private results belong only to this snapshot and this hook's lifetime.
   const privateRevision = useMemo(() => session?.serverRecording ? nextPrivateRevision++ : null, [session])
-  const key = session && enabled && context
-    ? JSON.stringify([scanKey(session.id, context.key, aerodrome, finalKey), stepSeconds, airspace?.positionId, privateRevision])
+  const base = session && enabled && context
+    ? JSON.stringify([scanKey(session.id, context.key, aerodrome, finalKey), stepSeconds, airspace?.positionId])
     : null
+  const key = base && JSON.stringify([base, privateRevision])
+  // A recording followed live is scanned again as it grows. The previous scan of the same session and settings stays
+  // on screen until the new one finishes, instead of the list emptying on every rescan.
+  const previous = useRef<{ base: string; result: SepScanResult } | null>(null)
 
   useEffect(() => {
     if (!key || !session || !context) {
@@ -146,5 +150,10 @@ export function useSeparationScan({ session, enabled, context, aerodrome, margin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, session, context, ex, agl, radius, airspace, finalKey, finalRunways, stepSeconds])
 
-  return state && state.key === key ? state.value : SCAN_IDLE
+  const value = state && state.key === key ? state.value : SCAN_IDLE
+  if (value.status === "done" && base) previous.current = { base, result: value.result }
+  if ((value.status === "running" || value.status === "idle") && base && session?.serverRecording && previous.current?.base === base) {
+    return { status: "done", result: previous.current.result }
+  }
+  return value
 }

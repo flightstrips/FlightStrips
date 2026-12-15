@@ -19,7 +19,7 @@ const recording = { id: "a", name: "EKDK_CTR 2026-12-14 18:00 UTC", startedAt: s
 
 function library(over: Partial<ServerLibraryApi> = {}): ServerLibraryApi {
   return {
-    accountKey: "user-a", recordings: [recording], loading: false, openingId: null, deletingId: null, error: null, hasMore: false,
+    accountKey: "user-a", recordings: [recording], loading: false, openingId: null, deletingId: null, error: null, actionError: null, hasMore: false,
     refresh: vi.fn(async () => {}), uploaded: vi.fn(async () => {}), loadMore: vi.fn(), open: vi.fn(async () => undefined), openLive: vi.fn(async () => undefined), cancel: vi.fn(), remove: vi.fn(async () => true),
     ...over,
   }

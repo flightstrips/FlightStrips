@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Pause, Play, RotateCcw, RotateCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Slider } from "@/components/ui/slider"
@@ -40,6 +40,8 @@ interface TransportBarProps {
   /** Speed of the last speed button; right-click it (or pick "Custom…" on phones) to change it. */
   customSpeed?: number
   onCustomSpeedChange?: (speed: number) => void
+  /** A live recording whose plugin stopped uploading without ending it: it may resume. */
+  livePaused?: boolean
 }
 
 /** Small form for the custom speed. Applies on Enter or "Set"; out-of-range values are clamped. */
@@ -98,9 +100,6 @@ function IconButton({
     </Tooltip>
   )
 }
-
-/** Playing within this many seconds of the newest data of a live recording counts as following it live. */
-export const LIVE_EDGE_SECONDS = 15
 
 const THUMB_PX = 12
 /** Ticks closer than this (px) collapse into one. */
@@ -269,6 +268,7 @@ export function TransportBar({
   audio,
   customSpeed = DEFAULT_CUSTOM_SPEED,
   onCustomSpeedChange,
+  livePaused = false,
 }: TransportBarProps) {
   const [customOpen, setCustomOpen] = useState(false)
   const setCustom = (speed: number) => {
@@ -288,11 +288,9 @@ export function TransportBar({
   const endScrub = () => engine.endScrub()
   const duration = state.end - state.start
   const seekTo = useCallback((t: number) => engine.seek(t), [engine])
-  const following = state.live && state.playing && !state.scrubbing && state.end - shown <= LIVE_EDGE_SECONDS
-  const goLive = () => {
-    engine.seek(engine.getSnapshot().end)
-    engine.play()
-  }
+  const following = state.live && state.following
+  const liveStatusId = useId()
+  const liveStatus = livePaused ? "Recording paused: no new data from the controller's plugin" : following ? "Following live" : "Behind live"
 
   return (
     <div
@@ -407,20 +405,26 @@ export function TransportBar({
               <TooltipTrigger asChild>
                 <Button
                   size="sm"
-                  variant={following ? "default" : "outline"}
-                  className={cn("ml-1 h-7 gap-1.5 rounded-full px-2.5 text-xs font-semibold tracking-wide uppercase", following && "bg-live text-live-foreground hover:bg-live/90")}
-                  aria-pressed={following}
-                  aria-label={following ? "Following live" : "Go live"}
+                  variant={following && !livePaused ? "default" : "outline"}
+                  className={cn("ml-1 h-7 gap-1.5 rounded-full px-2.5 text-xs font-semibold tracking-wide uppercase", following && !livePaused && "bg-live text-live-foreground hover:bg-live/90")}
+                  aria-label="Go live"
+                  aria-describedby={liveStatusId}
                   data-testid="live-control"
+                  data-following={following}
                   disabled={disabled}
-                  onClick={goLive}
+                  onClick={() => engine.goLive()}
                 >
-                  <span className={cn("size-1.5 rounded-full bg-current", following && "motion-safe:animate-pulse")} aria-hidden="true" />
-                  Live
+                  <span className={cn("size-1.5 rounded-full bg-current", following && !livePaused && "motion-safe:animate-pulse")} aria-hidden="true" />
+                  {livePaused ? "Paused" : "Live"}
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{following ? "Following the session as it is recorded" : "Jump to the newest data and follow it"}</TooltipContent>
+              <TooltipContent>
+                {livePaused ? "The controller's plugin has not uploaded for two minutes. Updates resume if it reconnects." : following ? "Following the session as it is recorded" : "Jump to the newest data and follow it"}
+              </TooltipContent>
             </Tooltip>
+          )}
+          {state.live && (
+            <span id={liveStatusId} className="sr-only" aria-live="polite">{liveStatus}</span>
           )}
         </div>
 

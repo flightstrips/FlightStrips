@@ -20,6 +20,9 @@ export function StripPlayback({ session, engine, onClose, onSelect }: {
   // id and then sent only the events it does not have yet.
   const current = useRef(session)
   current.current = session
+  // The parent's handler changes with every live update; the board must not reload for it.
+  const select = useRef(onSelect)
+  select.current = onSelect
   const sent = useRef<{ events: WeakSet<object>; endTime: number; reload: () => void } | null>(null)
   const sessionId = session.id
   const send = (message: unknown) => frame.current?.contentWindow?.postMessage(message, window.location.origin)
@@ -47,7 +50,7 @@ export function StripPlayback({ session, engine, onClose, onSelect }: {
         setReady(true)
         publishRecording()
       } else if (event.data.type === "flightstrips-playback/select" && event.data.sessionId === sessionId && typeof event.data.callsign === "string") {
-        onSelect(event.data.callsign)
+        select.current(event.data.callsign)
       }
     }
     window.addEventListener("message", receive)
@@ -67,7 +70,7 @@ export function StripPlayback({ session, engine, onClose, onSelect }: {
       window.removeEventListener("message", receive)
       post({ type: "flightstrips-playback/clear" })
     }
-  }, [sessionId, engine, hasSnapshot, onSelect])
+  }, [sessionId, engine, hasSnapshot])
 
   useLayoutEffect(() => {
     const loaded = sent.current
@@ -84,7 +87,8 @@ export function StripPlayback({ session, engine, onClose, onSelect }: {
     loaded.endTime = session.endTime
     send({ type: "flightstrips-playback/append", sessionId: session.id, endTime: session.endTime, events })
     send({ type: "flightstrips-playback/time", sessionId: session.id, time: engine.time })
-  })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send only posts to the frame
+  }, [session, hasSnapshot, engine])
 
   return (
     <section aria-label="Historical FlightStrips board" className="flex h-full min-h-0 flex-col bg-card">

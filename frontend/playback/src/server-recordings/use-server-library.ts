@@ -17,11 +17,14 @@ interface LibraryState {
   loading: boolean
   openingId: string | null
   deletingId: string | null
+  /** The list could not be loaded. */
   error: string | null
+  /** Opening or deleting a session failed; the list itself is fine. */
+  actionError: string | null
   hasMore: boolean
 }
 
-const empty: LibraryState = { accountKey: null, recordings: null, loading: false, openingId: null, deletingId: null, error: null, hasMore: false }
+const empty: LibraryState = { accountKey: null, recordings: null, loading: false, openingId: null, deletingId: null, error: null, actionError: null, hasMore: false }
 
 /** Results are bound to an account even during the render before its effect cleanup runs. */
 export function useServerLibrary(active: boolean) {
@@ -59,7 +62,8 @@ export function useServerLibrary(active: boolean) {
     const controller = new AbortController()
     listing.current = controller
     const started = ++clock.current
-    setState((old) => ({ ...(old.accountKey === accountKey ? old : empty), accountKey, loading: true, error: null }))
+    // A background refresh is invisible: no busy controls (a focused button would lose focus), no alert if it fails.
+    if (!background) setState((old) => ({ ...(old.accountKey === accountKey ? old : empty), accountKey, loading: true, error: null, actionError: null }))
     try {
       const token = await getToken()
       if (controller.signal.aborted || account.current !== accountKey) return
@@ -74,13 +78,14 @@ export function useServerLibrary(active: boolean) {
           ? old.recordings.filter((recording) => !recordings.some((fresh) => fresh.id === recording.id) && recording.startedAt < listed[listed.length - 1].startedAt)
           : []
         return {
-          ...old, recordings: offset ? [...new Map([...(old.recordings ?? []), ...recordings].map((recording) => [recording.id, recording])).values()] : [...recordings, ...older],
+          ...old, error: null, recordings: offset ? [...new Map([...(old.recordings ?? []), ...recordings].map((recording) => [recording.id, recording])).values()] : [...recordings, ...older],
           // A full server page means more may follow, even if a row was filtered.
           hasMore: older.length ? old.hasMore : listed.length === 100, loading: false,
         }
       })
     } catch (error) {
-      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, loading: false, error: recordingErrorMessage(error, "Could not load server recordings. Try again.") }))
+      if (background || controller.signal.aborted || account.current !== accountKey) return
+      setState((old) => ({ ...old, loading: false, error: recordingErrorMessage(error, "Could not load server recordings. Try again.") }))
     }
   }, [accountKey, apiUrl, getToken])
   const refresh = useCallback(() => page(0), [page])
@@ -97,8 +102,9 @@ export function useServerLibrary(active: boolean) {
     if (!active || !accountKey) return
     const background = () => {
       const current = stateRef.current
-      // Never interrupt a page the controller asked for, or a list that is failing.
-      if (document.visibilityState === "hidden" || current.loading || current.error) return
+      // Never interrupt a page the controller asked for. A failing list keeps trying quietly and clears its error once
+      // it loads again.
+      if (document.visibilityState === "hidden" || current.loading) return
       void page(0, true)
     }
     const timer = setInterval(background, LIBRARY_REFRESH_MS)
@@ -116,12 +122,12 @@ export function useServerLibrary(active: boolean) {
     const controller = new AbortController()
     download.current = controller
     const started = ++clock.current
-    setState((old) => ({ ...old, accountKey, openingId: id, error: null }))
+    setState((old) => ({ ...old, accountKey, openingId: id, actionError: null }))
     try {
       const result = await read(accountKey, controller.signal)
       if (result !== undefined && !controller.signal.aborted && account.current === accountKey && !deletedSince(id, started)) return result
     } catch (error) {
-      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, error: recordingErrorMessage(error, "Could not open the server recording. Try again.") }))
+      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, actionError: recordingErrorMessage(error, "Could not open the server recording. Try again.") }))
     } finally {
       if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, openingId: null }))
     }
@@ -168,7 +174,7 @@ export function useServerLibrary(active: boolean) {
     if (!accountKey || stateRef.current.deletingId) return false
     const controller = new AbortController()
     deletion.current = controller
-    setState((old) => ({ ...old, accountKey, deletingId: id, error: null }))
+    setState((old) => ({ ...old, accountKey, deletingId: id, actionError: null }))
     try {
       const token = await getToken()
       if (controller.signal.aborted || account.current !== accountKey) return false
@@ -182,7 +188,7 @@ export function useServerLibrary(active: boolean) {
       }))
       return true
     } catch (error) {
-      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, deletingId: null, error: recordingErrorMessage(error, "Could not delete the session. Try again.") }))
+      if (!controller.signal.aborted && account.current === accountKey) setState((old) => ({ ...old, deletingId: null, actionError: recordingErrorMessage(error, "Could not delete the session. Try again.") }))
       return false
     }
   }, [accountKey, apiUrl, getToken])

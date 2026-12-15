@@ -8,6 +8,13 @@ export const LIVE_POLL_MS = 5000
 /** A recording whose plugin has stopped uploading without ending it may still resume; check it less often. */
 export const STALE_POLL_MS = 30_000
 export const MAX_RETRY_MS = 60_000
+/**
+ * Reads after the end: activity the server stored but still held back, or wrote just after the end, arrives on these.
+ * The feed reads this many times more after it first sees the end, and for as long as the server reports `pending`.
+ */
+export const SETTLE_READS = 2
+/** A recording found ended on open that ended longer ago than this is complete as loaded. */
+export const SETTLED_AFTER_MS = 30_000
 
 export interface LivePage {
   name: string
@@ -19,11 +26,14 @@ export interface LivePage {
   events: unknown[]
   cursor: string
   more: boolean
+  /** Stored activity inside the returned window is held back for now; absent from older backends. */
+  pending?: boolean
 }
 
 export function decodeLivePage(value: unknown, expectedId: string): LivePage {
   if (!validRecordingHeader(value, expectedId) || !Array.isArray(value.events) || typeof value.cursor !== "string" || !value.cursor
     || typeof value.more !== "boolean" || !["recording", "complete", "interrupted"].includes(String(value.status))
+    || (value.pending !== undefined && typeof value.pending !== "boolean")
     || typeof value.capturedThrough !== "number" || !Number.isFinite(value.capturedThrough)) {
     throw new Error("The server returned an unreadable recording.")
   }
@@ -31,8 +41,11 @@ export function decodeLivePage(value: unknown, expectedId: string): LivePage {
 }
 
 export interface LiveFeedHandlers {
-  /** A newer snapshot of the session. `ended`: the recording is complete and no further updates follow. */
-  onUpdate: (session: Session, ended: boolean) => void
+  /**
+   * A newer snapshot of the session, or a new status. `ended`: the recording is complete and no further updates follow.
+   * `status` is the server's: `interrupted` while the plugin has stopped uploading without ending the recording.
+   */
+  onUpdate: (session: Session, ended: boolean, status: LivePage["status"]) => void
   /** The recording was deleted, or replaced, on the server. Polling has stopped. */
   onGone: (message: string) => void
   /** null once updates arrive again after a failure. */
@@ -67,8 +80,17 @@ function documentVisibility(): NonNullable<LiveFeedOptions["visibility"]> {
 export class LiveRecordingFeed {
   private decoder: RecordingDecoder | null = null
   private cursor = ""
-  private ended = false
+  /** The server has reported the end. */
+  private serverEnded = false
+  /** Reads since the end was first reported; the feed is finished after SETTLE_READS more without `pending`. */
+  private readsAfterEnd = 0
+  private pending = false
+  private endedAt: number | null = null
+  private finished = false
+  /** Pages applied to the decoder that no update has reported yet (a later page of the same read may fail). */
+  private dirty = false
   private status: LivePage["status"] = "recording"
+  private reportedStatus: LivePage["status"] = "recording"
   private handlers: LiveFeedHandlers | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
   private request: AbortController | null = null
@@ -84,12 +106,11 @@ export class LiveRecordingFeed {
   }
 
   get isEnded(): boolean {
-    return this.ended
+    return this.finished
   }
 
-  /** Reads every page available now. Returns whether anything changed. */
-  private async read(signal: AbortSignal): Promise<boolean> {
-    let changed = false
+  /** Reads every page available now. */
+  private async read(signal: AbortSignal) {
     for (;;) {
       const token = await this.options.getToken()
       if (signal.aborted) throw new DOMException("Live updates stopped.", "AbortError")
@@ -101,29 +122,46 @@ export class LiveRecordingFeed {
       this.decoder.extend(page.endedAt, page.capturedThrough)
       this.decoder.append(page.events)
       // A quiet period still moves the end of the timeline.
-      changed ||= page.events.length > 0 || this.decoder.end !== end || (page.endedAt !== null && !this.ended)
+      if (page.events.length > 0 || this.decoder.end !== end) this.dirty = true
       this.cursor = page.cursor
       this.status = page.status
-      this.ended = page.endedAt !== null
-      if (!page.more) return changed
+      this.pending = page.pending ?? false
+      if (page.endedAt !== null) {
+        this.serverEnded = true
+        this.endedAt = page.endedAt
+      }
+      if (!page.more) break
+    }
+    if (this.serverEnded) {
+      this.readsAfterEnd++
+      if (this.readsAfterEnd > SETTLE_READS && !this.pending) this.finished = true
     }
   }
 
   private snapshot(): Session {
-    return this.decoder!.session(!this.ended)
+    return this.decoder!.session(!this.finished)
   }
 
   /** Everything saved so far. */
   async load(signal: AbortSignal): Promise<{ session: Session; ended: boolean }> {
     await this.read(signal)
-    return { session: this.snapshot(), ended: this.ended }
+    // A recording that ended a while ago has nothing left to settle.
+    if (this.serverEnded && !this.pending && this.endedAt !== null && Date.now() - this.endedAt > SETTLED_AFTER_MS) this.finished = true
+    this.dirty = false
+    this.reportedStatus = this.status
+    return { session: this.snapshot(), ended: this.finished }
+  }
+
+  /** The server's status as last read. */
+  get currentStatus(): LivePage["status"] {
+    return this.status
   }
 
   /** Poll for new data until the recording ends or `stop` is called. */
   start(handlers: LiveFeedHandlers) {
     if (this.stopped || this.handlers) return
     this.handlers = handlers
-    if (!this.ended) this.schedule(LIVE_POLL_MS)
+    if (!this.finished) this.schedule(LIVE_POLL_MS)
   }
 
   stop() {
@@ -145,6 +183,12 @@ export class LiveRecordingFeed {
     }, delay)
   }
 
+  private nextDelay(): number {
+    // Settling after the end: quickly at first, then less often while a long transaction holds rows back.
+    if (this.serverEnded) return this.readsAfterEnd <= SETTLE_READS * 3 ? LIVE_POLL_MS : STALE_POLL_MS
+    return this.status === "recording" ? LIVE_POLL_MS : STALE_POLL_MS
+  }
+
   private async poll() {
     if (this.stopped) return
     if (this.visibility.hidden()) {
@@ -159,16 +203,21 @@ export class LiveRecordingFeed {
     const request = new AbortController()
     this.request = request
     try {
-      const changed = await this.read(request.signal)
+      await this.read(request.signal)
       if (this.stopped || request.signal.aborted) return
       if (this.failures) this.handlers?.onError?.(null)
       this.failures = 0
-      if (changed) this.handlers?.onUpdate(this.snapshot(), this.ended)
-      if (this.ended) return
-      this.schedule(this.status === "recording" ? LIVE_POLL_MS : STALE_POLL_MS)
+      if (this.dirty || this.finished || this.status !== this.reportedStatus) {
+        this.dirty = false
+        this.reportedStatus = this.status
+        this.handlers?.onUpdate(this.snapshot(), this.finished, this.status)
+      }
+      if (this.finished) return
+      this.schedule(this.nextDelay())
     } catch (error) {
       if (this.stopped || request.signal.aborted) return
-      if (error instanceof RecordingApiError && (error.status === 404 || error.status === 409)) {
+      if (error instanceof RecordingApiError && (error.status === 404 || error.status === 409 || error.status === 400)) {
+        // 400: the server no longer understands the cursor (for example after an upgrade); retrying cannot help.
         const handlers = this.handlers
         this.stop()
         handlers?.onGone(error.status === 404 ? "This session was deleted from the server." : "This session changed on the server. Open it again.")

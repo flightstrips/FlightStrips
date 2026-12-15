@@ -37,6 +37,7 @@ import { LAST_SESSION_KEY } from "@/lib/last-session"
 import { SIDEBAR_COLLAPSED_KEY } from "@/lib/layout-prefs"
 import { loadResume } from "@/lib/resume"
 import App from "./App"
+import { SETTLE_READS } from "@/server-recordings/live"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
 // These tests render the whole App; under parallel load on a busy machine they come close to the 5 s default (App.* did so on
@@ -177,12 +178,16 @@ describe("App", () => {
       expect(engine().time).toBe(clock + 3)
       expect(screen.getByRole("button", { name: "Go live" })).toBeInTheDocument()
       await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+      // The end is shown at once; the session settles (late activity) for a few more reads before it is complete.
+      await waitFor(() => expect(screen.getByTestId("session-end")).toHaveTextContent("18:00:32"))
+      expect(toast.info).not.toHaveBeenCalledWith("The controller ended this session. It is complete now.")
+      for (let read = 0; read < SETTLE_READS; read++) await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
       await waitFor(() => expect(toast.info).toHaveBeenCalledWith("The controller ended this session. It is complete now."))
       expect(screen.queryByTestId("live-control")).toBeNull()
       expect(screen.getByTestId("session-end")).toHaveTextContent("18:00:32")
       const polls = fetch.mock.calls.length
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-      expect(fetch.mock.calls.filter(([url]) => String(url).includes("/live"))).toHaveLength(4)
+      expect(fetch.mock.calls.filter(([url]) => String(url).includes("/live"))).toHaveLength(4 + SETTLE_READS)
       expect(fetch.mock.calls.length - polls).toBeLessThanOrEqual(2)
     } finally {
       fetch.mockRestore()

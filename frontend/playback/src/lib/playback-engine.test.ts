@@ -160,24 +160,77 @@ describe("PlaybackEngine.resizeRange", () => {
   })
 
   describe("live recordings", () => {
-    it("holds at the end while playing and continues when the end grows", () => {
+    it("holds at the end while following and stays pinned to the end as it grows", () => {
       const { engine, advance } = setup(0, 10)
       engine.setLive(true)
-      engine.seek(10)
-      engine.play()
+      engine.goLive()
       expect(engine.time).toBe(10)
+      expect(engine.getSnapshot()).toMatchObject({ playing: true, following: true })
       advance(200)
-      expect(engine.getSnapshot().playing).toBe(true)
       const ticks = vi.fn()
       engine.onTick(ticks)
       advance(100)
       // Held without ticking every frame.
       expect(ticks).not.toHaveBeenCalled()
       engine.resizeRange(0, 15)
+      expect(engine.time).toBe(15)
+      expect(ticks).toHaveBeenLastCalledWith(15)
       advance(100)
+      expect(engine.time).toBe(15)
+      expect(engine.getSnapshot()).toMatchObject({ playing: true, following: true })
+    })
+
+    it("catches up at once after a hidden tab or a slow update instead of staying behind", () => {
+      const { engine, advance } = setup(0, 10)
+      engine.setLive(true)
+      engine.goLive()
+      // No animation frames while hidden; the feed then catches up two minutes at once.
+      engine.resizeRange(0, 130)
+      expect(engine.time).toBe(130)
+      // A long backoff after errors: the same.
       advance(100)
-      expect(engine.time).toBeCloseTo(10.2)
-      expect(engine.getSnapshot().playing).toBe(true)
+      engine.resizeRange(0, 200)
+      expect(engine.time).toBe(200)
+      expect(engine.getSnapshot().following).toBe(true)
+    })
+
+    it("stays on the newest data at speeds below 1x", () => {
+      const { engine, advance } = setup(0, 10)
+      engine.setLive(true)
+      engine.setSpeed(0.5)
+      engine.goLive()
+      for (let update = 1; update <= 4; update++) {
+        for (let frame = 0; frame < 20; frame++) advance(250)
+        engine.resizeRange(0, 10 + update * 5)
+        expect(engine.time).toBe(10 + update * 5)
+      }
+    })
+
+    it("leaves the live edge on pause, scrub or seeking back, and a playhead behind it keeps its place", () => {
+      const { engine, advance } = setup(0, 10)
+      engine.setLive(true)
+      engine.goLive()
+      engine.pause()
+      expect(engine.getSnapshot().following).toBe(false)
+      engine.resizeRange(0, 12)
+      expect(engine.time).toBe(10)
+      engine.goLive()
+      engine.seek(4)
+      expect(engine.getSnapshot()).toMatchObject({ playing: true, following: false })
+      engine.resizeRange(0, 15)
+      advance(100)
+      expect(engine.time).toBeCloseTo(4.1)
+      engine.goLive()
+      engine.scrub(6)
+      expect(engine.getSnapshot().following).toBe(false)
+      engine.endScrub()
+      expect(engine.getSnapshot().following).toBe(false)
+      // Catching up with the end while playing follows again.
+      engine.seek(14.95)
+      advance(100)
+      expect(engine.getSnapshot().following).toBe(true)
+      engine.resizeRange(0, 20)
+      expect(engine.time).toBe(20)
     })
 
     it("plays from the end instead of rewinding, and skips forward to the end without stopping", () => {

@@ -94,6 +94,34 @@ describe("private server library", () => {
     }
   })
 
+  it("refreshes in the background without busy controls or alerts, and keeps refreshing after a failure", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const pending = deferred<Response>()
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(response({ recordings: [summary] }))
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce(new Response("", { status: 503 }))
+        .mockResolvedValueOnce(response({ recordings: [{ ...summary, id: "new", startedAt: start + 1000 }, summary] }))
+      vi.stubGlobal("fetch", fetch)
+      const { result } = renderHook(() => useServerLibrary(true))
+      await waitFor(() => expect(result.current.recordings).toHaveLength(1))
+      await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS) })
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(result.current.loading).toBe(false)
+      await act(async () => pending.resolve(new Response("", { status: 503 })))
+      expect(result.current.error).toBeNull()
+      // A failed open does not stop the background refresh either.
+      await act(async () => { await result.current.open("a") })
+      expect(result.current.actionError).toBe("The recording server could not complete the request. Try again.")
+      await act(async () => { await vi.advanceTimersByTimeAsync(LIBRARY_REFRESH_MS) })
+      await waitFor(() => expect(result.current.recordings?.[0].id).toBe("new"))
+      expect(result.current.actionError).toBe("The recording server could not complete the request. Try again.")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("clears account data and ignores a late listing after sign-out even if fetch ignores abort", async () => {
     const pending = deferred<Response>()
     const fetch = vi.fn().mockReturnValue(pending.promise)
@@ -177,7 +205,9 @@ describe("private server library", () => {
     await act(async () => { deleted = await result.current.remove("a") })
     expect(deleted).toBe(false)
     expect(result.current.recordings).toEqual([summary])
-    expect(result.current.error).toBe("The recording server could not complete the request. Try again.")
+    // The list is fine; only the action failed.
+    expect(result.current.actionError).toBe("The recording server could not complete the request. Try again.")
+    expect(result.current.error).toBeNull()
   })
 
   it("stops opening a recording that is deleted meanwhile", async () => {
@@ -202,7 +232,7 @@ describe("private server library", () => {
     const { result } = renderHook(() => useServerLibrary(true))
     await waitFor(() => expect(result.current.recordings).toHaveLength(1))
     await act(async () => { await result.current.remove("a") })
-    expect(result.current.error).toBe("Your sign-in has expired. Sign in again to continue.")
+    expect(result.current.actionError).toBe("Your sign-in has expired. Sign in again to continue.")
     expect(result.current.recordings).toEqual([summary])
   })
 

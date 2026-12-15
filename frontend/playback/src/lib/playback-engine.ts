@@ -21,6 +21,12 @@ export interface EngineState {
    * there and continues as the end grows, which follows the recording live.
    */
   live: boolean
+  /**
+   * The playhead is pinned to the newest data of a live recording: when the end moves the playhead moves with it,
+   * whatever the speed and however long the tab was hidden. Pausing, scrubbing, or seeking or skipping away from the
+   * end leaves it; `goLive` (or playing from the end) returns to it.
+   */
+  following: boolean
 }
 
 export interface EngineClock {
@@ -40,7 +46,7 @@ const MAX_FRAME_MS = 250
 
 export class PlaybackEngine {
   private _time = 0
-  private _state: EngineState = { start: 0, end: 0, speed: 1, playing: false, scrubbing: false, live: false }
+  private _state: EngineState = { start: 0, end: 0, speed: 1, playing: false, scrubbing: false, live: false, following: false }
   private stateListeners = new Set<() => void>()
   private tickListeners = new Set<(time: number) => void>()
   private rafId: number | null = null
@@ -74,15 +80,30 @@ export class PlaybackEngine {
     this.stopLoop()
     this.resumeAfterScrub = false
     this._time = clamp(time, start, Math.max(start, end))
-    this.setState({ start, end: Math.max(start, end), playing: false, scrubbing: false, live: false })
+    this.setState({ start, end: Math.max(start, end), playing: false, scrubbing: false, live: false, following: false })
     this.emitTick()
   }
 
   /** Mark the timeline as live (still growing) or finished. A finished timeline stops playback held at its end. */
   setLive(live: boolean) {
     if (live === this._state.live) return
-    this.setState({ live })
+    this.setState(live ? { live } : { live, following: false })
     if (!live && this._state.playing && this._time >= this._state.end) this.pause()
+  }
+
+  /** Jump to the newest data of a live recording, play, and stay pinned to it as it grows. */
+  goLive() {
+    if (!this._state.live) return
+    const moved = this._time !== this._state.end
+    this._time = this._state.end
+    this.last = this.clock.now()
+    if (this._state.scrubbing) {
+      this.resumeAfterScrub = false
+      this.setState({ scrubbing: false })
+    }
+    if (!this._state.following) this.setState({ following: true })
+    if (!this._state.playing) this.play()
+    else if (moved) this.emitTick()
   }
 
   /**
@@ -93,7 +114,9 @@ export class PlaybackEngine {
     const e = Math.max(start, end)
     if (start === this._state.start && e === this._state.end) return
     const before = this._time
-    this._time = clamp(before, start, e)
+    // Following live keeps the playhead on the newest data, even when playback fell behind (a hidden tab stops
+    // animation frames; speeds below 1x drift back between updates).
+    this._time = this._state.following ? e : clamp(before, start, e)
     this.setState({ start, end: e })
     if (this._time !== before) this.emitTick()
     // A playhead pushed to the end of a shrunken range ends playback exactly as reaching the end does.
@@ -106,7 +129,8 @@ export class PlaybackEngine {
     captureUsage("playback_started")
     // Replay from the top, unless the recording is live: then play waits at the end for new data.
     if (this._time >= end && !this._state.live) this._time = this._state.start
-    this.setState({ playing: true })
+    // Playing from the newest data of a live recording follows it.
+    this.setState(this._state.live && this._time >= end ? { playing: true, following: true } : { playing: true })
     if (!this._state.scrubbing) this.startLoop()
     this.emitTick()
   }
@@ -114,7 +138,7 @@ export class PlaybackEngine {
   pause() {
     if (!this._state.playing) return
     this.stopLoop()
-    this.setState({ playing: false })
+    this.setState({ playing: false, following: false })
   }
 
   toggle() {
@@ -124,6 +148,7 @@ export class PlaybackEngine {
 
   seek(time: number) {
     const t = clamp(time, this._state.start, this._state.end)
+    if (this._state.following && t < this._state.end) this.setState({ following: false })
     if (t === this._time) return
     this._time = t
     this.last = this.clock.now()
@@ -133,7 +158,10 @@ export class PlaybackEngine {
   skip(deltaSeconds: number) {
     this.seek(this._time + deltaSeconds)
     // Skipping forward past the end while playing stops cleanly at the end (or follows a live recording).
-    if (this._state.playing && this._time >= this._state.end && !this._state.live) this.pause()
+    if (this._state.playing && this._time >= this._state.end) {
+      if (!this._state.live) this.pause()
+      else if (!this._state.following) this.setState({ following: true })
+    }
   }
 
   setSpeed(speed: number) {
@@ -146,7 +174,7 @@ export class PlaybackEngine {
     if (!this._state.scrubbing) {
       this.resumeAfterScrub = this._state.playing
       this.stopLoop()
-      this.setState({ scrubbing: true })
+      this.setState({ scrubbing: true, following: false })
     }
     this.seek(time)
   }
@@ -156,7 +184,8 @@ export class PlaybackEngine {
     if (!this._state.scrubbing) return
     const resume = this.resumeAfterScrub
     this.resumeAfterScrub = false
-    this.setState({ scrubbing: false, playing: resume && (this._time < this._state.end || this._state.live) })
+    const playing = resume && (this._time < this._state.end || this._state.live)
+    this.setState({ scrubbing: false, playing, following: playing && this._state.live && this._time >= this._state.end })
     if (this._state.playing) this.startLoop()
   }
 
@@ -192,6 +221,8 @@ export class PlaybackEngine {
       const holding = this._state.live && next === this._time
       this._time = next
       if (!holding) this.emitTick()
+      // Playback that catches up with the newest data follows it from then on.
+      if (this._state.live && !this._state.following && this._time >= this._state.end) this.setState({ following: true })
       if (this._time >= this._state.end && !this._state.live) {
         this.setState({ playing: false })
         return

@@ -98,10 +98,15 @@ import { useServerLibrary } from "@/server-recordings/use-server-library"
 import { ServerLibraryPanel } from "@/server-recordings/ServerLibraryPanel"
 import { StripPlayback } from "@/server-recordings/StripPlayback"
 import type { LiveRecordingFeed } from "@/server-recordings/live"
+import { useLiveThrottle } from "@/hooks/use-live-throttle"
 import { loadSidebarCollapsed, saveSidebarCollapsed } from "@/lib/layout-prefs"
 import { trafficDensity } from "@/lib/traffic-density"
 
 const LIVE_TOAST = "live-recording"
+/** A session followed live grows every few seconds; whole-session analyses take it at most this often. */
+const LIVE_ANALYSIS_MS = 20_000
+/** The separation scan reads every track: at most once a minute while live, keeping the last result meanwhile. */
+const LIVE_SCAN_MS = 60_000
 
 export default function App() {
   // The clock and the traffic computation live outside React state on purpose: playing a session
@@ -128,12 +133,18 @@ export default function App() {
   const [stripBoardVisible, setStripBoardVisible] = useState(false)
   /** Follows the open server recording while it is still being written. */
   const liveFeed = useRef<LiveRecordingFeed | null>(null)
+  /** The followed recording's plugin stopped uploading without ending it. */
+  const [livePaused, setLivePaused] = useState(false)
   const stopLiveFeed = useCallback(() => {
+    setLivePaused(false)
     if (!liveFeed.current) return
     liveFeed.current.stop()
     liveFeed.current = null
     toast.dismiss(LIVE_TOAST)
   }, [])
+  // Whole-session analyses of a session followed live: see LIVE_ANALYSIS_MS.
+  const analysisSession = useLiveThrottle(session, LIVE_ANALYSIS_MS)
+  const scanSession = useLiveThrottle(session, LIVE_SCAN_MS)
   useEffect(() => stopLiveFeed, [stopLiveFeed])
   useEffect(() => {
     sessionIdRef.current = session?.id ?? null
@@ -256,7 +267,7 @@ export default function App() {
     ),
   )
   const sectorState = useSessionSector({
-    session,
+    session: analysisSession,
     prefs,
     prefsLoaded: prefsApi.loaded,
     patchPrefs,
@@ -384,14 +395,14 @@ export default function App() {
   }, [planRoute, planDeparture, planDestination, sector, selectedAssignment])
   // Computed once per (session, sector) and shared by the aircraft card and the separation context.
   const detectedMovements = useMemo(() => {
-    if (!session || !sector) return undefined
+    if (!analysisSession || !sector) return undefined
     try {
-      return detectMovements(session, sector)
+      return detectMovements(analysisSession, sector)
     } catch (err) {
       console.error("Movement detection failed", err)
       return undefined
     }
-  }, [session, sector])
+  }, [analysisSession, sector])
   const selectedMovements = useMemo(() => (selectedId ? detectedMovements?.byTrack.get(selectedId) : undefined), [selectedId, detectedMovements])
   const selectedHold = useMemo(() => {
     if (!selectedId) return undefined
@@ -419,7 +430,7 @@ export default function App() {
     prefsApi.loaded &&
     !sectorState.sectorLoading &&
     !(prefs.sectorId === undefined && !sectorsApi.listError && (sectorsApi.sectors === null || sectorsApi.sectors.length > 0))
-  const sepContext = useSeparationContext(session, sector, detectedMovements, sepInputsReady)
+  const sepContext = useSeparationContext(analysisSession, sector, detectedMovements, sepInputsReady)
   const airspace = sector?.airspace
   const controllerPresence = session?.controllerPresence
   const onlineSectors = useOnlineSectors(settings.onlineSectors ? controllerPresence : undefined, time, settings.sectorLevel, sectorState)
@@ -455,7 +466,7 @@ export default function App() {
     [sepFinals, sepContext],
   )
   const sepFinalAirports = useMemo(() => (sepFinalRunways ? finalAirportOptions(sepFinalRunways, sepContext?.data.elevations) : []), [sepFinalRunways, sepContext])
-  const sepScan = useSeparationScan({ session, enabled: sepSettings.auto, context: sepContext, aerodrome: sepAerodrome, margins: sepMargins, airspace: sepAirspace, finals: sepFinals })
+  const sepScan = useSeparationScan({ session: scanSession, enabled: sepSettings.auto, context: sepContext, aerodrome: sepAerodrome, margins: sepMargins, airspace: sepAirspace, finals: sepFinals })
   const sepLive = useLiveSeparation(sepStore, 250)
   useEffect(() => controller.subscribe((s) => sepStore.update(s)), [controller, sepStore])
   useEffect(() => {
@@ -725,8 +736,9 @@ export default function App() {
   }, [])
 
   /** A newer snapshot of the live recording on screen: the playhead, selection and view stay where they are. */
-  const updateLiveSession = useCallback((feed: LiveRecordingFeed, next: Session, ended: boolean) => {
+  const updateLiveSession = useCallback((feed: LiveRecordingFeed, next: Session, ended: boolean, status: string) => {
     if (liveFeed.current !== feed || sessionIdRef.current !== next.id) return
+    setLivePaused(!ended && status === "interrupted")
     // The strip board opens by itself when the first board history arrives, as it would have on open.
     if (!currentSession.current?.stripEvents?.length && next.stripEvents?.length) setStripBoardVisible(true)
     controller.setSession(next)
@@ -734,6 +746,7 @@ export default function App() {
     engine.resizeRange(next.startTime, next.endTime)
     if (ended) {
       liveFeed.current = null
+      setLivePaused(false)
       engine.setLive(false)
       toast.dismiss(LIVE_TOAST)
       toast.info("The controller ended this session. It is complete now.")
@@ -742,7 +755,9 @@ export default function App() {
 
   const openServerRecording = useCallback(async (id: string) => {
     const epoch = epochRef.current
-    const live = serverLibrary.recordings?.find((recording) => recording.id === id)?.status === "recording"
+    // An interrupted recording may resume (the plugin reconnects), so it is followed too, less often.
+    const listed = serverLibrary.recordings?.find((recording) => recording.id === id)?.status
+    const live = listed === "recording" || listed === "interrupted"
     if (!live) {
       const loaded = await serverLibrary.open(id)
       if (!loaded || epochRef.current !== epoch) return
@@ -763,11 +778,11 @@ export default function App() {
     // Open at the newest data and follow it.
     const feed = opened.feed
     liveFeed.current = feed
+    setLivePaused(feed.currentStatus === "interrupted")
     engine.setLive(true)
-    engine.seek(engine.getSnapshot().end)
-    engine.play()
+    engine.goLive()
     feed.start({
-      onUpdate: (next, ended) => updateLiveSession(feed, next, ended),
+      onUpdate: (next, ended, status) => updateLiveSession(feed, next, ended, status),
       onGone: (message) => {
         if (liveFeed.current !== feed) return
         toast.error(message)
@@ -1300,6 +1315,7 @@ export default function App() {
         audio={transportAudio}
         customSpeed={settings.customSpeed}
         onCustomSpeedChange={setCustomSpeed}
+        livePaused={livePaused}
       />
 
       {!isDesktop && (

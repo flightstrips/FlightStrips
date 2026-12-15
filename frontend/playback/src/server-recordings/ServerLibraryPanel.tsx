@@ -26,6 +26,9 @@ export function ServerLibraryEntry({ onOpenLibrary }: { onOpenLibrary: () => voi
 
 export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: ServerLibraryApi; onOpen: (id: string) => void; onDeleted?: (id: string) => void }) {
   const auth = useRecordingAuth()
+  // A failed open or delete and a failed list load are shown together (each once), so an expired sign-in behind either
+  // always offers "Sign in again".
+  const errors = [...new Set([auth.error, library.error, library.actionError].filter((message): message is string => !!message))]
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const trashButtons = useRef(new Map<string, HTMLButtonElement>())
   const keepButton = useRef<HTMLButtonElement>(null)
@@ -155,10 +158,10 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
           <ServerUpload onUploaded={(id) => void library.uploaded(id)} />
         </>
       )}
-      {(auth.error || library.error || library.actionError) && (
+      {errors.length > 0 && (
         <div role="alert" className="space-y-2 text-sm text-destructive">
-          <p>{auth.error ?? library.error ?? library.actionError}</p>
-          {(auth.error ?? library.error ?? library.actionError) === SIGN_IN_EXPIRED && <Button size="xs" variant="outline" onClick={() => void auth.login()}>Sign in again</Button>}
+          {errors.map((message) => <p key={message}>{message}</p>)}
+          {errors.includes(SIGN_IN_EXPIRED) && <Button size="xs" variant="outline" onClick={() => void auth.login()}>Sign in again</Button>}
         </div>
       )}
     </section>

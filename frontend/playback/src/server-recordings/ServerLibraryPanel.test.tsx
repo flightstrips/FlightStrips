@@ -157,4 +157,12 @@ describe("server library deletion", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign in again" }))
     expect(auth.value.login).toHaveBeenCalledOnce()
   })
+
+  it("offers sign-in again when an open or delete finds the sign-in expired behind an earlier list error", () => {
+    const listError = "The recording server could not complete the request. Try again."
+    render(<ServerLibraryPanel library={library({ error: listError, actionError: "Your sign-in has expired. Sign in again to continue." })} onOpen={vi.fn()} />)
+    expect(screen.getByRole("alert")).toHaveTextContent(listError)
+    expect(screen.getByRole("alert")).toHaveTextContent("Your sign-in has expired")
+    expect(screen.getByRole("button", { name: "Sign in again" })).toBeInTheDocument()
+  })
 })

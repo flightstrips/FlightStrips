@@ -12,6 +12,8 @@ import type { ServerRecordingSummary } from "./types"
 export const LIBRARY_REFRESH_MS = 30_000
 /** Window focus refreshes the list at most this often (focus also returns from the strip board frame). */
 export const FOCUS_REFRESH_MIN_MS = 5_000
+/** A background refresh re-reads at most this many pages of the loaded list; rows below them are kept as they were. */
+export const LIBRARY_REFRESH_PAGES = 10
 
 interface LibraryState {
   accountKey: string | null
@@ -67,31 +69,50 @@ export function useServerLibrary(active: boolean) {
     listing.current = controller
     const started = ++clock.current
     lastListed.current = Date.now()
+    const stale = () => controller.signal.aborted || account.current !== accountKey
     // A background refresh is invisible: no busy controls (a focused button would lose focus), no alert if it fails.
     if (!background) setState((old) => ({ ...(old.accountKey === accountKey ? old : empty), accountKey, loading: true, error: null, actionError: null }))
     try {
       const token = await getToken()
-      if (controller.signal.aborted || account.current !== accountKey) return
-      const listed = decodeRecordingList(await fetchRecordingJson(apiUrl, offset ? `?limit=100&offset=${offset}` : "", token, controller.signal))
-      if (controller.signal.aborted || account.current !== accountKey) return
-      const recordings = listed.filter((recording) => !deletedSince(recording.id, started))
+      if (stale()) return
+      // A background refresh re-reads every page the controller has loaded, not only the newest: a row further down
+      // gets its current status, a row deleted elsewhere leaves, a row imported below the end appears, and the next
+      // "Load older sessions" offset counts only rows the server still lists.
+      const loaded = stateRef.current.accountKey === accountKey ? stateRef.current.recordings?.length ?? 0 : 0
+      const pages = background ? Math.min(LIBRARY_REFRESH_PAGES, Math.max(1, Math.ceil(loaded / 100))) : 1
+      const listed: ServerRecordingSummary[] = []
+      let read = 0
+      let last = 0
+      for (let index = 0; index < pages; index++) {
+        const at = offset + index * 100
+        const rows = decodeRecordingList(await fetchRecordingJson(apiUrl, at ? `?limit=100&offset=${at}` : "", token, controller.signal))
+        if (stale()) return
+        listed.push(...rows)
+        read += rows.length
+        last = rows.length
+        if (rows.length < 100) break
+      }
+      // A session imported between two page reads shifts a row onto the next page; it is listed once.
+      const recordings = [...new Map(listed.filter((recording) => !deletedSince(recording.id, started)).map((recording) => [recording.id, recording])).values()]
       // Deletions older than this request no longer need filtering.
       for (const [id, at] of deletedAt.current) if (at < started) deletedAt.current.delete(id)
       setState((old) => {
-        // A background refresh updates the newest page and keeps older pages the controller already loaded.
-        const older = background && listed.length === 100 && old.recordings && old.recordings.length > 100
+        // Rows below the pages a background refresh re-read (only past its page limit) are kept as they were.
+        const older = background && last === 100 && old.recordings && old.recordings.length > read
           // A row that shares the last fetched row's start time is still older: it sorted after it on the server.
           ? old.recordings.filter((recording) => !listed.some((fresh) => fresh.id === recording.id) && recording.startedAt <= listed[listed.length - 1].startedAt)
           : []
         return {
           ...old, error: null, recordings: offset ? [...new Map([...(old.recordings ?? []), ...recordings].map((recording) => [recording.id, recording])).values()] : [...recordings, ...older],
           // A full server page means more may follow, even if a row was filtered.
-          hasMore: older.length ? old.hasMore : listed.length === 100, loading: false,
+          hasMore: older.length ? old.hasMore : last === 100, loading: false,
         }
       })
     } catch (error) {
-      if (background || controller.signal.aborted || account.current !== accountKey) return
+      if (background || stale()) return
       setState((old) => ({ ...old, loading: false, error: recordingErrorMessage(error, "Could not load server recordings. Try again.") }))
+    } finally {
+      if (listing.current === controller) listing.current = null
     }
   }, [accountKey, apiUrl, getToken])
   const refresh = useCallback(() => page(0), [page])
@@ -108,9 +129,9 @@ export function useServerLibrary(active: boolean) {
     if (!active || !accountKey) return
     const background = () => {
       const current = stateRef.current
-      // Never interrupt a page the controller asked for. A failing list keeps trying quietly and clears its error once
-      // it loads again.
-      if (document.visibilityState === "hidden" || current.loading) return
+      // Never interrupt a page the controller asked for, or a slow background refresh: a list that takes longer than
+      // the interval must still arrive. A failing list keeps trying quietly and clears its error once it loads again.
+      if (document.visibilityState === "hidden" || current.loading || (listing.current && !listing.current.signal.aborted)) return
       void page(0, true)
     }
     const focused = () => {

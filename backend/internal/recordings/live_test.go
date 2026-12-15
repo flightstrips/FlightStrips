@@ -112,6 +112,29 @@ func TestPostgresLiveRadarSurvivesCompactionAndEnding(t *testing.T) {
 	requireSameRadar(t, traffic, got)
 }
 
+// settle waits until no running transaction anywhere on the server is older
+// than the newest committed journal row, so the next live read may release
+// every committed row. The live read holds rows back while an older
+// transaction runs, and that horizon is cluster wide: in CI other test
+// packages write to their own databases on the same server. Waiting here
+// keeps the assertions exact instead of depending on that traffic. Call it
+// only when the test itself holds no transaction older than a committed row.
+func settle(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		var passed bool
+		require.NoError(t, pool.QueryRow(context.Background(), `SELECT pg_snapshot_xmin(pg_current_snapshot()) > coalesce((SELECT max(xact) FROM controller_activity_journal), '0'::xid8)`).Scan(&passed))
+		if passed {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a transaction on the test server stayed open for 15 s and holds journal rows back")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func journal(t *testing.T, ctx context.Context, exec func(context.Context, string, ...any) error, at int64, label string) {
 	t.Helper()
 	data := fmt.Sprintf(`{"type":"strip_update","description":"strip update","sessionId":1,"state":{"callsign":%q}}`, label)
@@ -155,6 +178,7 @@ func TestPostgresLiveJournalReturnsLateCommitsExactlyOnce(t *testing.T) {
 	// Rows written before the transaction column existed count as committed.
 	_, err := pool.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data,xact) VALUES('1234567','EKCH_A_APP',$1,'{"type":"strip_update","description":"x","state":{"callsign":"OLD"}}',NULL)`, started+500)
 	require.NoError(t, err)
+	settle(t, pool)
 	got, _ := reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
 	require.Equal(t, []string{"OLD", "A"}, labels(got))
 
@@ -170,6 +194,7 @@ func TestPostgresLiveJournalReturnsLateCommitsExactlyOnce(t *testing.T) {
 	// can slip behind the cursor.
 	require.Empty(t, labels(got))
 	require.NoError(t, slow.Commit(ctx))
+	settle(t, pool)
 	got, _ = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
 	require.Equal(t, []string{"LATE", "B"}, labels(got))
 	got, _ = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
@@ -181,6 +206,7 @@ func TestPostgresLiveJournalReturnsLateCommitsExactlyOnce(t *testing.T) {
 	got, _ = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
 	require.Empty(t, labels(got))
 	appendTraffic(t, store, 1, started, traffic[100:])
+	settle(t, pool)
 	got, _ = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
 	require.Equal(t, []string{"AHEAD"}, labels(got))
 	requireSameRadar(t, traffic[100:], radarOnly(got))
@@ -221,6 +247,7 @@ func TestPostgresLiveJournalPagesBetweenTimestamps(t *testing.T) {
 		journal(t, ctx, poolExec(pool), started+at, fmt.Sprintf("J%d", i))
 	}
 	reader := &liveReader{t: t, store: store}
+	settle(t, pool)
 	got, _ := reader.poll(LiveRadarPageEvents, 2)
 	require.Equal(t, []string{"J0", "J1", "J2", "J3", "J4", "J5"}, labels(got))
 	// J0 | J1-J3 share a millisecond and stay together although the page
@@ -299,6 +326,7 @@ func TestPostgresLiveReportsHeldBackActivityAfterTheEnd(t *testing.T) {
 	require.True(t, page.Pending, "the ended page must say activity is still held back")
 
 	require.NoError(t, blocker.Rollback(ctx))
+	settle(t, pool)
 	got, page = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
 	require.Equal(t, []string{"HELD"}, labels(got))
 	require.False(t, page.Pending)
@@ -367,6 +395,7 @@ func TestPostgresLiveJournalPagesLateRowsAndNewerRows(t *testing.T) {
 		journal(t, ctx, poolExec(pool), traffic[150+i].Time, fmt.Sprintf("N%d", i))
 	}
 	reader.pages = 0
+	settle(t, pool)
 	got := reader.pagedPoll(2)
 	// Late rows first, in transaction order, then the newer rows; every row
 	// once, at most two per page.
@@ -404,6 +433,9 @@ func TestPostgresLiveCutLateCatchUpSurvivesNewLateRows(t *testing.T) {
 	journal(t, ctx, txExec(second), started+500, "B0")
 	reader.pagedPoll(2)
 	require.NoError(t, first.Commit(ctx))
+	// The test's own second transaction is newer than first's rows, so the
+	// horizon can pass them while it stays open.
+	settle(t, pool)
 
 	// One cut page of the catch-up, then a row from a newer transaction with
 	// an earlier timestamp commits before the next read.
@@ -413,6 +445,7 @@ func TestPostgresLiveCutLateCatchUpSurvivesNewLateRows(t *testing.T) {
 	require.Equal(t, []string{"A0", "A1"}, labels(page.Events))
 	reader.cursor = page.Cursor
 	require.NoError(t, second.Commit(ctx))
+	settle(t, pool)
 	got := reader.pagedPoll(2)
 	require.Equal(t, []string{"A2", "A3", "B0"}, labels(got))
 	require.Empty(t, labels(reader.pagedPoll(2)))
@@ -454,6 +487,7 @@ func TestPostgresLiveWorksBeforeTheXactIndex(t *testing.T) {
 	started := time.Now().Add(-10 * time.Minute).UnixMilli()
 	appendTraffic(t, store, 0, started, syntheticTraffic(started+1, 1, 10))
 	journal(t, ctx, poolExec(pool), started+100, "A")
+	settle(t, pool)
 	reader := &liveReader{t: t, store: store}
 	got, _ := reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
 	require.Equal(t, []string{"A"}, labels(got))

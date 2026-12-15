@@ -86,7 +86,9 @@ Controllers can delete their own recordings from the playback library through
 `DELETE /api/recordings/{id}`; absent and other owners' IDs return 404. Deleting a
 plugin recording also removes the journal rows only that recording covered. The ID
 is kept as a tombstone: later plugin batches for it are accepted and discarded, so a
-plugin that is still recording never retries forever, and an upload to it returns 409.
+plugin that is still recording or recovering never retries forever. Deleting an
+uploaded recording and uploading the same file again works: the re-import clears
+the tombstone and stores the recording anew.
 
 Each event is `{time,type,callsign?,data}`. Positions/disconnects require the
 top-level callsign. Position data is
@@ -149,8 +151,10 @@ The internal plugin API is `PUT /api/recordings/{uuid}/batches/{sequence}`. Its 
 is `{scope:"LIVE",startedAt,capturedThrough,controllerCallsign,events,endedAt?,interrupted?}`.
 Sequence starts at zero and must be contiguous. The server transaction locks the
 recording, compares an existing batch's digest, inserts events and advances the
-checkpoint atomically. Exact retries return 204; changed/out-of-order/closed-session
-batches return 409. Submitted CID/unknown fields are rejected, and the verified
+checkpoint atomically. Exact retries return 204. A batch that arrives after a gap
+is answered 412 `expected sequence N`; the plugin then fills the gap with empty
+placeholder batches up to N and continues. 409 is reserved for conflicting data:
+a changed retry of an accepted sequence or a batch for a closed session. Submitted CID/unknown fields are rejected, and the verified
 bearer identity always determines ownership. Requests are limited to 2 MiB and 500
 events; the plugin flushes at 250 events/1 MiB or once per UI timer, with ten-second
 empty heartbeats. The checkpoint bounds journal playback during delayed uploads.
@@ -167,13 +171,17 @@ lost (normally at most the latest second). Previously persisted batches survive
 and upload after restarting/signing in; recovery writes an interrupted terminal
 checkpoint using the last persisted capture time. A stale server recording is
 shown as interrupted after two minutes without uploads. Disk/HTTP failures are
-visible in EuroScope and retain pending files; permanent rejection needs operator
-inspection. An unavailable backend/database cannot journal accepted changes; such
+visible in EuroScope and retain pending files. Files that cannot be read and
+batches the server refuses with conflicting data are moved to the spool's
+`quarantine` folder, reported once, and uploading continues. An unavailable backend/database cannot journal accepted changes; such
 failures are logged. Large sessions are currently materialized as one download
 and may require substantial browser/server memory.
-The playback hostname's security headers are rendered at container start from
-`PLAYBACK_API_BASE_URL`, `PLAYBACK_OIDC_AUTH_DOMAIN` and `PLAYBACK_PMTILES_URL`;
-the container refuses to start if one of them is not a plain https origin. No live EuroScope/VATSIM
+The playback hostname's security headers are rendered at container start with
+the sign-in origin from `PLAYBACK_OIDC_AUTH_DOMAIN`, the only deployment value
+they contain. The container refuses to start unless that value is a bare host
+name with an optional port. `PLAYBACK_API_BASE_URL` and `PLAYBACK_PMTILES_URL` are
+passed to the player's configuration unchanged; `connect-src 'self' https:` covers
+them in production, and local stacks may use http. No live EuroScope/VATSIM
 session was connected during automated verification.
 
 ## Verification

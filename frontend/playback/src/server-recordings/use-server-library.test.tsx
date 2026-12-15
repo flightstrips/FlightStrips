@@ -4,6 +4,8 @@ import type { RecordingAuth } from "./auth"
 
 const auth = vi.hoisted(() => ({ value: {} as RecordingAuth }))
 vi.mock("./auth", () => ({ useRecordingAuth: () => auth.value }))
+const reportPlaybackEvent = vi.hoisted(() => vi.fn())
+vi.mock("./telemetry", () => ({ reportPlaybackEvent }))
 import { useServerLibrary } from "./use-server-library"
 
 const start = Date.UTC(2026, 11, 14, 18)
@@ -17,6 +19,7 @@ const deferred = <T,>() => {
 }
 
 beforeEach(() => {
+  reportPlaybackEvent.mockClear()
   auth.value = {
     configured: true, loading: false, accountKey: "user-a", name: "Controller", error: null,
     apiUrl: "https://backend.example", getToken: vi.fn(async () => "test-token"), login: vi.fn(), logout: vi.fn(),
@@ -79,6 +82,38 @@ describe("private server library", () => {
     await act(async () => { expect(await result.current.open("a")).toMatchObject({ name: "EKDK_CTR" }) })
     await act(async () => pending.resolve(response(body)))
     await expect(first).resolves.toBeUndefined()
+    expect(reportPlaybackEvent).toHaveBeenCalledExactlyOnceWith("https://backend.example", "test-token", undefined, { event: "opened", durationMs: expect.any(Number) })
+  })
+
+  it("reports a failed open using the source from the library", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ recordings: [{ ...summary, source: "upload" }] }))
+      .mockResolvedValueOnce(response({}, 503))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(true))
+    await waitFor(() => expect(result.current.recordings).toHaveLength(1))
+    await act(async () => { expect(await result.current.open("a")).toBeUndefined() })
+    expect(result.current.error).toMatch(/could not complete/)
+    expect(reportPlaybackEvent).toHaveBeenCalledExactlyOnceWith("https://backend.example", "test-token", "upload", { event: "open_failed" })
+  })
+
+  it.each([200, 503])("ignores an open that has been superseded before the %i response", async (status) => {
+    const pending = deferred<Response>()
+    const fetch = vi.fn().mockReturnValue(pending.promise)
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(false))
+    let anotherSessionOpened = false
+    const install = vi.fn()
+    let opening!: ReturnType<typeof result.current.open>
+    act(() => { opening = result.current.open("a", { isCurrent: () => !anotherSessionOpened, install }) })
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+    anotherSessionOpened = true
+    await act(async () => pending.resolve(response(body, status)))
+    await expect(opening).resolves.toBeUndefined()
+    expect(install).not.toHaveBeenCalled()
+    expect(reportPlaybackEvent).not.toHaveBeenCalled()
+    expect(result.current.error).toBeNull()
+    expect(result.current.openingId).toBeNull()
   })
 
   it("reports authorization errors without disguising them as an empty library", async () => {

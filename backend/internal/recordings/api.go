@@ -36,6 +36,7 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /recordings/{id}", a.download)
 	mux.HandleFunc("PUT /recordings/{id}/batches/{sequence}", a.append)
 	mux.HandleFunc("POST /recordings/imports/{id}", a.importRecording)
+	mux.HandleFunc("POST /recordings/telemetry", a.playbackTelemetry)
 	mux.HandleFunc("DELETE /recordings/{id}", a.deleteRecording)
 }
 func strictJSON(raw []byte, target any) error {

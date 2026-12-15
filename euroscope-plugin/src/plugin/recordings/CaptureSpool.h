@@ -38,8 +38,17 @@ namespace FlightStrips::recordings {
         // original is quarantined and the batch is replaced by the same
         // metadata without events.
         void StripEvents(const PendingBatch& batch) const;
+        // The server is missing sequences [expected, batch.sequence). Requeues
+        // an acknowledged copy or writes an empty placeholder for each missing
+        // file; returns how many it supplied (0: all are still queued here).
+        std::size_t FillGap(const PendingBatch& batch, long long expected) const;
     private:
         void QuarantineUnreadable(const std::filesystem::path& path) const;
+        std::filesystem::path QuarantineTarget(const std::filesystem::path& path) const;
+        // Copies original into quarantine, then atomically replaces it with
+        // temporary. On failure the original stays in place, so a sequence is
+        // never missing from the queue.
+        void ReplaceKeepingCopy(const std::filesystem::path& original, const std::filesystem::path& temporary) const;
         std::filesystem::path root;
         static PendingBatch Read(const std::filesystem::path& path);
     };

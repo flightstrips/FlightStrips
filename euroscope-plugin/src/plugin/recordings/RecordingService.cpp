@@ -47,7 +47,10 @@ namespace FlightStrips::recordings {
         if (this->enabled) {
             diskWorker=std::thread(&RecordingService::PersistLoop,this);
             try {uploadWorker=std::thread(&RecordingService::UploadLoop,this);}
-            catch (...) {stopping=true;changed.notify_all();diskWorker.join();throw;}
+            catch (...) {
+                {const std::lock_guard lock(mutex);stopping=true;}
+                changed.notify_all();diskWorker.join();throw;
+            }
         }
     }
     long long RecordingService::Stamp() {
@@ -58,10 +61,14 @@ namespace FlightStrips::recordings {
         return lastStamp;
     }
     void RecordingService::LearnServerClock(long long serverSeconds,long long sentAt,long long receivedAt) {
-        // Date has one-second resolution; ignore slow round trips and small skew.
-        if (serverSeconds<=0 || receivedAt-sentAt>5000) return;
-        const auto offset=serverSeconds*1000+500-(sentAt+receivedAt)/2;
-        serverOffset=std::llabs(offset)>2000 ? offset : 0;
+        // Date has one-second resolution and is written after the handler ran,
+        // so only fast round trips give a usable estimate. Skew of 2 s or less
+        // counts as none, and the applied offset only moves when the estimate
+        // differs from it by more than 2 s: small noise never shifts stamps.
+        if (serverSeconds<=0 || receivedAt-sentAt>1000) return;
+        const auto estimate=serverSeconds*1000+500-(sentAt+receivedAt)/2;
+        const auto candidate=std::llabs(estimate)>2000 ? estimate : 0;
+        if (std::llabs(candidate-serverOffset.load())>2000) serverOffset=candidate;
     }
     RecordingService::~RecordingService() { Stop(); }
     void RecordingService::Stop() {
@@ -75,7 +82,9 @@ namespace FlightStrips::recordings {
             changed.notify_all();
             changed.wait_for(lock,std::chrono::seconds(2),[this]{return drainDone;});
         }
-        stopping=true;
+        // Set under the mutex, so a worker between its predicate check and its
+        // wait cannot miss the notification and block shutdown.
+        {const std::lock_guard lock(mutex);stopping=true;}
         changed.notify_all();
         if (diskWorker.joinable()) diskWorker.join();
         if (uploadWorker.joinable()) uploadWorker.join();
@@ -107,7 +116,10 @@ namespace FlightStrips::recordings {
             GetEffectiveSessionName(sdk->GetConnectionState())=="LIVE";
         const bool active=live && me.IsValid() && me.GetFacility()>0 && !owner.empty();
         const std::string callsign=me.IsValid() ? me.GetCallsign() : "";
-        if (!recordingId.empty() && (!active || owner!=sessionOwner || callsign!=controllerCallsign || Now()-startedAt>47LL*60*60*1000)) Flush(true);
+        // Measured in the recording's own (server-corrected) stamps, so a clock
+        // offset cannot carry a session past the server's 48-hour limit.
+        const auto recordedFor=std::max(Now()+serverOffset.load(),lastStamp)-startedAt;
+        if (!recordingId.empty() && (!active || owner!=sessionOwner || callsign!=controllerCallsign || recordedFor>47LL*60*60*1000)) Flush(true);
         if (active && recordingId.empty()) {
             sessionOwner=owner;controllerCallsign=callsign;sessionToken=token;
             recordingId=RandomId();startedAt=Now()+serverOffset.load();lastStamp=startedAt;
@@ -328,6 +340,20 @@ namespace FlightStrips::recordings {
                     spool.Quarantine(batch.path);
                     refused("The server refused a session recording batch; it was moved to the spool's quarantine folder.");
                     continue;
+                }
+                case 412: {
+                    // A sequence before this one never reached the server.
+                    // Supply it (requeued or as an empty placeholder) and retry;
+                    // never quarantine, or the rest of the session would follow.
+                    constexpr std::string_view prefix="expected sequence ";
+                    long long expected=-1;
+                    if (const auto at=response.content.find(prefix);at!=std::string::npos) {
+                        try {expected=std::stoll(response.content.substr(at+prefix.size()));}
+                        catch (const std::exception&) {}
+                    }
+                    if (expected<0 || expected>=batch.sequence) return true;
+                    if (spool.FillGap(batch,expected)==0) return true; // Still queued here: retry later.
+                    return false;
                 }
                 case 409:
                     // The server holds different data for this sequence, or the

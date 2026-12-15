@@ -56,6 +56,20 @@ namespace FlightStrips::recordings {
             out.flush();
 #endif
         }
+        // Same-directory replace that never leaves the target missing.
+        void AtomicReplace(const std::filesystem::path& from, const std::filesystem::path& to) {
+#ifdef _WIN32
+            if (!MoveFileExW(from.c_str(),to.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+                throw std::runtime_error("Could not replace recording spool file");
+#else
+            std::filesystem::rename(from,to);
+#endif
+        }
+        std::string SequenceName(long long sequence) {
+            std::ostringstream name;
+            name << std::setw(12) << std::setfill('0') << sequence;
+            return name.str();
+        }
         template <typename Read> auto TryRead(const std::filesystem::path& path, Read read) -> std::optional<PendingBatch> {
             try { return read(path); }
             catch (const nlohmann::json::exception&) { return std::nullopt; }
@@ -77,9 +91,7 @@ namespace FlightStrips::recordings {
             throw std::invalid_argument("Invalid recording spool identity");
         const auto directory = root / owner / id;
         std::filesystem::create_directories(directory);
-        std::ostringstream name;
-        name << std::setw(12) << std::setfill('0') << sequence;
-        const auto target = directory / (name.str() + ".json");
+        const auto target = directory / (SequenceName(sequence) + ".json");
         auto temporary = target;
         temporary += ".tmp";
         const auto capturedThrough = batch.value("capturedThrough",
@@ -92,12 +104,14 @@ namespace FlightStrips::recordings {
             const auto existing=TryRead(target,Read);
             if (existing && existing->batch != batch) throw std::runtime_error("Conflicting recording spool batch");
             if (existing) return;
-            Quarantine(target);
+            WriteDurably(temporary, content);
+            ReplaceKeepingCopy(target, temporary);
+            return;
         }
         WriteDurably(temporary, content);
         // Same-directory rename publishes only fully written batches. A process
         // crash can leave a .tmp, which is recovered on the next launch.
-        std::filesystem::rename(temporary, target);
+        AtomicReplace(temporary, target);
     }
     PendingBatch CaptureSpool::Read(const std::filesystem::path& path) {
         std::ifstream in(path, std::ios::binary);
@@ -107,14 +121,27 @@ namespace FlightStrips::recordings {
             json.at("sequence").get<long long>(),json.at("capturedThrough").get<long long>(),json.at("batch"),
             json.value("writerProcessId",0UL),json.value("writerStartedAt",std::uint64_t{0})};
     }
-    void CaptureSpool::Quarantine(const std::filesystem::path& path) const {
+    std::filesystem::path CaptureSpool::QuarantineTarget(const std::filesystem::path& path) const {
         const auto directory=root/"quarantine";
         std::filesystem::create_directories(directory);
         const auto recording=path.parent_path();
         const auto stem=recording.parent_path().filename().string()+"-"+recording.filename().string()+"-"+path.filename().string();
         auto target=directory/stem;
         for (int attempt=1;std::filesystem::exists(target);++attempt) target=directory/(stem+"."+std::to_string(attempt));
-        std::filesystem::rename(path,target);
+        return target;
+    }
+    void CaptureSpool::Quarantine(const std::filesystem::path& path) const {
+        std::filesystem::rename(path,QuarantineTarget(path));
+    }
+    void CaptureSpool::ReplaceKeepingCopy(const std::filesystem::path& original, const std::filesystem::path& temporary) const {
+        try {
+            std::filesystem::copy_file(original,QuarantineTarget(original));
+            AtomicReplace(temporary,original);
+        } catch (...) {
+            std::error_code ignored;
+            std::filesystem::remove(temporary,ignored);
+            throw;
+        }
     }
     void CaptureSpool::QuarantineUnreadable(const std::filesystem::path& path) const {
         // Keep the recording's sequence contiguous: an unreadable batch is
@@ -134,8 +161,9 @@ namespace FlightStrips::recordings {
                 if (!sibling) sibling=std::move(batch);
             }
         }
-        Quarantine(path);
-        if (!sibling || !sibling->batch.contains("startedAt")) return;
+        // Without a readable sibling there is no metadata for a placeholder,
+        // and nothing else of this recording to keep in sequence.
+        if (!sibling || !sibling->batch.contains("startedAt")) {Quarantine(path);return;}
         auto placeholder=nlohmann::json{{"scope",sibling->batch.value("scope","LIVE")},{"startedAt",sibling->batch.at("startedAt")},
             {"controllerCallsign",sibling->batch.value("controllerCallsign","")},{"events",nlohmann::json::array()}};
         const auto startedAt=placeholder["startedAt"].get<long long>();
@@ -146,7 +174,7 @@ namespace FlightStrips::recordings {
         auto temporary=path;
         temporary+=".tmp";
         WriteDurably(temporary,content);
-        std::filesystem::rename(temporary,path);
+        ReplaceKeepingCopy(path,temporary);
     }
     void CaptureSpool::StripEvents(const PendingBatch& batch) const {
         nlohmann::json content;
@@ -159,8 +187,35 @@ namespace FlightStrips::recordings {
         auto temporary=batch.path;
         temporary+=".tmp";
         WriteDurably(temporary,content.dump(-1,' ',false,nlohmann::json::error_handler_t::replace));
-        Quarantine(batch.path);
-        std::filesystem::rename(temporary,batch.path);
+        ReplaceKeepingCopy(batch.path,temporary);
+    }
+    std::size_t CaptureSpool::FillGap(const PendingBatch& batch, long long expected) const {
+        std::size_t supplied=0;
+        const auto directory=batch.path.parent_path();
+        const auto startedAt=batch.batch.at("startedAt").get<long long>();
+        for (auto sequence=std::max(expected,0LL);sequence<batch.sequence;++sequence) {
+            const auto target=directory/(SequenceName(sequence)+".json");
+            if (std::filesystem::exists(target)) continue;
+            auto acknowledged=target;
+            acknowledged.replace_extension(".acked");
+            if (std::filesystem::exists(acknowledged)) {
+                // The server lost a batch it acknowledged: send it again.
+                AtomicReplace(acknowledged,target);
+            } else {
+                const auto placeholder=nlohmann::json{{"scope",batch.batch.value("scope","LIVE")},{"startedAt",startedAt},
+                    {"controllerCallsign",batch.batch.value("controllerCallsign","")},{"capturedThrough",startedAt},
+                    {"events",nlohmann::json::array()}};
+                const auto content=nlohmann::json{{"owner",batch.owner},{"recordingId",batch.recordingId},
+                    {"capturedThrough",startedAt},{"writerProcessId",0},{"writerStartedAt",0},
+                    {"sequence",sequence},{"batch",placeholder}}.dump();
+                auto temporary=target;
+                temporary+=".tmp";
+                WriteDurably(temporary,content);
+                AtomicReplace(temporary,target);
+            }
+            ++supplied;
+        }
+        return supplied;
     }
     std::vector<PendingBatch> CaptureSpool::Pending(const std::string& owner, std::size_t* quarantined) const {
         std::vector<PendingBatch> batches;
@@ -246,7 +301,10 @@ namespace FlightStrips::recordings {
                 if (!last || OtherWriterIsAlive(*last)) continue;
                 for (const auto& path : temporary) {
                     auto finalPath=path;finalPath.replace_extension("");
+                    // An existing final file wins: the .tmp is a replacement
+                    // interrupted before its atomic swap.
                     if (!std::filesystem::exists(finalPath)) std::filesystem::rename(path,finalPath);
+                    else std::filesystem::remove(path);
                 }
                 if (!last || last->batch.contains("endedAt")) continue;
                 auto end=last->capturedThrough;

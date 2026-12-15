@@ -87,8 +87,29 @@ int main() {
         Require(spool.RecoverInterrupted()==1 && quarantineCount()==4,"Recovery did not quarantine a damaged file");
         pending=spool.Pending("1234567");
         Require(pending.back().batch.value("interrupted",false),"Recovery stopped at a damaged file");
+        // The server reports a gap before batch 3: the acknowledged batch 0 is
+        // requeued and the never-written batches 1 and 2 become placeholders.
+        spool.Persist("2222222","session-d",0,batch);
+        spool.Acknowledge(spool.Pending("2222222")[0]);
+        spool.Persist("2222222","session-d",3,batch);
+        pending=spool.Pending("2222222");
+        Require(pending.size()==1 && pending[0].sequence==3,"Gap setup failed");
+        Require(spool.FillGap(pending[0],0)==3,"Gap was not filled");
+        pending=spool.Pending("2222222");
+        Require(pending.size()==4 && pending[0].batch==batch && pending[1].batch.at("events").empty() &&
+            pending[2].batch.at("startedAt")==batch.at("startedAt") && pending[3].sequence==3,"Gap fill changed the queue");
+        Require(spool.FillGap(pending[3],1)==0,"Queued batches were replaced");
+        // A replacement interrupted before its swap leaves the original batch
+        // in place; recovery discards the stale temporary file.
+        const auto original=pending[3].path;
+        auto stale=original;stale+=".tmp";
+        std::filesystem::copy_file(pending[1].path,stale); // A complete replacement for batch 3.
+        spool.RecoverInterrupted();
+        pending=spool.Pending("2222222");
+        Require(!std::filesystem::exists(stale) && pending.size()==5 && pending[3].sequence==3 && pending[3].batch==batch,
+            "Interrupted swap lost the original");
         std::filesystem::remove_all(root);
-        std::cout << "recording spool durability, retry, owner isolation, quarantine and crash recovery passed\n";
+        std::cout << "recording spool durability, retry, owner isolation, quarantine, gap filling and crash recovery passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

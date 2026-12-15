@@ -32,7 +32,7 @@ kept, so a replay shows who made each change.
 
 ## Configuration
 
-Apply migrations `0069` to `0071` through the normal migration command before
+Apply migrations `0069` to `0072` through the normal migration command before
 running the updated backend. PostgreSQL stores metadata, ordered batch digests,
 radar events and the operational journal. Radar is stored in zstd-compressed
 chunks: a recording in progress keeps a short raw tail that is compacted every
@@ -88,7 +88,9 @@ plugin recording also removes the journal rows only that recording covered. The 
 is kept as a tombstone: later plugin batches for it are accepted and discarded, so a
 plugin that is still recording or recovering never retries forever. Deleting an
 uploaded recording and uploading the same file again works: the re-import clears
-the tombstone and stores the recording anew.
+the tombstone and stores the recording anew. Deleting a recording that is still in
+progress cleans the journal up to the moment of deletion; activity journaled later
+in that same session is kept, because the journal has no retention policy yet.
 
 Each event is `{time,type,callsign?,data}`. Positions/disconnects require the
 top-level callsign. Position data is
@@ -110,7 +112,9 @@ controller/layout/runway/configuration changes and every 10 minutes while the
 controller is online, without requiring an open browser. The periodic snapshots
 bound how far the board has to replay after a seek; within a stretch between
 snapshots the board also keeps checkpoints of its replayed state, so seeking
-backward rebuilds from the nearest checkpoint instead of the snapshot. Their timestamps are their actual
+backward rebuilds from the nearest checkpoint instead of the snapshot. The board
+holds at most 8 stretches of 32 checkpoints, each a full copy of the board data.
+Snapshot timestamps are their actual
 capture times. Only plugin checkpoints and its final capture time bound a
 recording. Backend snapshots enter the journal and become visible when a later
 plugin checkpoint covers them; they never extend a recording into another login.
@@ -180,8 +184,12 @@ The playback hostname's security headers are rendered at container start with
 the sign-in origin from `PLAYBACK_OIDC_AUTH_DOMAIN`, the only deployment value
 they contain. The container refuses to start unless that value is a bare host
 name with an optional port. `PLAYBACK_API_BASE_URL` and `PLAYBACK_PMTILES_URL` are
-passed to the player's configuration unchanged; `connect-src 'self' https:` covers
-them in production, and local stacks may use http. No live EuroScope/VATSIM
+passed to the player's configuration unchanged. The image's CSP is
+`connect-src 'self' https:`, so a deployed container needs https API and basemap
+URLs; plain http only works under the Vite dev server, which sends no such headers.
+The image must start through its entrypoint, which renders
+`/etc/nginx/playback-headers.conf`; nginx started directly fails on the missing
+include, and `/etc/nginx` must be writable at start. No live EuroScope/VATSIM
 session was connected during automated verification.
 
 ## Verification

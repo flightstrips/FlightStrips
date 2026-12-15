@@ -37,8 +37,10 @@ interface Checkpoint { index: number; data: Partial<WebSocketState> }
 interface CheckpointSegment { interval: number; checkpoints: Checkpoint[] }
 // A backward seek rebuilds from the nearest checkpoint instead of the snapshot.
 // Checkpoints sit every `interval` events after a snapshot; when a segment holds
-// too many, every other one is dropped and the interval doubles, so memory stays
-// bounded while long single-snapshot recordings keep evenly spaced checkpoints.
+// too many, every other one is dropped and the interval doubles, so long
+// single-snapshot recordings keep evenly spaced checkpoints. Memory is bounded by
+// MAX_CHECKPOINT_SEGMENTS × MAX_CHECKPOINTS_PER_SEGMENT (8 × 32) full copies of the
+// board data; the least recently used stretch is evicted first.
 export const CHECKPOINT_INTERVAL = 250;
 export const MAX_CHECKPOINTS_PER_SEGMENT = 32;
 const MAX_CHECKPOINT_SEGMENTS = 8;

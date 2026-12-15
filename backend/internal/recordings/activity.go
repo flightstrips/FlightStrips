@@ -54,6 +54,7 @@ func OperationalEvent(message fe.OutgoingMessage, now time.Time) (Event, bool) {
 	callsign, _ := payload["callsign"].(string)
 	return Event{Time: now.UnixMilli(), Type: "activity", Callsign: callsign, Data: encoded}, true
 }
+
 // sanitizeOperational removes credentials, private messages, VACS data and
 // contact details. Controller CIDs and attribution (created_by, decided_by,
 // actor and similar) are kept: replay shows who did what.

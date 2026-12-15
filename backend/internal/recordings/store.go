@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -64,6 +65,18 @@ func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b 
 	var callsign, source string
 	var ended *int64
 	err = tx.QueryRow(ctx, `SELECT started_at,controller_callsign,ended_at,last_sequence,source,captured_through FROM controller_recordings WHERE id=$1 AND owner_cid=$2 FOR UPDATE`, id, owner).Scan(&started, &callsign, &ended, &last, &source, &storedCheckpoint)
+	if errors.Is(err, pgx.ErrNoRows) && sequence > 0 {
+		// Batch 0 never arrived. Another owner's id stays indistinguishable
+		// from an unknown one.
+		var exists bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_recordings WHERE id=$1)`, id).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			return pgx.ErrNoRows
+		}
+		return &GapError{Expected: 0}
+	}
 	if err != nil {
 		return err
 	}
@@ -82,7 +95,13 @@ func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b 
 		}
 		return tx.Commit(ctx)
 	}
-	if sequence != last+1 || started != b.StartedAt || callsign != b.ControllerCallsign || ended != nil {
+	if ended != nil {
+		return ErrConflict
+	}
+	if sequence > last+1 {
+		return &GapError{Expected: last + 1}
+	}
+	if started != b.StartedAt || callsign != b.ControllerCallsign {
 		return ErrConflict
 	}
 	if b.EndedAt != nil {

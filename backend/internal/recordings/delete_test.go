@@ -53,9 +53,16 @@ func TestPostgresDeleteRemovesOnlyUncoveredJournalAndTombstones(t *testing.T) {
 	require.Zero(t, count)
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM controller_recording_events WHERE recording_id=$1`, recordingID).Scan(&count))
 	require.Zero(t, count)
-	// A stale upload retry cannot restore a deleted id either.
-	require.ErrorIs(t, store.Import(ctx, "1234567", recordingID, historicalImport()), ErrConflict)
+	// Another owner cannot use the id; the owner uploading the same content
+	// again clears the tombstone, and the plugin can no longer append to it.
 	require.ErrorIs(t, store.Import(ctx, "7654321", recordingID, historicalImport()), pgx.ErrNoRows)
+	require.NoError(t, store.Import(ctx, "1234567", recordingID, historicalImport()))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM controller_recording_tombstones WHERE id=$1`, recordingID).Scan(&count))
+	require.Zero(t, count)
+	download, err := store.Download(ctx, "1234567", recordingID)
+	require.NoError(t, err)
+	require.Equal(t, "upload", download.Source)
+	require.ErrorIs(t, store.Append(ctx, "1234567", recordingID, 0, batch), ErrConflict)
 }
 
 func TestPostgresDeleteUploadKeepsJournal(t *testing.T) {

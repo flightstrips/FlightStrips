@@ -224,7 +224,11 @@ func apiError(w http.ResponseWriter, err error) bool {
 	if err == nil {
 		return false
 	}
+	var gap *GapError
 	switch {
+	case errors.As(err, &gap):
+		// The plugin parses this body to fill the gap.
+		http.Error(w, gap.Error(), http.StatusPreconditionFailed)
 	case errors.Is(err, pgx.ErrNoRows):
 		http.Error(w, "not found", 404)
 	case errors.Is(err, ErrConflict):

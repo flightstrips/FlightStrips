@@ -41,7 +41,11 @@ func TestPostgresDurabilityIdempotencyAndLifecycle(t *testing.T) {
 	changed.Events = append([]Event{}, batch.Events...)
 	changed.Events[0].Callsign = "OTHER1"
 	require.ErrorIs(t, store.Append(ctx, "1234567", recordingID, 0, changed), ErrConflict)
-	require.ErrorIs(t, store.Append(ctx, "1234567", recordingID, 2, batch), ErrConflict)
+	// A later sequence before the next one is a gap, not a conflict.
+	var gap *GapError
+	require.ErrorAs(t, store.Append(ctx, "1234567", recordingID, 2, batch), &gap)
+	require.Equal(t, int64(1), gap.Expected)
+	require.NotErrorIs(t, gap, ErrConflict)
 	ended := batch.StartedAt + 500
 	final := batch
 	final.Events = nil
@@ -123,4 +127,43 @@ func TestOperationalSanitization(t *testing.T) {
 	// Controller CIDs are kept so replay shows who did what.
 	require.Contains(t, string(event.Data), `"owner_cid":"1234567"`)
 	require.Contains(t, string(event.Data), `"cid":"1234567"`)
+}
+
+func TestPostgresGapsAreDistinctFromConflicts(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	batch := validBatch()
+	require.NoError(t, batch.validate(time.Now()))
+	// Batch 0 never arrived: the server asks for it.
+	var gap *GapError
+	require.ErrorAs(t, store.Append(ctx, "1234567", recordingID, 3, batch), &gap)
+	require.Equal(t, int64(0), gap.Expected)
+	require.NoError(t, store.Append(ctx, "1234567", recordingID, 0, batch))
+	// Another owner's recording stays a 404, never a gap that reveals it.
+	require.ErrorIs(t, store.Append(ctx, "7654321", recordingID, 3, batch), pgx.ErrNoRows)
+	// Changed metadata at the next sequence is still a conflict.
+	moved := batch
+	moved.StartedAt--
+	require.ErrorIs(t, store.Append(ctx, "1234567", recordingID, 1, moved), ErrConflict)
+	// Filling the gap lets the later batch through.
+	empty := Batch{Scope: "LIVE", ControllerCallsign: batch.ControllerCallsign, StartedAt: batch.StartedAt, CapturedThrough: batch.StartedAt, Events: []Event{}}
+	require.NoError(t, empty.validate(time.Now()))
+	require.ErrorAs(t, store.Append(ctx, "1234567", recordingID, 2, batch), &gap)
+	require.NoError(t, store.Append(ctx, "1234567", recordingID, 1, empty))
+	require.NoError(t, store.Append(ctx, "1234567", recordingID, 2, batch))
+}
+
+type gapStub struct{ archiveStub }
+
+func (s *gapStub) Append(context.Context, string, string, int64, Batch) error {
+	return &GapError{Expected: 4}
+}
+
+func TestAPIGapAnswers412WithExpectedSequence(t *testing.T) {
+	raw, err := json.Marshal(validBatch())
+	require.NoError(t, err)
+	response := request(t, &gapStub{}, "PUT", "/recordings/"+recordingID+"/batches/6", "owner-token", string(raw))
+	require.Equal(t, 412, response.Code)
+	require.Equal(t, "expected sequence 4\n", response.Body.String())
 }

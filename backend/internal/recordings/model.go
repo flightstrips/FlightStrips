@@ -15,6 +15,17 @@ import (
 var ErrConflict = errors.New("recording batch conflict")
 var ErrInvalid = errors.New("invalid recording")
 var ErrTooLarge = errors.New("recording too large")
+
+// ErrGap reports a batch that arrived before an earlier sequence. It is not a
+// conflict: the client still holds, or can replace, the missing batches.
+var ErrGap = errors.New("recording sequence gap")
+
+// GapError carries the next sequence the server accepts for a recording.
+type GapError struct{ Expected int64 }
+
+func (e *GapError) Error() string        { return fmt.Sprintf("expected sequence %d", e.Expected) }
+func (e *GapError) Is(target error) bool { return target == ErrGap }
+
 var callsignPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 var altitudePattern = regexp.MustCompile(`^[ -~]{1,16}$`)
 var squawkPattern = regexp.MustCompile(`^[0-7]{4}$`)

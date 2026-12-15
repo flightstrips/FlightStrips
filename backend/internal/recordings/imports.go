@@ -94,11 +94,14 @@ func (s *Store) Import(ctx context.Context, owner, id string, upload Import) err
 	if err = lockRecordingID(ctx, tx, id); err != nil {
 		return err
 	}
-	// A deleted upload's id is never reused, so a stale retry cannot restore it.
+	// Upload ids are content hashes: uploading a deleted file again is a new,
+	// deliberate upload, so the owner's tombstone is cleared.
 	if deleted, err := tombstoned(ctx, tx, owner, id); err != nil {
 		return err
 	} else if deleted {
-		return ErrConflict
+		if _, err = tx.Exec(ctx, `DELETE FROM controller_recording_tombstones WHERE id=$1`, id); err != nil {
+			return err
+		}
 	}
 	var existingOwner, source string
 	var existingDigest []byte

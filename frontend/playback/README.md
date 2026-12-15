@@ -76,7 +76,10 @@ activation. Preserve GET/HEAD range requests, allowed request headers and the
 exposed `ETag`/`Content-Range` headers used by the archive reader. The former
 ESplayback origin being allowed does not authorize the new playback origin.
 
-Apply recording migrations `0069` to `0072` before the updated backend. Release
+Apply recording migrations `0069` to `0073` before the updated backend. Reviewer
+access to other controllers' sessions is set on the backend with
+`RECORDING_REVIEWER_CIDS`, read when the backend starts: a change applies with
+the redeploy that restarts it. See `../../docs/session-recordings.md`. Release
 the backend and frontend before enabling the prepared hostname route in the
 authoritative `flightstrips/infrastructure` stack; its frontend image pin must
 refer to a release containing this code. Set DNS to the existing proxy and allow

@@ -26,13 +26,26 @@ type Archive interface {
 	Delete(context.Context, string, string) error
 }
 type API struct {
-	auth  shared.AuthenticationService
-	store Archive
+	auth      shared.AuthenticationService
+	store     Archive
+	reviewers map[string]struct{}
 }
 
-func NewAPI(auth shared.AuthenticationService, store Archive) *API { return &API{auth, store} }
+// NewAPI serves the recording archive. Reviewers are the CIDs that may ask
+// controllers for read access to their recordings; none disables it.
+func NewAPI(auth shared.AuthenticationService, store Archive, reviewers ...string) *API {
+	listed := make(map[string]struct{}, len(reviewers))
+	for _, cid := range reviewers {
+		listed[cid] = struct{}{}
+	}
+	return &API{auth, store, listed}
+}
 func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /recordings", a.list)
+	mux.HandleFunc("GET /recordings/access", a.accessOverview)
+	mux.HandleFunc("POST /recordings/access/requests/{owner}", a.requestAccess)
+	mux.HandleFunc("DELETE /recordings/access/requests/{owner}", a.withdrawAccess)
+	mux.HandleFunc("PUT /recordings/access/grants/{reviewer}", a.decideAccess)
 	mux.HandleFunc("GET /recordings/{id}", a.download)
 	mux.HandleFunc("PUT /recordings/{id}/batches/{sequence}", a.append)
 	mux.HandleFunc("POST /recordings/imports/{id}", a.importRecording)
@@ -66,7 +79,7 @@ func (a *API) owner(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return user.GetCid(), true
 }
 func (a *API) list(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	_, owner, ok := a.reader(w, r, http.StatusForbidden)
 	if !ok {
 		return
 	}
@@ -100,11 +113,13 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 	if recordings == nil {
 		recordings = []Summary{}
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"recordings": recordings})
+	// owner names whose library this is, so a client viewing another
+	// controller can refuse a list from a backend that ignored ?owner=.
+	_ = json.NewEncoder(w).Encode(map[string]any{"recordings": recordings, "owner": owner})
 }
 
 func (a *API) importRecording(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	owner, ok := a.writer(w, r)
 	if !ok {
 		return
 	}
@@ -133,7 +148,9 @@ func (a *API) importRecording(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 func (a *API) download(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	// Without access another controller's recording is indistinguishable from
+	// a missing one.
+	caller, owner, ok := a.reader(w, r, http.StatusNotFound)
 	if !ok {
 		return
 	}
@@ -144,6 +161,9 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) {
 	recording, err := a.store.Download(r.Context(), owner, r.PathValue("id"))
 	if apiError(w, err) {
 		return
+	}
+	if caller != owner {
+		slog.Info("Reviewer downloaded recording", "reviewer", caller, "owner", owner, "recording", recording.ID)
 	}
 	// A long session is tens of MiB of JSON and the API host has no
 	// compressing proxy in front of it.
@@ -158,7 +178,7 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(recording)
 }
 func (a *API) deleteRecording(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	owner, ok := a.writer(w, r)
 	if !ok {
 		return
 	}
@@ -173,7 +193,7 @@ func (a *API) deleteRecording(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 func (a *API) append(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.owner(w, r)
+	owner, ok := a.writer(w, r)
 	if !ok {
 		return
 	}
@@ -232,6 +252,8 @@ func apiError(w http.ResponseWriter, err error) bool {
 		http.Error(w, gap.Error(), http.StatusPreconditionFailed)
 	case errors.Is(err, pgx.ErrNoRows):
 		http.Error(w, "not found", 404)
+	case errors.Is(err, ErrAccessChanged), errors.Is(err, ErrAccessState):
+		http.Error(w, err.Error(), 409)
 	case errors.Is(err, ErrConflict):
 		http.Error(w, "recording conflict: this id already contains different data", 409)
 	case errors.Is(err, ErrInvalid):

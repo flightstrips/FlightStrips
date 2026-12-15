@@ -17,12 +17,14 @@ interface MapEmptyStateProps {
   onOpenSaved: (id: string) => void
   /** Full library (all recordings, sectors, storage). */
   onOpenLibrary: () => void
+  /** "View my server sessions": the controller's own sessions, not a reviewed controller's. */
+  onOpenServerLibrary?: () => void
   pickerRequested?: boolean
   onPickerHandled?: () => void
 }
 
 /** The one thing on the map while no session is open: recent recordings and import. */
-export function MapEmptyState({ library, importer, onOpenSaved, onOpenLibrary, pickerRequested, onPickerHandled }: MapEmptyStateProps) {
+export function MapEmptyState({ library, importer, onOpenSaved, onOpenLibrary, onOpenServerLibrary, pickerRequested, onPickerHandled }: MapEmptyStateProps) {
   const sessions = library.sessions
   const recent = sessions?.slice(0, RECENT) ?? []
   const hasSaved = recent.length > 0
@@ -90,7 +92,7 @@ export function MapEmptyState({ library, importer, onOpenSaved, onOpenLibrary, p
           )
         )}
         <ImportPanel importer={importer} pickerRequested={pickerRequested} onPickerHandled={onPickerHandled} compact={hasSaved} />
-        <ServerLibraryEntry onOpenLibrary={onOpenLibrary} />
+        <ServerLibraryEntry onOpenLibrary={onOpenServerLibrary ?? onOpenLibrary} />
         <div className="flex items-center justify-between gap-2 border-t pt-3">
           <p className="text-xs text-muted-foreground">
             {sessions && sessions.length > RECENT ? `${sessions.length} recordings saved.` : "Sector files and storage live in the library."}

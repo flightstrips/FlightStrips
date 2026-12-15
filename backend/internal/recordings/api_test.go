@@ -86,7 +86,7 @@ func TestAPIAuthenticationAndOwnerIsolation(t *testing.T) {
 	require.Zero(t, store.calls)
 	response := request(t, store, "GET", "/recordings?cid=9999999", "owner-token", "")
 	require.Equal(t, 200, response.Code)
-	require.JSONEq(t, `{"recordings":[]}`, response.Body.String())
+	require.JSONEq(t, `{"recordings":[],"owner":"1234567"}`, response.Body.String())
 	require.Equal(t, "1234567", store.owner)
 	response = request(t, store, "GET", "/recordings/"+recordingID, "owner-token", "")
 	require.Equal(t, 404, response.Code)

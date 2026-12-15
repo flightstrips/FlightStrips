@@ -36,6 +36,8 @@ export function SessionInfoDialog({ session, open, onOpenChange }: SessionInfoDi
     ],
   ]
   if (session.activityEvents) rows.push(["FlightStrips changes", formatCount(session.activityEvents.length)])
+  // A reviewer opened another controller's session: say whose it is.
+  if (session.serverRecording?.ownerCid) rows.unshift(["Recorded by", `CID ${session.serverRecording.ownerCid}`])
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">

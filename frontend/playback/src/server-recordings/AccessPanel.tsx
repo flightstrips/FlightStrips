@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react"
 import { Check, ChevronRight, Loader2, Send, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -6,7 +6,7 @@ import { isCid } from "./decode"
 import { SIGN_IN_EXPIRED } from "./errors"
 import { useRecordingAuth } from "./auth"
 import type { AccessEntry } from "./types"
-import type { RecordingAccessApi } from "./use-recording-access"
+import type { AccessAction, AccessList, RecordingAccessApi } from "./use-recording-access"
 
 const outgoingStatus: Record<AccessEntry["status"], string> = {
   pending: "Waiting for approval",
@@ -16,41 +16,95 @@ const outgoingStatus: Record<AccessEntry["status"], string> = {
 }
 
 const row = "flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm"
+const heading = "text-[13.5px] font-medium outline-none"
+
+/** Called just before a change starts, with the list and row it was made from. */
+export type FocusAfterChange = (list: AccessList, index: number) => void
+
+/**
+ * A changed row usually disappears once the server's result is reloaded.
+ * Focus then moves to the row that took its place, the list's heading, or
+ * the fallback, instead of being lost to the dialog.
+ */
+export function useAccessFocus(access: RecordingAccessApi, root: RefObject<HTMLElement | null>, fallback: RefObject<HTMLElement | null>): FocusAfterChange {
+  const target = useRef<{ list: AccessList; index: number } | null>(null)
+  const busy = access.busyCid !== null
+  useEffect(() => {
+    const next = target.current
+    if (!next || busy) return
+    target.current = null
+    const container = root.current
+    // Only move focus that the change took away; never steal it from elsewhere.
+    const active = document.activeElement
+    if (active && active !== document.body && container?.contains(active) && !(active as HTMLButtonElement).disabled) return
+    const rows = container ? [...container.querySelectorAll<HTMLElement>(`[data-access-list="${next.list}"] > li`)] : []
+    const candidate = rows[Math.min(next.index, rows.length - 1)]
+    const button = candidate?.querySelector<HTMLElement>("button:not(:disabled)")
+    const title = container?.querySelector<HTMLElement>(`[data-access-heading="${next.list}"]`)
+    ;(button ?? title ?? fallback.current)?.focus()
+  })
+  return useCallback((list, index) => { target.current = { list, index } }, [])
+}
+
+function Spinner({ access, cid, action, icon }: { access: RecordingAccessApi; cid: string; action: AccessAction | AccessAction[]; icon: ReactNode }) {
+  const actions = Array.isArray(action) ? action : [action]
+  return access.busyCid === cid && access.busyAction !== null && actions.includes(access.busyAction) ? <Loader2 className="animate-spin" /> : <>{icon}</>
+}
 
 /** Requests waiting for the controller's decision, shown above their sessions. */
-export function AccessRequests({ access }: { access: RecordingAccessApi }) {
+export function AccessRequests({ access, onChange }: { access: RecordingAccessApi; onChange?: FocusAfterChange }) {
   const pending = access.overview?.incoming.filter((entry) => entry.status === "pending") ?? []
   const busy = access.busyCid !== null
-  if (pending.length === 0) return null
+  const error = access.actionList === "requests" ? access.actionError : null
+  if (pending.length === 0 && !error) return null
+  const decide = (cid: string, index: number, status: "approved" | "declined") => {
+    onChange?.("requests", index)
+    void access.decide(cid, status)
+  }
   return (
     <section aria-labelledby="access-requests-title" className="space-y-2">
-      <h3 id="access-requests-title" className="text-[13.5px] font-medium">Access requests</h3>
-      <ul className="space-y-1" aria-label="Access requests">
-        {pending.map((entry) => (
-          <li key={entry.cid} className={row}>
-            <span className="tabular min-w-0 flex-1 break-words">CID {entry.cid}</span>
-            <Button size="xs" disabled={busy} onClick={() => void access.decide(entry.cid, "approved")} aria-label={`Approve CID ${entry.cid}`}>
-              {access.busyCid === entry.cid ? <Loader2 className="animate-spin" /> : <Check />} Approve
-            </Button>
-            <Button size="xs" variant="ghost" disabled={busy} onClick={() => void access.decide(entry.cid, "declined")} aria-label={`Decline CID ${entry.cid}`}>
-              <X /> Decline
-            </Button>
-          </li>
-        ))}
-      </ul>
+      <h3 id="access-requests-title" data-access-heading="requests" tabIndex={-1} className={heading}>Access requests</h3>
+      {pending.length > 0 && (
+        <ul className="space-y-1" aria-label="Access requests" data-access-list="requests">
+          {pending.map((entry, index) => (
+            <li key={entry.cid} className={row}>
+              <span className="tabular min-w-0 flex-1 break-words">CID {entry.cid}</span>
+              <Button size="xs" disabled={busy} onClick={() => decide(entry.cid, index, "approved")} aria-label={`Approve CID ${entry.cid}`}>
+                <Spinner access={access} cid={entry.cid} action="approved" icon={<Check />} /> Approve
+              </Button>
+              <Button size="xs" variant="ghost" disabled={busy} onClick={() => decide(entry.cid, index, "declined")} aria-label={`Decline CID ${entry.cid}`}>
+                <Spinner access={access} cid={entry.cid} action="declined" icon={<X />} /> Decline
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <AccessError message={error} />}
     </section>
   )
 }
 
+interface AccessPanelProps {
+  access: RecordingAccessApi
+  onView: (owner: string) => void
+  /** Opening another controller's sessions would cancel an upload or delete in progress. */
+  viewDisabled?: boolean
+  /** Messages already shown elsewhere in the library, such as an expired sign-in. */
+  shownErrors?: (string | null)[]
+  onChange?: FocusAfterChange
+}
+
 /** Who can see the controller's sessions, and a reviewer's requests to other controllers. */
-export function AccessPanel({ access, onView }: { access: RecordingAccessApi; onView: (owner: string) => void }) {
-  const auth = useRecordingAuth()
+export function AccessPanel({ access, onView, viewDisabled = false, shownErrors = [], onChange }: AccessPanelProps) {
   const [cid, setCid] = useState("")
   const [invalid, setInvalid] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
   const inputId = useId()
   const errorId = useId()
   const overview = access.overview
-  if (!overview) return access.error ? <AccessError message={access.error} onSignIn={() => void auth.login()} /> : null
+  const loadError = access.loadError && !shownErrors.includes(access.loadError) ? access.loadError : null
+  const actionError = access.actionList === "grants" || access.actionList === "outgoing" ? access.actionError : null
+  if (!overview) return loadError ? <AccessError message={loadError} /> : null
   const approved = overview.incoming.filter((entry) => entry.status === "approved")
   const busy = access.busyCid !== null
   const submit = async (event: FormEvent) => {
@@ -58,27 +112,32 @@ export function AccessPanel({ access, onView }: { access: RecordingAccessApi; on
     const value = cid.trim()
     if (!isCid(value)) {
       setInvalid(true)
+      input.current?.focus()
       return
     }
     setInvalid(false)
     if (await access.request(value)) setCid("")
   }
+  const change = (list: AccessList, index: number, start: () => void) => {
+    onChange?.(list, index)
+    start()
+  }
 
-  if (approved.length === 0 && !overview.isReviewer && !access.error) return null
+  if (approved.length === 0 && !overview.isReviewer && !loadError && !actionError) return null
   return (
     <div className="space-y-4 border-t pt-4">
       {approved.length > 0 && (
         <section aria-labelledby="access-grants-title" className="space-y-2">
-          <h3 id="access-grants-title" className="text-[13.5px] font-medium">Who can see my sessions</h3>
-          <ul className="space-y-1" aria-label="Who can see my sessions">
-            {approved.map((entry) => (
+          <h3 id="access-grants-title" data-access-heading="grants" tabIndex={-1} className={heading}>Who can see my sessions</h3>
+          <ul className="space-y-1" aria-label="Who can see my sessions" data-access-list="grants">
+            {approved.map((entry, index) => (
               <li key={entry.cid} className={row}>
                 <span className="tabular min-w-0 flex-1 break-words">
                   CID {entry.cid}
                   {!entry.active && <span className="text-muted-foreground"> · no longer a reviewer</span>}
                 </span>
-                <Button size="xs" variant="ghost" disabled={busy} onClick={() => void access.decide(entry.cid, "revoked")} aria-label={`Revoke access for CID ${entry.cid}`}>
-                  {access.busyCid === entry.cid ? <Loader2 className="animate-spin" /> : <X />} Revoke
+                <Button size="xs" variant="ghost" disabled={busy} onClick={() => change("grants", index, () => void access.decide(entry.cid, "revoked"))} aria-label={`Revoke access for CID ${entry.cid}`}>
+                  <Spinner access={access} cid={entry.cid} action="revoked" icon={<X />} /> Revoke
                 </Button>
               </li>
             ))}
@@ -87,27 +146,28 @@ export function AccessPanel({ access, onView }: { access: RecordingAccessApi; on
       )}
       {overview.isReviewer && (
         <section aria-labelledby="review-title" className="space-y-2">
-          <h3 id="review-title" className="text-[13.5px] font-medium">Other controllers' sessions</h3>
+          <h3 id="review-title" data-access-heading="outgoing" tabIndex={-1} className={heading}>Other controllers' sessions</h3>
           <form className="flex items-start gap-2" onSubmit={(event) => void submit(event)} noValidate>
             <div className="min-w-0 flex-1 space-y-1">
               <label htmlFor={inputId} className="sr-only">Controller VATSIM CID</label>
               <Input
-                id={inputId} className="h-8" inputMode="numeric" autoComplete="off" placeholder="Controller CID" value={cid}
-                maxLength={10} aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
+                ref={input} id={inputId} className="h-8" inputMode="numeric" autoComplete="off" placeholder="Controller CID" value={cid}
+                aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
                 onChange={(event) => { setCid(event.target.value); setInvalid(false) }}
               />
+              {/* No maxLength: a pasted 11-digit value must be refused, not cut into another CID. */}
               {invalid && <p id={errorId} className="text-xs text-destructive">Enter a VATSIM CID.</p>}
             </div>
             <Button type="submit" size="sm" variant="outline" disabled={busy}>
-              {busy && access.busyCid === cid.trim() ? <Loader2 className="animate-spin" /> : <Send />} Request access
+              {busy && access.busyAction === "request" && access.busyCid === cid.trim() ? <Loader2 className="animate-spin" /> : <Send />} Request access
             </Button>
           </form>
           {overview.outgoing.length > 0 && (
-            <ul className="space-y-1" aria-label="Your access requests">
-              {overview.outgoing.map((entry) => (
+            <ul className="space-y-1" aria-label="Your access requests" data-access-list="outgoing">
+              {overview.outgoing.map((entry, index) => (
                 <li key={entry.cid} className={row}>
                   {entry.status === "approved" ? (
-                    <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline" onClick={() => onView(entry.cid)} aria-label={`Open sessions of CID ${entry.cid}`}>
+                    <button type="button" disabled={viewDisabled} className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline disabled:no-underline disabled:opacity-60" onClick={() => onView(entry.cid)} aria-label={`Open sessions of CID ${entry.cid}`}>
                       <span className="tabular min-w-0 flex-1 truncate">CID {entry.cid}</span>
                       <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     </button>
@@ -117,11 +177,13 @@ export function AccessPanel({ access, onView }: { access: RecordingAccessApi; on
                     </span>
                   )}
                   {(entry.status === "declined" || entry.status === "revoked") && (
-                    <Button size="xs" variant="ghost" disabled={busy} onClick={() => void access.request(entry.cid)} aria-label={`Ask CID ${entry.cid} again`}>Ask again</Button>
+                    <Button size="xs" variant="ghost" disabled={busy} onClick={() => change("outgoing", index, () => void access.request(entry.cid))} aria-label={`Ask again: CID ${entry.cid}`}>
+                      <Spinner access={access} cid={entry.cid} action="request" icon={null} />Ask again
+                    </Button>
                   )}
-                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => void access.withdraw(entry.cid)}
+                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => change("outgoing", index, () => void access.withdraw(entry.cid))}
                     aria-label={entry.status === "pending" ? `Withdraw request to CID ${entry.cid}` : `Remove CID ${entry.cid}`}>
-                    {access.busyCid === entry.cid ? <Loader2 className="animate-spin" /> : <X />} {entry.status === "pending" ? "Withdraw" : "Remove"}
+                    <Spinner access={access} cid={entry.cid} action="withdraw" icon={<X />} /> {entry.status === "pending" ? "Withdraw" : "Remove"}
                   </Button>
                 </li>
               ))}
@@ -129,16 +191,18 @@ export function AccessPanel({ access, onView }: { access: RecordingAccessApi; on
           )}
         </section>
       )}
-      {access.error && <AccessError message={access.error} onSignIn={() => void auth.login()} />}
+      {actionError && <AccessError message={actionError} />}
+      {loadError && <AccessError message={loadError} />}
     </div>
   )
 }
 
-function AccessError({ message, onSignIn }: { message: string; onSignIn: () => void }) {
+function AccessError({ message }: { message: string }) {
+  const auth = useRecordingAuth()
   return (
     <div role="alert" className="space-y-2 text-sm text-destructive">
       <p>{message}</p>
-      {message === SIGN_IN_EXPIRED && <Button size="xs" variant="outline" onClick={onSignIn}>Sign in again</Button>}
+      {message === SIGN_IN_EXPIRED && <Button size="xs" variant="outline" onClick={() => void auth.login()}>Sign in again</Button>}
     </div>
   )
 }

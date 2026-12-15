@@ -7,7 +7,7 @@ import { useRecordingAuth } from "./auth"
 import { SIGN_IN_EXPIRED } from "./errors"
 import type { ServerLibraryApi } from "./use-server-library"
 import { ServerUpload } from "./ServerUpload"
-import { AccessPanel, AccessRequests } from "./AccessPanel"
+import { AccessPanel, AccessRequests, useAccessFocus } from "./AccessPanel"
 import { useRecordingAccess } from "./use-recording-access"
 
 export function ServerLibraryEntry({ onOpenLibrary }: { onOpenLibrary: () => void }) {
@@ -35,6 +35,16 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
   const trashButtons = useRef(new Map<string, HTMLButtonElement>())
   const keepButton = useRef<HTMLButtonElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const [uploading, setUploading] = useState(false)
+  const focusAfterChange = useAccessFocus(access, panel, title)
+  // Switching views re-renders the heading; focus it afterwards so its new text is announced.
+  const focusTitle = useRef(false)
+  useEffect(() => {
+    if (!focusTitle.current) return
+    focusTitle.current = false
+    title.current?.focus()
+  }, [shared])
   useEffect(() => {
     if (confirmingId) keepButton.current?.focus()
   }, [confirmingId])
@@ -58,13 +68,15 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
   }
   const busy = library.openingId !== null || library.deletingId !== null
   const view = (owner: string | null) => {
+    if (owner === shared || uploading || !library.view(owner)) return
     setConfirmingId(null)
-    library.view(owner)
-    title.current?.focus()
+    focusTitle.current = true
+    // Back on their own sessions, the controller sees whether access changed meanwhile.
+    if (owner === null) void access.refresh()
   }
   if (!auth.configured) return null
   return (
-    <section aria-labelledby="server-recordings-title" className="space-y-3">
+    <section ref={panel} aria-labelledby="server-recordings-title" className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h2 id="server-recordings-title" ref={title} tabIndex={-1} className="tabular text-[13.5px] font-medium outline-none">
           {shared ? `Sessions of CID ${shared}` : "FlightStrips sessions"}
@@ -91,9 +103,11 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
           {shared ? (
             <Button size="xs" variant="outline" onClick={() => view(null)}><ArrowLeft /> My sessions</Button>
           ) : (
-            <p className="text-xs text-muted-foreground">Only you and reviewers you approve can access these sessions. Refresh to see the latest saved data.</p>
+            <p className="text-xs text-muted-foreground">
+              {access.overview ? "Only you and reviewers you approve can access these sessions." : "Only you can access these sessions."} Refresh to see the latest saved data.
+            </p>
           )}
-          {!shared && <AccessRequests access={access} />}
+          {!shared && <AccessRequests access={access} onChange={focusAfterChange} />}
           {library.recordings === null && library.loading && <p role="status" className="text-sm text-muted-foreground">{shared ? "Loading sessions…" : "Loading your sessions…"}</p>}
           {library.recordings?.length === 0 && (
             <div className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-sm text-muted-foreground">
@@ -162,8 +176,15 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
           )}
           {library.openingId && <Button size="sm" variant="outline" onClick={library.cancel}>Cancel opening</Button>}
           {library.hasMore && <Button size="sm" variant="ghost" disabled={library.loading} onClick={library.loadMore}>Load older sessions</Button>}
-          {!shared && <ServerUpload onUploaded={(id) => void library.uploaded(id)} />}
-          {!shared && <AccessPanel access={access} onView={view} />}
+          {!shared && <ServerUpload onUploaded={(id) => void library.uploaded(id)} onBusyChange={setUploading} />}
+          {!shared && (
+            <AccessPanel
+              access={access} onView={view} onChange={focusAfterChange}
+              viewDisabled={uploading || library.deletingId !== null}
+              shownErrors={[auth.error, library.error]}
+            />
+          )}
+          {!shared && <p role="status" className="text-xs text-muted-foreground empty:hidden">{access.notice ?? ""}</p>}
         </>
       )}
       {(auth.error || library.error) && (

@@ -36,40 +36,49 @@ export async function deleteRecording(apiUrl: string, id: string, token: string,
 
 export type AccessDecision = "approved" | "declined" | "revoked"
 
-function accessFailure(status: number, conflict: string): RecordingApiError {
+interface AccessMessages { notFound: string; conflict: string; invalid: string }
+
+function accessFailure(status: number, messages: AccessMessages): RecordingApiError {
   const message = status === 401 ? SIGN_IN_EXPIRED
     : status === 403 ? "Your VATSIM account is not allowed to review other controllers' sessions."
-    : status === 404 ? "This request no longer exists. Refresh and try again."
-    : status === 409 ? conflict
-    : status === 400 ? "Enter a valid VATSIM CID."
+    : status === 404 ? messages.notFound
+    : status === 409 ? messages.conflict
+    : status === 400 ? messages.invalid
     : "The recording server could not complete the request. Try again."
   return new RecordingApiError(status, message)
 }
 
-async function sendAccess(apiUrl: string, method: "POST" | "PUT" | "DELETE", path: string, token: string, signal: AbortSignal, body?: unknown, conflict = "This request changed. Refresh and try again."): Promise<Response> {
+const unexpected = "The recording server could not complete the request. Try again."
+
+async function sendAccess(apiUrl: string, method: "POST" | "PUT" | "DELETE", path: string, token: string, signal: AbortSignal, messages: AccessMessages, body?: unknown): Promise<Response> {
   const response = await fetch(`${apiUrl}/api/recordings/access${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store", credentials: "omit", redirect: "error", signal,
   })
-  if (!response.ok) throw accessFailure(response.status, conflict)
+  if (!response.ok) throw accessFailure(response.status, messages)
   return response
 }
 
 /** A reviewer asks a controller for read access to their sessions. */
 export async function requestAccess(apiUrl: string, owner: string, token: string, signal: AbortSignal): Promise<void> {
-  await sendAccess(apiUrl, "POST", `/requests/${encodeURIComponent(owner)}`, token, signal)
+  // The CID was checked before sending, so a 400 means the reviewer's own CID.
+  await sendAccess(apiUrl, "POST", `/requests/${encodeURIComponent(owner)}`, token, signal,
+    { notFound: unexpected, conflict: unexpected, invalid: "You can't request access to your own sessions." })
 }
 
 /** A reviewer withdraws a request or gives up access. Already gone counts as done. */
 export async function withdrawAccess(apiUrl: string, owner: string, token: string, signal: AbortSignal): Promise<void> {
-  try { await sendAccess(apiUrl, "DELETE", `/requests/${encodeURIComponent(owner)}`, token, signal) }
+  try { await sendAccess(apiUrl, "DELETE", `/requests/${encodeURIComponent(owner)}`, token, signal, { notFound: unexpected, conflict: unexpected, invalid: unexpected }) }
   catch (error) { if (!(error instanceof RecordingApiError && error.status === 404)) throw error }
 }
 
 /** A controller approves, declines or revokes a reviewer. */
 export async function decideAccess(apiUrl: string, reviewer: string, status: AccessDecision, token: string, signal: AbortSignal): Promise<void> {
-  await sendAccess(apiUrl, "PUT", `/grants/${encodeURIComponent(reviewer)}`, token, signal, { status },
-    status === "approved" ? "This CID can no longer review sessions, or the request changed. Refresh and try again." : undefined)
+  await sendAccess(apiUrl, "PUT", `/grants/${encodeURIComponent(reviewer)}`, token, signal, {
+    notFound: "This request was withdrawn.",
+    conflict: status === "approved" ? "This CID can no longer review sessions, or the request was already decided." : "This request was already decided.",
+    invalid: unexpected,
+  }, { status })
 }

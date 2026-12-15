@@ -295,4 +295,68 @@ describe("another controller's shared library", () => {
     rerender()
     expect(result.current.owner).toBeNull()
   })
+
+  it("starts with the controller's own sessions after signing out and in with the same account", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => response({ recordings: [] })))
+    const { result, rerender } = renderHook(() => useServerLibrary(true))
+    act(() => { result.current.view("7654321") })
+    expect(result.current.owner).toBe("7654321")
+    auth.value = { ...auth.value, accountKey: null }
+    rerender()
+    auth.value = { ...auth.value, accountKey: "user-a" }
+    rerender()
+    expect(result.current.owner).toBeNull()
+    await waitFor(() => expect(result.current.loading).toBe(false))
+  })
+
+  it("clears the list and says so when the controller stops sharing", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ recordings: [summary] }))
+      .mockResolvedValueOnce(new Response("forbidden", { status: 403 }))
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(false))
+    act(() => { result.current.view("7654321") })
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.recordings).toEqual([summary])
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.recordings).toBeNull()
+    expect(result.current.error).toBe("CID 7654321 no longer shares their sessions with you.")
+  })
+
+  it("explains a shared session that can no longer be opened", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("not found", { status: 404 })))
+    const { result } = renderHook(() => useServerLibrary(false))
+    act(() => { result.current.view("7654321") })
+    await act(async () => { expect(await result.current.open("a")).toBeUndefined() })
+    expect(result.current.error).toBe("This session is no longer shared with you, or CID 7654321 deleted it. Refresh the list.")
+  })
+
+  it("drops an opening started in the previous view", async () => {
+    const pending = deferred<Response>()
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(pending.promise))
+    const { result } = renderHook(() => useServerLibrary(false))
+    act(() => { result.current.view("7654321") })
+    let opening!: ReturnType<typeof result.current.open>
+    act(() => { opening = result.current.open("a") })
+    act(() => { result.current.view(null) })
+    await act(async () => pending.resolve(response(body)))
+    expect(await opening).toBeUndefined()
+    expect(result.current.openingId).toBeNull()
+  })
+
+  it("does not switch views while a delete runs", async () => {
+    const pending = deferred<Response>()
+    const fetch = vi.fn().mockReturnValue(pending.promise)
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useServerLibrary(false))
+    let removing!: Promise<boolean>
+    act(() => { removing = result.current.remove("a") })
+    await waitFor(() => expect(result.current.deletingId).toBe("a"))
+    let switched = true
+    act(() => { switched = result.current.view("7654321") })
+    expect(switched).toBe(false)
+    expect(result.current.owner).toBeNull()
+    await act(async () => pending.resolve(new Response(null, { status: 204 })))
+    expect(await removing).toBe(true)
+  })
 })

@@ -15,7 +15,7 @@ const entry = (cid: string, status: AccessEntry["status"], active = true): Acces
 
 function access(overview: AccessOverview | null, over: Partial<RecordingAccessApi> = {}): RecordingAccessApi {
   return {
-    accountKey: "user-a", overview, loading: false, busyCid: null, error: null,
+    accountKey: "user-a", overview, loading: false, busyCid: null, busyAction: null, loadError: null, actionError: null, actionList: null, notice: null,
     refresh: vi.fn(async () => {}), request: vi.fn(async () => true), withdraw: vi.fn(async () => true), decide: vi.fn(async () => true),
     ...over,
   }
@@ -59,6 +59,23 @@ describe("controller's own sessions", () => {
     expect(api.decide).toHaveBeenCalledWith("3333333", "revoked")
   })
 
+  it("shows the spinner on the button whose change is running", () => {
+    render(<AccessRequests access={access({ isReviewer: false, incoming: [entry("2222222", "pending")], outgoing: [] }, { busyCid: "2222222", busyAction: "declined" })} />)
+    expect(screen.getByRole("button", { name: "Decline CID 2222222" }).querySelector(".animate-spin")).not.toBeNull()
+    expect(screen.getByRole("button", { name: "Approve CID 2222222" }).querySelector(".animate-spin")).toBeNull()
+  })
+
+  it("explains a refused decision next to the requests, even once the request is gone", () => {
+    render(<AccessRequests access={access({ isReviewer: false, incoming: [], outgoing: [] }, { actionError: "This request was withdrawn.", actionList: "requests" })} />)
+    expect(screen.getByRole("heading", { name: "Access requests" })).toBeInTheDocument()
+    expect(screen.getByRole("alert")).toHaveTextContent("This request was withdrawn.")
+  })
+
+  it("does not repeat an error the library already shows", () => {
+    const { container } = render(<AccessPanel access={access(null, { loadError: SIGN_IN_EXPIRED })} onView={vi.fn()} shownErrors={[SIGN_IN_EXPIRED]} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
   it("disables every change while one is saving", () => {
     render(<AccessRequests access={access({ isReviewer: false, incoming: [entry("2222222", "pending"), entry("4444444", "pending")], outgoing: [] }, { busyCid: "2222222" })} />)
     expect(screen.getByRole("button", { name: "Approve CID 4444444" })).toBeDisabled()
@@ -82,6 +99,22 @@ describe("reviewer", () => {
     expect(input).toHaveValue("")
   })
 
+  it.each(["0123456", "12345678901", "CID 1234567", "-1"])("keeps %j out and returns focus to the field", async (value) => {
+    const api = access({ isReviewer: true, incoming: [], outgoing: [] })
+    render(<AccessPanel access={api} onView={vi.fn()} />)
+    const input = screen.getByLabelText("Controller VATSIM CID")
+    await userEvent.type(input, value)
+    await userEvent.click(screen.getByRole("button", { name: "Request access" }))
+    expect(api.request).not.toHaveBeenCalled()
+    expect(input).toHaveFocus()
+    expect(input).toHaveAccessibleDescription("Enter a VATSIM CID.")
+  })
+
+  it("cannot open another controller's sessions while the library is busy", () => {
+    render(<AccessPanel access={access({ isReviewer: true, incoming: [], outgoing: [entry("1111111", "approved")] })} onView={vi.fn()} viewDisabled />)
+    expect(screen.getByRole("button", { name: "Open sessions of CID 1111111" })).toBeDisabled()
+  })
+
   it("shows each request's status and the matching actions", async () => {
     const onView = vi.fn()
     const api = access({ isReviewer: true, incoming: [], outgoing: [entry("1111111", "approved"), entry("5555555", "pending"), entry("6666666", "declined"), entry("7777777", "revoked")] })
@@ -94,7 +127,7 @@ describe("reviewer", () => {
     expect(onView).toHaveBeenCalledWith("1111111")
     await userEvent.click(screen.getByRole("button", { name: "Withdraw request to CID 5555555" }))
     expect(api.withdraw).toHaveBeenCalledWith("5555555")
-    await userEvent.click(screen.getByRole("button", { name: "Ask CID 6666666 again" }))
+    await userEvent.click(screen.getByRole("button", { name: "Ask again: CID 6666666" }))
     expect(api.request).toHaveBeenCalledWith("6666666")
     await userEvent.click(screen.getByRole("button", { name: "Remove CID 7777777" }))
     expect(api.withdraw).toHaveBeenCalledWith("7777777")
@@ -102,7 +135,7 @@ describe("reviewer", () => {
   })
 
   it("offers to sign in again when the sign-in expired", async () => {
-    render(<AccessPanel access={access(null, { error: SIGN_IN_EXPIRED })} onView={vi.fn()} />)
+    render(<AccessPanel access={access(null, { loadError: SIGN_IN_EXPIRED })} onView={vi.fn()} />)
     expect(screen.getByRole("alert")).toHaveTextContent(SIGN_IN_EXPIRED)
     await userEvent.click(screen.getByRole("button", { name: "Sign in again" }))
     expect(auth.value.login).toHaveBeenCalled()

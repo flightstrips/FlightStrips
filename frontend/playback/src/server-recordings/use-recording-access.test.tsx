@@ -11,6 +11,12 @@ const at = Date.UTC(2026, 11, 15, 12)
 const overview = { isReviewer: true, incoming: [{ cid: "2222222", status: "pending", requestedAt: at, decidedAt: null, active: true }], outgoing: [] }
 const response = (data: unknown, status = 200) => new Response(data === undefined ? null : JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } })
 
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
 beforeEach(() => {
   auth.value = {
     configured: true, loading: false, accountKey: "user-a", name: "Controller", error: null,
@@ -35,13 +41,13 @@ describe("session sharing", () => {
     const { result } = renderHook(() => useRecordingAccess(true))
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.overview).toBeNull()
-    expect(result.current.error).toBeNull()
+    expect(result.current.loadError).toBeNull()
   })
 
   it("rejects an unreadable overview", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response({ ...overview, incoming: [{ cid: "abc", status: "pending", requestedAt: at, decidedAt: null, active: true }] })))
     const { result } = renderHook(() => useRecordingAccess(true))
-    await waitFor(() => expect(result.current.error).toBe("The server returned unreadable access details."))
+    await waitFor(() => expect(result.current.loadError).toBe("The server returned unreadable access details."))
   })
 
   it("sends each change to the server, then reloads what the server decided", async () => {
@@ -70,9 +76,84 @@ describe("session sharing", () => {
     const { result } = renderHook(() => useRecordingAccess(true))
     await waitFor(() => expect(result.current.overview).not.toBeNull())
     await act(async () => { expect(await result.current.request("1111111")).toBe(false) })
-    expect(result.current.error).toBe("Your VATSIM account is not allowed to review other controllers' sessions.")
+    expect(result.current.actionError).toBe("Your VATSIM account is not allowed to review other controllers' sessions.")
+    expect(result.current.actionList).toBe("outgoing")
     await act(async () => { expect(await result.current.decide("2222222", "approved")).toBe(false) })
-    expect(result.current.error).toBe("This CID can no longer review sessions, or the request changed. Refresh and try again.")
+    expect(result.current.actionError).toBe("This CID can no longer review sessions, or the request was already decided.")
+    expect(result.current.actionList).toBe("requests")
+    expect(result.current.notice).toBeNull()
+  })
+
+  it.each([
+    ["POST", 400, "request", "You can't request access to your own sessions."],
+    ["PUT", 404, "approve", "This request was withdrawn."],
+    ["PUT", 409, "decline", "This request was already decided."],
+  ] as const)("explains a %s answered with %i", async (method, status, kind, message) => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method === method ? response("refused", status) : response(overview)))
+    const { result } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview).not.toBeNull())
+    await act(async () => {
+      expect(await (kind === "request" ? result.current.request("1111111") : result.current.decide("2222222", kind === "approve" ? "approved" : "declined"))).toBe(false)
+    })
+    expect(result.current.actionError).toBe(message)
+  })
+
+  it("keeps the row busy until the server's result is reloaded, so a second click does nothing", async () => {
+    const reload = deferred<Response>()
+    let overviews = 0
+    const fetch = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+      if (init.method) return response(undefined, 204)
+      overviews++
+      return overviews === 1 ? response(overview) : reload.promise
+    })
+    vi.stubGlobal("fetch", fetch)
+    const { result } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview).not.toBeNull())
+    let first!: Promise<boolean>
+    act(() => { first = result.current.decide("2222222", "approved") })
+    await waitFor(() => expect(overviews).toBe(2))
+    expect(result.current.busyCid).toBe("2222222")
+    expect(result.current.busyAction).toBe("approved")
+    await act(async () => { expect(await result.current.decide("2222222", "approved")).toBe(false) })
+    expect(fetch.mock.calls.filter(([, init]) => init.method === "PUT")).toHaveLength(1)
+    await act(async () => reload.resolve(response({ ...overview, incoming: [{ ...overview.incoming[0], status: "approved" }] })))
+    expect(await first).toBe(true)
+    expect(result.current.busyCid).toBeNull()
+    expect(result.current.notice).toBe("CID 2222222 can now see your sessions.")
+  })
+
+  it("clears old results when the controller refreshes, and an old load error on a server without sharing", async () => {
+    let answer = (_init: RequestInit) => response(overview)
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => answer(init)))
+    const { result } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview).not.toBeNull())
+    answer = (init) => init.method ? response("refused", 409) : response(overview)
+    await act(async () => { await result.current.decide("2222222", "declined") })
+    expect(result.current.actionError).not.toBeNull()
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.actionError).toBeNull()
+    answer = () => response("down", 503)
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.loadError).not.toBeNull()
+    answer = () => response("not found", 404)
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.loadError).toBeNull()
+    expect(result.current.overview).toBeNull()
+  })
+
+  it("drops a change's result after an account switch", async () => {
+    const change = deferred<Response>()
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method ? change.promise : response(overview)))
+    const { result, rerender } = renderHook(() => useRecordingAccess(true))
+    await waitFor(() => expect(result.current.overview).not.toBeNull())
+    let pending!: Promise<boolean>
+    act(() => { pending = result.current.decide("2222222", "approved") })
+    auth.value = { ...auth.value, accountKey: "user-b" }
+    rerender()
+    await act(async () => change.resolve(response("refused", 409)))
+    expect(await pending).toBe(false)
+    expect(result.current.actionError).toBeNull()
+    expect(result.current.busyCid).toBeNull()
   })
 
   it("counts a withdrawn request that is already gone as done", async () => {
@@ -80,13 +161,14 @@ describe("session sharing", () => {
     const { result } = renderHook(() => useRecordingAccess(true))
     await waitFor(() => expect(result.current.overview).not.toBeNull())
     await act(async () => { expect(await result.current.withdraw("1111111")).toBe(true) })
-    expect(result.current.error).toBeNull()
+    expect(result.current.actionError).toBeNull()
+    expect(result.current.notice).toBe("Removed CID 1111111.")
   })
 
   it("reports an expired sign-in", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response("unauthorized", 401)))
     const { result } = renderHook(() => useRecordingAccess(true))
-    await waitFor(() => expect(result.current.error).toBe(SIGN_IN_EXPIRED))
+    await waitFor(() => expect(result.current.loadError).toBe(SIGN_IN_EXPIRED))
   })
 
   it("drops another account's overview", async () => {

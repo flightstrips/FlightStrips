@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRecordingAuth } from "./auth"
-import { deleteRecording, fetchRecordingJson, fetchRecordingResponse } from "./api"
+import { RecordingApiError, deleteRecording, fetchRecordingJson, fetchRecordingResponse } from "./api"
 import { recordingErrorMessage } from "./errors"
 import { decodeRecordingList } from "./decode"
 import { parseRecording } from "./parse"
@@ -28,8 +28,12 @@ export function useServerLibrary(active: boolean) {
   const auth = useRecordingAuth()
   const [state, setState] = useState<LibraryState>(empty)
   const [viewed, setViewed] = useState<{ accountKey: string | null; owner: string | null }>({ accountKey: null, owner: null })
-  // Another account never inherits the previous account's view.
+  // Another account never inherits the previous account's view, and signing
+  // in again starts with the controller's own sessions.
   const owner = viewed.accountKey === auth.accountKey ? viewed.owner : null
+  useEffect(() => {
+    setViewed({ accountKey: auth.accountKey, owner: null })
+  }, [auth.accountKey])
   const accountScope = auth.accountKey ? `${auth.accountKey}\u0000${owner ?? ""}` : null
   const account = useRef(accountScope)
   account.current = accountScope
@@ -81,9 +85,15 @@ export function useServerLibrary(active: boolean) {
         hasMore: listed.length === 100, loading: false,
       }))
     } catch (error) {
-      if (!controller.signal.aborted && account.current === scope) setState((old) => ({ ...old, loading: false, error: recordingErrorMessage(error, "Could not load server recordings. Try again.") }))
+      if (controller.signal.aborted || account.current !== scope) return
+      // Access ended: what was listed is no longer theirs to see.
+      if (owner && error instanceof RecordingApiError && error.status === 403) {
+        setState((old) => ({ ...old, recordings: null, hasMore: false, loading: false, error: `CID ${owner} no longer shares their sessions with you.` }))
+      } else {
+        setState((old) => ({ ...old, loading: false, error: recordingErrorMessage(error, "Could not load server recordings. Try again.") }))
+      }
     }
-  }, [scope, ownerQuery, apiUrl, getToken])
+  }, [scope, owner, ownerQuery, apiUrl, getToken])
   const refresh = useCallback(() => page(0), [page])
   const loadMore = useCallback(() => {
     const current = stateRef.current
@@ -115,7 +125,12 @@ export function useServerLibrary(active: boolean) {
         ? { ...session, name: `${session.name} · CID ${owner}`, serverRecording: { ...session.serverRecording, ownerCid: owner } }
         : session
     } catch (error) {
-      if (!controller.signal.aborted && account.current === scope) setState((old) => ({ ...old, error: recordingErrorMessage(error, "Could not open the server recording. Try again.") }))
+      if (!controller.signal.aborted && account.current === scope) {
+        const message = owner && error instanceof RecordingApiError && error.status === 404
+          ? `This session is no longer shared with you, or CID ${owner} deleted it. Refresh the list.`
+          : recordingErrorMessage(error, "Could not open the server recording. Try again.")
+        setState((old) => ({ ...old, error: message }))
+      }
     } finally {
       if (!controller.signal.aborted && account.current === scope) setState((old) => ({ ...old, openingId: null }))
     }
@@ -159,7 +174,10 @@ export function useServerLibrary(active: boolean) {
 
   /** Lists another controller's sessions read-only, or the signed-in controller's own with null. */
   const view = useCallback((next: string | null) => {
+    // A delete in progress belongs to this view: finish it first.
+    if (stateRef.current.deletingId) return false
     setViewed({ accountKey, owner: next })
+    return true
   }, [accountKey])
 
   return { ...(state.scope === scope ? state : empty), owner, view, refresh, loadMore, open, cancel, remove, uploaded }

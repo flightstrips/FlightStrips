@@ -78,7 +78,7 @@ ESplayback origin being allowed does not authorize the new playback origin.
 
 Apply recording migrations `0069` to `0073` before the updated backend. Reviewer
 access to other controllers' sessions is set on the backend with
-`RECORDING_REVIEWER_CIDS`; see `docs/session-recordings.md`. Release
+`RECORDING_REVIEWER_CIDS`; see `../../docs/session-recordings.md`. Release
 the backend and frontend before enabling the prepared hostname route in the
 authoritative `flightstrips/infrastructure` stack; its frontend image pin must
 refer to a release containing this code. Set DNS to the existing proxy and allow

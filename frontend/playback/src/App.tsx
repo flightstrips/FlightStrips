@@ -1212,6 +1212,7 @@ export default function App() {
                   importer={importer}
                   onOpenSaved={(id) => void openSaved(id)}
                   onOpenLibrary={() => setLibraryOpen(true)}
+                  onOpenServerLibrary={() => { serverLibrary.view(null); setLibraryOpen(true) }}
                   pickerRequested={!libraryOpen && pickerRequested}
                   onPickerHandled={handlePickerHandled}
                 />
@@ -1324,7 +1325,7 @@ export default function App() {
         tab={tab}
         onTabChange={setTab}
         onOpenRecording={openWelcomeRecording}
-        onOpenServerLibrary={() => { setWelcome("closed"); setLibraryOpen(true) }}
+        onOpenServerLibrary={() => { setWelcome("closed"); serverLibrary.view(null); setLibraryOpen(true) }}
         onTourStart={() => setSheetOpen(false)}
       />
       <DropOverlay active={dragging} />

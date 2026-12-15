@@ -421,6 +421,7 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 	// Recording writes run on their own worker so live broadcasts never wait
 	// on the archive database.
 	recordingArchiver := recordings.NewArchiver(recordingStore, recordings.DefaultArchiveQueue)
+	recordingStore.SetArchiveBacklog(recordingArchiver.OldestQueued)
 	frontendHub.SetRecordingSink(recordingArchiver.Accepted)
 	frontendHub.SetRecordingSnapshotSink(recordingArchiver.BoardAdmission)
 	frontendHub.SetStandCapabilities(satGraph.stands)

@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -160,7 +161,14 @@ func (a *API) live(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	values := r.URL.Query()["cursor"]
+	// URL.Query drops pairs it cannot decode, which would turn a malformed
+	// cursor into "from the start".
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, "invalid cursor", 400)
+		return
+	}
+	values := query["cursor"]
 	if len(values) > 1 || (len(values) == 1 && len(values[0]) > 128) {
 		http.Error(w, "invalid cursor", 400)
 		return

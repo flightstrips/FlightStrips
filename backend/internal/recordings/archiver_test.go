@@ -79,6 +79,11 @@ func TestArchiverNeverBlocksPublishersAndKeepsOrder(t *testing.T) {
 		t.Fatal("publisher blocked on recording archive")
 	}
 	require.Equal(t, uint64(1), archiver.Dropped())
+	// The two queued jobs count as pending from their acceptance time; the
+	// dropped one never will be written.
+	oldest, queued := archiver.OldestQueued()
+	require.True(t, queued)
+	require.Equal(t, accepted.UnixMilli(), oldest)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	finished := make(chan struct{})
@@ -89,4 +94,6 @@ func TestArchiverNeverBlocksPublishersAndKeepsOrder(t *testing.T) {
 	cancel()
 	<-finished
 	require.Equal(t, []string{"board:1234567", "marked@2026-12-14T18:00:00Z"}, store.written)
+	_, queued = archiver.OldestQueued()
+	require.False(t, queued, "every queued job was written")
 }

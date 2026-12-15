@@ -20,7 +20,15 @@ type Store struct {
 	pool             *pgxpool.Pool
 	snapshotProvider SnapshotProvider
 	sessionLocks     sync.Map
+	// archiveBacklog reports the acceptance time of the oldest activity this
+	// process has accepted but not yet written. Nil without an archiver.
+	archiveBacklog func() (int64, bool)
 }
+
+// SetArchiveBacklog is called once at assembly, before the API starts. Live
+// reads report activity still queued in this process as pending. Another
+// replica's queue is not visible here.
+func (s *Store) SetArchiveBacklog(oldest func() (int64, bool)) { s.archiveBacklog = oldest }
 
 func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b Batch) error {

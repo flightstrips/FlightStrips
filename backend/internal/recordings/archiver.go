@@ -4,6 +4,7 @@ import (
 	fe "FlightStrips/pkg/events/frontend"
 	"context"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -39,6 +40,11 @@ type Archiver struct {
 	jobs    chan archiveJob
 	now     func() time.Time
 	dropped atomic.Uint64
+	// queued holds the acceptance times (Unix ms) of jobs in the queue or
+	// being written, in queue order. The worker removes the first after each
+	// write.
+	queueMu sync.Mutex
+	queued  []int64
 	// snapshotEvery is the periodic snapshot interval; zero disables it.
 	snapshotEvery time.Duration
 }
@@ -60,22 +66,44 @@ func (a *Archiver) Accepted(_ context.Context, session int32, message fe.Outgoin
 	if !ok {
 		return nil
 	}
-	a.enqueue(archiveJob{session: session, kind: message.GetType(), event: event})
+	a.enqueue(archiveJob{session: session, kind: message.GetType(), event: event}, event.Time)
 	return nil
 }
 
 // BoardAdmission matches the frontend hub's snapshot sink. It never blocks.
 func (a *Archiver) BoardAdmission(_ context.Context, session int32, owner string) error {
-	a.enqueue(archiveJob{session: session, owner: owner, board: true})
+	a.enqueue(archiveJob{session: session, owner: owner, board: true}, a.now().UnixMilli())
 	return nil
 }
 
-func (a *Archiver) enqueue(job archiveJob) {
+func (a *Archiver) enqueue(job archiveJob, acceptedAt int64) {
+	// The send never blocks, so holding the lock keeps queued in queue order.
+	a.queueMu.Lock()
+	defer a.queueMu.Unlock()
 	select {
 	case a.jobs <- job:
+		a.queued = append(a.queued, acceptedAt)
 	default:
 		total := a.dropped.Add(1)
 		slog.Error("Recording archive queue full; dropped archival work", "session", job.session, "board", job.board, "dropped_total", total)
+	}
+}
+
+// OldestQueued returns when the oldest job not yet written was accepted.
+func (a *Archiver) OldestQueued() (int64, bool) {
+	a.queueMu.Lock()
+	defer a.queueMu.Unlock()
+	if len(a.queued) == 0 {
+		return 0, false
+	}
+	return a.queued[0], true
+}
+
+func (a *Archiver) written() {
+	a.queueMu.Lock()
+	defer a.queueMu.Unlock()
+	if len(a.queued) > 0 {
+		a.queued = a.queued[1:]
 	}
 }
 
@@ -120,6 +148,7 @@ func (a *Archiver) write(ctx context.Context, job archiveJob) {
 	} else {
 		err = a.store.recordOperational(ctx, job.session, job.kind, job.event)
 	}
+	a.written()
 	if err != nil {
 		slog.Error("Failed to archive controller activity", "session", job.session, "board", job.board, "error", err)
 	}

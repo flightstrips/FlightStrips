@@ -263,11 +263,11 @@ func TestPostgresLiveOwnerCursorAndRoute(t *testing.T) {
 	appendTraffic(t, store, 0, started, syntheticTraffic(started+1, 1, 10))
 	_, err := store.Live(ctx, "7654321", recordingID, "")
 	require.ErrorIs(t, err, pgx.ErrNoRows)
-	for _, bad := range []string{"x", "1.2.3", "2.0.0.0", "1.-1.0.0", "1.0.0.x", fmt.Sprintf("1.0.%d.0", started-5)} {
+	for _, bad := range []string{"x", "1.2.3", "2.p.0.0", fmt.Sprintf("1.0.%d.0", started), fmt.Sprintf("2.P.0.%d.0", started), fmt.Sprintf("2..0.%d.0", started), "2.p.-1.0.0", "2.p.0.0.x", fmt.Sprintf("2.p.0.%d.0", started-5)} {
 		_, err = store.Live(ctx, "1234567", recordingID, bad)
 		require.ErrorIs(t, err, ErrInvalid, bad)
 	}
-	_, err = store.Live(ctx, "1234567", recordingID, fmt.Sprintf("1.50.%d.0", started))
+	_, err = store.Live(ctx, "1234567", recordingID, fmt.Sprintf("2.p.50.%d.0", started))
 	require.ErrorIs(t, err, ErrConflict)
 
 	mux := newMux(store)
@@ -291,7 +291,11 @@ func TestPostgresLiveOwnerCursorAndRoute(t *testing.T) {
 	require.Empty(t, page.Events)
 	require.Equal(t, 400, get("/recordings/"+recordingID+"/live?cursor=a&cursor=b").Code)
 	require.Equal(t, 400, get("/recordings/"+recordingID+"/live?cursor=nonsense").Code)
-	require.Equal(t, 409, get("/recordings/"+recordingID+fmt.Sprintf("/live?cursor=1.50.%d.0", started)).Code)
+	// Pairs URL.Query would silently drop.
+	require.Equal(t, 400, get("/recordings/"+recordingID+"/live?cursor=%zz").Code)
+	require.Equal(t, 400, get("/recordings/"+recordingID+"/live?cursor="+page.Cursor+"&cursor=%zz").Code)
+	require.Equal(t, 200, get("/recordings/"+recordingID+"/live?cursor=").Code)
+	require.Equal(t, 409, get("/recordings/"+recordingID+fmt.Sprintf("/live?cursor=2.p.50.%d.0", started)).Code)
 	require.Equal(t, 404, get("/recordings/not-a-uuid/live").Code)
 	require.Equal(t, 404, get("/recordings/00000000-0000-0000-0000-000000000000/live").Code)
 }
@@ -341,7 +345,7 @@ func TestPostgresLiveRejectsCursorFromAnotherDatabase(t *testing.T) {
 	page, err := store.Live(ctx, "1234567", recordingID, "")
 	require.NoError(t, err)
 	// The same cursor with an xmin far beyond this cluster's.
-	_, err = store.Live(ctx, "1234567", recordingID, fmt.Sprintf("1.10.%d.%d", started, uint64(1)<<60))
+	_, err = store.Live(ctx, "1234567", recordingID, fmt.Sprintf("2.p.10.%d.%d", started, uint64(1)<<60))
 	require.ErrorIs(t, err, ErrConflict)
 	_, err = store.Live(ctx, "1234567", recordingID, page.Cursor)
 	require.NoError(t, err)
@@ -461,16 +465,16 @@ func TestPostgresLiveRejectsJournalCursorAheadOfTheWindow(t *testing.T) {
 	page, err := store.Live(ctx, "1234567", recordingID, "")
 	require.NoError(t, err)
 	captured := traffic[len(traffic)-1].Time
-	_, err = store.Live(ctx, "1234567", recordingID, fmt.Sprintf("1.10.%d.0", captured+1))
+	_, err = store.Live(ctx, "1234567", recordingID, fmt.Sprintf("2.p.10.%d.0", captured+1))
 	require.ErrorIs(t, err, ErrStaleCursor)
 	require.ErrorIs(t, err, ErrConflict)
 	// A late key below the cursor's xmin is malformed.
-	_, err = store.Live(ctx, "1234567", recordingID, fmt.Sprintf("1.10.%d.100.99.1", captured))
+	_, err = store.Live(ctx, "1234567", recordingID, fmt.Sprintf("2.p.10.%d.100.99.1", captured))
 	require.ErrorIs(t, err, ErrInvalid)
 	_, err = store.Live(ctx, "1234567", recordingID, page.Cursor)
 	require.NoError(t, err)
 
-	req := httptest.NewRequest("GET", "/recordings/"+recordingID+fmt.Sprintf("/live?cursor=1.10.%d.0", captured+1), nil)
+	req := httptest.NewRequest("GET", "/recordings/"+recordingID+fmt.Sprintf("/live?cursor=2.p.10.%d.0", captured+1), nil)
 	req.Header.Set("Authorization", "Bearer owner-token")
 	response := httptest.NewRecorder()
 	newMux(store).ServeHTTP(response, req)
@@ -491,4 +495,82 @@ func TestPostgresLiveWorksBeforeTheXactIndex(t *testing.T) {
 	reader := &liveReader{t: t, store: store}
 	got, _ := reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
 	require.Equal(t, []string{"A"}, labels(got))
+}
+
+func TestPostgresLiveCursorBelongsToOneGenerationOfTheRecording(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	first := historicalImport()
+	require.NoError(t, store.Import(ctx, "1234567", recordingID, first))
+	page, err := store.Live(ctx, "1234567", recordingID, "")
+	require.NoError(t, err)
+	require.Len(t, page.Events, 2)
+	// Deleted and uploaded again under the same id with other reports, as many
+	// as before and with the same start and end.
+	require.NoError(t, store.Delete(ctx, "1234567", recordingID))
+	replacement := historicalImport()
+	replacement.Events[0].Callsign = "NAX1"
+	replacement.Events[1].Callsign = "NAX1"
+	require.NoError(t, store.Import(ctx, "1234567", recordingID, replacement))
+	_, err = store.Live(ctx, "1234567", recordingID, page.Cursor)
+	require.ErrorIs(t, err, ErrStaleCursor)
+	fresh, err := store.Live(ctx, "1234567", recordingID, "")
+	require.NoError(t, err)
+	require.Equal(t, "NAX1", fresh.Events[0].Callsign)
+	_, err = store.Live(ctx, "1234567", recordingID, fresh.Cursor)
+	require.NoError(t, err)
+}
+
+func TestPostgresLiveReportsActivityStillQueuedForTheArchiveAsPending(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	traffic := syntheticTraffic(started+1, 1, 10)
+	appendTraffic(t, store, 0, started, traffic)
+	captured := traffic[len(traffic)-1].Time
+	var oldest int64
+	var queued bool
+	store.SetArchiveBacklog(func() (int64, bool) { return oldest, queued })
+	settle(t, pool)
+	read := func() bool {
+		page, err := store.Live(ctx, "1234567", recordingID, "")
+		require.NoError(t, err)
+		return page.Pending
+	}
+	require.False(t, read())
+	oldest, queued = captured, true
+	require.True(t, read(), "accepted at the checkpoint, not yet written")
+	oldest = captured + 1
+	require.False(t, read(), "accepted after the window")
+	oldest, queued = started, false
+	require.False(t, read())
+}
+
+func TestPostgresLiveOrdersSameTimeLateRowsLikeTheDownload(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().Add(-10 * time.Minute).UnixMilli()
+	appendTraffic(t, store, 0, started, syntheticTraffic(started+1, 1, 10))
+	reader := &liveReader{t: t, store: store}
+	// The older transaction writes the row with the larger id: (xact, id)
+	// order and id order disagree.
+	older, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer older.Rollback(ctx)
+	_, err = older.Exec(ctx, `SELECT pg_current_xact_id()`)
+	require.NoError(t, err)
+	journal(t, ctx, poolExec(pool), started+1000, "FIRST_ID")
+	journal(t, ctx, txExec(older), started+1000, "SECOND_ID")
+	got, _ := reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	require.Empty(t, labels(got))
+	require.NoError(t, older.Commit(ctx))
+	settle(t, pool)
+	got, _ = reader.poll(LiveRadarPageEvents, LiveJournalPageEvents)
+	download, err := store.Download(ctx, "1234567", recordingID)
+	require.NoError(t, err)
+	require.Equal(t, []string{"FIRST_ID", "SECOND_ID"}, labels(download.Events))
+	require.Equal(t, labels(download.Events), labels(got))
 }

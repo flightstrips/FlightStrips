@@ -66,9 +66,13 @@ type LivePage struct {
 // visible to the read that delivered it, because its transaction was older
 // than that read's xmin, so no row can later appear before the key.
 type liveCursor struct {
-	radar   int64
-	journal int64
-	xmin    uint64
+	// generation identifies the stored recording the cursor belongs to. It
+	// stays the same through appends and compaction, and changes when a
+	// deleted recording is uploaded again under the same id.
+	generation string
+	radar      int64
+	journal    int64
+	xmin       uint64
 	// late is set while catching up on rows inside [startedAt, journal].
 	late     bool
 	lateXact uint64
@@ -77,9 +81,22 @@ type liveCursor struct {
 
 func (c liveCursor) String() string {
 	if c.late {
-		return fmt.Sprintf("1.%d.%d.%d.%d.%d", c.radar, c.journal, c.xmin, c.lateXact, c.lateID)
+		return fmt.Sprintf("2.%s.%d.%d.%d.%d.%d", c.generation, c.radar, c.journal, c.xmin, c.lateXact, c.lateID)
 	}
-	return fmt.Sprintf("1.%d.%d.%d", c.radar, c.journal, c.xmin)
+	return fmt.Sprintf("2.%s.%d.%d.%d", c.generation, c.radar, c.journal, c.xmin)
+}
+
+// validGeneration accepts what recordingGeneration produces.
+func validGeneration(value string) bool {
+	if value == "" || len(value) > 16 {
+		return false
+	}
+	for _, r := range value {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && r != 'p' {
+			return false
+		}
+	}
+	return true
 }
 
 func parseLiveCursor(value string, startedAt int64) (liveCursor, error) {
@@ -88,19 +105,19 @@ func parseLiveCursor(value string, startedAt int64) (liveCursor, error) {
 	}
 	invalid := fmt.Errorf("%w: invalid live cursor", ErrInvalid)
 	parts := strings.Split(value, ".")
-	if (len(parts) != 4 && len(parts) != 6) || parts[0] != "1" {
+	if (len(parts) != 5 && len(parts) != 7) || parts[0] != "2" || !validGeneration(parts[1]) {
 		return liveCursor{}, invalid
 	}
-	radar, err1 := strconv.ParseInt(parts[1], 10, 64)
-	journal, err2 := strconv.ParseInt(parts[2], 10, 64)
-	xmin, err3 := strconv.ParseUint(parts[3], 10, 64)
+	radar, err1 := strconv.ParseInt(parts[2], 10, 64)
+	journal, err2 := strconv.ParseInt(parts[3], 10, 64)
+	xmin, err3 := strconv.ParseUint(parts[4], 10, 64)
 	if err := errors.Join(err1, err2, err3); err != nil || radar < 0 || journal < startedAt-1 {
 		return liveCursor{}, invalid
 	}
-	c := liveCursor{radar: radar, journal: journal, xmin: xmin}
-	if len(parts) == 6 {
-		lateXact, err4 := strconv.ParseUint(parts[4], 10, 64)
-		lateID, err5 := strconv.ParseInt(parts[5], 10, 64)
+	c := liveCursor{generation: parts[1], radar: radar, journal: journal, xmin: xmin}
+	if len(parts) == 7 {
+		lateXact, err4 := strconv.ParseUint(parts[5], 10, 64)
+		lateID, err5 := strconv.ParseInt(parts[6], 10, 64)
 		if err := errors.Join(err4, err5); err != nil || lateXact < xmin || lateID < 0 {
 			return liveCursor{}, invalid
 		}
@@ -122,7 +139,7 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 	}
 	defer tx.Rollback(ctx)
 	p := LivePage{Version: 1, Events: []Event{}}
-	var snapshotXmin, planMode string
+	var snapshotXmin, planMode, generation string
 	// The first statement takes the transaction's snapshot, so its xmin
 	// describes exactly the rows every later statement can see.
 	//
@@ -133,9 +150,10 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 	err = tx.QueryRow(ctx, `SELECT id::text,name,started_at,ended_at,controller_callsign,captured_through,source,
         CASE WHEN interrupted THEN 'interrupted' WHEN ended_at IS NOT NULL THEN 'complete' WHEN updated_at < now()-interval '2 minutes' THEN 'interrupted' ELSE 'recording' END,
         pg_snapshot_xmin(pg_current_snapshot())::text,
+        COALESCE(encode(substring(import_digest from 1 for 6),'hex'),'p'),
         set_config('plan_cache_mode','force_custom_plan',true)
         FROM controller_recordings WHERE owner_cid=$1 AND id=$2`, owner, id).
-		Scan(&p.ID, &p.Name, &p.StartedAt, &p.EndedAt, &p.ControllerCallsign, &p.CapturedThrough, &p.Source, &p.Status, &snapshotXmin, &planMode)
+		Scan(&p.ID, &p.Name, &p.StartedAt, &p.EndedAt, &p.ControllerCallsign, &p.CapturedThrough, &p.Source, &p.Status, &snapshotXmin, &generation, &planMode)
 	if err != nil {
 		return p, err
 	}
@@ -145,6 +163,11 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 	cursor, err := parseLiveCursor(cursorText, p.StartedAt)
 	if err != nil {
 		return p, err
+	}
+	if cursorText != "" && cursor.generation != generation {
+		// The recording was deleted and uploaded again under the same id: the
+		// cursor counts reports of the old data.
+		return p, ErrStaleCursor
 	}
 	xmin, err := strconv.ParseUint(snapshotXmin, 10, 64)
 	if err != nil {
@@ -164,6 +187,8 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 	type ordered struct {
 		event          Event
 		snapshot, from int
+		// id breaks ties between journal rows, as in Download (by id).
+		id int64
 	}
 	var merged []ordered
 	radar, radarMore, err := liveRadar(ctx, tx, id, cursor.radar, radarLimit)
@@ -175,7 +200,7 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 			merged = append(merged, ordered{event: e, snapshot: 1})
 		}
 	}
-	next := liveCursor{radar: cursor.radar + int64(len(radar)), journal: cursor.journal, xmin: xmin}
+	next := liveCursor{generation: generation, radar: cursor.radar + int64(len(radar)), journal: cursor.journal, xmin: xmin}
 	journalMore := false
 	if p.Source == "plugin" {
 		var rows []journalRow
@@ -197,7 +222,7 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 			}
 		}
 		for _, row := range rows {
-			o := ordered{event: Event{Time: row.time, Type: "activity", Callsign: row.callsign, Data: row.data}, snapshot: 1, from: 1}
+			o := ordered{event: Event{Time: row.time, Type: "activity", Callsign: row.callsign, Data: row.data}, snapshot: 1, from: 1, id: row.id}
 			if row.snapshot {
 				o.snapshot = 0
 			}
@@ -206,11 +231,20 @@ func (s *Store) live(ctx context.Context, owner, id, cursorText string, radarLim
 	}
 	// Same order as Download within the page.
 	slices.SortStableFunc(merged, func(a, b ordered) int {
-		return cmp.Or(cmp.Compare(a.event.Time, b.event.Time), cmp.Compare(a.snapshot, b.snapshot), cmp.Compare(a.from, b.from))
+		// Late rows arrive in (xact, id) order; radar keeps its stored order.
+		return cmp.Or(cmp.Compare(a.event.Time, b.event.Time), cmp.Compare(a.snapshot, b.snapshot), cmp.Compare(a.from, b.from), cmp.Compare(a.id, b.id))
 	})
 	p.Events = make([]Event, len(merged))
 	for i, o := range merged {
 		p.Events[i] = o.event
+	}
+	// Activity the hub accepted inside the window but the archiver has not
+	// written yet is not in the journal at all. Report it as pending so a
+	// client that has seen the end keeps reading until it is stored.
+	if p.Source == "plugin" && !p.Pending && s.archiveBacklog != nil {
+		if oldest, queued := s.archiveBacklog(); queued && oldest <= p.CapturedThrough {
+			p.Pending = true
+		}
 	}
 	p.Cursor = next.String()
 	p.More = radarMore || journalMore

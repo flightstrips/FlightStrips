@@ -9,6 +9,7 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -28,6 +29,7 @@ func (e *GapError) Is(target error) bool { return target == ErrGap }
 
 var callsignPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 var altitudePattern = regexp.MustCompile(`^[ -~]{1,16}$`)
+var directPattern = regexp.MustCompile(`^[A-Z0-9_-]{1,32}$`)
 var squawkPattern = regexp.MustCompile(`^[0-7]{4}$`)
 
 type Event struct {
@@ -201,6 +203,8 @@ func (b *Batch) validate(now time.Time) error {
 				FlightPlan      *FlightPlan `json:"flightPlan,omitempty"`
 				GroundState     string      `json:"groundState,omitempty"`
 				ClearedAltitude *int        `json:"clearedAltitude,omitempty"`
+				AssignedHeading *int        `json:"assignedHeading,omitempty"`
+				DirectTo        string      `json:"directTo,omitempty"`
 				AssignedSquawk  string      `json:"assignedSquawk,omitempty"`
 			}
 			if err := strictJSON(e.Data, &a); err != nil {
@@ -208,6 +212,14 @@ func (b *Batch) validate(now time.Time) error {
 			}
 			if a.Type != "flight_plan" && a.Type != "controller_data" {
 				return errors.New("invalid plugin activity")
+			}
+			// A bad assignment must not block the rest of the radar batch.
+			if a.AssignedHeading != nil && (*a.AssignedHeading < 0 || *a.AssignedHeading > 360) {
+				a.AssignedHeading = nil
+			}
+			a.DirectTo = strings.ToUpper(strings.TrimSpace(a.DirectTo))
+			if !directPattern.MatchString(a.DirectTo) {
+				a.DirectTo = ""
 			}
 			raw, _ := json.Marshal(a)
 			var data map[string]any

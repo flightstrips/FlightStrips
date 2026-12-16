@@ -12,6 +12,10 @@ function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value)
 }
 
+function aircraftCallsign(value: unknown): string | undefined {
+  return typeof value === "string" && /^[A-Z0-9_-]{1,32}$/i.test(value) ? value.toUpperCase() : undefined
+}
+
 function timestamp(value: unknown): value is number {
   return finite(value) && value >= 0 && value <= 8_640_000_000_000_000
 }
@@ -146,6 +150,7 @@ export class RecordingDecoder {
    * report of one aircraft never renumbers another's.
    */
   private connections = new Map<string, number>()
+  private controlSnapshots: { time: number; callsign: string; level?: number; lateral?: number | string | null }[] = []
   private activityEvents: NonNullable<Session["activityEvents"]> = []
   private stripEvents: NonNullable<Session["stripEvents"]> = []
   private published = new WeakSet<AircraftTrack>()
@@ -203,6 +208,12 @@ export class RecordingDecoder {
     const radar = events.filter((event) => event.type !== "activity")
     const late = radar.length > 0 && radar[0].time < this.radarThrough
     for (const event of events) {
+      // Keep cancellations in source order with same-millisecond assignments. A radar
+      // rebuild replays disconnects but must not insert the cancellations a second time.
+      if (event.type === "disconnect") {
+        const callsign = aircraftCallsign(event.callsign)
+        if (callsign) this.controllerData(this.toClock(event.time), callsign, { clearedAltitude: 0, assignedHeading: 0 })
+      }
       if (event.type === "activity") this.apply(event)
       else if (!late) this.apply(event)
     }
@@ -234,15 +245,55 @@ export class RecordingDecoder {
     return copy
   }
 
+  private controllerData(time: number, callsign: string, data: Record<string, unknown>) {
+    const raw = data.clearedAltitude
+    const level = finite(raw) && Number.isInteger(raw) && raw >= 0 && raw <= 100000 ? raw : undefined
+    // Older plugins only captured CFL. New snapshots include zero even when no heading is set.
+    const heading = data.assignedHeading
+    let lateral: number | string | null | undefined
+    if (finite(heading) && Number.isInteger(heading) && heading >= 0 && heading <= 360) {
+      const fix = typeof data.directTo === "string" && /^[A-Z0-9_-]{1,32}$/.test(data.directTo) ? data.directTo : null
+      lateral = heading || fix
+    }
+    insertByTime(this.controlSnapshots, { time, callsign, level, lateral })
+  }
+
+  // Keep repeated snapshots until publication. A late live page can turn a repeat into a change.
+  private controlChanges() {
+    const assignments: NonNullable<Session["assignments"]> = []
+    const clearedLevels: NonNullable<Session["clearedLevels"]> = []
+    const levels = new Map<string, number>()
+    const laterals = new Map<string, number | string>()
+    const by = this.recorder[0] ?? ""
+    for (const { time, callsign, level, lateral } of this.controlSnapshots) {
+      if (level !== undefined && level !== (levels.get(callsign) ?? 0)) {
+        levels.set(callsign, level)
+        clearedLevels.push({ time, callsign, by, raw: level, altitude: level > 99 ? level : null, approach: level > 0 && level <= 99 })
+      }
+      const previous = laterals.get(callsign) ?? null
+      if (lateral === undefined || lateral === previous) continue
+      // Heading and direct replace each other. A cancellation clears whichever was active.
+      if (typeof (lateral ?? previous) === "string") {
+        assignments.push({ time, callsign, by, kind: "direct", value: null, fix: typeof lateral === "string" ? lateral : undefined })
+      } else {
+        assignments.push({ time, callsign, by, kind: "heading", value: typeof lateral === "number" ? lateral : null })
+      }
+      if (lateral === null) laterals.delete(callsign)
+      else laterals.set(callsign, lateral)
+    }
+    return { assignments, clearedLevels }
+  }
+
   private apply(event: RecordingEvent) {
     const time = this.toClock(event.time)
     this.endTime = Math.max(this.endTime, time)
-    const callsign = typeof event.callsign === "string" && /^[A-Z0-9_-]{1,32}$/i.test(event.callsign) ? event.callsign.toUpperCase() : undefined
+    const callsign = aircraftCallsign(event.callsign)
     if (event.type === "activity") {
       if (typeof event.data.type !== "string" || typeof event.data.description !== "string") {
         this.malformed++
         return
       }
+      if (callsign && event.data.type === "controller_data") this.controllerData(time, callsign, event.data)
       insertByTime(this.activityEvents, { time, callsign, type: event.data.type, description: event.data.description })
       insertByTime(this.stripEvents, { time, type: "activity", callsign, data: { ...event.data, recordedAt: event.time } })
       return
@@ -304,6 +355,7 @@ export class RecordingDecoder {
       id: `server:${this.accountKey}:${this.expectedId}`, name: this.name, importedAt: this.importedAt,
       startTime: this.startTime, endTime: this.endTime,
       aircraftCount: this.tracks.length, reportCount: this.reportCount, tracks: this.tracks.slice(),
+      trackingEvents: [], ...this.controlChanges(),
       activityEvents: this.activityEvents.slice(), stripEvents: this.stripEvents.slice(),
       serverRecording: {
         id: this.expectedId, accountKey: this.accountKey,

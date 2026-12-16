@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { getAircraftAtTime } from "@/core/playback"
-import { decodeAccessOverview, decodeRecording, decodeRecordingList } from "./decode"
+import { buildPointCollection } from "@/lib/geo"
+import { RecordingDecoder, decodeAccessOverview, decodeRecording, decodeRecordingList } from "./decode"
 
 const start = Date.UTC(2026, 11, 14, 23, 59, 50)
 const point = (time: number, extra: Record<string, unknown> = {}) => ({
@@ -9,6 +10,83 @@ const point = (time: number, extra: Record<string, unknown> = {}) => ({
 const recording = (events: unknown[]) => ({ version: 1, id: "recording-1", name: "EKDK_CTR", startedAt: start, endedAt: start + 120_000, events })
 
 describe("FlightStrips recording conversion", () => {
+  it("keeps live and reopened tags in sync across heading, direct, cancellation and seeking", () => {
+    const update = (seconds: number, clearedAltitude: number, assignedHeading: number, directTo = "") => ({
+      time: start + seconds * 1000, type: "activity", callsign: "SAS123",
+      data: { type: "controller_data", description: "SAS123 controller_data", clearedAltitude, assignedHeading, directTo },
+    })
+    const initial = [update(0, 24000, 270), point(start)]
+    const changes = [update(2, 18000, 0, "TUDLO"), update(4, 1, 360), update(6, 0, 0), point(start + 8000)]
+    const decoder = new RecordingDecoder(recording([]), "recording-1", "mentor")
+    decoder.append(initial)
+    const first = decoder.session(true)
+    decoder.append([changes[0]])
+    expect(getAircraftAtTime(decoder.session(true), first.startTime + 2, false, 0)[0].control)
+      .toEqual({ clearedLevel: 18000, direct: "TUDLO" })
+    decoder.append(changes.slice(1))
+    const tag = (session: typeof first, seconds: number) =>
+      buildPointCollection(getAircraftAtTime(session, session.startTime + seconds, false, 0), null).features[0].properties
+    expect(tag(first, 0)).toMatchObject({ cfl: "240", ahdg: "H270" })
+    expect(first.assignments).toHaveLength(1)
+    const reopened = decodeRecording(recording([...initial, ...changes]), "recording-1", "mentor")
+    for (const session of [decoder.session(true), reopened]) {
+      expect(tag(session, 6)).toMatchObject({ cfl: "", ahdg: "" })
+      expect(tag(session, 2)).toMatchObject({ cfl: "180", ahdg: "TUDLO" })
+      expect(tag(session, 4)).toMatchObject({ cfl: "CA", ahdg: "H360" })
+      expect(tag(session, 1)).toMatchObject({ cfl: "240", ahdg: "H270" })
+    }
+  })
+
+  it("emits only effective changes per aircraft and restores repeats separated by a late update", () => {
+    const snapshot = (seconds: number, callsign = "SAS123", assignedHeading = 90, directTo = "", clearedAltitude = 12000) => ({
+      time: start + seconds * 1000, type: "activity", callsign,
+      data: { type: "controller_data", description: "assignment", clearedAltitude, assignedHeading, directTo },
+    })
+    const disconnect = { time: start + 6000, type: "disconnect", callsign: "SAS123", data: {} }
+    const decoder = new RecordingDecoder(recording([]), "recording-1", "mentor")
+    decoder.append([snapshot(0), snapshot(1, "SAS456"), snapshot(3), snapshot(4, "SAS123", 0, "TUDLO"),
+      snapshot(5, "SAS123", 0, "TUDLO"), disconnect, disconnect])
+    const first = decoder.session(true)
+    expect(first.clearedLevels?.map(e => [e.callsign, e.raw])).toEqual([["SAS123", 12000], ["SAS456", 12000], ["SAS123", 0]])
+    expect(first.assignments?.map(e => [e.kind, e.fix ?? e.value])).toEqual([
+      ["heading", 90], ["heading", 90], ["direct", "TUDLO"], ["direct", null],
+    ])
+
+    decoder.append([snapshot(2, "SAS123", 0, "TUDLO", 15000)])
+    const updated = decoder.session(true)
+    expect(updated.clearedLevels?.map(e => e.raw)).toEqual([12000, 12000, 15000, 12000, 0])
+    expect(updated.assignments?.map(e => e.fix ?? e.value)).toEqual([90, 90, "TUDLO", 90, "TUDLO", null])
+    expect(first.assignments).toHaveLength(4)
+    decoder.append([snapshot(3, "SAS123", 0, "TUDLO")])
+    expect(decoder.session(true).assignments?.map(e => e.time - first.startTime)).toEqual([0, 1, 2, 3, 3, 6])
+  })
+
+  it("preserves source order for assignments tied with a disconnect across live pages and radar rebuilds", () => {
+    const time = start + 1000
+    const disconnect = { time, type: "disconnect", callsign: "SAS123", data: {} }
+    const update = { time, type: "activity", callsign: "SAS123",
+      data: { type: "controller_data", description: "SAS123 controller_data", clearedAltitude: 12000, assignedHeading: 90 } }
+    for (const [first, second] of [[update, disconnect], [disconnect, update]]) {
+      const decoder = new RecordingDecoder(recording([]), "recording-1", "mentor")
+      decoder.append([first])
+      decoder.append([second, point(time + 1000)])
+      decoder.append([point(start)])
+      const session = decoder.session(true)
+      expect(getAircraftAtTime(session, session.startTime + 2, false, 0)[0].control)
+        .toEqual(second === update ? { clearedLevel: 12000, heading: 90 } : undefined)
+    }
+  })
+
+  it("recovers legacy CFL without treating radar heading as assigned or leaking it across reconnects", () => {
+    const session = decodeRecording(recording([
+      point(start), { time: start, type: "activity", callsign: "SAS123",
+        data: { type: "controller_data", description: "SAS123 controller_data", clearedAltitude: 12000 } },
+      { time: start + 1000, type: "disconnect", callsign: "SAS123", data: {} }, point(start + 2000),
+    ]), "recording-1", "mentor")
+    expect(getAircraftAtTime(session, session.startTime, false, 0)[0].control).toEqual({ clearedLevel: 12000 })
+    expect(getAircraftAtTime(session, session.startTime + 2, false, 0)[0].control).toBeUndefined()
+  })
+
   it("replays out-of-order uploads across midnight and keeps flight plan revisions at their recorded times", () => {
     const result = decodeRecording(recording([
       point(start + 20_000, { flightPlan: { aircraft: "A320", destination: "EKCH", route: "DCT NEW" }, pressureAltitude: 10100 }),

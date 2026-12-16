@@ -262,6 +262,9 @@ namespace FlightStrips {
     void FlightStripsPlugin::OnFlightPlanDisconnect(EuroScopePlugIn::CFlightPlan FlightPlan) {
         if (!FlightPlan.IsValid()) return;
 
+        SafeCall("OnUnfilteredFlightPlanDisconnect", [this, FlightPlan] {
+            this->m_unfilteredFlightPlanEventHandlers->FlightPlanDisconnectEvent(FlightPlan);
+        });
         SafeCall("OnFlightPlanDisconnect", [this, FlightPlan] {
             this->m_flightPlanEventHandlerCollection->FlightPlanDisconnectEvent(FlightPlan);
         });

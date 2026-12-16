@@ -105,6 +105,22 @@ func validBatch() Batch {
 		{Time: now + 50, Type: "position", Callsign: "SAS123", Data: json.RawMessage(`{"lat":55.6,"lon":12.6,"altitude":5000,"pressureAltitude":5100,"speed":230,"heading":180}`)},
 	}}
 }
+func TestControllerAssignments(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{`"clearedAltitude":12000`, `"clearedAltitude":12000`},
+		{`"assignedHeading":360`, `"assignedHeading":360`},
+		{`"assignedHeading":0,"directTo":" tudlo "`, `"assignedHeading":0,"directTo":"TUDLO"`},
+		{`"assignedHeading":0,"directTo":""`, `"assignedHeading":0`},
+		{`"assignedHeading":361,"directTo":"not a fix","clearedAltitude":0`, `"clearedAltitude":0`},
+	} {
+		b := validBatch()
+		b.Events[0].Type = "activity"
+		b.Events[0].Data = json.RawMessage(`{"type":"controller_data",` + tc.input + `}`)
+		require.NoError(t, b.validate(time.Now()))
+		require.JSONEq(t, `{"type":"controller_data","description":"SAS123 controller_data",`+tc.want+`}`, string(b.Events[0].Data))
+	}
+}
+
 func TestAPIBatchClosedSchema(t *testing.T) {
 	store := &archiveStub{}
 	batch := validBatch()

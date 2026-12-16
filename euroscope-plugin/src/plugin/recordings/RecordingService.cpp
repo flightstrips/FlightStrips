@@ -213,6 +213,8 @@ namespace FlightStrips::recordings {
                 // keeps the last plan, and repeating it multiplied batch size.
                 auto planData=PlanData(plan);
                 auto& sent=sentPlans[target.GetCallsign()];
+                // Capture assignments already in force on first contact, including reconnects.
+                if (sent.is_null()) ControllerFlightPlanDataEvent(plan,0);
                 if (sent!=planData) {data["flightPlan"]=planData;sent=std::move(planData);}
             }
         }
@@ -227,12 +229,19 @@ namespace FlightStrips::recordings {
     void RecordingService::ControllerFlightPlanDataEvent(EuroScopePlugIn::CFlightPlan plan,int) {
         if (!plan.IsValid() || plan.GetSimulated()) return;
         const auto assigned=plan.GetControllerAssignedData();
+        const auto direct=assigned.GetDirectToPointName();
         Add("activity",plan.GetCallsign(),{{"type","controller_data"},
+            {"assignedHeading",assigned.GetAssignedHeading()},{"directTo",direct ? direct : ""},
             {"groundState",plan.GetGroundState()},{"clearedAltitude",assigned.GetClearedAltitude()},
             {"assignedSquawk",assigned.GetSquawk()}});
     }
-    void RecordingService::FlightPlanDisconnectEvent(EuroScopePlugIn::CFlightPlan) {
-        // Losing a flight plan does not mean its radar target disappeared.
+    void RecordingService::FlightPlanDisconnectEvent(EuroScopePlugIn::CFlightPlan plan) {
+        // The target may still be visible. Clear only its assignments and resample the next plan.
+        if (recordingId.empty() || !plan.IsValid() || plan.GetSimulated()) return;
+        const std::string callsign=plan.GetCallsign();
+        sentPlans.erase(callsign);
+        if (knownTargets.contains(callsign))
+            Add("activity",callsign,{{"type","controller_data"},{"clearedAltitude",0},{"assignedHeading",0}});
     }
     void RecordingService::PersistLoop() {
         try {

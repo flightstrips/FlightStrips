@@ -56,6 +56,7 @@ set(ALL_FILES
         plugin/AirportResolutionTest.cpp
         plugin/VisibleControllersTest.cpp
         plugin/LookupAuditTest.cpp
+        recordings/RecordingServiceTest.cpp
 
         # Handlers
         handlers/AircraftSelectionHandlerTest.cpp

@@ -36,6 +36,12 @@ namespace FlightStrips::recordings {
             return url;
         }
     }
+    bool CanRecordController(int connection, const ConnectionState& state, int facility) {
+        // Only the primary connects directly. The SDK can change roles between
+        // timer ticks, before state.connection_type is refreshed.
+        return connection==CONNECTION_TYPE_DIRECT && GetEffectiveSessionName(state)=="LIVE" && facility>0;
+    }
+
     long long RecordingService::Now() {
         return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     }
@@ -111,10 +117,8 @@ namespace FlightStrips::recordings {
         }
         if (!error.empty()) sdk->Error(error);
         const auto me=sdk->ControllerMyself();
-        const auto connection=sdk->GetConnectionType();
-        const bool live=(connection==CONNECTION_TYPE_DIRECT || connection==CONNECTION_TYPE_VIA_PROXY) &&
-            GetEffectiveSessionName(sdk->GetConnectionState())=="LIVE";
-        const bool active=live && me.IsValid() && me.GetFacility()>0 && !owner.empty();
+        const bool active=!owner.empty() && me.IsValid() &&
+            CanRecordController(sdk->GetConnectionType(),sdk->GetConnectionState(),me.GetFacility());
         const std::string callsign=me.IsValid() ? me.GetCallsign() : "";
         // Measured in the recording's own (server-corrected) stamps, so a clock
         // offset cannot carry a session past the server's 48-hour limit.
@@ -169,12 +173,10 @@ namespace FlightStrips::recordings {
         if (recordingId.empty() || callsign.empty()) return;
         const auto sdk=plugin.lock();if (!sdk) return;
         const auto me=sdk->ControllerMyself();
-        const auto connection=sdk->GetConnectionType();
         const auto state=authentication->GetAuthenticationState();
         bool active=(state==authentication::AUTHENTICATED || state==authentication::REFRESH) &&
-            (connection==CONNECTION_TYPE_DIRECT || connection==CONNECTION_TYPE_VIA_PROXY) &&
-            GetEffectiveSessionName(sdk->GetConnectionState())=="LIVE" &&
-            me.IsValid() && me.GetFacility()>0 && controllerCallsign==me.GetCallsign();
+            me.IsValid() && CanRecordController(sdk->GetConnectionType(),sdk->GetConnectionState(),me.GetFacility()) &&
+            controllerCallsign==me.GetCallsign();
         const auto token=authentication->GetAccessToken();
         if (active && token!=sessionToken) {
             const auto claims=authentication::AuthenticationService::GetTokenPayload(token);

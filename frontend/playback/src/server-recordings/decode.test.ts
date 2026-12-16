@@ -37,6 +37,30 @@ describe("FlightStrips recording conversion", () => {
     }
   })
 
+  it("emits only effective changes per aircraft and restores repeats separated by a late update", () => {
+    const snapshot = (seconds: number, callsign = "SAS123", assignedHeading = 90, directTo = "", clearedAltitude = 12000) => ({
+      time: start + seconds * 1000, type: "activity", callsign,
+      data: { type: "controller_data", description: "assignment", clearedAltitude, assignedHeading, directTo },
+    })
+    const disconnect = { time: start + 6000, type: "disconnect", callsign: "SAS123", data: {} }
+    const decoder = new RecordingDecoder(recording([]), "recording-1", "mentor")
+    decoder.append([snapshot(0), snapshot(1, "SAS456"), snapshot(3), snapshot(4, "SAS123", 0, "TUDLO"),
+      snapshot(5, "SAS123", 0, "TUDLO"), disconnect, disconnect])
+    const first = decoder.session(true)
+    expect(first.clearedLevels?.map(e => [e.callsign, e.raw])).toEqual([["SAS123", 12000], ["SAS456", 12000], ["SAS123", 0]])
+    expect(first.assignments?.map(e => [e.kind, e.fix ?? e.value])).toEqual([
+      ["heading", 90], ["heading", 90], ["direct", "TUDLO"], ["direct", null],
+    ])
+
+    decoder.append([snapshot(2, "SAS123", 0, "TUDLO", 15000)])
+    const updated = decoder.session(true)
+    expect(updated.clearedLevels?.map(e => e.raw)).toEqual([12000, 12000, 15000, 12000, 0])
+    expect(updated.assignments?.map(e => e.fix ?? e.value)).toEqual([90, 90, "TUDLO", 90, "TUDLO", null])
+    expect(first.assignments).toHaveLength(4)
+    decoder.append([snapshot(3, "SAS123", 0, "TUDLO")])
+    expect(decoder.session(true).assignments?.map(e => e.time - first.startTime)).toEqual([0, 1, 2, 3, 3, 6])
+  })
+
   it("preserves source order for assignments tied with a disconnect across live pages and radar rebuilds", () => {
     const time = start + 1000
     const disconnect = { time, type: "disconnect", callsign: "SAS123", data: {} }

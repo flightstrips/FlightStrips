@@ -5,11 +5,14 @@ https://github.com/flightstrips/FlightStrips/issues/1355 (automatic capture),
 https://github.com/flightstrips/FlightStrips/issues/1362 (board replay),
 https://github.com/flightstrips/FlightStrips/issues/1363 (external uploads).
 
-With the API enabled, the EuroScope plugin automatically records signed-in,
-online LIVE controllers (direct or proxy connections, facility above observer).
-Logout, disconnect, controller/account changes and LIVE/exercise changes close
-the recording. Long connections rotate after 47 hours. Playback and SWEATBOX are
-excluded. There is no audio capture.
+With the API enabled, the EuroScope plugin automatically records signed-in LIVE
+controllers above observer level on a direct connection. In a multi-screen setup,
+only the primary EuroScope instance records. Opening or closing a proxy client
+leaves the primary recording running.
+
+Switching to proxy mode, logging out, disconnecting, changing controllers or
+accounts, or entering an exercise closes the recording. Long connections rotate
+after 47 hours. Playback and SWEATBOX are excluded. There is no audio capture.
 
 The initial SDK radar-target sweep and unfiltered position callbacks include all
 radar targets available to EuroScope, independently of FlightStrips airport,

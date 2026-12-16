@@ -1,6 +1,7 @@
 #pragma once
 #include "CaptureSpool.h"
 #include "euroscope/EuroScopePlugIn.h"
+#include "plugin/IFlightStripsPlugin.h"
 #include "authentication/IAuthenticationService.h"
 #include "handlers/TimedEventHandler.h"
 #include "handlers/RadarTargetEventHandler.h"
@@ -16,6 +17,8 @@
 
 namespace FlightStrips { class FlightStripsPlugin; }
 namespace FlightStrips::recordings {
+    bool CanRecordController(int connection, const ConnectionState& state, int facility);
+
     class RecordingService final : public handlers::TimedEventHandler,
         public handlers::RadarTargetEventHandler, public handlers::FlightPlanEventHandler {
     public:

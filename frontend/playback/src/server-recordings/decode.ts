@@ -12,6 +12,10 @@ function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value)
 }
 
+function aircraftCallsign(value: unknown): string | undefined {
+  return typeof value === "string" && /^[A-Z0-9_-]{1,32}$/i.test(value) ? value.toUpperCase() : undefined
+}
+
 function timestamp(value: unknown): value is number {
   return finite(value) && value >= 0 && value <= 8_640_000_000_000_000
 }
@@ -146,6 +150,8 @@ export class RecordingDecoder {
    * report of one aircraft never renumbers another's.
    */
   private connections = new Map<string, number>()
+  private assignments: NonNullable<Session["assignments"]> = []
+  private clearedLevels: NonNullable<Session["clearedLevels"]> = []
   private activityEvents: NonNullable<Session["activityEvents"]> = []
   private stripEvents: NonNullable<Session["stripEvents"]> = []
   private published = new WeakSet<AircraftTrack>()
@@ -203,6 +209,12 @@ export class RecordingDecoder {
     const radar = events.filter((event) => event.type !== "activity")
     const late = radar.length > 0 && radar[0].time < this.radarThrough
     for (const event of events) {
+      // Keep cancellations in source order with same-millisecond assignments. A radar
+      // rebuild replays disconnects but must not insert the cancellations a second time.
+      if (event.type === "disconnect") {
+        const callsign = aircraftCallsign(event.callsign)
+        if (callsign) this.controllerData(this.toClock(event.time), callsign, { clearedAltitude: 0, assignedHeading: 0 })
+      }
       if (event.type === "activity") this.apply(event)
       else if (!late) this.apply(event)
     }
@@ -234,15 +246,32 @@ export class RecordingDecoder {
     return copy
   }
 
+  private controllerData(time: number, callsign: string, data: Record<string, unknown>) {
+    const base = { time, callsign, by: this.recorder[0] ?? "" }
+    const raw = data.clearedAltitude
+    if (finite(raw) && Number.isInteger(raw) && raw >= 0 && raw <= 100000) {
+      insertByTime(this.clearedLevels, { ...base, raw, altitude: raw > 99 ? raw : null, approach: raw > 0 && raw <= 99 })
+    }
+    // Older plugins only captured CFL. New snapshots include zero even when no heading is set.
+    const heading = data.assignedHeading
+    if (!finite(heading) || !Number.isInteger(heading) || heading < 0 || heading > 360) return
+    insertByTime(this.assignments, { ...base, kind: "heading", value: heading || null })
+    if (!heading) {
+      const fix = typeof data.directTo === "string" && /^[A-Z0-9_-]{1,32}$/.test(data.directTo) ? data.directTo : undefined
+      insertByTime(this.assignments, { ...base, kind: "direct", value: null, fix })
+    }
+  }
+
   private apply(event: RecordingEvent) {
     const time = this.toClock(event.time)
     this.endTime = Math.max(this.endTime, time)
-    const callsign = typeof event.callsign === "string" && /^[A-Z0-9_-]{1,32}$/i.test(event.callsign) ? event.callsign.toUpperCase() : undefined
+    const callsign = aircraftCallsign(event.callsign)
     if (event.type === "activity") {
       if (typeof event.data.type !== "string" || typeof event.data.description !== "string") {
         this.malformed++
         return
       }
+      if (callsign && event.data.type === "controller_data") this.controllerData(time, callsign, event.data)
       insertByTime(this.activityEvents, { time, callsign, type: event.data.type, description: event.data.description })
       insertByTime(this.stripEvents, { time, type: "activity", callsign, data: { ...event.data, recordedAt: event.time } })
       return
@@ -304,6 +333,7 @@ export class RecordingDecoder {
       id: `server:${this.accountKey}:${this.expectedId}`, name: this.name, importedAt: this.importedAt,
       startTime: this.startTime, endTime: this.endTime,
       aircraftCount: this.tracks.length, reportCount: this.reportCount, tracks: this.tracks.slice(),
+      trackingEvents: [], assignments: this.assignments.slice(), clearedLevels: this.clearedLevels.slice(),
       activityEvents: this.activityEvents.slice(), stripEvents: this.stripEvents.slice(),
       serverRecording: {
         id: this.expectedId, accountKey: this.accountKey,

@@ -4,6 +4,7 @@ import (
 	"FlightStrips/internal/aman"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -45,6 +46,12 @@ ORDER BY callsign LIMIT 2`, airport, strings.ToUpper(strings.TrimSpace(callsign)
 func (r *amanRepository) LoadHoldingFactSnapshots(ctx context.Context, airport string, ids []aman.Callsign) ([]aman.HoldingFactSnapshot, error) {
 	if aman.SessionID(ctx) > 0 {
 		state, err := r.LoadAirportState(ctx, airport)
+		// The first EuroScope sync can precede AMAN's first reconciliation.
+		// Until then there are no flights to update in this session.
+		var domain *aman.DomainError
+		if errors.As(err, &domain) && domain.Class == aman.ErrorNotFound {
+			return nil, nil
+		}
 		if err != nil {
 			return nil, err
 		}

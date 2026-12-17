@@ -233,6 +233,33 @@ func TestRADISClearanceSyncsWithEuroScope(t *testing.T) {
 	require.Equal(t, es.ClearedFlagEvent{Callsign: "CLR1", Cleared: false}, sent[2])
 }
 
+func TestRADISClearanceKeepsALevelSetInEuroScopeBeforeCLD(t *testing.T) {
+	pool, q := testdata.SetupTestDB(t)
+	ctx := t.Context()
+	registry := radisWorkflowFixtures(t)
+	repo := postgres.NewStripRepository(pool)
+	hub := &testutil.MockEuroscopeHub{}
+	s := NewStripService(repo, WithAirportWorkflows(registry), WithSessionReader(postgres.NewSessionRepository(pool)), WithStripEventPublisher(&productionWorkflowPublisher{}), WithControllerReader(postgres.NewControllerRepository(pool)), WithSectorOwnerRepository(postgres.NewSectorOwnerRepository(pool)), WithCoordinationStore(postgres.NewCoordinationRepository(pool)), WithEuroscopeCommander(hub))
+	require.NoError(t, q.InsertAirport(ctx, "EKBI"))
+	session, err := q.InsertSession(ctx, database.InsertSessionParams{Airport: "EKBI", Name: "LIVE"})
+	require.NoError(t, err)
+	require.NoError(t, s.SyncStrip(ctx, session, "MASTER", es.Strip{Callsign: "OWNCFL", Origin: "EKBI", Destination: "EKYT", HasFp: true, ClearedAltitude: 5000, GroundState: es.GroundStateStartup, Position: &es.Position{Altitude: 100}}, "EKBI"))
+	require.Empty(t, hub.ClearedAltitudes)
+	bound, _ := registry.Lookup("EKBI")
+	strip, err := repo.GetByCallsign(ctx, session, "OWNCFL")
+	require.NoError(t, err)
+	require.Equal(t, int32(5000), valueInt32(strip.ClearedAltitude))
+	binding := &testutil.MockCommandBinding{SessionID: session, CIDValue: "ONE"}
+	human, err := shared.WithHumanCommand(ctx, binding)
+	require.NoError(t, err)
+	revision := pkg.StripRevision{StripID: strip.ID, Version: strip.Version, Definition: bound.Definition().Revision()}
+	require.NoError(t, s.AnnotateStrip(human, session, "OWNCFL", "ONE", "EKBI", "", revision, airportworkflow.StripAnnotation{Field: "cld", Enabled: true}))
+	require.Equal(t, []es.OutgoingMessage{es.ClearedFlagEvent{Callsign: "OWNCFL", Cleared: true}}, binding.Sent(), "CLD keeps the controller's level")
+	cleared, err := repo.GetByCallsign(ctx, session, "OWNCFL")
+	require.NoError(t, err)
+	require.Equal(t, int32(5000), valueInt32(cleared.ClearedAltitude))
+}
+
 func TestRADISRunwayMarkClearsWhenLeavingRunway(t *testing.T) {
 	pool, q := testdata.SetupTestDB(t)
 	ctx := t.Context()

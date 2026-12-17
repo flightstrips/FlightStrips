@@ -35,8 +35,14 @@ func TestFirstCenterSyncReleasesWaitingClients(t *testing.T) {
 	airports, err := config.LoadAirportFiles(config.ProductionAirportCatalog(), []string{"backend/config/airports/ekch.airport.yaml"},
 		config.AirportLoadOptions{RepositoryRoot: "..", NavigationAirport: "EKCH", DeploymentServices: map[string]bool{"aman": true}})
 	require.NoError(t, err)
-	for _, scenario := range []string{"before first AMAN state", "corrupt AMAN state"} {
-		t.Run(scenario, func(t *testing.T) {
+	for _, scenario := range []struct {
+		name    string
+		corrupt bool
+	}{
+		{name: "before first AMAN state"},
+		{name: "corrupt AMAN state", corrupt: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
 			pool, _ := testdata.SetupTestDB(t)
 			_, err := pool.Exec(t.Context(), "INSERT INTO airports (name) VALUES ('EKCH') ON CONFLICT DO NOTHING")
 			require.NoError(t, err)
@@ -102,9 +108,19 @@ func TestFirstCenterSyncReleasesWaitingClients(t *testing.T) {
 
 			var session int32
 			require.NoError(t, pool.QueryRow(ctx, "SELECT id FROM sessions WHERE airport='EKCH' AND name='LIVE'").Scan(&session))
-			if scenario == "corrupt AMAN state" {
-				_, err = pool.Exec(ctx, "INSERT INTO aman_session_states(session_id,airport,revision,payload) VALUES ($1,'EKCH',1,'{}')", session)
+			// The AMAN worker also reconciles once at startup. Establish the
+			// intended state for this session just before its first snapshot.
+			if scenario.corrupt {
+				_, err = pool.Exec(ctx, `INSERT INTO aman_session_states(session_id,airport,revision,payload)
+					VALUES ($1,'EKCH',1,'{}') ON CONFLICT (session_id,airport)
+					DO UPDATE SET payload=EXCLUDED.payload`, session)
 				require.NoError(t, err)
+			} else {
+				var exists bool
+				require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (
+					SELECT 1 FROM aman_session_states WHERE session_id=$1 AND airport='EKCH'
+				)`, session).Scan(&exists))
+				require.False(t, exists, "the first snapshot must precede AMAN state creation")
 			}
 			// One tracked arrival exercises the AMAN holding-clearance batch.
 			require.NoError(t, send(&es.SyncEvent{

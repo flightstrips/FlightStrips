@@ -1,5 +1,5 @@
 import {fireEvent, render, screen, within} from "@testing-library/react";
-import {expect, it, vi} from "vitest";
+import {afterEach, expect, it, vi} from "vitest";
 import type {FrontendStrip} from "@/api/models";
 import {RADISFlightPlan} from "./RADISFlightPlan";
 
@@ -77,6 +77,10 @@ it("keeps the filed STAR on a departure plan", () => {
   expect(star).toBeDisabled();
 });
 
+afterEach(() => {
+  state.readOnly = false;
+});
+
 const ssrButton = () => within(screen.getByText("SSR").parentElement!).getByRole("button");
 
 it("requests a generated squawk from the SSR field instead of opening the keypad, dimmed until the backend assigns one", () => {
@@ -110,7 +114,7 @@ it("stays clickable when the squawk request is not sent", () => {
   expect(ssrButton()).not.toHaveClass("radis-fpl-pending");
 });
 
-it("clears the pending SSR state when another strip is shown", () => {
+it("shows another strip's SSR field as clickable while a request is outstanding", () => {
   state.readOnly = false;
   state.generateSquawk.mockReset().mockReturnValue(true);
   const strip = {id: 8, callsign: "TEST8", origin: "EKBI", destination: "EHAM", assigned_squawk: "1234", has_fp: true} as FrontendStrip;
@@ -119,6 +123,9 @@ it("clears the pending SSR state when another strip is shown", () => {
   expect(ssrButton()).toBeDisabled();
   rerender(<RADISFlightPlan strip={{...strip, id: 9, callsign: "TEST9"}} onClose={vi.fn()} edit={vi.fn()}/>);
   expect(ssrButton()).toBeEnabled();
+  // Back on the first strip with its squawk unchanged, the request is still outstanding.
+  rerender(<RADISFlightPlan strip={strip} onClose={vi.fn()} edit={vi.fn()}/>);
+  expect(ssrButton()).toBeDisabled();
 });
 
 it.each([
@@ -134,5 +141,4 @@ it.each([
   fireEvent.click(ssrButton());
   expect(state.generateSquawk).not.toHaveBeenCalled();
   expect(edit).not.toHaveBeenCalled();
-  state.readOnly = false;
 });

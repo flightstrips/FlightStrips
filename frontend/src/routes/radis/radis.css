@@ -223,7 +223,7 @@
 .radis-fpl .radis-fpl-field > span { height: 2.4125cqw; white-space: nowrap; }
 .radis-fpl .radis-fpl-field button, .radis-fpl .radis-fpl-field select { border: 1px solid #555; background: #ededed; height: 4.9457cqw; min-height: 0; padding: 0; font: 600 2.4608cqw/1 RadisRubik, sans-serif; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .radis-fpl .radis-fpl-field button:disabled { opacity: 1; color: black; background: #9f9c9f; }
-.radis-fpl .radis-fpl-field button.radis-fpl-pending:disabled { opacity: .5; }
+.radis-fpl .radis-fpl-field button.radis-fpl-pending:disabled { opacity: .5; background: #ededed; }
 .radis-fpl .radis-fpl-field select { appearance: none; background: #9f9c9f; text-align: center; }
 .radis-fpl-slot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4946cqw; }
 .radis-fpl-timing { display: flex; justify-content: space-between; margin-top: 3.0157cqw; }

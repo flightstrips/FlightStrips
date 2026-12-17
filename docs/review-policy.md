@@ -57,17 +57,23 @@ To reproduce on Linux x86_64 with Go, Python 3 and curl, run
 
 ## Code ownership
 
-`.github/CODEOWNERS` assigns all files to `@frederikrosenberg`, with `@bjerrecs`
-(Simon) as a co-owner of the release manifest and each component's changelog and
-version file. The policy supports a global `*` rule followed by exact rooted file
-overrides with individual usernames. The last matching rule wins. Unsupported
-ownership rules fail closed rather than silently granting an exemption.
+[`.github/CODEOWNERS`](../.github/CODEOWNERS) assigns all files to
+`@frederikrosenberg`. Simon (`@bjerrecs`) co-owns the playback app, historical
+strip board, dedicated controller recording files, playback metrics, dashboard
+and session recording documentation. Both also own the release manifest and
+each component's changelog and version file.
+
+The global `*` rule comes first. Overrides use individual usernames and rooted
+paths. A trailing slash, as in `/frontend/playback/`, covers all files under
+that directory, including new subdirectories. Other paths match exact files.
+The last matching rule wins. Unsupported rules fail the check.
 
 The `Code owner review` commit status checks every changed file. Each file must
 be owned by the PR author or have an owner's approving review whose `commit_id`
 matches the PR's current head SHA. Renames check both the old and new paths.
-Simon can approve release metadata; a PR also changing source needs that source's
-owner to approve it. An incomplete file listing fails the ownership check.
+Either owner can author or approve playback-only changes. A change that also
+touches shared application code still needs Frederik as author or approver.
+An incomplete file listing fails the ownership check.
 Comments do not erase decisions. Dismissed approvals and approvals of older
 commits do not count; an owner's outstanding request for changes blocks approval.
 

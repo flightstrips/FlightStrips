@@ -33,8 +33,8 @@ repository. Duplicate YAML keys and stable IDs are rejected.
 One airport file combines the operational configuration. Large service datasets
 remain referenced assets; they are not copied into every YAML document. No
 application-scoped VATSIM fetch/cache configuration belongs in an airport file.
-Production explicitly selects `backend/config/airports/ekch.airport.yaml` through
-`AIRPORT_CONFIG_FILES`; `backend/config/ekch.yaml` is the migration comparison
+The production image selects EKCH, EKBI, and EKYT through
+`AIRPORT_CONFIG_FILES`. `backend/config/ekch.yaml` is the migration comparison
 fixture. See the [startup instructions](../../../backend/Readme.md).
 
 The [production loader](../../../backend/internal/config/airport_decode.go)

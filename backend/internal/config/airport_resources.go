@@ -20,8 +20,8 @@ type AirportLoadOptions struct {
 	LookupEnv      func(string) (string, bool)
 	// DeploymentServices preserves application flags for availability: deployment.
 	DeploymentServices map[string]bool
-	// Navigation/EFB and GSX can consume assets independently of AMAN/SAT.
-	NavigationEnabled bool
+	// Navigation and EFB share one airport's terminal geometry even when AMAN is off.
+	NavigationAirport string
 	GSXEnabled        bool
 }
 
@@ -251,7 +251,7 @@ func (d *AirportDefinition) resolveResources(root string, options AirportLoadOpt
 	if s := services.ECFMP; s != nil {
 		active("ecfmp", s.Availability)
 	}
-	if options.NavigationEnabled && d.resources["services.aman.terminal"] == "" {
+	if options.NavigationAirport == d.Airport() && d.resources["services.aman.terminal"] == "" {
 		if services.AMAN == nil {
 			return fmt.Errorf("navigation: services.aman.terminal must be configured")
 		}

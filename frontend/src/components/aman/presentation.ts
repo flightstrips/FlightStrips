@@ -13,7 +13,7 @@ export interface AMANFlightLane {
   capacityReservations?: AMANCapacityReservation[];
 }
 
-function participatesInTimeline(flight: AMANFlight): boolean {
+export function participatesInTimeline(flight: AMANFlight): boolean {
   return (flight.sequence_disposition ?? "active") === "active"
     && flight.lifecycle_state !== "planned" && flight.lifecycle_state !== "landed" && flight.lifecycle_state !== "removed";
 }

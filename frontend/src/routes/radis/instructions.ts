@@ -19,10 +19,16 @@ export function radisTaxiLabel(point: string, activeRunway: string) {
   return activeRunway ? `${point} HS ${activeRunway}` : `${point} HS`;
 }
 
-// What the lateral (SID/HDG) and vertical (ALT) boxes open. In the air they edit the
-// clearance in any bay; on the ground an active bay opens the taxi map and a passive
-// bay the flight plan.
+// What the lateral (SID/HDG) boxes open. In the air they edit the clearance in any
+// bay; on the ground an active bay opens the taxi map and a passive bay the flight plan.
 export function radisInstruction(strip: FrontendStrip, airport: string): RADISInstruction {
   if (!radisOnGround(strip, airport)) return "edit";
   return ACTIVE_BAYS.includes(strip.bay) && hasTaxiMap(airport) ? "taxi" : "flight-plan";
+}
+
+// What the vertical (ALT) box opens. An active bay always edits the cleared altitude,
+// on the ground or in the air; a passive bay follows the lateral boxes.
+export function radisVerticalInstruction(strip: FrontendStrip, airport: string): Exclude<RADISInstruction, "taxi"> {
+  if (ACTIVE_BAYS.includes(strip.bay)) return "edit";
+  return radisInstruction(strip, airport) === "edit" ? "edit" : "flight-plan";
 }

@@ -49,6 +49,21 @@ it("writes the first filed waypoint when no SID is filed", () => {
   expect(sidPoint()).toBe("VEJLE");
 });
 
+it("writes the point recorded at CLD, not the SID or the amended route", () => {
+  const strip = departure({sid: "ALS1B", route: "N0120F060 DCT BAKIT"}, true);
+  strip.board_state!.annotations.cleared_point = "UPZIW";
+  render(<RADISStripPreview strip={strip}/>);
+  expect(sidPoint()).toBe("UPZIW");
+});
+
+it("lets a picked departure point replace the point recorded at CLD", () => {
+  const strip = departure({route: "DCT UPZIW"}, true);
+  strip.board_state!.annotations.cleared_point = "UPZIW";
+  strip.board_state!.annotations.point = "GIPUG";
+  render(<RADISStripPreview strip={strip}/>);
+  expect(sidPoint()).toBe("GIPUG");
+});
+
 
 it("shrinks END/POB so endurance and persons on board both fit", () => {
   state.readOnly = true; // read-only shows END/POB without the reveal click

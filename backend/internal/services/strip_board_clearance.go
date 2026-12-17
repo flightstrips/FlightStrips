@@ -73,7 +73,8 @@ func (s *StripService) applyStripBoardDecisionWithClearance(ctx context.Context,
 }
 
 // A EuroScope clearance change updates both values in a single revision.
-func (s *StripService) reconcileCLDMark(ctx context.Context, session int32, strip *models.Strip, cleared bool) error {
+// A non-nil point is what CLD wrote in the SID/POINT box, stored alongside the mark.
+func (s *StripService) reconcileCLDMark(ctx context.Context, session int32, strip *models.Strip, cleared bool, point *string) error {
 	store, ok := s.stripReader.(interface {
 		UpdateBoardClearance(context.Context, int32, int32, int32, bool, *models.StripBoardState) (bool, error)
 	})
@@ -82,6 +83,9 @@ func (s *StripService) reconcileCLDMark(ctx context.Context, session int32, stri
 	}
 	state := *strip.BoardState
 	state.Annotations.CLD = cleared
+	if point != nil {
+		state.Annotations.ClearedPoint = *point
+	}
 	updated, err := store.UpdateBoardClearance(ctx, session, strip.ID, strip.Version, cleared, &state)
 	if err != nil {
 		return err

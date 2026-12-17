@@ -17,7 +17,8 @@ export function firstRouteWaypoint(route: string, origin = ""): string {
 
 /**
  * What the paper SID/POINT box shows: nothing until the clearance is marked
- * CLD, then the SID, or the first filed waypoint when no SID is filed.
+ * CLD, then the SID, or the first filed waypoint when no SID is filed. The
+ * point CLD recorded on the strip, where one is, takes its place.
  */
 export function clearedSidOrPoint(strip: Pick<FrontendStrip, "sid" | "route" | "origin">, cleared: boolean): string {
   if (!cleared) return "";

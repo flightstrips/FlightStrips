@@ -200,6 +200,10 @@ workflow:
       type: string
       scope: session
       default: ''
+    cleared_point:
+      type: string
+      scope: session
+      default: ''
     approach:
       type: string
       scope: session

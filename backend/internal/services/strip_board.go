@@ -167,6 +167,9 @@ func (s *StripService) initializeStripBoardState(ctx context.Context, session in
 			}
 			state := *strip.BoardState
 			state.Annotations.CLD = strip.Cleared
+			if point, ok := b.ClearedPoint(airportworkflow.SnapshotOf(strip), strip.Cleared); ok {
+				state.Annotations.ClearedPoint = point
+			}
 			updated, err := s.commitStripVisibility(ctx, session, strip, &state)
 			if err != nil || updated {
 				return err
@@ -174,7 +177,11 @@ func (s *StripService) initializeStripBoardState(ctx context.Context, session in
 			continue
 		}
 		created := s.boardTime()
-		annotations := s.initialBoardAnnotations(b, strip.Callsign, helpers.ValueOrDefault(strip.AircraftType), s.filedEndurance(ctx, session, strip.Callsign, strip.Origin, strip.Destination), pkg.StripAnnotations{CLD: strip.Origin == airport && strip.Cleared})
+		base := pkg.StripAnnotations{CLD: strip.Origin == airport && strip.Cleared}
+		if point, ok := b.ClearedPoint(airportworkflow.SnapshotOf(strip), base.CLD); ok {
+			base.ClearedPoint = point
+		}
+		annotations := s.initialBoardAnnotations(b, strip.Callsign, helpers.ValueOrDefault(strip.AircraftType), s.filedEndurance(ctx, session, strip.Callsign, strip.Origin, strip.Destination), base)
 		updated, err := store.UpdateStripBoardState(ctx, session, strip.ID, strip.Version, &models.StripBoardState{CreatedAt: &created, Annotations: annotations})
 		if err != nil {
 			return err

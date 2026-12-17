@@ -291,3 +291,8 @@ func (h ekch) clearance(c Context, a Clearance) (Decision, error) {
 	}
 	return Decision{Bay: &bay, Cleared: &a.Cleared}, nil
 }
+
+// EKCH requests a departure squawk while the strip waits for clearance.
+func (ekch) departureSquawk(r DepartureSquawk) bool {
+	return r.Bay == shared.BAY_NOT_CLEARED
+}

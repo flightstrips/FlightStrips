@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.19.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.18.0...frontend/v2.19.0) (2026-12-17)
+
+
+### Features
+
+* **strip:** align the RADIS passive split with the runway bay and size it by strip count ([#1395](https://github.com/flightstrips/FlightStrips/issues/1395)) ([57638ac](https://github.com/flightstrips/FlightStrips/commit/57638ac3ac9d635a62307d161f4d3fbdf15c7c92)), refs [#1393](https://github.com/flightstrips/FlightStrips/issues/1393)
+* **strip:** request a generated squawk from the RADIS flight plan ([#1402](https://github.com/flightstrips/FlightStrips/issues/1402)) ([1819d0e](https://github.com/flightstrips/FlightStrips/commit/1819d0e9420b2cb7fd3e3c30505b6b9fb917e1ae))
+* **strip:** split the RADIS ACTIVE bay into top-down and bottom-up sections ([#1400](https://github.com/flightstrips/FlightStrips/issues/1400)) ([64e6f0f](https://github.com/flightstrips/FlightStrips/commit/64e6f0f75a664274e1a5f33c231b7314afc8d8aa)), refs [#1394](https://github.com/flightstrips/FlightStrips/issues/1394)
+
+
+### Bug Fixes
+
+* **playback:** synchronize radar tag clearances with EuroScope assignments ([#1386](https://github.com/flightstrips/FlightStrips/issues/1386)) ([ec90282](https://github.com/flightstrips/FlightStrips/commit/ec902823bb881e72f161443830c6e5f451a47e56))
+
 ## [2.18.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.17.0...frontend/v2.18.0) (2026-12-15)
 
 

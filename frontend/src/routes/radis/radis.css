@@ -14,7 +14,9 @@
 .radis-heading-icon img { display: block; width: 100%; height: 100%; padding: 10%; object-fit: contain; }
 .radis-bay { container-type: inline-size; min-height: 0; overflow-y: auto; padding: .3vw .3vw .3vw 0; background: var(--color-bay-panel); flex: 1; scrollbar-width: thin; scrollbar-color: var(--color-bay-page) var(--color-bay-panel); }
 .radis-runway { flex: none; height: var(--radis-runway-height); background: var(--color-bay-dark); }
-.radis-passive_bottom { border-top: 0; display: flex; flex-direction: column; }
+/* PASSIVE_BOTTOM's top lines up with the RUNWAY heading's until the board
+   measures the strips and moves the split. */
+.radis-passive_bottom { border-top: 0; display: flex; flex-direction: column; flex: none; height: var(--radis-passive-bottom-height, calc(var(--radis-runway-height) + max(3.9dvh, 28px))); }
 .radis-passive_bottom > .radis-strip, .radis-passive_bottom > .radis-drop-gap { flex-shrink: 0; }
 .radis-passive_bottom > :first-child { margin-top: auto; }
 .radis-bay.is-over { outline: 2px solid var(--color-drop-valid); outline-offset: -2px; }

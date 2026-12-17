@@ -1,5 +1,5 @@
 import {toast} from "sonner";
-import {useRef, useState, type CSSProperties, type ReactNode} from "react";
+import {useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode} from "react";
 import {DndContext, DragOverlay, KeyboardSensor, useSensor, useSensors, useDroppable, type DragEndEvent, type DragMoveEvent} from "@dnd-kit/core";
 import {SortableContext, verticalListSortingStrategy, sortableKeyboardCoordinates} from "@dnd-kit/sortable";
 import type {FrontendStrip} from "@/api/models";
@@ -23,6 +23,7 @@ import {RADISStandDialog} from "./RADISServices";
 import {ArrStandDialog} from "@/components/strip/ArrStandDialog";
 import {RADIS_DRAWN_STAND_AIRPORTS} from "@/components/strip/standAssignmentLayouts";
 import {RADISTaxiMap} from "./RADISTaxiMap";
+import {contentHeight, passiveSplit} from "./passiveSplit";
 import "./radis.css";
 import aircraftIcon from "./assets/aircraft.svg";
 import trayIcon from "./assets/tray.svg";
@@ -74,6 +75,38 @@ export default function RADISBoard() {
   const [mouseSensor, touchSensor] = useStripSensors();
   const sensors = useSensors(mouseSensor, touchSensor, useSensor(KeyboardSensor, {coordinateGetter: sortableKeyboardCoordinates}));
   const byBay = (bay: string) => strips.filter(s => s.bay === bay && !s.board_state?.removed_at).sort((a, b) => a.sequence - b.sequence || (a.id ?? 0) - (b.id ?? 0));
+  // PASSIVE_BOTTOM starts level with the ACTIVE/RUNWAY split and gives or takes
+  // space by how many strips each passive section holds. The split stays still
+  // while a strip is dragged, so the bays do not move under the pointer.
+  const leftColumn = useRef<HTMLDivElement>(null);
+  const rightColumn = useRef<HTMLDivElement>(null);
+  const [passiveBottom, setPassiveBottom] = useState<number | null>(null);
+  const passiveStrips = ["PASSIVE_TOP", "PASSIVE_BOTTOM"].map(bay => byBay(bay).map(s => s.callsign).join()).join("|");
+  const dragging = drag !== null;
+  useLayoutEffect(() => {
+    if (dragging) return;
+    const measure = () => {
+      const heading = rightColumn.current?.querySelector<HTMLElement>(".radis-bay-title");
+      const top = rightColumn.current?.querySelector<HTMLElement>(".radis-passive_top");
+      const bottom = rightColumn.current?.querySelector<HTMLElement>(".radis-passive_bottom");
+      const runwayTitle = leftColumn.current?.querySelector<HTMLElement>(".radis-runway-title");
+      const runwayBay = leftColumn.current?.querySelector<HTMLElement>(".radis-runway");
+      if (!heading || !top || !bottom || !runwayTitle || !runwayBay) return;
+      // The column, not the bays: after a shrink PASSIVE_BOTTOM can still hold
+      // its old height and overflow the column.
+      const total = rightColumn.current!.clientHeight - heading.offsetHeight;
+      if (total <= 0) return;
+      const paper = rightColumn.current!.querySelector<HTMLElement>(".radis-strip");
+      const slack = paper ? paper.getBoundingClientRect().height + (parseFloat(getComputedStyle(paper).marginBottom) || 0) : 0;
+      const height = passiveSplit({total, top: contentHeight(top), bottom: contentHeight(bottom), base: runwayTitle.offsetHeight + runwayBay.offsetHeight, min: Math.max(48, total * .1), slack});
+      setPassiveBottom(current => current !== null && Math.abs(current - height) < 1 ? current : height);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    for (const column of [leftColumn.current, rightColumn.current]) if (column) observer.observe(column);
+    return () => observer.disconnect();
+  }, [passiveStrips, runwayHeight, dragging]);
   const restore = useWebSocketStore(s => s.restoreStripBoardEntry);
   const admit = useWebSocketStore(s => s.admitConnectedFlight);
   // PASSIVE: the placement of a new strip, arrivals at the very top of
@@ -160,8 +193,8 @@ export default function RADISBoard() {
       onDragEnd={dragEnd}
     >
       <RADISDropSideContext.Provider value={dropSide}><main className="radis-board" aria-label="RADIS board">
-        <div className="radis-left"><h1 className="radis-bay-title">ACTIVE{headingIcons("ACTIVE")}</h1>{renderBay("ACTIVE")}<h2 className="radis-runway-title"><span role="separator" tabIndex={0} aria-label="Runway area height" aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={60} aria-valuenow={Math.round(runwayHeight)} onKeyDown={e => {if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {e.preventDefault(); setRunwayHeight(h => e.key === "Home" ? 15 : e.key === "End" ? 60 : Math.max(15, Math.min(60, h + (e.key === "ArrowUp" ? 1 : -1))));}}} onPointerDown={e => {runwayDrag.current = {y: e.clientY, height: runwayHeight}; e.currentTarget.setPointerCapture(e.pointerId);}} onPointerMove={e => {if (e.currentTarget.hasPointerCapture(e.pointerId)) setRunwayHeight(Math.max(15, Math.min(60, runwayDrag.current.height + (runwayDrag.current.y - e.clientY) / window.innerHeight * 100)));}}>RUNWAY</span></h2>{renderBay("RUNWAY")}</div>
-        <div className="radis-right"><h2 className="radis-bay-title">PASSIVE{headingIcons("PASSIVE")}</h2>{renderBay("PASSIVE_TOP")}{renderBay("PASSIVE_BOTTOM")}</div>
+        <div className="radis-left" ref={leftColumn}><h1 className="radis-bay-title">ACTIVE{headingIcons("ACTIVE")}</h1>{renderBay("ACTIVE")}<h2 className="radis-runway-title"><span role="separator" tabIndex={0} aria-label="Runway area height" aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={60} aria-valuenow={Math.round(runwayHeight)} onKeyDown={e => {if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {e.preventDefault(); setRunwayHeight(h => e.key === "Home" ? 15 : e.key === "End" ? 60 : Math.max(15, Math.min(60, h + (e.key === "ArrowUp" ? 1 : -1))));}}} onPointerDown={e => {runwayDrag.current = {y: e.clientY, height: runwayHeight}; e.currentTarget.setPointerCapture(e.pointerId);}} onPointerMove={e => {if (e.currentTarget.hasPointerCapture(e.pointerId)) setRunwayHeight(Math.max(15, Math.min(60, runwayDrag.current.height + (runwayDrag.current.y - e.clientY) / window.innerHeight * 100)));}}>RUNWAY</span></h2>{renderBay("RUNWAY")}</div>
+        <div className="radis-right" ref={rightColumn} style={passiveBottom === null ? undefined : {"--radis-passive-bottom-height": `${passiveBottom}px`} as CSSProperties}><h2 className="radis-bay-title">PASSIVE{headingIcons("PASSIVE")}</h2>{renderBay("PASSIVE_TOP")}{renderBay("PASSIVE_BOTTOM")}</div>
       </main></RADISDropSideContext.Provider>
     <footer className="radis-commandbar" aria-label="RADIS command bar">
       <AirportSwitcher compact/>

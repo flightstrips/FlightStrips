@@ -448,3 +448,110 @@ test("EKYT arrival point and approach are shared and survive a reload", async ({
   await expect(peer.getByRole("button", {name: "SID/POINT SAME123"})).toContainText("VEJLE");
   await expect((await plan(peer)).getByRole("button", {name: "STAR", exact: true})).toHaveText("RNP");
 });
+
+test("the passive split lines up with the runway bay and follows the strips", async ({context, page}) => {
+  const server = await setup(context);
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  const top = page.getByRole("region", {name: "PASSIVE TOP", exact: true});
+  const bottom = page.getByRole("region", {name: "PASSIVE BOTTOM", exact: true});
+  const runwayTitle = page.locator(".radis-runway-title");
+  await expect(top.getByTestId("radis-strip-SAME123")).toBeVisible();
+  const box = async (locator: typeof top) => (await locator.boundingBox())!;
+  const overflow = (locator: typeof top) => locator.evaluate(el => el.scrollHeight > el.clientHeight + 1);
+  // Default: PASSIVE_BOTTOM starts where the RUNWAY heading starts.
+  await expect.poll(async () => Math.abs((await box(bottom)).y - (await box(runwayTitle)).y)).toBeLessThan(2);
+  const base = (await box(bottom)).height;
+  await page.screenshot({path: test.info().outputPath("radis-passive-default.png")});
+
+  // Dragging the runway separator moves the default split with it.
+  const handle = page.getByRole("separator", {name: "Runway area height"});
+  await handle.focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(async () => Math.abs((await box(bottom)).y - (await box(runwayTitle)).y)).toBeLessThan(2);
+  await page.keyboard.press("Home");
+  await expect.poll(async () => Math.abs((await box(bottom)).y - (await box(runwayTitle)).y)).toBeLessThan(2);
+  for (let i = 0; i < 11; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(async () => Math.abs((await box(bottom)).height - base)).toBeLessThan(2);
+
+  const send = (callsign: string, bay: string, sequence: number) => {
+    for (const s of server.sockets) if (s.board.session_id === 1) s.ws.send(JSON.stringify({type: "strip_update", ...strip("EKBI"), id: 100 + sequence, callsign, bay, sequence, board: s.board}));
+  };
+  // A full PASSIVE_BOTTOM grows into the free space above it, and every strip fits.
+  for (let i = 0; i < 6; i++) send(`BOT${i}`, "PASSIVE_BOTTOM", 1000 + i);
+  await expect(bottom.getByTestId("radis-strip-BOT5")).toBeVisible();
+  await expect.poll(async () => (await box(bottom)).height).toBeGreaterThan(base + 50);
+  await expect.poll(() => overflow(bottom)).toBe(false);
+  expect(await overflow(top)).toBe(false);
+  await page.screenshot({path: test.info().outputPath("radis-passive-bottom-grown.png")});
+  const gapInside = async () => {
+    const [gap, bay] = await Promise.all([box(bottom.locator(".radis-drop-gap")), box(bottom)]);
+    return gap.height > 20 && gap.y >= bay.y - 1 && gap.y + gap.height <= bay.y + bay.height + 1;
+  };
+  const dragOnto = async (paper: {x: number; y: number; width: number; height: number}) => {
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+    const from = await box(top.getByTestId("radis-strip-SAME123").locator(".radis-strip-view"));
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2, {steps: 3});
+    const approach = paper.y + paper.height * 1.5;
+    await page.mouse.move(from.x + from.width / 2 + 10, approach, {steps: 10});
+    await page.mouse.move(paper.x + paper.width / 2, approach, {steps: 10});
+    await page.mouse.move(paper.x + paper.width / 2, paper.y + paper.height * 0.8, {steps: 5});
+    await expect(bottom.locator(".radis-drop-gap")).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+  };
+  // A drop after the last strip of the grown PASSIVE_BOTTOM opens its gap in view, and it stays there.
+  await dragOnto(await box(bottom.getByTestId("radis-strip-BOT5")));
+  expect(await gapInside()).toBe(true);
+  await page.waitForTimeout(500);
+  expect(await gapInside()).toBe(true);
+  const beforeCancel = server.actions.length;
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(bottom.locator(".radis-drop-gap")).toHaveCount(0);
+  expect(server.actions.length).toBe(beforeCancel);
+
+  // After the window gets shorter than the grown PASSIVE_BOTTOM, the sections fill the column again.
+  const column = page.locator(".radis-right");
+  const fill = async () => {
+    const heading = await box(page.locator(".radis-right > .radis-bay-title"));
+    return Math.abs((await box(top)).height + (await box(bottom)).height - ((await box(column)).height - heading.height));
+  };
+  await page.setViewportSize({width: 1920, height: 560});
+  await expect.poll(fill).toBeLessThan(2);
+  expect(await column.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  await page.setViewportSize({width: 1920, height: 1080});
+  await expect.poll(fill).toBeLessThan(2);
+  await expect.poll(() => overflow(bottom)).toBe(false);
+
+  // A full PASSIVE_TOP takes the space PASSIVE_BOTTOM does not need.
+  for (let i = 1; i < 6; i++) send(`BOT${i}`, "PASSIVE_TOP", 2000 + i);
+  for (let i = 0; i < 6; i++) send(`TOP${i}`, "PASSIVE_TOP", 3000 + i);
+  await expect(top.getByTestId("radis-strip-TOP5")).toBeAttached();
+  await expect.poll(async () => (await box(bottom)).height).toBeLessThan(base - 50);
+  expect(await overflow(bottom)).toBe(false);
+  await expect(bottom.getByTestId("radis-strip-BOT0")).toBeVisible();
+  await page.screenshot({path: test.info().outputPath("radis-passive-top-grown.png")});
+  // PASSIVE_BOTTOM still stacks from the bottom and keeps a spare strip slot.
+  const paper = await box(bottom.getByTestId("radis-strip-BOT0"));
+  const shrunk = await box(bottom);
+  expect(shrunk.y + shrunk.height - (paper.y + paper.height)).toBeLessThan(20);
+  expect(shrunk.height).toBeGreaterThan(paper.height * 2);
+
+  // A drop into the shrunk PASSIVE_BOTTOM shows its gap inside the bay.
+  await dragOnto(paper);
+  expect(await gapInside()).toBe(true);
+  const before = server.actions.length;
+  await page.mouse.up();
+  await expect.poll(() => server.actions.length).toBe(before + 1);
+  expect(server.actions.at(-1)).toMatchObject({type: "move", callsign: "SAME123", bay: "PASSIVE_BOTTOM"});
+  await expect(bottom.getByTestId("radis-strip-SAME123")).toBeVisible();
+
+  // When both sections overflow, the split goes back to the default.
+  for (let i = 6; i < 12; i++) send(`BOT${i}`, "PASSIVE_BOTTOM", 4000 + i);
+  await expect(bottom.getByTestId("radis-strip-BOT11")).toBeAttached();
+  await expect.poll(async () => Math.abs((await box(bottom)).height - base)).toBeLessThan(2);
+  expect(await overflow(top)).toBe(true);
+  expect(await overflow(bottom)).toBe(true);
+});

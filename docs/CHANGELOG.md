@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.2](https://github.com/flightstrips/FlightStrips/compare/docs/v1.15.1...docs/v1.15.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **review:** accept natural wording in subagent review summaries ([#1408](https://github.com/flightstrips/FlightStrips/issues/1408)) ([e27faea](https://github.com/flightstrips/FlightStrips/commit/e27faea9547f6596a4814f74b868dd2f718fe56d))
+
 ## [1.15.1](https://github.com/flightstrips/FlightStrips/compare/docs/v1.15.0...docs/v1.15.1) (2026-12-17)
 
 

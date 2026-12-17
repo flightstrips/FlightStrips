@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.19.1](https://github.com/flightstrips/FlightStrips/compare/backend/v3.19.0...backend/v3.19.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **aman:** allow holding lookups before the first session state ([#1416](https://github.com/flightstrips/FlightStrips/issues/1416)) ([267c660](https://github.com/flightstrips/FlightStrips/commit/267c660d306ef17b1943d90d48c1a6fd955eb9d6))
+* **session:** keep AMAN failures from blocking controller login ([#1417](https://github.com/flightstrips/FlightStrips/issues/1417)) ([329a07f](https://github.com/flightstrips/FlightStrips/commit/329a07f09feaed3d3d42aa6c5503b8d35d4a27b4))
+
 ## [3.19.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.18.0...backend/v3.19.0) (2026-12-17)
 
 

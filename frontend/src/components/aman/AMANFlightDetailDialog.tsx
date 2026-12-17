@@ -335,7 +335,10 @@ function FlightInformationSummary({detail, callsign, estimate, onClose, onToggle
   const trajectoryKind = directTo ? "DCT" : trajectory?.legs.length ? "ROUTE" : "";
   const trajectoryFix = directTo ?? trajectory?.legs[0]?.to ?? "";
   const distanceToGo = trajectory?.distance_to_go_nm;
-  const holdingEAT = stripTime(detail?.holding_plan?.approach_release_time);
+  const plan = detail?.holding_plan;
+  const legacyEAT = plan?.eat === undefined;
+  const holdingEAT = stripTime(legacyEAT ? plan?.approach_release_time : plan.eat);
+  const eatFix = legacyEAT ? flight?.holding_fix : flight?.feeder_fix;
   // Prefer live board quality so recovery is reflected before refreshed HTTP detail arrives.
   const basicEstimate = estimate ? estimate.basic_estimate : detail?.teta_basis?.prediction_basis === "basic_terminal";
   const estimateReason = estimate ? estimate.prediction_reason : detail?.teta_basis?.degradation_reason;
@@ -411,7 +414,7 @@ function FlightInformationSummary({detail, callsign, estimate, onClose, onToggle
     </div>
     <dl aria-label="Holding information" className="col-start-1 row-start-3 flex min-h-[2.594cqw] flex-wrap items-stretch border-r-[0.121cqw] border-t-[0.121cqw] border-white bg-[#eff1e9] text-[clamp(9px,1.206cqw,20px)] font-semibold leading-normal">
       <div className="flex min-h-[2.473cqw] shrink-0 items-center gap-[0.724cqw] border-r-[0.121cqw] border-white bg-[#c1d4c8] px-[0.965cqw]"><dt>HOLDING</dt><dd aria-label="Holding fix">{flight?.holding_fix || ""}</dd></div>
-      <div className="flex min-h-[2.473cqw] shrink-0 items-center gap-[0.724cqw] border-r-[0.121cqw] border-white bg-[#2dd3cc] px-[0.965cqw]" title="Expected approach time: AMAN’s calculated release from holding"><dt>EAT</dt><dd className="whitespace-nowrap tabular-nums"><span aria-label="Holding EAT">{holdingEAT}</span>{holdingEAT && <> <span className="text-[clamp(8px,0.965cqw,16px)] font-normal">UTC</span></>}</dd></div>
+      <div className="flex min-h-[2.473cqw] shrink-0 items-center gap-[0.724cqw] border-r-[0.121cqw] border-white bg-[#2dd3cc] px-[0.965cqw]" title={legacyEAT ? "Expected approach time at the holding fix" : "Expected approach time at the feeder fix"}><dt>EAT{holdingEAT && eatFix ? ` ${eatFix}` : ""}</dt><dd className="whitespace-nowrap tabular-nums"><span aria-label="Holding EAT">{holdingEAT}</span>{holdingEAT && <> <span className="text-[clamp(8px,0.965cqw,16px)] font-normal">UTC</span></>}</dd></div>
       <div className="flex min-h-[2.473cqw] shrink-0 items-center gap-[0.724cqw] px-[0.965cqw]"><dt className="font-normal">Expected hold</dt><dd aria-label="Expected holding duration" className="tabular-nums">{detail?.holding_plan ? duration(detail.holding_plan.expected_holding_seconds) : ""}</dd></div>
       {basicEstimate && <div className="flex min-w-[min(100%,24rem)] flex-1 items-center gap-[0.724cqw] border-l-[0.121cqw] border-white px-[0.965cqw] py-[0.24cqw] text-[clamp(9px,0.965cqw,16px)] font-normal">
         <dt className="shrink-0 font-semibold"><span aria-hidden="true">≈ </span>Basic estimate</dt>

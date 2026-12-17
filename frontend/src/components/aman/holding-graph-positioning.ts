@@ -1,4 +1,4 @@
-import type {AMANHoldingEntry} from "@/api/aman";
+import {holdingEAT, type AMANHoldingEntry} from "@/api/aman";
 
 export const HOLDING_GRAPH_WINDOW_MINUTES = 60;
 export const HOLDING_GRAPH_MIN_FLIGHT_LEVEL = 90;
@@ -79,8 +79,8 @@ export function layoutHoldingLabels(positions: HoldingGraphPosition[], _availabl
 }
 
 function compareHoldingTimes(left: HoldingGraphPosition, right: HoldingGraphPosition): number {
-  const leftTime = left.entry.eat === null ? NaN : Date.parse(left.entry.eat);
-  const rightTime = right.entry.eat === null ? NaN : Date.parse(right.entry.eat);
+  const leftTime = Date.parse(holdingEAT(left.entry)?.time ?? "");
+  const rightTime = Date.parse(holdingEAT(right.entry)?.time ?? "");
   if (!Number.isFinite(leftTime)) return Number.isFinite(rightTime) ? 1 : 0;
   if (!Number.isFinite(rightTime)) return -1;
   // The time axis runs from later at the top to earlier at the bottom. Keep
@@ -163,12 +163,15 @@ export function layoutHoldingGraph(
   now: Date,
   minimumGapPercent = HOLDING_GRAPH_COLLISION_GAP_PERCENT,
 ): HoldingGraphPosition[] {
-  const positioned = entries.map((entry) => ({
-    entry,
-    time: positionHoldingTime(entry.eat, now),
-    altitude: positionHoldingAltitude(entry.cleared_altitude),
-    urgency: holdingGraphUrgency(entry.eat, now),
-  }));
+  const positioned = entries.map((entry) => {
+    const eat = holdingEAT(entry)?.time ?? null;
+    return {
+      entry,
+      time: positionHoldingTime(eat, now),
+      altitude: positionHoldingAltitude(entry.cleared_altitude),
+      urgency: holdingGraphUrgency(eat, now),
+    };
+  });
   const candidates = (axis: "time" | "altitude"): TrackCandidate[] => positioned.flatMap((position, index) => {
     const percent = position[axis].percent;
     return percent === null ? [] : [{index, percent, key: `${position.entry.callsign}\0${position.entry.callsign}`}];

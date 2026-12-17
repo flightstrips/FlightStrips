@@ -76,10 +76,14 @@ func TestTIDVUResequencesExistingStackLowestFirst(t *testing.T) {
 	service.deps.Terminal.STARFamilyPolicies = config.STARFamilyPolicies
 	service.deps.Terminal.ApproachRelease = config.ApproachRelease
 	service.deps.Now = nil
+	service.deps.Terminal.ConfigVersion = state.Flights[0].Prediction.ConfigVersion
 	for i, callsign := range []aman.Callsign{"FIN4KF", "PVG12F"} {
 		flight := &state.Flights[i]
 		flight.Callsign = callsign
 		flight.SelectedSTARFamily = stringPointer("TIDVU")
+		flight.SelectedFeederFix = stringPointer("ESJAH")
+		transit := 140 * time.Second
+		flight.Prediction.HoldingToFeederTransit = &transit
 		flight.LatestObservation.Destination = "EKCH"
 		flight.HoldingClearance.Hold, flight.HoldingEpisode.Fix, flight.HoldingReleaseBasis.Fix = "TIDVU", "TIDVU", "TIDVU"
 		flight.HoldingStack.FirstObservedAt = *flight.HoldingEpisode.StartedAt

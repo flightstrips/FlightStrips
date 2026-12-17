@@ -52,6 +52,11 @@ function sourceState(entry: AMANHoldingEntry) {
   return {label: "LIVE DATA", symbol: "", tone: ""};
 }
 
+function eatLabel(entry: AMANHoldingEntry, time: string) {
+  if (time === "—") return "EAT unavailable";
+  return entry.feeder_eat ? `EAT ${time} at ${entry.feeder_eat.fix}` : `EAT ${time}`;
+}
+
 function accessibleEntryLabel(position: ReturnType<typeof layoutHoldingGraph>[number]): string {
   const state = entryState(position);
   const source = sourceState(position.entry);
@@ -59,7 +64,7 @@ function accessibleEntryLabel(position: ReturnType<typeof layoutHoldingGraph>[nu
     position.entry.callsign,
     position.entry.holding,
     position.altitude.label === "—" ? "CFL unavailable" : position.altitude.label,
-    position.time.label === "—" ? "EAT unavailable" : `EAT ${position.time.label}`,
+    eatLabel(position.entry, position.time.label),
     state.label,
     source.label,
   ].join(", ");
@@ -192,7 +197,7 @@ export function TMTHoldingGraph({compact = false, entries, holding, now = new Da
                 style={{height: rowHeight, top: labels.labelY[index], left: labelLeft, width: labelWidth - 2}}
                 tabIndex={0}
               >
-                <span className={cn("flex items-center justify-center", source.symbol && "text-[0.85em]", state.tone)} title={position.urgency === "missing" ? "No calculated EAT. See this aircraft in Current warnings for the reason." : state.label}>
+                <span className={cn("flex items-center justify-center", source.symbol && "text-[0.85em]", state.tone)} title={position.urgency === "missing" ? "No calculated EAT. See this aircraft in Current warnings for the reason." : `${eatLabel(position.entry, position.time.label)} · ${state.label}`}>
                   {!compact && <b className="mr-1 text-[8px]" aria-hidden="true">{state.symbol}</b>}{compactTime(position.time.label)}
                 </span>
                 <span className={cn("flex items-center justify-center whitespace-nowrap px-0.5 text-center", source.symbol && "text-[0.85em]")}>
@@ -229,7 +234,7 @@ export function TMTHoldingGraph({compact = false, entries, holding, now = new Da
               ref={(element) => setEntryRef(entry.callsign, element)}
               role={onOpenFlightActions ? "button" : undefined}
               tabIndex={0}
-            ><b>{entry.callsign}</b><span>{entry.holding}</span><span>EAT {time.label}</span><span>CFL {altitude.label}</span><span className={source.tone}>{source.symbol} {source.symbol && source.label}</span></li>;
+            ><b>{entry.callsign}</b><span>{entry.holding}</span><span title={eatLabel(entry, time.label)}>EAT {time.label}</span><span>CFL {altitude.label}</span><span className={source.tone}>{source.symbol} {source.symbol && source.label}</span></li>;
           })}
         </ul>
       )}

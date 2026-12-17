@@ -324,12 +324,12 @@ func (p *amanTransport) holdingEATEventsWithGeometry(ctx context.Context, state 
 	events := make([]euroscopeEvents.HoldEvent, 0)
 	for _, flight := range state.Flights {
 		clearance := flight.HoldingClearance
-		prediction := flight.Prediction
+		crossing := aman.HoldingEAT(flight)
 		stack := flight.HoldingStack
-		// A cleared aircraft needs its estimated release before reaching the
+		// A cleared aircraft needs its feeder EAT before reaching the
 		// hold. Physical stack detection refines the plan, not its publication.
 		if clearance == nil || clearance.Hold == "" || clearance.HoldType != aman.HoldingClearanceEnroute ||
-			prediction == nil || prediction.HoldingPlan == nil || prediction.HoldingPlan.ApproachReleaseTime.IsZero() ||
+			crossing == nil ||
 			flight.State == aman.StateLanded || flight.State == aman.StateRemoved ||
 			flight.SelectedHolding == nil || stack != nil && stack.HoldingID != *flight.SelectedHolding {
 			continue
@@ -338,7 +338,7 @@ func (p *amanTransport) holdingEATEventsWithGeometry(ctx context.Context, state 
 		if !found || !strings.EqualFold(strings.TrimSpace(clearance.Hold), string(selectedFix)) {
 			continue
 		}
-		eat := prediction.HoldingPlan.ApproachReleaseTime.UTC().Format("1504")
+		eat := crossing.Format("1504")
 		if suppressCurrent && clearance.HoldEAT == eat {
 			continue
 		}

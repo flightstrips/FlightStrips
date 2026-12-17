@@ -101,7 +101,7 @@ describe("AMAN route authorization", () => {
     authoritative: true, effective_mode: "authoritative", technical_health: {ready: true},
   } as unknown as AMANState);
   const holdingEntry: AMANHoldingEntry = {
-    callsign: "SAS456", holding: "OLPIB", eat: "2026-07-22T23:59:30Z",
+    callsign: "SAS456", holding: "OLPIB", feeder_eat: {fix: "NEKSO", time: "2026-07-22T23:59:30Z"}, eat: "2026-07-22T23:56:10Z",
     cleared_altitude: null, source_status: "fresh", observed_at: "2026-07-22T23:55:00Z",
   };
 
@@ -287,7 +287,7 @@ describe("AMAN route authorization", () => {
 
     fireEvent.click(screen.getByRole("button", {name: "Holding SAS456"}));
     fireEvent.click(screen.getByRole("button", {name: "Send holding EAT…"}));
-    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 2359Z AT OLPIB");
+    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 2359Z AT NEKSO");
     const recipient = screen.getByLabelText<HTMLInputElement>("Controller callsign");
     const suggestions = Array.from(recipient.list?.options ?? [], option => option.value);
     expect(suggestions.includes(callsign)).toBe(suggested);
@@ -296,25 +296,33 @@ describe("AMAN route authorization", () => {
     expect(send).toBeDisabled();
 
     act(() => {
-      storeState.amanState = {...storeState.amanState!, holding_information: [{...holdingEntry, eat: "2026-07-23T00:04:30Z"}]};
+      storeState.amanState = {...storeState.amanState!, holding_information: [{...holdingEntry, feeder_eat: {fix: "KUBIS", time: "2026-07-23T00:04:30Z"}}]};
       storeListeners.forEach(listener => listener());
     });
-    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 0004Z AT OLPIB");
+    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 0004Z AT KUBIS");
     fireEvent.change(recipient, {target: {value: ` ${callsign.toLowerCase()} `}});
     expect(storeState.submitPrivateMessage).not.toHaveBeenCalled();
     fireEvent.click(send);
-    expect(storeState.submitPrivateMessage).toHaveBeenCalledExactlyOnceWith(callsign, "SAS456 EAT 0004Z AT OLPIB");
+    expect(storeState.submitPrivateMessage).toHaveBeenCalledExactlyOnceWith(callsign, "SAS456 EAT 0004Z AT KUBIS");
     expect(screen.getByRole("button", {name: "Waiting for EuroScope…"})).toBeDisabled();
     expect(screen.getByRole("dialog", {name: "Send holding EAT · SAS456"})).toBeVisible();
     reportQueueResult({queued: true});
     expect(await screen.findByText("Queued for EuroScope. Delivery is unconfirmed.")).toBeVisible();
-    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 0004Z AT OLPIB");
+    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 0004Z AT KUBIS");
     expect(screen.queryByRole("button", {name: "Send message"})).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name: "Done"}));
     expect(screen.queryByRole("dialog", {name: "Send holding EAT · SAS456"})).not.toBeInTheDocument();
   });
 
-  it.each([{eat: null}, {source_status: "stale" as const}])("disables sending when the holding EAT is unavailable (%o)", overrides => {
+  it("uses the holding fix for legacy EAT messages without a reference fix", () => {
+    storeState.amanState = {...authoritativeState([]), holding_information: [{...holdingEntry, feeder_eat: undefined}]};
+    render(<AMAN />);
+    fireEvent.click(screen.getByRole("button", {name: "Holding SAS456"}));
+    fireEvent.click(screen.getByRole("button", {name: "Send holding EAT…"}));
+    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 2356Z AT OLPIB");
+  });
+
+  it.each([{feeder_eat: null}, {source_status: "stale" as const}])("disables sending when the holding EAT is unavailable (%o)", overrides => {
     storeState.amanState = {...authoritativeState([]), holding_information: [{...holdingEntry, ...overrides}]};
     render(<AMAN />);
     fireEvent.click(screen.getByRole("button", {name: "Holding SAS456"}));
@@ -341,7 +349,7 @@ describe("AMAN route authorization", () => {
     fireEvent.click(send);
     expect(await screen.findByRole("alert")).toHaveTextContent("EuroScope command input is busy");
     expect(recipient).toHaveValue("EKCH_APP");
-    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 2359Z AT OLPIB");
+    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 2359Z AT NEKSO");
     expect(storeState.submitPrivateMessage).toHaveBeenCalledTimes(1);
   });
 

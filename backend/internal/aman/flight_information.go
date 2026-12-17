@@ -1,6 +1,35 @@
 package aman
 
-import "time"
+import (
+	"strings"
+	"time"
+)
+
+// HoldingEAT is the planned feeder crossing, calculated from the accepted
+// holding release and holding-to-feeder transit. Manual and route estimates
+// do not describe that crossing.
+func HoldingEAT(flight AMANFlight) *time.Time {
+	p := flight.Prediction
+	if p == nil || !p.Publishable || p.HoldingPlan == nil || p.HoldingPlan.ApproachReleaseTime.IsZero() ||
+		flight.SelectedFeederFix == nil || strings.TrimSpace(*flight.SelectedFeederFix) == "" {
+		return nil
+	}
+	if p.HoldingPlan.FeederEAT != nil {
+		return copyInformationTime(p.HoldingPlan.FeederEAT)
+	}
+	// Plans persisted before feeder EAT was added may still have the
+	// holding-derived crossing, including under a manual override.
+	derived := flight.DerivedFeederETA
+	if derived == nil {
+		derived = flight.FeederETA // Older snapshots only have the effective estimate.
+	}
+	if derived == nil || derived.Passed || derived.Source != FeederETASourceHolding || derived.ETA == nil ||
+		derived.ETA.Before(p.HoldingPlan.ApproachReleaseTime) {
+		return nil
+	}
+	eat := derived.ETA.UTC()
+	return &eat
+}
 
 // FlightInitialTiming is additive persisted history, independent of the filed
 // airborne baseline used by ETA review. Each clock is captured when first known.

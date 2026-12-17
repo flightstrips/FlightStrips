@@ -436,6 +436,17 @@ describe("AMAN V1 full replacement contract", () => {
     expect(isAMANStateEvent(manual)).toBe(false);
   });
 
+  it("accepts a feeder reference and rejects an empty EAT fix", () => {
+    const event = replacement(8);
+    event.data.holding_information = [{
+      callsign: "SAS123", holding: "ROSBI", feeder_eat: {fix: "TNO", time: "2026-07-22T10:21:15.000Z"}, eat: "2026-07-22T10:18:00.000Z",
+      cleared_altitude: null, source_status: "fresh", observed_at: "2026-07-22T10:00:00.000Z",
+    }];
+    expect(isAMANStateEvent(event)).toBe(true);
+    event.data.holding_information[0].feeder_eat = {fix: "", time: "2026-07-22T10:21:15.000Z"};
+    expect(isAMANStateEvent(event)).toBe(false);
+  });
+
   it("accepts holding information with missing EAT and CFL", () => {
     const event = replacement(8);
     event.data.holding_information = [{

@@ -201,10 +201,18 @@ export interface AMANTimelineMapping {
 export interface AMANHoldingEntry {
   callsign: string;
   holding: string;
+  /** Legacy release at the holding fix. */
   eat: string | null;
+  feeder_eat?: {fix: string; time: string} | null;
   cleared_altitude: number | null;
   source_status: AMANDataStatus;
   observed_at: string;
+}
+
+/** Only an older server omits the crossing. An explicit null means unavailable. */
+export function holdingEAT(entry: AMANHoldingEntry) {
+  if (entry.feeder_eat !== undefined) return entry.feeder_eat;
+  return entry.eat === null ? null : {fix: entry.holding, time: entry.eat};
 }
 
 export type AMANTrafficStatus = "ready" | "degraded" | "disconnected";
@@ -839,6 +847,8 @@ function isTrafficPrediction(value: unknown): value is AMANTrafficPrediction {
 function isHoldingEntry(value: unknown): value is AMANHoldingEntry {
   return isObject(value) && isString(value.callsign) && value.callsign.length > 0
     && isString(value.callsign) && isString(value.holding) && value.holding.length > 0
+    && (value.feeder_eat === undefined || value.feeder_eat === null ||
+      (isObject(value.feeder_eat) && isIdentity(value.feeder_eat.fix) && isTimestamp(value.feeder_eat.time)))
     && isNullableTimestamp(value.eat) && isNullableFiniteNumber(value.cleared_altitude)
     && isString(value.source_status) && dataStatuses.has(value.source_status as AMANDataStatus)
     && isTimestamp(value.observed_at);

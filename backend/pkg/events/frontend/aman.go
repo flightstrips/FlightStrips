@@ -159,13 +159,20 @@ func ProjectAMANTimelineConfig(version string, mappings []navdata.TimelineMappin
 	return result
 }
 
+type AMANFeederEAT struct {
+	Fix  string `json:"fix"`
+	Time string `json:"time"`
+}
+
 type AMANHoldingEntry struct {
-	Callsign        string  `json:"callsign"`
-	Holding         string  `json:"holding"`
-	EAT             *string `json:"eat"`
-	ClearedAltitude *int32  `json:"cleared_altitude"`
-	SourceStatus    string  `json:"source_status"`
-	ObservedAt      string  `json:"observed_at"`
+	Callsign string `json:"callsign"`
+	Holding  string `json:"holding"`
+	// V1 clients always label eat with the holding fix in controller messages.
+	ReleaseTime     *string        `json:"eat"`
+	FeederEAT       *AMANFeederEAT `json:"feeder_eat"`
+	ClearedAltitude *int32         `json:"cleared_altitude"`
+	SourceStatus    string         `json:"source_status"`
+	ObservedAt      string         `json:"observed_at"`
 }
 
 type AMANTrafficPrediction struct {
@@ -609,12 +616,16 @@ func mapAMANHoldingInformation(model holdingclearance.ReadModel) ([]AMANHoldingE
 			Callsign: entry.Callsign, Holding: entry.Holding,
 			ClearedAltitude: cloneInt32(entry.ClearedAltitude), SourceStatus: string(entry.SourceStatus), ObservedAt: observedAt,
 		}
+		result[index].ReleaseTime, err = formatOptionalTime(entry.ReleaseTime)
+		if err != nil {
+			return nil, err
+		}
 		if entry.EAT != nil {
 			formatted, formatErr := aman.FormatTime(*entry.EAT)
 			if formatErr != nil {
 				return nil, formatErr
 			}
-			result[index].EAT = &formatted
+			result[index].FeederEAT = &AMANFeederEAT{Fix: entry.EATFix, Time: formatted}
 		}
 	}
 	return result, nil

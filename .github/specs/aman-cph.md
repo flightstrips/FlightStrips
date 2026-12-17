@@ -251,11 +251,15 @@ The holding tool shows aircraft that are authoritatively cleared into a holding,
 - a callsign box centered on the cleared level;
 - an EAT box and connector line from the aircraft to its EAT.
 
-The displayed EAT comes directly from AMAN's publishable holding plan approach-release time, independently of EuroScope's assigned holding EAT, tracking ownership, or EAT writeback success. This also applies during playback. A missing or unusable AMAN holding plan is displayed as unavailable; an assigned EuroScope EAT must not substitute for it.
+EAT is the planned crossing time at the selected feeder fix. AMAN adds the configured holding-to-feeder transit to the publishable holding release. If the configured duration is absent, AMAN uses accepted terminal leg timing for that path. Confirmed holds retain that journey across laps. Zero transit is valid. For example, a 12:00:00 release at ROSBI gives a 12:03:15 EAT at TNO. Physical release, expected holding duration, spacing and the landing slot keep their existing references.
+
+The holding graph, flight information, controller messages, EuroScope countdown and EAT writeback use this crossing. The holding clearance stays at its original fix. The same display rule applies during playback and read-only viewing, independently of tracking and writeback. Without a usable plan or feeder time, show EAT as unavailable. Manual, route and EuroScope estimates cannot substitute for it.
+
+Web clients use the nullable holding entry `feeder_eat` object (fix and UTC time) and flight detail `holding_plan.eat`. The legacy holding entry `eat` and detail `approach_release_time` remain holding release times for older clients. Only an absent new field indicates a legacy server.
 
 On reconnect, the EuroScope session master replays locally known holding assignments after its complete aircraft snapshot, including untracked playback aircraft. A tracking slave replays its own aircraft. Empty remote annotations or an empty backend reconnect snapshot do not cancel a known local hold; explicit cancellation commands remain authoritative.
 
-The EAT box is green when the EAT is within the next four minutes and yellow otherwise. The connector becomes more horizontal as the aircraft is both lower and closer to EAT, providing a visual comparison of stack position and expected release. The inspected Figma reference is `332.65 × 648.56`.
+The EAT box is green when the EAT is within the next four minutes and yellow otherwise. The connector becomes more horizontal as the aircraft is both lower and closer to EAT, providing a visual comparison of stack position and planned feeder crossing. The inspected Figma reference is `332.65 × 648.56`.
 
 ### TMT warning tool
 
@@ -616,7 +620,7 @@ The issue stacks are:
 
 Runway selection becomes an atomic replacement of a validated nonempty active-runway set. A closure may start at absolute UTC or at the first opportunity after a selected aircraft, and may end at explicit UTC or remain until removed. It moves affected protected traffic. If its runway has no future capacity, AMAN tries the earliest legal opportunity on another active compatible runway, then moves the flight to DSEQ with an explicit reason. DSEQ is orthogonal to lifecycle and resumes at the earliest currently legal opportunity without reserving its former slot. Extra Flight reserves one absolute opportunity and may displace protected traffic with explicit auditing; it never creates a fake flight.
 
-Holding information is ingested authoritatively from strip hold type/fix, EAT, and cleared altitude. Only en-route arrival holds are shown. HHMM EAT resolves to the nearest UTC occurrence within twelve hours before or after server time. Missing EAT/CFL remains visible as degraded `—`; past and out-of-range values pin to labeled fixed graph edges.
+Holding information is ingested authoritatively from strip hold type/fix, EAT, and cleared altitude. Only en-route arrival holds are shown. Assigned HHMM EAT remains a strip fact. The displayed EAT uses the calculated feeder crossing. Missing EAT/CFL remains visible as degraded `—`; past and out-of-range values pin to labeled fixed graph edges.
 
 ## GitHub issue relationship
 

@@ -67,7 +67,7 @@ for (const width of [1920, 1280, 1024]) {
     await page.goto("/visual-tests/flight-information-preview.html?api");
     const summary = page.getByLabel("Flight information summary");
     const holding = page.getByLabel("Holding information");
-    await expect(page.getByLabel("Holding EAT", {exact: true})).toHaveText("21:31:30");
+    await expect(page.getByLabel("Holding EAT", {exact: true})).toHaveText("21:34:45");
     await page.evaluate(() => document.fonts.ready);
 
     await expect(page.getByLabel("Holding fix", {exact: true})).toHaveText("ROSBI");
@@ -154,9 +154,9 @@ test("refreshes EAT from HTTP detail and clears it without substituting another 
   await page.route(detailURL, (route) => route.fulfill({json: response}));
   await page.goto("/visual-tests/flight-information-preview.html?api");
   const eat = page.getByLabel("Holding EAT", {exact: true});
-  await expect(eat).toHaveText("21:31:30");
+  await expect(eat).toHaveText("21:34:45");
 
-  response.holding_plan!.approach_release_time = "2026-10-21T01:34:45+02:00";
+  response.holding_plan!.eat = "2026-10-21T01:34:45+02:00";
   await page.evaluate(() => window.dispatchEvent(new Event("aman-preview-refresh")));
   await expect(eat).toHaveText("23:34:45");
   response.holding_plan = null;
@@ -203,7 +203,7 @@ test("opens real technical evidence and supports keyboard closing and reopening"
   await page.route(detailURL, (route) => route.fulfill({json: flightInformationDetail}));
   await page.goto("/visual-tests/flight-information-preview.html?api");
   const close = page.getByRole("button", {name: "Close flight detail"});
-  await expect(page.getByLabel("Holding EAT", {exact: true})).toHaveText("21:31:30");
+  await expect(page.getByLabel("Holding EAT", {exact: true})).toHaveText("21:34:45");
   await expect(page.getByRole("dialog")).toBeFocused();
   await expect(close).toHaveCSS("outline-style", "none");
   await expect(close).toHaveCSS("text-decoration-line", "none");
@@ -224,7 +224,7 @@ test("opens real technical evidence and supports keyboard closing and reopening"
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", {name: "Open flight information"}).click();
-  await expect(page.getByLabel("Holding EAT", {exact: true})).toHaveText("21:31:30");
+  await expect(page.getByLabel("Holding EAT", {exact: true})).toHaveText("21:34:45");
   await close.click();
   await expect(page.getByRole("button", {name: "Open flight information"})).toBeFocused();
 });

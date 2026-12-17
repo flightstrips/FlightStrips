@@ -78,25 +78,33 @@ func TestAMANTransportAlwaysMarksGainLossAuthoritative(t *testing.T) {
 	require.True(t, healthy.Authoritative)
 }
 
-func TestAMANTransportProjectsHoldingReleaseBeforeSurveillanceDetection(t *testing.T) {
+func setTestFeederEAT(flight *aman.AMANFlight) {
+	fix := "NEKSO"
+	eat := flight.Prediction.HoldingPlan.ApproachReleaseTime.Add(200 * time.Second)
+	flight.SelectedFeederFix = &fix
+	flight.Prediction.HoldingPlan.FeederEAT = &eat
+}
+
+func TestAMANTransportProjectsHoldingEATBeforeSurveillanceDetection(t *testing.T) {
 	release := time.Date(2026, time.September, 13, 14, 22, 37, 0, time.UTC)
 	holdingID := "EKCH-OLPIB-PRIMARY"
 	state := aman.AirportState{Airport: "EKCH", Authoritative: true, Flights: []aman.AMANFlight{{
 		Callsign:         "SAS123",
 		SelectedHolding:  &holdingID,
 		HoldingClearance: &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute},
-		Prediction:       &aman.Prediction{HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
+		Prediction:       &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
 	}}}
+	setTestFeederEAT(&state.Flights[0])
 	transport := holdingEATTransport(holdingID, "OLPIB")
-	require.Equal(t, []euroscopeEvents.HoldEvent{{Callsign: "SAS123", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1422"}},
+	require.Equal(t, []euroscopeEvents.HoldEvent{{Callsign: "SAS123", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1425"}},
 		transport.newHoldingEATPublication(context.Background(), state))
-	state.Flights[0].HoldingClearance.HoldEAT = "1422"
+	state.Flights[0].HoldingClearance.HoldEAT = "1425"
 
 	state.Flights[0].HoldingStack = &aman.HoldingStackState{HoldingID: holdingID, ConsecutiveObservations: 1}
 	events := transport.newHoldingEATPublication(context.Background(), state)
 
 	require.Empty(t, events, "detecting entry does not withdraw or resend an unchanged EAT")
-	state.Flights[0].HoldingClearance.HoldEAT = "1422"
+	state.Flights[0].HoldingClearance.HoldEAT = "1425"
 	state.Flights[0].HoldingStack.Confirmed = true
 	require.Empty(t, transport.newHoldingEATPublication(context.Background(), state))
 }
@@ -109,6 +117,7 @@ func TestAMANTransportKeepsOtherAircraftEATDuringUnreliablePrediction(t *testing
 		HoldingClearance: &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute},
 		Prediction:       &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
 	}
+	setTestFeederEAT(&healthy)
 	affected := healthy
 	affected.Callsign = "UNRELIABLE"
 	affected.Prediction = &aman.Prediction{Publishable: false, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release.Add(3 * time.Minute)}}
@@ -116,7 +125,7 @@ func TestAMANTransportKeepsOtherAircraftEATDuringUnreliablePrediction(t *testing
 	state := aman.AirportState{Airport: "EKCH", Authoritative: true, Flights: []aman.AMANFlight{affected, healthy}}
 	transport := holdingEATTransport(holdingID, "OLPIB")
 	require.Contains(t, transport.newHoldingEATPublication(context.Background(), state),
-		euroscopeEvents.HoldEvent{Callsign: "SAS123", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1822"})
+		euroscopeEvents.HoldEvent{Callsign: "SAS123", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1825"})
 
 	transport.health = testAMANHealthReporter{authorityAllowed: false}
 	require.Empty(t, transport.newHoldingEATEvents(context.Background(), state), "an actual shared authority outage still restricts writeback")
@@ -129,25 +138,28 @@ func TestAMANTransportKeepsEATWhenHoldingOrderConflicts(t *testing.T) {
 		Callsign: "OLDER", SelectedHolding: &holdingID,
 		HoldingClearance: &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute},
 		HoldingStack:     &aman.HoldingStackState{HoldingID: holdingID, FirstObservedAt: start, Confirmed: true},
-		Prediction:       &aman.Prediction{HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: start.Add(25 * time.Minute)}},
+		Prediction:       &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: start.Add(25 * time.Minute)}},
 	}
 	newer := aman.AMANFlight{
 		Callsign: "NEWER", SelectedHolding: &holdingID,
 		HoldingClearance: &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute},
 		HoldingStack:     &aman.HoldingStackState{HoldingID: holdingID, FirstObservedAt: start.Add(time.Minute), Confirmed: true},
-		Prediction:       &aman.Prediction{HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: start.Add(30 * time.Minute)}},
+		Prediction:       &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: start.Add(30 * time.Minute)}},
 	}
 	state := aman.AirportState{Airport: "EKCH", Authoritative: true, Flights: []aman.AMANFlight{newer, older}}
+	setTestFeederEAT(&state.Flights[1])
+	setTestFeederEAT(&state.Flights[0])
 	transport := holdingEATTransport(holdingID, "OLPIB")
 	require.Len(t, transport.newHoldingEATPublication(context.Background(), state), 2)
 
 	state.Flights[0].Prediction.HoldingPlan.ApproachReleaseTime = start.Add(22 * time.Minute)
-	state.Flights[1].HoldingClearance.HoldEAT = "1425"
+	setTestFeederEAT(&state.Flights[0])
+	state.Flights[1].HoldingClearance.HoldEAT = "1428"
 	state.Flights[0].Prediction.HoldingPlanBlockedBy = &state.Flights[1].Callsign
-	require.Equal(t, []euroscopeEvents.HoldEvent{{Callsign: "NEWER", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1422"}},
+	require.Equal(t, []euroscopeEvents.HoldEvent{{Callsign: "NEWER", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1425"}},
 		transport.newHoldingEATPublication(context.Background(), state))
 	state.Flights[1].HoldingStack.FirstObservedAt = time.Time{} // legacy persisted stack
-	require.Equal(t, []euroscopeEvents.HoldEvent{{Callsign: "NEWER", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1422"}},
+	require.Equal(t, []euroscopeEvents.HoldEvent{{Callsign: "NEWER", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1425"}},
 		transport.newHoldingEATEvents(context.Background(), state))
 }
 
@@ -159,12 +171,13 @@ func TestAMANTransportPublishesHoldingEATWithdrawalWhenProjectionDisappears(t *t
 		SelectedHolding:  &holdingID,
 		HoldingClearance: &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute},
 		HoldingStack:     &aman.HoldingStackState{HoldingID: holdingID, Confirmed: true},
-		Prediction:       &aman.Prediction{HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
+		Prediction:       &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
 	}}}
+	setTestFeederEAT(&state.Flights[0])
 	transport := holdingEATTransport(holdingID, "OLPIB")
 
 	require.Equal(t,
-		[]euroscopeEvents.HoldEvent{{Callsign: "SAS123", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1422"}},
+		[]euroscopeEvents.HoldEvent{{Callsign: "SAS123", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1425"}},
 		transport.newHoldingEATPublication(context.Background(), state),
 	)
 
@@ -182,14 +195,15 @@ func TestAMANTransportPublishesInitialHoldingEATWhenClearanceAlreadyMatches(t *t
 	state := aman.AirportState{Airport: "EKCH", Authoritative: true, Flights: []aman.AMANFlight{{
 		Callsign:         "SAS123",
 		SelectedHolding:  &holdingID,
-		HoldingClearance: &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute, HoldEAT: "1422"},
+		HoldingClearance: &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute, HoldEAT: "1425"},
 		HoldingStack:     &aman.HoldingStackState{HoldingID: holdingID, Confirmed: true},
-		Prediction:       &aman.Prediction{HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
+		Prediction:       &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
 	}}}
+	setTestFeederEAT(&state.Flights[0])
 	transport := holdingEATTransport(holdingID, "OLPIB")
 
 	require.Equal(t,
-		[]euroscopeEvents.HoldEvent{{Callsign: "SAS123", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1422"}},
+		[]euroscopeEvents.HoldEvent{{Callsign: "SAS123", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1425"}},
 		transport.newHoldingEATPublication(context.Background(), state),
 	)
 	require.Empty(t, transport.newHoldingEATPublication(context.Background(), state))
@@ -202,9 +216,11 @@ func TestAMANTransportSuppressesUnsafeOrDuplicateHoldingEAT(t *testing.T) {
 		Callsign: "SAS123", SelectedHolding: &holdingID,
 		HoldingClearance: &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute},
 		HoldingStack:     &aman.HoldingStackState{HoldingID: holdingID, Confirmed: true},
-		Prediction:       &aman.Prediction{HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
+		Prediction:       &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
 	}
 	transport := holdingEATTransport(holdingID, "OLPIB")
+	require.Empty(t, transport.newHoldingEATEvents(context.Background(), aman.AirportState{Authoritative: true, Flights: []aman.AMANFlight{flight}}), "no feeder time")
+	setTestFeederEAT(&flight)
 
 	require.Empty(t, transport.newHoldingEATEvents(context.Background(), aman.AirportState{Authoritative: false, Flights: []aman.AMANFlight{flight}}))
 	transport.holdingEATEnabled = false
@@ -218,7 +234,7 @@ func TestAMANTransportSuppressesUnsafeOrDuplicateHoldingEAT(t *testing.T) {
 	flight.HoldingClearance.HoldType = aman.HoldingClearanceTSA
 	require.Empty(t, transport.newHoldingEATEvents(context.Background(), aman.AirportState{Authoritative: true, Flights: []aman.AMANFlight{flight}}))
 	flight.HoldingClearance.HoldType = aman.HoldingClearanceEnroute
-	flight.HoldingClearance.HoldEAT = "1422"
+	flight.HoldingClearance.HoldEAT = "1425"
 	require.Empty(t, transport.newHoldingEATEvents(context.Background(), aman.AirportState{Authoritative: true, Flights: []aman.AMANFlight{flight}}))
 }
 
@@ -227,16 +243,17 @@ func TestAMANTransportReplaysStoredHoldingEATOnReconnect(t *testing.T) {
 	holdingID := "EKCH-OLPIB-PRIMARY"
 	state := aman.AirportState{Airport: "EKCH", Authoritative: true, Flights: []aman.AMANFlight{{
 		Callsign: "SAS123", SelectedHolding: &holdingID,
-		HoldingClearance: &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute, HoldEAT: "1422"},
-		Prediction:       &aman.Prediction{HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
+		HoldingClearance: &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute, HoldEAT: "1425"},
+		Prediction:       &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
 	}}}
+	setTestFeederEAT(&state.Flights[0])
 	transport := holdingEATTransport(holdingID, "OLPIB")
 	transport.repository = amanStateReaderStub{state: state}
 
 	events, err := transport.CurrentAMANHoldingEAT(context.Background(), "EKCH")
 
 	require.NoError(t, err)
-	require.Equal(t, []euroscopeEvents.HoldEvent{{Callsign: "SAS123", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1422"}}, events)
+	require.Equal(t, []euroscopeEvents.HoldEvent{{Callsign: "SAS123", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1425"}}, events)
 }
 
 func TestAMANTransportPublishesApproachingEATDespiteEarlierEntrant(t *testing.T) {
@@ -246,16 +263,17 @@ func TestAMANTransportPublishesApproachingEATDespiteEarlierEntrant(t *testing.T)
 		HoldingStack: &aman.HoldingStackState{HoldingID: holdingID, FirstObservedAt: start, Confirmed: true}}
 	incoming := aman.AMANFlight{Callsign: "INCOMING", SelectedHolding: &holdingID,
 		HoldingClearance: &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute},
-		Prediction: &aman.Prediction{HoldingPlan: &aman.HoldingPlan{
+		Prediction: &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{
 			HoldingEntryTime: start.Add(10 * time.Minute), ApproachReleaseTime: start.Add(20 * time.Minute)}}}
 	state := aman.AirportState{Airport: "EKCH", Authoritative: true, Flights: []aman.AMANFlight{older, incoming}}
+	setTestFeederEAT(&state.Flights[1])
 	transport := holdingEATTransport(holdingID, "OLPIB")
-	want := []euroscopeEvents.HoldEvent{{Callsign: "INCOMING", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1420"}}
+	want := []euroscopeEvents.HoldEvent{{Callsign: "INCOMING", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1423"}}
 	require.Equal(t, want, transport.newHoldingEATEvents(context.Background(), state))
-	state.Flights[0].Prediction = &aman.Prediction{HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: start.Add(25 * time.Minute)}}
+	state.Flights[0].Prediction = &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: start.Add(25 * time.Minute)}}
 	require.Equal(t, want, transport.newHoldingEATEvents(context.Background(), state))
 	state.Flights[0].Prediction.HoldingPlan.ApproachReleaseTime = start.Add(15 * time.Minute)
-	require.Equal(t, []euroscopeEvents.HoldEvent{{Callsign: "INCOMING", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1420"}},
+	require.Equal(t, []euroscopeEvents.HoldEvent{{Callsign: "INCOMING", Hold: "OLPIB", HoldType: "enroute", HoldEat: "1423"}},
 		transport.newHoldingEATEvents(context.Background(), state))
 }
 
@@ -266,9 +284,10 @@ func TestAMANTransportSuppressesEATWhenClearanceDoesNotMatchSelectedHoldingFix(t
 		Callsign: "SAS123", SelectedHolding: &holdingID,
 		HoldingClearance: &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute},
 		HoldingStack:     &aman.HoldingStackState{HoldingID: holdingID, Confirmed: true},
-		Prediction:       &aman.Prediction{HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
+		Prediction:       &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
 	}}}
 
+	setTestFeederEAT(&state.Flights[0])
 	require.Empty(t, holdingEATTransport(holdingID, "TIDVU").newHoldingEATEvents(context.Background(), state))
 }
 
@@ -385,8 +404,9 @@ func TestAMANHoldingEATSettingDefaultsToFeatureFlagAndControlsPublication(t *tes
 	state := aman.AirportState{Airport: "EKCH", Authoritative: true, Flights: []aman.AMANFlight{{
 		Callsign: "SAS123", SelectedHolding: &holdingID,
 		HoldingClearance: &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute},
-		Prediction:       &aman.Prediction{HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
+		Prediction:       &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}},
 	}}}
+	setTestFeederEAT(&state.Flights[0])
 	transport := holdingEATTransport(holdingID, "OLPIB")
 	require.Len(t, transport.newHoldingEATPublication(context.Background(), state), 1)
 	disabled := false

@@ -105,6 +105,32 @@ func TestConfirmedHoldingReleaseUsesFixToLandingAndSurvivesLapsAndRestart(t *tes
 	}
 }
 
+func TestRestoredHoldingKeepsFeederCrossingAcrossLaps(t *testing.T) {
+	now := time.Date(2026, 12, 17, 23, 45, 0, 0, time.UTC)
+	flight, projection, input := holdingReleaseFixture(now)
+	service := &Service{deps: Dependencies{Wind: unavailableWind{}, Terminal: terminal.Configuration{ConfigVersion: flight.Prediction.ConfigVersion}}}
+	require.NoError(t, service.captureHoldingReleaseBasis(t.Context(), &flight, projection, input))
+	legacy := flight.HoldingReleaseBasis
+	require.Nil(t, legacy.FeederTransit)
+	flight.SelectedFeederFix = stringPointer("APPROACH")
+	release := now.Add(14 * time.Minute)
+	flight.Slot.Time = release.Add(legacy.PostHoldingTransit)
+	previous := 2 * time.Minute
+	flight.Prediction.HoldingToFeederTransit = &previous
+	state := aman.AirportState{Authoritative: true, Flights: []aman.AMANFlight{flight}}
+	for _, lap := range []time.Duration{3 * time.Minute, 4 * time.Minute} {
+		restored := &state.Flights[0]
+		require.NoError(t, service.captureHoldingReleaseBasis(t.Context(), restored, projection, input))
+		restored.Prediction.HoldingToFeederTransit = &lap
+		service.refreshHoldingPlans(&state)
+		require.Equal(t, legacy.PostHoldingTransit, restored.HoldingReleaseBasis.PostHoldingTransit)
+		require.Equal(t, release, restored.Prediction.HoldingPlan.ApproachReleaseTime)
+		require.Equal(t, time.Date(2026, 12, 18, 0, 1, 0, 0, time.UTC), *aman.HoldingEAT(*restored))
+		state = cloneGapState(t, state)
+	}
+	require.Nil(t, legacy.FeederTransit, "the previous snapshot must remain immutable")
+}
+
 func TestHoldingReleaseBasisExpiresWithHoldOrRunwayAndRecalculatesChangedPath(t *testing.T) {
 	now := time.Date(2026, time.October, 4, 19, 0, 0, 0, time.UTC)
 	service := &Service{deps: Dependencies{Wind: unavailableWind{}}}
@@ -362,6 +388,9 @@ func TestReconcileConfirmedHoldingKeepsReleaseAcrossInboundAndOutboundPositions(
 		require.NotNil(t, flight.Prediction.HoldingPlan)
 		if i == 1 {
 			accepted = flight.Prediction.HoldingPlan
+			require.NotNil(t, accepted.FeederEAT)
+			require.Equal(t, "TNO", flight.HoldingReleaseBasis.FeederFix)
+			require.Equal(t, flight.Slot.Time, *accepted.FeederEAT, "the terminal fixture ends at the feeder")
 		} else {
 			require.Equal(t, accepted, flight.Prediction.HoldingPlan)
 			if previousRaw.Equal(flight.Prediction.RawTETA) {

@@ -285,11 +285,12 @@ type slotBasis struct {
 	Infeasible      bool           `json:"infeasible"`
 }
 type holdingPlan struct {
-	HoldingEntryTime          string `json:"holding_entry_time"`
-	ApproachReleaseTime       string `json:"approach_release_time"`
-	ExpectedHoldingSeconds    int64  `json:"expected_holding_seconds"`
-	AdditionalApproachSeconds int64  `json:"additional_approach_seconds,omitempty"`
-	PostHoldingTransitSeconds int64  `json:"post_holding_transit_seconds"`
+	EAT                       *string `json:"eat"`
+	HoldingEntryTime          string  `json:"holding_entry_time"`
+	ApproachReleaseTime       string  `json:"approach_release_time"`
+	ExpectedHoldingSeconds    int64   `json:"expected_holding_seconds"`
+	AdditionalApproachSeconds int64   `json:"additional_approach_seconds,omitempty"`
+	PostHoldingTransitSeconds int64   `json:"post_holding_transit_seconds"`
 }
 type slotNeighbour struct {
 	Callsign string `json:"callsign"`
@@ -395,6 +396,13 @@ func (a *WebAPI) mapDetail(ctx context.Context, state aman.AirportState, flight 
 		plan, mapErr := mapHoldingPlan(*prediction.HoldingPlan)
 		if mapErr != nil {
 			return flightDetail{}, mapErr
+		}
+		if eat := aman.HoldingEAT(flight); eat != nil {
+			value, err := format(*eat)
+			if err != nil {
+				return flightDetail{}, err
+			}
+			plan.EAT = &value
 		}
 		result.HoldingPlan = &plan
 	}

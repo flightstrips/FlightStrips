@@ -5814,7 +5814,7 @@ type AMANGainLossValue struct {
 	FeederFixEtaSource *string                `protobuf:"bytes,12,opt,name=feeder_fix_eta_source,json=feederFixEtaSource,proto3,oneof" json:"feeder_fix_eta_source,omitempty"`
 	FeederFixPassed    *bool                  `protobuf:"varint,13,opt,name=feeder_fix_passed,json=feederFixPassed,proto3,oneof" json:"feeder_fix_passed,omitempty"`
 	InsideTma          *bool                  `protobuf:"varint,14,opt,name=inside_tma,json=insideTma,proto3,oneof" json:"inside_tma,omitempty"`
-	// AMAN's calculated holding release, independent of EAT writeback.
+	// Planned crossing of the feeder fix, independent of EAT writeback.
 	HoldingEatUnixSeconds *int64 `protobuf:"varint,15,opt,name=holding_eat_unix_seconds,json=holdingEatUnixSeconds,proto3,oneof" json:"holding_eat_unix_seconds,omitempty"`
 	// Forecast only: affects pre-approach guidance without committing an EAT.
 	ApproachReleaseForecastUnixSeconds *int64 `protobuf:"varint,16,opt,name=approach_release_forecast_unix_seconds,json=approachReleaseForecastUnixSeconds,proto3,oneof" json:"approach_release_forecast_unix_seconds,omitempty"`

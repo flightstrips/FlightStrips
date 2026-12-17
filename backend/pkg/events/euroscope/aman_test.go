@@ -83,10 +83,12 @@ func TestAMANGainLossIsAlwaysAuthoritativeForEuroScope(t *testing.T) {
 func TestAMANGainLossPublishesHoldingEATIndependentlyOfLandingGuidance(t *testing.T) {
 	now := time.Date(2026, time.November, 10, 23, 59, 0, 0, time.UTC)
 	eat := now.Add(4 * time.Minute)
+	feeder := "TNO"
 	flight := aman.AMANFlight{
 		Callsign: "SAS123", State: aman.StateStable, DataStatus: aman.DataFresh,
-		Slot:       &aman.Slot{Time: eat.Add(10 * time.Minute)},
-		Prediction: &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: eat}},
+		Slot:              &aman.Slot{Time: eat.Add(10 * time.Minute)},
+		Prediction:        &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: eat.Add(-195 * time.Second)}},
+		SelectedFeederFix: &feeder, FeederETA: &aman.FeederETAState{Source: aman.FeederETASourceHolding, ETA: &eat},
 	}
 	for _, status := range []aman.DataStatus{aman.DataFresh, aman.DataStale, aman.DataDisconnected} {
 		flight.DataStatus = status
@@ -111,7 +113,9 @@ func TestAMANGainLossPublishesHoldingEATIndependentlyOfLandingGuidance(t *testin
 		{"no prediction", func(f *aman.AMANFlight) { f.Prediction = nil }},
 		{"unpublishable", func(f *aman.AMANFlight) { f.Prediction.Publishable = false }},
 		{"no plan", func(f *aman.AMANFlight) { f.Prediction.HoldingPlan = nil }},
-		{"zero EAT", func(f *aman.AMANFlight) { f.Prediction.HoldingPlan.ApproachReleaseTime = time.Time{} }},
+		{"missing feeder", func(f *aman.AMANFlight) { f.SelectedFeederFix = nil }},
+		{"missing timing", func(f *aman.AMANFlight) { f.FeederETA = nil }},
+		{"zero release", func(f *aman.AMANFlight) { f.Prediction.HoldingPlan.ApproachReleaseTime = time.Time{} }},
 		{"no slot", func(f *aman.AMANFlight) { f.Slot = nil }},
 		{"landed", func(f *aman.AMANFlight) { f.State = aman.StateLanded }},
 	} {

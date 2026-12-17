@@ -2431,11 +2431,13 @@ func TestHoldingFeederETAUsesConfiguredTransitBeforeDerivedTiming(t *testing.T) 
 				service.refreshHoldingPlans(&state)
 				require.NotNil(t, state.Flights[0].Prediction.HoldingPlan)
 				if test.want == nil {
+					require.Nil(t, aman.HoldingEAT(state.Flights[0]))
 					require.Nil(t, state.Flights[0].FeederETA)
 					return
 				}
 				expected := state.Flights[0].Prediction.HoldingPlan.ApproachReleaseTime.Add(time.Duration(*test.want) * time.Second)
 				require.Equal(t, &aman.FeederETAState{ETA: &expected, Source: aman.FeederETASourceHolding}, state.Flights[0].FeederETA)
+				require.Equal(t, &expected, aman.HoldingEAT(state.Flights[0]))
 			})
 		}
 	}
@@ -2495,6 +2497,7 @@ func TestRefreshHoldingPlansRejectsInactiveAndNonAuthoritativeHoldingETA(t *test
 	require.NotNil(t, shadow.Flights[0].Prediction.HoldingPlan)
 	require.Equal(t, aman.FeederETASourceRoute, shadow.Flights[0].FeederETA.Source)
 	require.Equal(t, routeETA, *shadow.Flights[0].FeederETA.ETA)
+	require.Equal(t, now.Add(23*time.Minute+15*time.Second), *aman.HoldingEAT(shadow.Flights[0]))
 }
 
 func TestHoldingFeederETARequiresMatchingPredictionConfigAndPreservesPassedProvenance(t *testing.T) {

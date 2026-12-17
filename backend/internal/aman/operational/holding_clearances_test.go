@@ -13,6 +13,7 @@ import (
 	"FlightStrips/internal/aman/sequence"
 	"FlightStrips/internal/models"
 	"FlightStrips/internal/shared"
+	euroscopeEvents "FlightStrips/pkg/events/euroscope"
 	frontendEvents "FlightStrips/pkg/events/frontend"
 	"github.com/stretchr/testify/require"
 )
@@ -458,9 +459,11 @@ func TestHoldingClearanceRepairReplacesOffersBeforePublishingEAT(t *testing.T) {
 	service, state, now := holdingOrderRepairFixture(aman.FreezeNone)
 	state.PolicyVersion, state.Mode = "test", aman.ModeAuthoritative
 	_, complete, _ := holdingClearanceRefreshFixture(t)
+	service.deps.Terminal.ConfigVersion = complete.Flights[0].Prediction.ConfigVersion
 	for index := range state.Flights {
 		flight := &state.Flights[index]
 		prediction := *complete.Flights[0].Prediction
+		prediction.HoldingToFeederTransit = flight.Prediction.HoldingToFeederTransit
 		prediction.RawTETA, prediction.OperationalTETA = flight.Prediction.RawTETA, flight.Prediction.OperationalTETA
 		prediction.HoldingFixETA = flight.Prediction.HoldingFixETA
 		prediction.GeneratedAt, prediction.InputObservedAt = now, now
@@ -515,6 +518,8 @@ func TestHoldingClearanceRepairReplacesOffersBeforePublishingEAT(t *testing.T) {
 
 func TestHoldingClearancePublishesEATWithoutWaitingForReconciliation(t *testing.T) {
 	service, state, now := holdingClearanceRefreshFixture(t)
+	service.deps.Terminal.Paths[0].FeederFix = "TNO"
+	service.deps.Terminal.Paths[0].HoldingToFeederSeconds = int64Pointer(195)
 	flight := state.Flights[0]
 	slot := *flight.Slot
 	positionAt := *flight.LatestObservation.Surveillance.ObservedAt
@@ -539,6 +544,23 @@ func TestHoldingClearancePublishesEATWithoutWaitingForReconciliation(t *testing.
 	require.Equal(t, slot.Time, updated.Slot.Time)
 	require.Equal(t, state.Revision+1, repository.state.Revision)
 	require.Equal(t, positionAt, *updated.LatestObservation.Surveillance.ObservedAt, "replanning must not invent a newer position")
+
+	// Live publication and a reconnect from the stored revision must agree
+	// across the web and EuroScope, even with no assigned strip EAT.
+	release := updated.Prediction.HoldingPlan.ApproachReleaseTime
+	crossing := release.Add(195 * time.Second)
+	require.Equal(t, &crossing, model.Entries[0].EAT)
+	for _, snapshot := range []aman.AirportState{publisher.states[0], cloneGapState(t, repository.state)} {
+		health := aman.TechnicalHealth{DesiredMode: snapshot.Mode, EffectiveMode: aman.EffectiveAuthoritative}
+		web, err := frontendEvents.NewAMANStateEvent(snapshot, health.EffectiveMode, health)
+		require.NoError(t, err)
+		tags, err := euroscopeEvents.NewAMANGainLossEvent(snapshot)
+		require.NoError(t, err)
+		formatted, err := aman.FormatTime(crossing)
+		require.NoError(t, err)
+		require.Equal(t, &frontendEvents.AMANFeederEAT{Fix: "TNO", Time: formatted}, web.Data.HoldingInformation[0].FeederEAT)
+		require.Equal(t, crossing.Unix(), tags.Values[0].GetHoldingEatUnixSeconds())
+	}
 }
 
 func TestHoldingClearanceSurvivesUnavailableImmediateCalculation(t *testing.T) {

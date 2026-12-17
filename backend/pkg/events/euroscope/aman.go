@@ -46,10 +46,8 @@ func NewAMANGainLossEvent(state aman.AirportState) (AMANGainLossEvent, error) {
 			insideTMA := flight.TMAEntry.LastContainment == aman.TMAInside
 			value.InsideTma = &insideTMA
 		}
-		if prediction := flight.Prediction; flight.State != aman.StateLanded && flight.Slot != nil &&
-			prediction != nil && prediction.Publishable && prediction.HoldingPlan != nil &&
-			!prediction.HoldingPlan.ApproachReleaseTime.IsZero() {
-			eat := prediction.HoldingPlan.ApproachReleaseTime.Unix()
+		if crossing := aman.HoldingEAT(flight); flight.State != aman.StateLanded && flight.Slot != nil && crossing != nil {
+			eat := crossing.Unix()
 			value.HoldingEatUnixSeconds = &eat
 		}
 		if flight.FeederETA != nil {

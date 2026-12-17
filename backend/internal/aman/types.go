@@ -545,8 +545,10 @@ func (b PredictionBasis) Valid() bool {
 // toward that fixed landing time. Approaching traffic uses its live forecast;
 // confirmed holding uses the retained fix-to-landing release basis.
 type HoldingPlan struct {
-	HoldingEntryTime        time.Time
-	ApproachReleaseTime     time.Time
+	HoldingEntryTime    time.Time
+	ApproachReleaseTime time.Time
+	// FeederEAT is the planned feeder crossing, independent of lifecycle ETA overrides.
+	FeederEAT               *time.Time `json:",omitempty"`
 	ExpectedHoldingDuration time.Duration
 	PostHoldingTransit      time.Duration
 	AdditionalApproachTime  time.Duration
@@ -561,11 +563,16 @@ type HoldingReleaseBasis struct {
 	RouteDigest        string
 	HoldingEntryTime   time.Time
 	PostHoldingTransit time.Duration
+	FeederFix          string         `json:",omitempty"`
+	FeederTransit      *time.Duration `json:",omitempty"`
 }
 
 func (b HoldingReleaseBasis) Validate() error {
 	if b.HoldingID == "" || b.Fix == "" || b.RunwayGroupID == "" || b.RouteDigest == "" || b.PostHoldingTransit <= 0 {
 		return invalid("holding release basis requires a hold, runway, route and positive transit")
+	}
+	if b.FeederTransit != nil && (b.FeederFix == "" || *b.FeederTransit < 0 || *b.FeederTransit > b.PostHoldingTransit) {
+		return invalid("holding release basis has invalid feeder transit")
 	}
 	return requireUTCTime("holding release entry time", b.HoldingEntryTime)
 }
@@ -590,6 +597,14 @@ func (p HoldingPlan) Validate() error {
 	}
 	if err := requireUTCTime("approach release time", p.ApproachReleaseTime); err != nil {
 		return err
+	}
+	if p.FeederEAT != nil {
+		if err := requireUTCTime("feeder EAT", *p.FeederEAT); err != nil {
+			return err
+		}
+		if p.FeederEAT.Before(p.ApproachReleaseTime) {
+			return invalid("feeder EAT precedes holding release")
+		}
 	}
 	if p.AdditionalApproachTime < 0 {
 		return invalid("additional approach time cannot be negative")

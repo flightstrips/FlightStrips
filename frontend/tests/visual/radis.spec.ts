@@ -316,6 +316,39 @@ test("SID and RNAV use the EKCH picker with the runway's SIDs only", async ({con
   expect(server.actions[0]).toMatchObject({type: "update_strip_data", sid: "VEDAR1A", heading: 0});
 });
 
+test("the flight plan SSR field requests a generated squawk that every client sees, while the strip keeps the keypad", async ({context}) => {
+  const server = await setup(context);
+  const pages = [await context.newPage(), await context.newPage()];
+  for (const page of pages) {
+    await page.goto("/visual-tests/airport-session-preview.html");
+    await page.getByRole("button", {name: "EKBI", exact: true}).click();
+    await expect(page.getByTestId("radis-strip-SAME123")).toBeVisible();
+  }
+  const [page, peer] = pages;
+  await page.getByRole("button", {name: "Flight plan SAME123", exact: true}).click();
+  const sheet = page.getByRole("dialog", {name: /Flight plan/});
+  const ssr = sheet.locator(".radis-fpl-field", {has: page.getByText("SSR", {exact: true})}).getByRole("button");
+  await expect(ssr).toHaveText("2401");
+  await sheet.screenshot({path: test.info().outputPath("radis-ssr-before.png")});
+  await ssr.click();
+  await expect.poll(() => server.actions.map(a => a.type)).toEqual(["generate_squawk"]);
+  expect(server.actions[0]).toMatchObject({callsign: "SAME123"});
+  await expect(page.getByRole("dialog", {name: "Squawk"})).toHaveCount(0);
+  await expect(ssr).toBeDisabled();
+  await expect(ssr).toHaveCSS("opacity", "0.5");
+  await sheet.screenshot({path: test.info().outputPath("radis-ssr-pending.png")});
+  for (const socket of server.sockets) if (socket.board.session_id === 1) socket.ws.send(JSON.stringify({type: "assigned_squawk", callsign: "SAME123", squawk: "2417", board: socket.board}));
+  await expect(ssr).toHaveText("2417");
+  await expect(ssr).toBeEnabled();
+  await expect(ssr).toHaveCSS("opacity", "1");
+  await sheet.screenshot({path: test.info().outputPath("radis-ssr-assigned.png")});
+  await expect(peer.getByRole("button", {name: "Squawk SAME123", exact: true})).toHaveText("2417");
+  await sheet.getByRole("button", {name: "OK", exact: true}).click();
+  await page.getByRole("button", {name: "Squawk SAME123", exact: true}).click();
+  await expect(page.getByRole("dialog", {name: "Squawk"})).toBeVisible();
+  await page.getByRole("dialog", {name: "Squawk"}).screenshot({path: test.info().outputPath("radis-strip-squawk-keypad.png")});
+});
+
 test("on the ground in ACTIVE the HDG box opens the taxi map and carries the routing", async ({context}) => {
   const server = await setup(context);
   const departure = server.boards.get(1)!;

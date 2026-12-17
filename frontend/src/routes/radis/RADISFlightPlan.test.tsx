@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   boardDefinition: null,
   transitionAltitude: 5000,
   annotateStrip: vi.fn(),
+  generateSquawk: vi.fn(),
 }));
 vi.mock("@/store/store-hooks", () => ({
   useWebSocketStore: (selector: (value: typeof state) => unknown) => selector(state),
@@ -74,4 +75,64 @@ it("keeps the filed STAR on a departure plan", () => {
   const star = within(screen.getByText("STAR").parentElement!).getByRole("button");
   expect(star).toHaveTextContent("GIMRU1B");
   expect(star).toBeDisabled();
+});
+
+const ssrButton = () => within(screen.getByText("SSR").parentElement!).getByRole("button");
+
+it("requests a generated squawk from the SSR field instead of opening the keypad, dimmed until the backend assigns one", () => {
+  state.readOnly = false;
+  state.generateSquawk.mockReset().mockReturnValue(true);
+  const edit = vi.fn();
+  const strip = {id: 6, callsign: "TEST6", origin: "EKBI", destination: "EHAM", assigned_squawk: "1234", has_fp: true} as FrontendStrip;
+  const {rerender} = render(<RADISFlightPlan strip={strip} onClose={vi.fn()} edit={edit}/>);
+  expect(ssrButton()).toHaveTextContent("1234");
+  fireEvent.click(ssrButton());
+  expect(state.generateSquawk).toHaveBeenCalledExactlyOnceWith("TEST6");
+  expect(edit).not.toHaveBeenCalled();
+  expect(ssrButton()).toBeDisabled();
+  expect(ssrButton()).toHaveClass("radis-fpl-pending");
+  fireEvent.click(ssrButton());
+  expect(state.generateSquawk).toHaveBeenCalledOnce();
+  rerender(<RADISFlightPlan strip={{...strip, assigned_squawk: "4321"}} onClose={vi.fn()} edit={edit}/>);
+  expect(ssrButton()).toHaveTextContent("4321");
+  expect(ssrButton()).toBeEnabled();
+  expect(ssrButton()).not.toHaveClass("radis-fpl-pending");
+});
+
+it("stays clickable when the squawk request is not sent", () => {
+  state.readOnly = false;
+  state.generateSquawk.mockReset().mockReturnValue(false);
+  const strip = {id: 7, callsign: "TEST7", origin: "EKBI", destination: "EHAM", assigned_squawk: "", has_fp: true} as FrontendStrip;
+  render(<RADISFlightPlan strip={strip} onClose={vi.fn()} edit={vi.fn()}/>);
+  fireEvent.click(ssrButton());
+  expect(state.generateSquawk).toHaveBeenCalledExactlyOnceWith("TEST7");
+  expect(ssrButton()).toBeEnabled();
+  expect(ssrButton()).not.toHaveClass("radis-fpl-pending");
+});
+
+it("clears the pending SSR state when another strip is shown", () => {
+  state.readOnly = false;
+  state.generateSquawk.mockReset().mockReturnValue(true);
+  const strip = {id: 8, callsign: "TEST8", origin: "EKBI", destination: "EHAM", assigned_squawk: "1234", has_fp: true} as FrontendStrip;
+  const {rerender} = render(<RADISFlightPlan strip={strip} onClose={vi.fn()} edit={vi.fn()}/>);
+  fireEvent.click(ssrButton());
+  expect(ssrButton()).toBeDisabled();
+  rerender(<RADISFlightPlan strip={{...strip, id: 9, callsign: "TEST9"}} onClose={vi.fn()} edit={vi.fn()}/>);
+  expect(ssrButton()).toBeEnabled();
+});
+
+it.each([
+  ["a read-only viewer", true, true],
+  ["a strip without a flight plan", false, false],
+])("does not let %s request a squawk", (_, readOnly, hasFp) => {
+  state.readOnly = readOnly;
+  state.generateSquawk.mockReset().mockReturnValue(true);
+  const edit = vi.fn();
+  const strip = {id: 10, callsign: "TEST10", origin: "EKBI", destination: "EHAM", assigned_squawk: "1234", has_fp: hasFp} as FrontendStrip;
+  render(<RADISFlightPlan strip={strip} onClose={vi.fn()} edit={edit}/>);
+  expect(ssrButton()).toBeDisabled();
+  fireEvent.click(ssrButton());
+  expect(state.generateSquawk).not.toHaveBeenCalled();
+  expect(edit).not.toHaveBeenCalled();
+  state.readOnly = false;
 });

@@ -49,19 +49,51 @@ func TestSyncStripsFlushesHoldingBatchAfterSuccessAndPartialFailure(t *testing.T
 			err := service.syncStripsFromEvent(context.Background(), EuroscopeSyncRequest{Session: 1, Airport: "EKCH"}, []esEvents.Strip{{Callsign: "SAS123"}, {Callsign: "SAS456"}})
 			require.Equal(t, 1, spy.flushes)
 			if fail {
+				require.Zero(t, spy.replacements, "a partial sync must never retract AMAN flights")
 				require.ErrorIs(t, err, stripErr)
 				require.ErrorIs(t, err, flushErr)
 			} else {
+				require.Equal(t, 1, spy.replacements)
 				require.NoError(t, err)
 			}
 		})
 	}
 }
 
+func TestSyncStripsContinuesAfterAMANFailures(t *testing.T) {
+	for _, tt := range []struct {
+		name             string
+		strips, holdings error
+	}{
+		{"flight plans", errors.New("flight plan unavailable"), nil},
+		{"holding clearances", nil, errors.New("holding clearance unavailable")},
+		{"both", errors.New("flight plan unavailable"), errors.New("holding clearance unavailable")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			spy := &batchSyncStripService{
+				replacementErr: tt.strips,
+				flush:          func(context.Context) error { return tt.holdings },
+			}
+			service := &EuroscopeSyncService{stripService: spy}
+			err := service.syncStripsFromEvent(t.Context(), EuroscopeSyncRequest{Session: 1, Airport: "EKCH"}, []esEvents.Strip{{Callsign: "SAS123"}})
+			require.NoError(t, err)
+			require.Equal(t, 1, spy.replacements)
+			require.Equal(t, 1, spy.flushes)
+		})
+	}
+}
+
 type batchSyncStripService struct {
 	syncStripServiceSpy
-	flush   func(context.Context) error
-	flushes int
+	replacements   int
+	replacementErr error
+	flush          func(context.Context) error
+	flushes        int
+}
+
+func (s *batchSyncStripService) FlushEuroScopeAMANStrips(context.Context, int32) error {
+	s.replacements++
+	return s.replacementErr
 }
 
 func (s *batchSyncStripService) FlushHoldingClearances(ctx context.Context) error {

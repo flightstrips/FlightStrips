@@ -508,18 +508,29 @@ func updateLayoutsForSync(ctx context.Context, server shared.Server, session int
 
 // syncStripsFromEvent syncs each strip to the DB and cancels any pending aircraft-disconnect timer.
 func (s *EuroscopeSyncService) syncStripsFromEvent(ctx context.Context, request EuroscopeSyncRequest, strips []euroscope.Strip) (resultErr error) {
-	if finalizer, ok := s.stripService.(interface{ FlushHoldingClearances(context.Context) error }); ok {
-		defer func() { resultErr = errors.Join(resultErr, finalizer.FlushHoldingClearances(ctx)) }()
-	}
-	if finalizer, ok := s.stripService.(interface {
-		FlushEuroScopeAMANStrips(context.Context, int32) error
-	}); ok {
-		defer func() {
-			if resultErr == nil {
-				resultErr = finalizer.FlushEuroScopeAMANStrips(ctx, request.Session)
+	// AMAN consumes persisted strips. Its failures must not keep an otherwise
+	// complete EuroScope session waiting for another master to sync.
+	defer func() {
+		if observer, ok := s.stripService.(interface {
+			FlushEuroScopeAMANStrips(context.Context, int32) error
+		}); ok && resultErr == nil {
+			// A partial replacement would retract flights we never processed.
+			if err := observer.FlushEuroScopeAMANStrips(ctx, request.Session); err != nil {
+				slog.ErrorContext(ctx, "Failed to publish EuroScope strips to AMAN",
+					"session", request.Session, "airport", request.Airport, "error", err)
 			}
-		}()
-	}
+		}
+		// Earlier clearance writes remain valid even if a later strip failed.
+		if observer, ok := s.stripService.(interface{ FlushHoldingClearances(context.Context) error }); ok {
+			if err := observer.FlushHoldingClearances(ctx); err != nil {
+				slog.ErrorContext(ctx, "Failed to publish EuroScope holding clearances to AMAN",
+					"session", request.Session, "airport", request.Airport, "error", err)
+				if resultErr != nil {
+					resultErr = errors.Join(resultErr, err)
+				}
+			}
+		}
+	}()
 	runtime, _ := s.runtime.(euroscopeSyncHubRuntime)
 	syncer, reportsAdmission := s.stripService.(stripAdmissionSyncer)
 	if reportsAdmission && runtime.client != nil {

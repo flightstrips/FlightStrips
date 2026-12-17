@@ -175,3 +175,12 @@ it("gives an arrival the flight plan and the POINT map instead of the clearance 
   fireEvent.click(screen.getByRole("button", {name: "SID/POINT SAS123"}));
   expect(edit).toHaveBeenLastCalledWith("sid", "SID", "ALS1B");
 });
+
+it("keeps manual squawk entry on the strip itself", () => {
+  state.readOnly = false;
+  const edit = vi.fn();
+  const strip = departure({assigned_squawk: "1234"});
+  render(<DndContext><SortableContext items={[strip.callsign]}><RADISStrip strip={strip} edit={edit} open={vi.fn()} taxi={vi.fn()}/></SortableContext></DndContext>);
+  fireEvent.click(screen.getByRole("button", {name: "Squawk SAS123", hidden: true}));
+  expect(edit).toHaveBeenCalledWith("assigned_squawk", "Squawk", "1234");
+});

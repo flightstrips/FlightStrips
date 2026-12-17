@@ -1,3 +1,4 @@
+import {useState} from "react";
 import type {FrontendStrip} from "@/api/models";
 import {paperClock} from "@/api/strip-board";
 import {useWebSocketStore} from "@/store/store-hooks";
@@ -23,6 +24,12 @@ export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: F
   const readOnly = useWebSocketStore(s => s.readOnly);
   const draftContext = useWebSocketStore(s => `${s.boardContext?.subscription_id ?? ""}:${s.boardContext?.transport_generation ?? ""}:${s.boardContext?.generation ?? ""}:${s.readOnly}`);
   const annotate = useWebSocketStore(s => s.annotateStrip);
+  const generateSquawk = useWebSocketStore(s => s.generateSquawk);
+  // As at EKCH, the SSR field stays dimmed after a request until the backend
+  // assigns a squawk (or another strip is shown).
+  const squawkKey = `${strip?.callsign ?? ""}:${strip?.assigned_squawk ?? ""}`;
+  const [pendingSquawk, setPendingSquawk] = useState<string | null>(null);
+  const ssrPending = pendingSquawk === squawkKey;
   const capabilities = useWebSocketStore(s => s.boardDefinition?.capabilities);
   const transitionAltitude = useWebSocketStore(s => s.transitionAltitude);
   const showRequestedFlightLevel = !strip?.requested_altitude || strip.requested_altitude > transitionAltitude;
@@ -35,7 +42,7 @@ export function RADISFlightPlan({strip, onClose, edit, mode = "view"}: {strip: F
         <div className="radis-fpl-grid radis-fpl-identity">
           {field("C/S", strip.callsign)}{field("ADES", strip.destination)}
           {field("RNAV", strip.sid, "sid", deriveRnavCapability(strip.aircraft_type ?? "", strip.remarks ?? "") === "1" ? "" : "NON")}
-          {field("SID", strip.sid, "sid")}{field("SSR", strip.assigned_squawk, "assigned_squawk")}
+          {field("SID", strip.sid, "sid")}<label className="radis-fpl-field"><span>SSR</span><button type="button" className={ssrPending ? "radis-fpl-pending" : undefined} aria-busy={ssrPending || undefined} disabled={readOnly || !strip.has_fp || ssrPending} onClick={() => {if (generateSquawk(strip.callsign)) setPendingSquawk(squawkKey);}}>{strip.assigned_squawk || ""}</button></label>
           <div className="radis-fpl-field"><span>CTOT</span><div className="radis-fpl-slot"><button type="button" aria-label="CTOT source" disabled>{strip.ctot_source || ""}</button><button type="button" aria-label="CTOT UTC" disabled>{strip.ctot}</button></div></div>
         </div>
         <div className="radis-fpl-timing">{field("EOBT", strip.eobt, "eobt")}{field("RWY", strip.runway, "runway")}<label className="radis-fpl-field"><span>REA</span><button disabled={readOnly} onClick={() => annotate(strip.callsign, "rea", "", !strip.board_state?.annotations.rea)}>{paperClock(strip.board_state?.annotations.rea)}</button></label></div>

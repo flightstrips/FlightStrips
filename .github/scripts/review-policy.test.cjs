@@ -44,12 +44,26 @@ const release = () => makePr({
 test('global ownership includes new directories and fails closed on unsupported rules', () => {
   assert.deepEqual(parseOwnership('# Owners\n\n* @FrederikRosenberg # all files\n').defaultOwners, owners);
   assert.deepEqual(parseOwnership('* @one @two').defaultOwners, new Set(['one', 'two']));
-  for (const text of ['', '/backend/ @one', '* @one\n/frontend/ @two', '* @org/team', '*',
+  for (const text of ['', '/backend/ @one', '* @one\nfrontend/ @two', '* @org/team', '*',
+    '* @one\n/ @two', '* @one\n/frontend// @two', '* @one\n/frontend/../ @two', '* @one\n/frontend/*/ @two',
     '* @one\n/**/*.txt @two', '* @one\n/../version.txt @two', '* @one\n* @two']) {
     assert.throws(() => parseOwnership(text), /CODEOWNERS/);
   }
-  const parsed = parseOwnership('* @one\n/backend/version.txt @one @two\n/backend/version.txt @three');
-  assert.deepEqual(parsed.fileOwners.get('backend/version.txt'), new Set(['three']));
+});
+
+test('the last matching rooted file or directory rule wins', () => {
+  const rules = '* @one\n/backend/version.txt @one @two\n/backend/version.txt @three';
+  const canAuthor = (text, login, filename = 'backend/version.txt') => evaluate({
+    pr: makePr({ user: { login } }), ownership: parseOwnership(text), files: [{ filename }], reviews: [], repository,
+  }).state;
+  assert.equal(canAuthor(rules, 'three'), 'success');
+  assert.equal(canAuthor(rules, 'two'), 'failure');
+  const directory = rules + '\n/backend/ @four';
+  assert.equal(canAuthor(directory, 'four'), 'success');
+  assert.equal(canAuthor(directory, 'three'), 'failure');
+  assert.equal(canAuthor(directory + '\n/backend/version.txt @five', 'five'), 'success');
+  assert.equal(canAuthor(directory, 'four', 'backend-other/version.txt'), 'failure');
+  assert.equal(canAuthor(directory, 'four', 'other/backend/version.txt'), 'failure');
 });
 
 test('owner authors are exempt; other authors need a current owner approval', () => {
@@ -99,14 +113,73 @@ const scopedDecision = (reviews, files, author = 'contributor') => evaluate({
   ownership: configuredOwnership(), files, reviews, repository,
 });
 
+const playbackPaths = [
+  'frontend/playback/',
+  'frontend/src/playback/',
+  'frontend/playback-board.html',
+  'frontend/vite.playback.config.ts',
+  'backend/internal/recordings/',
+  'backend/internal/euroscope/recording_board.go',
+  'backend/internal/frontend/recording_snapshot.go',
+  'backend/internal/frontend/recordings_test.go',
+  'backend/internal/metrics/playback.go',
+  'backend/internal/metrics/playback_test.go',
+  'backend/migrations/0069-controller-recordings.sql',
+  'backend/migrations/0070-recording-imports.sql',
+  'backend/migrations/0071-recording-chunks.sql',
+  'backend/migrations/0072-recording-tombstones.sql',
+  'backend/migrations/0073-recording-access.sql',
+  'backend/migrations/0074-recording-journal-xact.sql',
+  'backend/migrations/0075-recording-journal-xact-index.sql',
+  'euroscope-plugin/src/plugin/recordings/',
+  'euroscope-plugin/test/plugin/recordings/',
+  'euroscope-plugin/test/recordings/',
+  'observability/grafana/dashboards/flightstrips-playback.json',
+  'docs/session-recordings.md',
+];
+
+test('only playback and release metadata are shared with Simon', () => {
+  const { defaultOwners, overrides } = configuredOwnership();
+  assert.deepEqual(defaultOwners, owners);
+  assert.deepEqual(new Set(overrides.map(rule => rule.path)), new Set([...RELEASE_FILES, ...playbackPaths]));
+  for (const rule of overrides) assert.deepEqual(rule.owners, new Set([owner, 'bjerrecs']));
+});
+
+test('either playback owner can author or approve changes including new nested files', () => {
+  const files = playbackPaths.map(path => ({
+    filename: path.endsWith('/') ? path + 'new/file.txt' : path, status: 'added',
+  }));
+  assert.equal(scopedDecision([], files).state, 'failure');
+  for (const login of [owner, 'bjerrecs']) {
+    assert.equal(scopedDecision([], files, login).state, 'success');
+    assert.equal(scopedDecision([review('APPROVED', head, login)], files).state, 'success');
+    assert.equal(scopedDecision([review('APPROVED', 'old-head', login)], files).state, 'failure');
+  }
+  assert.equal(evaluate({ pr: release(), ownership: configuredOwnership(), files: [files[0]],
+    reviews: [review('APPROVED', head, 'bjerrecs')], repository }).state, 'failure');
+});
+
+test('mixed playback PRs and moves across ownership boundaries still need Frederik', () => {
+  const playback = { filename: 'frontend/playback/src/App.tsx', status: 'modified' };
+  const shared = { filename: 'frontend/src/routes/AppRouter.tsx', status: 'modified' };
+  for (const files of [
+    [playback, shared],
+    [playback, { filename: 'frontend/playback-old/src/App.tsx', status: 'added' }],
+    [{ filename: playback.filename, previous_filename: shared.filename, status: 'renamed' }],
+    [{ filename: shared.filename, previous_filename: playback.filename, status: 'renamed' }],
+  ]) {
+    assert.equal(scopedDecision([], files, 'bjerrecs').state, 'failure');
+    assert.equal(scopedDecision([review('APPROVED', head, 'bjerrecs')], files).state, 'failure');
+    assert.equal(scopedDecision([review('APPROVED')], files, 'bjerrecs').state, 'success');
+  }
+});
+
 test('Simon co-owns every generated release file and can approve an entire release', () => {
   const ownership = configuredOwnership();
   const config = JSON.parse(fs.readFileSync('.release-please-config.json', 'utf8'));
   const expected = ['.release-please-manifest.json', ...Object.keys(config.packages).flatMap(component =>
     [`${component}/CHANGELOG.md`, `${component}/version.txt`])];
-  assert.deepEqual(new Set(ownership.fileOwners.keys()), new Set(expected));
-  assert.deepEqual(ownership.defaultOwners, owners);
-  for (const path of expected) assert.deepEqual(ownership.fileOwners.get(path), new Set([owner, 'bjerrecs']));
+  assert.deepEqual(RELEASE_FILES, new Set(expected));
   const files = expected.map(filename => ({ filename, status: 'modified' }));
   const pr = { ...release(), changed_files: files.length };
   const result = evaluate({ pr, ownership, files, reviews: [review('APPROVED', head, 'bjerrecs')], repository });
@@ -115,7 +188,7 @@ test('Simon co-owns every generated release file and can approve an entire relea
   assert.equal(scopedDecision([], files, owner).state, 'success');
 });
 
-test('Simon cannot exempt or approve source changes, even when combined with release metadata', () => {
+test('Simon cannot exempt or approve unrelated source changes, even when combined with release metadata', () => {
   const metadata = { filename: 'backend/version.txt', status: 'modified' };
   for (const files of [[sourceFile], [sourceFile, metadata]]) {
     assert.equal(scopedDecision([], files, 'bjerrecs').state, 'failure');
@@ -296,6 +369,7 @@ test('bot release metadata skips required builds but still requires current owne
 test('runtime loads per-file ownership from current main, including older releases and stack branches', async () => {
   for (const [pr, files, expected] of [
     [release(), [{ filename: 'backend/version.txt', status: 'modified' }], 'success'],
+    [makePr(), [{ filename: 'frontend/playback/src/App.tsx', status: 'modified' }], 'success'],
     [makePr(), [sourceFile], 'failure'],
     [makePr({ user: { login: 'bjerrecs' }, base: { ref: 'codex/parent', sha: 'unmerged-parent' } }), [sourceFile], 'failure'],
   ]) {

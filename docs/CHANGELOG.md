@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.1](https://github.com/flightstrips/FlightStrips/compare/docs/v1.15.0...docs/v1.15.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **playback:** record only the primary EuroScope instance in proxy setups ([#1388](https://github.com/flightstrips/FlightStrips/issues/1388)) ([dd62ef5](https://github.com/flightstrips/FlightStrips/commit/dd62ef5d4e6ae47bfd48dc7b310e76e3d5bb707f))
+
 ## [1.15.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.14.0...docs/v1.15.0) (2026-12-15)
 
 

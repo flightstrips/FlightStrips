@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.9.2](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.9.1...plugin/v2.9.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **playback:** record only the primary EuroScope instance in proxy setups ([#1388](https://github.com/flightstrips/FlightStrips/issues/1388)) ([dd62ef5](https://github.com/flightstrips/FlightStrips/commit/dd62ef5d4e6ae47bfd48dc7b310e76e3d5bb707f))
+* **playback:** synchronize radar tag clearances with EuroScope assignments ([#1386](https://github.com/flightstrips/FlightStrips/issues/1386)) ([ec90282](https://github.com/flightstrips/FlightStrips/commit/ec902823bb881e72f161443830c6e5f451a47e56))
+
 ## [2.9.1](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.9.0...plugin/v2.9.1) (2026-12-15)
 
 

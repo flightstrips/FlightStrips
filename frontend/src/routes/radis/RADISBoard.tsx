@@ -81,11 +81,14 @@ export default function RADISBoard() {
   const leftColumn = useRef<HTMLDivElement>(null);
   const rightColumn = useRef<HTMLDivElement>(null);
   const [passiveBottom, setPassiveBottom] = useState<number | null>(null);
-  const passiveStrips = ["PASSIVE_TOP", "PASSIVE_BOTTOM"].map(bay => byBay(bay).map(s => s.callsign).join()).join("|");
+  // ACTIVE_BOTTOM splits the ACTIVE area in the middle and follows the strips
+  // the same way.
+  const [activeBottom, setActiveBottom] = useState<number | null>(null);
+  const splitStrips = ["ACTIVE", "ACTIVE_BOTTOM", "PASSIVE_TOP", "PASSIVE_BOTTOM"].map(bay => byBay(bay).map(s => s.callsign).join()).join("|");
   const dragging = drag !== null;
   useLayoutEffect(() => {
     if (dragging) return;
-    const measure = () => {
+    const measurePassive = () => {
       const heading = rightColumn.current?.querySelector<HTMLElement>(".radis-bay-title");
       const top = rightColumn.current?.querySelector<HTMLElement>(".radis-passive_top");
       const bottom = rightColumn.current?.querySelector<HTMLElement>(".radis-passive_bottom");
@@ -101,12 +104,35 @@ export default function RADISBoard() {
       const height = passiveSplit({total, top: contentHeight(top), bottom: contentHeight(bottom), base: runwayTitle.offsetHeight + runwayBay.offsetHeight, min: Math.max(48, total * .1), slack});
       setPassiveBottom(current => current !== null && Math.abs(current - height) < 1 ? current : height);
     };
+    // The same rule for ACTIVE, with the default split in the middle of the
+    // ACTIVE area.
+    const measureActive = () => {
+      const column = leftColumn.current;
+      const heading = column?.querySelector<HTMLElement>(".radis-bay-title");
+      const top = column?.querySelector<HTMLElement>(".radis-active");
+      const bottom = column?.querySelector<HTMLElement>(".radis-active_bottom");
+      const runwayTitle = column?.querySelector<HTMLElement>(".radis-runway-title");
+      const runwayBay = column?.querySelector<HTMLElement>(".radis-runway");
+      if (!column || !heading || !top || !bottom || !runwayTitle || !runwayBay) return;
+      // The column, not the bays: after a shrink ACTIVE_BOTTOM can still hold
+      // its old height and overflow the column.
+      const total = column.clientHeight - heading.offsetHeight - runwayTitle.offsetHeight - runwayBay.offsetHeight;
+      if (total <= 0) return;
+      const paper = column.querySelector<HTMLElement>(".radis-strip");
+      const slack = paper ? paper.getBoundingClientRect().height + (parseFloat(getComputedStyle(paper).marginBottom) || 0) : 0;
+      const height = passiveSplit({total, top: contentHeight(top), bottom: contentHeight(bottom), base: total / 2, min: Math.max(48, total * .1), slack});
+      setActiveBottom(current => current !== null && Math.abs(current - height) < 1 ? current : height);
+    };
+    const measure = () => {
+      measurePassive();
+      measureActive();
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     for (const column of [leftColumn.current, rightColumn.current]) if (column) observer.observe(column);
     return () => observer.disconnect();
-  }, [passiveStrips, runwayHeight, dragging]);
+  }, [splitStrips, runwayHeight, dragging]);
   const restore = useWebSocketStore(s => s.restoreStripBoardEntry);
   const admit = useWebSocketStore(s => s.admitConnectedFlight);
   // PASSIVE: the placement of a new strip, arrivals at the very top of
@@ -193,7 +219,7 @@ export default function RADISBoard() {
       onDragEnd={dragEnd}
     >
       <RADISDropSideContext.Provider value={dropSide}><main className="radis-board" aria-label="RADIS board">
-        <div className="radis-left" ref={leftColumn}><h1 className="radis-bay-title">ACTIVE{headingIcons("ACTIVE")}</h1>{renderBay("ACTIVE")}<h2 className="radis-runway-title"><span role="separator" tabIndex={0} aria-label="Runway area height" aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={60} aria-valuenow={Math.round(runwayHeight)} onKeyDown={e => {if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {e.preventDefault(); setRunwayHeight(h => e.key === "Home" ? 15 : e.key === "End" ? 60 : Math.max(15, Math.min(60, h + (e.key === "ArrowUp" ? 1 : -1))));}}} onPointerDown={e => {runwayDrag.current = {y: e.clientY, height: runwayHeight}; e.currentTarget.setPointerCapture(e.pointerId);}} onPointerMove={e => {if (e.currentTarget.hasPointerCapture(e.pointerId)) setRunwayHeight(Math.max(15, Math.min(60, runwayDrag.current.height + (runwayDrag.current.y - e.clientY) / window.innerHeight * 100)));}}>RUNWAY</span></h2>{renderBay("RUNWAY")}</div>
+        <div className="radis-left" ref={leftColumn} style={activeBottom === null ? undefined : {"--radis-active-bottom-height": `${activeBottom}px`} as CSSProperties}><h1 className="radis-bay-title">ACTIVE{headingIcons("ACTIVE")}</h1>{renderBay("ACTIVE")}{renderBay("ACTIVE_BOTTOM")}<h2 className="radis-runway-title"><span role="separator" tabIndex={0} aria-label="Runway area height" aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={60} aria-valuenow={Math.round(runwayHeight)} onKeyDown={e => {if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {e.preventDefault(); setRunwayHeight(h => e.key === "Home" ? 15 : e.key === "End" ? 60 : Math.max(15, Math.min(60, h + (e.key === "ArrowUp" ? 1 : -1))));}}} onPointerDown={e => {runwayDrag.current = {y: e.clientY, height: runwayHeight}; e.currentTarget.setPointerCapture(e.pointerId);}} onPointerMove={e => {if (e.currentTarget.hasPointerCapture(e.pointerId)) setRunwayHeight(Math.max(15, Math.min(60, runwayDrag.current.height + (runwayDrag.current.y - e.clientY) / window.innerHeight * 100)));}}>RUNWAY</span></h2>{renderBay("RUNWAY")}</div>
         <div className="radis-right" ref={rightColumn} style={passiveBottom === null ? undefined : {"--radis-passive-bottom-height": `${passiveBottom}px`} as CSSProperties}><h2 className="radis-bay-title">PASSIVE{headingIcons("PASSIVE")}</h2>{renderBay("PASSIVE_TOP")}{renderBay("PASSIVE_BOTTOM")}</div>
       </main></RADISDropSideContext.Provider>
     <footer className="radis-commandbar" aria-label="RADIS command bar">

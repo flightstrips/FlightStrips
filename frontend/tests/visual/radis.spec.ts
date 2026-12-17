@@ -555,3 +555,71 @@ test("the passive split lines up with the runway bay and follows the strips", as
   expect(await overflow(top)).toBe(true);
   expect(await overflow(bottom)).toBe(true);
 });
+
+test("ACTIVE splits in the middle, stacks its lower section from the bottom and follows the strips", async ({context}) => {
+  const server = await setup(context);
+  const [a, b] = [await context.newPage(), await context.newPage()];
+  for (const page of [a, b]) {
+    await page.goto("/visual-tests/airport-session-preview.html");
+    await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  }
+  const top = a.getByRole("region", {name: "ACTIVE", exact: true});
+  const bottom = a.getByRole("region", {name: "ACTIVE BOTTOM", exact: true});
+  await expect(a.getByTestId("radis-strip-SAME123")).toBeVisible();
+  const box = async (locator: typeof top) => (await locator.boundingBox())!;
+  const overflow = (locator: typeof top) => locator.evaluate(el => el.scrollHeight > el.clientHeight + 1);
+  // Default: the two sections share the ACTIVE area equally, ACTIVE_BOTTOM
+  // directly above the RUNWAY heading.
+  await expect.poll(async () => Math.abs((await box(top)).height - (await box(bottom)).height)).toBeLessThan(2);
+  const half = (await box(bottom)).height;
+  const runwayTitle = await box(a.locator(".radis-runway-title"));
+  expect(Math.abs((await box(bottom)).y + half - runwayTitle.y)).toBeLessThan(2);
+  await a.screenshot({path: test.info().outputPath("radis-active-default.png")});
+
+  // A drop in ACTIVE_BOTTOM lands at its bottom, and the second client and a reload agree.
+  const handle = a.getByRole("button", {name: "Remove SAME123", exact: true});
+  const [from, to] = [await box(handle), await box(bottom)];
+  await a.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await a.mouse.down();
+  await a.mouse.move(to.x + to.width - 16, to.y + to.height / 2, {steps: 12});
+  await expect(bottom).toHaveClass(/is-over/);
+  await expect(top).not.toHaveClass(/is-over/);
+  await a.mouse.up();
+  await expect.poll(() => server.actions.at(-1)).toMatchObject({type: "move", callsign: "SAME123", bay: "ACTIVE_BOTTOM"});
+  for (const page of [a, b]) await expect(page.getByRole("region", {name: "ACTIVE BOTTOM", exact: true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+  await a.reload();
+  const chooser = a.getByRole("button", {name: "EKBI", exact: true});
+  const paper = bottom.getByTestId("radis-strip-SAME123");
+  await expect(chooser.or(paper).first()).toBeVisible();
+  if (await chooser.isVisible()) await chooser.click();
+  await expect(paper).toBeVisible();
+  await expect.poll(async () => (await box(bottom)).y + (await box(bottom)).height - ((await box(paper)).y + (await box(paper)).height)).toBeLessThan(20);
+  await a.screenshot({path: test.info().outputPath("radis-active-bottom-stacked.png")});
+
+  const send = (callsign: string, bay: string, sequence: number) => {
+    for (const s of server.sockets) if (s.board.session_id === 1) s.ws.send(JSON.stringify({type: "strip_update", ...strip("EKBI"), id: 100 + sequence, callsign, bay, sequence, board: s.board}));
+  };
+  // A full ACTIVE_BOTTOM grows into the free space above it, and every strip fits.
+  for (let i = 0; i < 5; i++) send(`LOW${i}`, "ACTIVE_BOTTOM", 1000 + i);
+  await expect(bottom.getByTestId("radis-strip-LOW4")).toBeVisible();
+  await expect.poll(async () => (await box(bottom)).height).toBeGreaterThan(half + 50);
+  await expect.poll(() => overflow(bottom)).toBe(false);
+  expect(await overflow(top)).toBe(false);
+  await a.screenshot({path: test.info().outputPath("radis-active-bottom-grown.png")});
+
+  // A full ACTIVE takes the space ACTIVE_BOTTOM does not need.
+  for (let i = 0; i < 5; i++) send(`LOW${i}`, "ACTIVE", 2000 + i);
+  for (let i = 0; i < 4; i++) send(`UPP${i}`, "ACTIVE", 3000 + i);
+  await expect(top.getByTestId("radis-strip-UPP3")).toBeAttached();
+  await expect.poll(async () => (await box(bottom)).height).toBeLessThan(half - 50);
+  expect(await overflow(bottom)).toBe(false);
+  await expect(paper).toBeVisible();
+  await a.screenshot({path: test.info().outputPath("radis-active-top-grown.png")});
+
+  // When both overflow, the split returns to the middle and each section scrolls.
+  for (let i = 0; i < 10; i++) send(`OVR${i}`, "ACTIVE_BOTTOM", 4000 + i);
+  await expect(bottom.getByTestId("radis-strip-OVR9")).toBeAttached();
+  await expect.poll(async () => Math.abs((await box(bottom)).height - half)).toBeLessThan(2);
+  expect(await overflow(top)).toBe(true);
+  expect(await overflow(bottom)).toBe(true);
+});

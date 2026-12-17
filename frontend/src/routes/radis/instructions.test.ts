@@ -34,7 +34,7 @@ describe("radisTaxiLabel", () => {
 
 describe("radisInstruction", () => {
   it.each([
-    ["ACTIVE", "taxi"], ["RUNWAY", "taxi"], ["PASSIVE_TOP", "flight-plan"], ["PASSIVE_BOTTOM", "flight-plan"],
+    ["ACTIVE", "taxi"], ["ACTIVE_BOTTOM", "taxi"], ["RUNWAY", "taxi"], ["PASSIVE_TOP", "flight-plan"], ["PASSIVE_BOTTOM", "flight-plan"],
   ])("opens %s ground traffic with %s", (bay, expected) => {
     expect(radisInstruction(strip("EKBI", "EKCH", bay), "EKBI")).toBe(expected);
   });

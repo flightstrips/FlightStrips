@@ -20,3 +20,19 @@ func TestRADISTypedConfigurationRejectsUnreviewedOrIncompatibleInputs(t *testing
 		require.Error(t, err, change.from)
 	}
 }
+
+func TestRADISConfigurationRequiresBothActiveSections(t *testing.T) {
+	data, err := os.ReadFile("testdata/radis-ekbi.yaml")
+	require.NoError(t, err)
+	d, err := DecodeAirport("synthetic", bytes.NewReader(data))
+	require.NoError(t, err)
+	require.Contains(t, d.Workflow.Settings.(RADISSettings).BayGroundStates, "ACTIVE_BOTTOM")
+	// A RADIS configuration written before ACTIVE was split lacks ACTIVE_BOTTOM.
+	for _, remove := range []string{"  - id: ACTIVE_BOTTOM\n    label: ACTIVE_BOTTOM\n", "      ACTIVE_BOTTOM:\n        departure: TAXI\n        arrival: TAXI\n"} {
+		normalized := bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+		mutated := bytes.Replace(normalized, []byte(remove), nil, 1)
+		require.NotEqual(t, normalized, mutated)
+		_, err := DecodeAirport("four-bay synthetic", bytes.NewReader(mutated))
+		require.Error(t, err, remove)
+	}
+}

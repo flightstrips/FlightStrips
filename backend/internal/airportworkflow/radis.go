@@ -63,6 +63,11 @@ func (h radis) move(c Context, a Move) (Decision, error) {
 		v.RunwayMark = ""
 		annotations = &v
 	}
+	// Moving between bays with the same ground states, such as the two ACTIVE
+	// sections, only rearranges the board, like ordering within one bay.
+	if from, ok := h.settings.BayGroundStates[c.Strip.Bay]; ok && from == states {
+		return Decision{Bay: &a.Bay, Annotations: annotations}, nil
+	}
 	if (c.Strip.Local || c.Strip.ManualAdmission) && !c.Strip.HasFP ||
 		c.Strip.RemovedAt != nil && (!c.Strip.EuroscopeSeen || !c.Strip.HasFP) {
 		return Decision{Bay: &a.Bay, Annotations: annotations}, nil
@@ -218,7 +223,7 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 		if len(a.Value) > 8 || !regexp.MustCompile(`^[A-Z0-9/]*$`).MatchString(a.Value) {
 			return Decision{}, fmt.Errorf("invalid taxi point")
 		}
-		if a.Value != "" && ((c.Strip.Bay != "ACTIVE" && c.Strip.Bay != "RUNWAY") || (v.ATA == nil && (c.Strip.Origin != h.airport || v.ATD != ""))) {
+		if a.Value != "" && ((c.Strip.Bay != "ACTIVE" && c.Strip.Bay != "ACTIVE_BOTTOM" && c.Strip.Bay != "RUNWAY") || (v.ATA == nil && (c.Strip.Origin != h.airport || v.ATD != ""))) {
 			return Decision{}, shared.RejectAction("taxi requires a ground strip in an active bay")
 		}
 		v.Taxi = a.Value

@@ -20,9 +20,11 @@ export function radisDropsBelow(dragged: Pick<ClientRect, "top" | "height">, ove
 export function radisDropsBelowPaper(pointerY: number, paper: Element) {
   const {top, height} = paper.getBoundingClientRect();
   const before = paper.previousElementSibling;
-  // In a bottom-anchored bay only a gap *after* this paper moves it.
+  // In a bottom-anchored bay (PASSIVE_BOTTOM or ACTIVE_BOTTOM) only a gap
+  // *after* this paper moves it.
   const panel = paper.parentElement;
-  const bottom = panel?.classList.contains("radis-passive_bottom") && panel.scrollHeight <= panel.clientHeight;
+  const anchored = panel?.classList.contains("radis-passive_bottom") || panel?.classList.contains("radis-active_bottom");
+  const bottom = anchored && panel!.scrollHeight <= panel!.clientHeight;
   const after = paper.nextElementSibling;
   let home = top;
   if (bottom && after?.classList.contains("radis-drop-gap")) home = after.getBoundingClientRect().bottom - height;

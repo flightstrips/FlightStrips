@@ -43,7 +43,7 @@ func TestRegionalRADISConfirmedBayEffectsAndLifecycle(t *testing.T) {
 					origin, destination = airport, "EGLL"
 				}
 				c := Context{Session: 1, Source: HumanSource, Now: time.Date(2026, 11, 7, 12, 34, 0, 0, time.UTC), Strip: Snapshot{Exists: true, BoardMember: true, HasFP: true, EuroscopeSeen: true, Origin: origin, Destination: destination, Bay: "OTHER"}}
-				for bay, pair := range map[string][2]string{"ACTIVE": {"TAXI", "TAXI"}, "RUNWAY": {"TKOFF", "LAND"}, "PASSIVE_TOP": {"", ""}, "PASSIVE_BOTTOM": {"PUSH", "PARK"}} {
+				for bay, pair := range map[string][2]string{"ACTIVE": {"TAXI", "TAXI"}, "ACTIVE_BOTTOM": {"TAXI", "TAXI"}, "RUNWAY": {"TKOFF", "LAND"}, "PASSIVE_TOP": {"", ""}, "PASSIVE_BOTTOM": {"PUSH", "PARK"}} {
 					d, err := b.Action(c, "strip.move", Move{Bay: bay})
 					require.NoError(t, err)
 					index := 1
@@ -51,6 +51,14 @@ func TestRegionalRADISConfirmedBayEffectsAndLifecycle(t *testing.T) {
 						index = 0
 					}
 					require.Equal(t, pair[index], *d.GroundState)
+				}
+				c.Strip.Bay = "ACTIVE"
+				for _, bay := range []string{"ACTIVE_BOTTOM", "ACTIVE"} {
+					d, err := b.Action(c, "strip.move", Move{Bay: bay})
+					require.NoError(t, err)
+					require.Equal(t, bay, *d.Bay)
+					require.Nil(t, d.GroundState, "moving between the ACTIVE sections has no ES effect")
+					c.Strip.Bay = bay
 				}
 				c.Strip.Bay = "RUNWAY"
 				d, err := b.Action(c, "strip.move", Move{Bay: "RUNWAY"})
@@ -163,6 +171,22 @@ func TestRegionalRADISManualATDClearsTaxiRouting(t *testing.T) {
 	d, err = b.Action(c, "strip.annotate", StripAnnotation{Field: "atd", Value: ""})
 	require.NoError(t, err)
 	require.Equal(t, "K/N", d.Annotations.Taxi, "clearing the ATD keeps the routing")
+}
+
+func TestRegionalRADISTaxiRoutingInEitherActiveSection(t *testing.T) {
+	b := regionalWorkflow(t, "EKBI")
+	c := Context{Session: 1, Source: HumanSource, Strip: Snapshot{BoardMember: true, HasFP: true, Origin: "EKBI", Destination: "EGLL"}}
+	for _, bay := range []string{"ACTIVE", "ACTIVE_BOTTOM", "RUNWAY"} {
+		c.Strip.Bay = bay
+		d, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "taxi", Value: "K/N"})
+		require.NoError(t, err, bay)
+		require.Equal(t, "K/N", d.Annotations.Taxi, bay)
+	}
+	for _, bay := range []string{"PASSIVE_TOP", "PASSIVE_BOTTOM"} {
+		c.Strip.Bay = bay
+		_, err := b.Action(c, "strip.annotate", StripAnnotation{Field: "taxi", Value: "K/N"})
+		require.Error(t, err, bay)
+	}
 }
 
 func TestRegionalRADISATDOnlyStampsDepartures(t *testing.T) {

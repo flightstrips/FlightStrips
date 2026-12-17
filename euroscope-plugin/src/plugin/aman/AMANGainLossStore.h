@@ -44,15 +44,22 @@ namespace FlightStrips::aman {
         void SessionChanged(const std::string& identity) override;
         [[nodiscard]] std::shared_ptr<const GainLossSnapshot> Snapshot() const;
         [[nodiscard]] std::optional<GainLossValue> FindByCallsign(const std::string& callsign) const;
+        [[nodiscard]] std::optional<long long> CurrentHoldingEat(
+            const std::string& callsign, const std::string& airport, const std::string& membershipId) const;
 
     private:
         std::atomic<std::shared_ptr<const GainLossSnapshot>> snapshot_;
         std::string sessionIdentity_;
-        std::mutex sessionMutex_;
+        struct AirportStream {
+            std::string membershipId;
+            std::shared_ptr<const GainLossSnapshot> snapshot;
+        };
+        mutable std::mutex sessionMutex_;
+        std::unordered_map<std::string, AirportStream> streams_;
 
         static std::string NormalizeCallsign(std::string callsign);
         static std::shared_ptr<const GainLossSnapshot> Parse(
             const flightstrips::euroscope::v1::AMANGainLossEvent& message);
-        void MarkStale();
+        void MarkStale(const std::string& airport, const std::string& membershipId);
     };
 }

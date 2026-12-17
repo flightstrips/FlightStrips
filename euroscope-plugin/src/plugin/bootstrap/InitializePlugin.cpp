@@ -162,7 +162,13 @@ namespace FlightStrips {
         flightplan::FlightPlanBootstrapper::Bootstrap(*this->container);
         this->container->deIceHandler->SetFlightPlanService(this->container->flightPlanService);
         this->container->tagItemHandlers->RegisterHandler(
-            std::make_shared<TagItems::SharedFieldHandler>(this->container->flightPlanService, TagItems::SharedFieldHandler::Field::Eat), TAG_ITEM_EAT);
+            std::make_shared<TagItems::SharedFieldHandler>(
+                this->container->flightPlanService, TagItems::SharedFieldHandler::Field::Eat,
+                this->container->amanGainLossStore, [weakWebSocket](const std::string& airport) {
+                    const auto webSocket = weakWebSocket.lock();
+                    return webSocket && webSocket->IsConnected()
+                        ? webSocket->Memberships().IdForAirport(airport) : std::string{};
+                }), TAG_ITEM_EAT);
         this->container->tagItemHandlers->RegisterHandler(
             std::make_shared<TagItems::SharedFieldHandler>(this->container->flightPlanService, TagItems::SharedFieldHandler::Field::ScratchPad), TAG_ITEM_FS_SCRATCH_PAD);
         this->container->tagItemHandlers->RegisterHandler(

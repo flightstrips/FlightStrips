@@ -111,6 +111,26 @@ TEST(AMANGainLossStoreTest, ReplacesAndClearsHoldingEatIndependentlyOfLandingGui
     EXPECT_FALSE(store.FindByCallsign("SAS123")->holdingEatUnixSeconds.has_value());
 }
 
+TEST(AMANGainLossStoreTest, CurrentHoldingEatRequiresFreshAuthoritativeDataForTheAirport) {
+    AMANGainLossStore store;
+    auto event = Event(42);
+    event.mutable_context()->set_airport("EKCH");
+    event.mutable_context()->set_membership_id("member");
+    auto* value = event.mutable_aman_gain_loss()->mutable_values(0);
+    value->set_holding_eat_unix_seconds(1794355380);
+    store.OnMessages({Bytes(event)});
+    EXPECT_EQ(store.CurrentHoldingEat("SAS123", "EKCH", "member"), 1794355380);
+    EXPECT_FALSE(store.CurrentHoldingEat("SAS123", "EKBI", "member"));
+
+    value->set_data_status("stale");
+    store.OnMessages({Bytes(event)});
+    EXPECT_FALSE(store.CurrentHoldingEat("SAS123", "EKCH", "member"));
+    value->set_data_status("fresh");
+    event.mutable_aman_gain_loss()->set_authoritative(false);
+    store.OnMessages({Bytes(event)});
+    EXPECT_FALSE(store.CurrentHoldingEat("SAS123", "EKCH", "member"));
+}
+
 TEST(AMANGainLossStoreTest, KeepsSameSessionReconnectButClearsDifferentSession) {
     AMANGainLossStore store;
     store.SessionChanged("EKCH/SWEATBOX-A");

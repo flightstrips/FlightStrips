@@ -26,24 +26,31 @@ namespace FlightStrips::aman {
             flightstrips::euroscope::v1::Envelope envelope;
             if (!envelope.ParseFromString(bytes) ||
                 envelope.event_case() != flightstrips::euroscope::v1::Envelope::kAmanGainLoss) continue;
+            const auto& airport = envelope.aman_gain_loss().airport();
+            const auto& membershipId = envelope.context().membership_id();
+            if (envelope.has_context() && envelope.context().airport() != airport) continue;
             try {
                 auto replacement = Parse(envelope.aman_gain_loss());
-                const auto current = Snapshot();
+                std::lock_guard lock(sessionMutex_);
+                // A new admission starts its own revision stream, even on the same socket.
+                const auto stream = streams_.find(airport);
                 // Reconciliation can update prediction-derived presentation
                 // values without advancing the airport sequence revision.
                 // Reject only older snapshots; same-revision replacements are
                 // still newer projections and must be applied.
-                if (!current->hasRevision || replacement->revision >= current->revision) {
+                if (stream == streams_.end() || stream->second.membershipId != membershipId ||
+                    replacement->revision >= stream->second.snapshot->revision) {
                     Logger::Debug("Accepted AMAN gain/loss replacement revision={} authoritative={} values={}",
                                   replacement->revision, replacement->authoritative, replacement->byCallsign.size());
+                    streams_.insert_or_assign(airport, AirportStream{membershipId, replacement});
                     snapshot_.store(std::move(replacement));
                 }
             } catch (const std::exception& exception) {
                 Logger::Warning("Rejected AMAN gain/loss replacement: {}", exception.what());
-                MarkStale();
+                MarkStale(airport, membershipId);
             } catch (...) {
                 Logger::Warning("Rejected AMAN gain/loss replacement: unknown parsing error");
-                MarkStale();
+                MarkStale(airport, membershipId);
             }
         }
     }
@@ -54,6 +61,7 @@ namespace FlightStrips::aman {
 
     void AMANGainLossStore::Online() {
         std::lock_guard lock(sessionMutex_);
+        streams_.clear();
         // A reconnect starts a new revision stream. Keep the last complete
         // values visibly stale until the new connection supplies a replacement.
         auto retained = std::make_shared<GainLossSnapshot>(*Snapshot());
@@ -65,6 +73,7 @@ namespace FlightStrips::aman {
     void AMANGainLossStore::SessionChanged(const std::string& identity) {
         std::lock_guard lock(sessionMutex_);
         if (sessionIdentity_ != identity) {
+            streams_.clear();
             snapshot_.store(std::make_shared<const GainLossSnapshot>());
             sessionIdentity_ = identity;
         }
@@ -75,6 +84,19 @@ namespace FlightStrips::aman {
         const auto value = snapshot->byCallsign.find(NormalizeCallsign(callsign));
         if (value == snapshot->byCallsign.end()) return std::nullopt;
         return value->second;
+    }
+
+    auto AMANGainLossStore::CurrentHoldingEat(const std::string& callsign, const std::string& airport,
+                                             const std::string& membershipId) const -> std::optional<long long> {
+        if (membershipId.empty()) return std::nullopt;
+        std::lock_guard lock(sessionMutex_);
+        const auto stream = streams_.find(airport);
+        if (stream == streams_.end() || stream->second.membershipId != membershipId) return std::nullopt;
+        const auto& snapshot = stream->second.snapshot;
+        if (!snapshot->authoritative) return std::nullopt;
+        const auto value = snapshot->byCallsign.find(NormalizeCallsign(callsign));
+        if (value == snapshot->byCallsign.end() || value->second.dataStatus != "fresh") return std::nullopt;
+        return value->second.holdingEatUnixSeconds;
     }
 
     auto AMANGainLossStore::NormalizeCallsign(std::string callsign) -> std::string {
@@ -139,10 +161,15 @@ namespace FlightStrips::aman {
         return result;
     }
 
-    void AMANGainLossStore::MarkStale() {
-        auto retained = std::make_shared<GainLossSnapshot>(*Snapshot());
+    void AMANGainLossStore::MarkStale(const std::string& airport, const std::string& membershipId) {
+        std::lock_guard lock(sessionMutex_);
+        const auto stream = streams_.find(airport);
+        if (stream == streams_.end() || stream->second.membershipId != membershipId) return;
+        auto& current = stream->second.snapshot;
+        auto retained = std::make_shared<GainLossSnapshot>(*current);
         for (auto& [callsign, value] : retained->byCallsign) value.dataStatus = "stale";
-        snapshot_.store(std::move(retained));
+        if (Snapshot() == current) snapshot_.store(retained);
+        current = std::move(retained);
     }
 
 }

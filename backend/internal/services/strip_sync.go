@@ -344,7 +344,7 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 				return dispatchErr
 			}
 		}
-		if shouldGenerateDepartureSquawk(strip, airport, bay) && s.esCommander != nil {
+		if bound.WantsDepartureSquawk(departureSquawkRequest(strip.Origin, strip.AssignedSquawk, positionAltitude, bay, decisionStrip, workflowDecision)) && s.esCommander != nil {
 			slog.InfoContext(ctx, "Triggering automatic squawk generation",
 				slog.Int("session", int(session)),
 				slog.String("callsign", strip.Callsign),
@@ -685,7 +685,7 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 		squawkMembershipChanged = !reflect.DeepEqual(existingStrip.AssignedSquawk, updateStrip.AssignedSquawk) ||
 			!reflect.DeepEqual(existingStrip.Squawk, updateStrip.Squawk)
 		firstEuroscopeSyncNeedsSquawk := existingStrip.EuroscopeSeenAt == nil &&
-			shouldGenerateDepartureSquawk(strip, airport, bay)
+			bound.WantsDepartureSquawk(departureSquawkRequest(strip.Origin, strip.AssignedSquawk, positionAltitude, bay, decisionStrip, workflowDecision))
 
 		// A VATSIM-created strip can already match every EuroScope field. The first
 		// EuroScope observation is still the point at which the operational strip
@@ -1287,20 +1287,15 @@ func appendUnexpectedChangeField(fields []string, field string) []string {
 	return append(fields, field)
 }
 
-func shouldGenerateDepartureSquawk(strip euroscope.Strip, airport string, bay string) bool {
-	return shouldGenerateDepartureSquawkValues(strip.Origin, strip.AssignedSquawk, airport, bay)
-}
-
-func shouldGenerateDepartureSquawkValues(origin string, assignedSquawk string, airport string, bay string) bool {
-	if !strings.EqualFold(strings.TrimSpace(origin), strings.TrimSpace(airport)) {
-		return false
+// departureSquawkRequest describes a synced flight for the workflow's
+// automatic departure squawk rule. An ATD reconciled from this observation
+// counts as departed.
+func departureSquawkRequest(origin, assignedSquawk string, altitude int32, bay string, existing *internalModels.Strip, decision airportworkflow.Decision) airportworkflow.DepartureSquawk {
+	atd := workflowSnapshot(existing).Annotations.ATD
+	if decision.ReconciledATD != nil {
+		atd = *decision.ReconciledATD
 	}
-
-	if bay != shared.BAY_NOT_CLEARED {
-		return false
-	}
-
-	return !helpers.IsValidAssignedSquawk(assignedSquawk)
+	return airportworkflow.DepartureSquawk{Origin: origin, Bay: bay, AssignedSquawk: assignedSquawk, ATD: atd, Altitude: altitude}
 }
 
 var remarksRegReService = regexp.MustCompile(`\bREG/([A-Z0-9-]+)`)

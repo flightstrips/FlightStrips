@@ -8,6 +8,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -342,4 +343,13 @@ func (h radis) restore(c Context, _ StripRestoration) (Decision, error) {
 	// A controller may restore a removed strip at any time. The recovery window
 	// only limits automatic reappearance (see visibility).
 	return Decision{Visibility: &StripVisibility{Visible: true}}, nil
+}
+
+// RADIS requests a departure squawk until the flight has departed: it has no
+// ATD and has not climbed to the automatic ATD height.
+func (h radis) departureSquawk(r DepartureSquawk) bool {
+	if strings.TrimSpace(r.ATD) != "" {
+		return false
+	}
+	return h.settings.AutomaticATDAGLFT == nil || float64(r.Altitude)-h.elevation < float64(*h.settings.AutomaticATDAGLFT)
 }

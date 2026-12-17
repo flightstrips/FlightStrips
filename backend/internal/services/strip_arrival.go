@@ -282,7 +282,12 @@ func (s *StripService) UpdateAircraftPosition(ctx context.Context, session int32
 		if existingStrip.AssignedSquawk != nil {
 			assignedSquawk = *existingStrip.AssignedSquawk
 		}
-		if shouldGenerateDepartureSquawkValues(existingStrip.Origin, assignedSquawk, airport, bay) && s.esCommander != nil {
+		bound, err := s.workflowFor(ctx, session, airport)
+		if err != nil {
+			return err
+		}
+		request := airportworkflow.DepartureSquawk{Origin: existingStrip.Origin, Bay: bay, AssignedSquawk: assignedSquawk, ATD: workflowSnapshot(existingStrip).Annotations.ATD, Altitude: altitude}
+		if bound.WantsDepartureSquawk(request) && s.esCommander != nil {
 			slog.InfoContext(ctx, "Triggering automatic squawk generation",
 				slog.Int("session", int(session)),
 				slog.String("callsign", callsign),

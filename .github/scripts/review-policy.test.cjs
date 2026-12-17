@@ -731,6 +731,36 @@ test('require visible closing references and complete PR sections, including on 
   assert.equal(await requirements({ body: body.replaceAll('\n', '\r\n') }), undefined);
 });
 
+test('review summaries accept sentences and common Markdown label formats for either round', async () => {
+  const withReviews = reviews => body.replace(/- Round 1.*$/s, reviews);
+  for (const reviews of [
+    '- Round 1 identified mixed-version controller messages.\n- Round 2 confirmed those fixes.',
+    '* Round 1: Found a stale strip.\n+ round  2 confirmed the fix.',
+    'Round 1 found a gap.\nRound 2 – Verified the regression test.',
+    '1. **Round 1:** Found missing coverage.\n2. **Round 2** — Verified the new test.',
+    '- ROUND\t1 - Fixed a race.\n- Round 2:No blockers.',
+  ]) {
+    assert.equal(await requirements({ body: withReviews(reviews) }), undefined, reviews);
+  }
+});
+
+test('each round needs its own visible summary after the exact round label', async () => {
+  for (const round of [1, 2]) {
+    const label = `Round ${round}`;
+    const original = new RegExp(`- ${label} .*`);
+    for (const invalid of [
+      '', `- ${label}`, `- ${label} — <!-- Add findings -->`, `**${label}:** ...`,
+      `- ${label} TODO`, `+ ${label} **TBD**`, `* ${label}: N/A`, `1. **${label}** pending`,
+      `- ${label} is pending.`, `- ${label} review pending.`, `- ${label} is TBD.`,
+      `- ${label} review is **TBD**`, `- ${label} review: <!-- Add findings -->`,
+      `- ${label}0 found a bug.`, `- ${label}confirmed fixes.`, `- See ${label} for details.`,
+      `> - ${label} found a bug.`, `~~~\n- ${label} found a bug.\n~~~`,
+    ]) {
+      assert.match(await requirements({ body: body.replace(original, invalid) }), new RegExp(label), invalid);
+    }
+  }
+});
+
 test('both repository templates require real content and work when filled in', async () => {
   const template = fs.readFileSync('.github/pull_request_template.md', 'utf8').replace('#<number>', '#42');
   const problem = fs.readFileSync('.github/ISSUE_TEMPLATE/problem.md', 'utf8');

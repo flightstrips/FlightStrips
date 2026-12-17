@@ -22,7 +22,9 @@ Only [verified Release Please PRs](#release-prs) skip the description requiremen
    checkbox with text under **Acceptance criteria**.
 3. Fill in the [PR template](../.github/pull_request_template.md). Include
    **Problem**, **Fix**, **Verification**, and **Subagent reviews** with
-   separate `- Round 1 — …` and `- Round 2 — …` summaries. Use Markdown headings.
+   a separate summary for each round. Start each summary with `Round 1` or
+   `Round 2` on its own line. Both `- Round 1 — Found missing coverage.` and
+   `- Round 2 confirmed the fix.` work. Use Markdown headings for the sections.
    Include **Visual verification** for UI changes. The check looks for common
    component, stylesheet and image files in `frontend/src` and `frontend/public`,
    `frontend/index.html` and EuroScope plugin graphics, including renamed or

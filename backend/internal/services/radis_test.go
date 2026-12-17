@@ -271,6 +271,50 @@ func TestRADISRunwayMarkClearsWhenLeavingRunway(t *testing.T) {
 	require.Empty(t, read().BoardState.Annotations.RunwayMark)
 }
 
+func TestRADISMoveBetweenActiveSectionsKeepsEuroScopeState(t *testing.T) {
+	pool, q := testdata.SetupTestDB(t)
+	ctx := t.Context()
+	definitions, err := config.LoadAirportFiles(config.ProductionAirportCatalog(), []string{"backend/config/airports/ekbi.airport.yaml"}, config.AirportLoadOptions{RepositoryRoot: "..", LookupEnv: func(string) (string, bool) { return "backend/config/test/ICAO_Aircraft.json", true }})
+	require.NoError(t, err)
+	registry, err := airportworkflow.NewRegistry(definitions, airportworkflow.RADISDescriptor())
+	require.NoError(t, err)
+	repo := postgres.NewStripRepository(pool)
+	s := NewStripService(repo, WithAirportWorkflows(registry), WithSessionReader(postgres.NewSessionRepository(pool)), WithStripEventPublisher(&productionWorkflowPublisher{}), WithControllerReader(postgres.NewControllerRepository(pool)), WithSectorOwnerRepository(postgres.NewSectorOwnerRepository(pool)), WithCoordinationStore(postgres.NewCoordinationRepository(pool)), WithEuroscopeCommander(&testutil.MockEuroscopeHub{}))
+	require.NoError(t, q.InsertAirport(ctx, "EKBI"))
+	session, err := q.InsertSession(ctx, database.InsertSessionParams{Airport: "EKBI", Name: "LIVE"})
+	require.NoError(t, err)
+	airport, _ := definitions.Lookup("EKBI")
+	geo := airport.Document().Geography
+	require.NoError(t, s.SyncStrip(ctx, session, "MASTER", es.Strip{Callsign: "ACT1", Origin: "EKBI", Destination: "EKYT", HasFp: true, GroundState: es.GroundStateStartup, Position: &es.Position{Lat: geo.Latitude, Lon: geo.Longitude, Altitude: 100}}, "EKBI"))
+	read := func() *models.Strip {
+		v, err := repo.GetByCallsign(ctx, session, "ACT1")
+		require.NoError(t, err)
+		return v
+	}
+	binding := &testutil.MockCommandBinding{SessionID: session, CIDValue: "ONE"}
+	human, err := shared.WithHumanCommand(ctx, binding)
+	require.NoError(t, err)
+	move := func(bay string) {
+		v := read()
+		require.NoError(t, s.MoveFrontendStrip(WithWorkflowRevision(human, WorkflowRevision{StripID: v.ID, Version: v.Version, Definition: airport.Revision()}), session, "ACT1", bay, "ONE", "EKBI", "TWR", false, false))
+	}
+
+	move("ACTIVE")
+	require.Equal(t, es.GroundStateTaxi, *read().State)
+	require.Equal(t, []es.OutgoingMessage{es.GroundStateEvent{Callsign: "ACT1", GroundState: es.GroundStateTaxi}}, binding.Sent())
+	// EuroScope moves on while the strip stays in ACTIVE.
+	require.NoError(t, s.UpdateGroundState(ctx, session, "ACT1", es.GroundStateLineup, "EKBI"))
+	for _, bay := range []string{"ACTIVE_BOTTOM", "ACTIVE"} {
+		move(bay)
+		require.Equal(t, bay, read().Bay)
+		require.Equal(t, es.GroundStateLineup, *read().State, "the other ACTIVE section keeps the EuroScope state")
+		require.Len(t, binding.Sent(), 1, "moving between the ACTIVE sections sends nothing to EuroScope")
+	}
+	move("RUNWAY")
+	require.Equal(t, es.GroundStateTakeoff, *read().State)
+	require.Equal(t, es.GroundStateEvent{Callsign: "ACT1", GroundState: es.GroundStateTakeoff}, binding.Sent()[1])
+}
+
 func TestRADISOffBlockSetsAndUndoesPushInEuroScope(t *testing.T) {
 	pool, q := testdata.SetupTestDB(t)
 	ctx := t.Context()

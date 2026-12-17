@@ -19,6 +19,12 @@
 .radis-passive_bottom { border-top: 0; display: flex; flex-direction: column; flex: none; height: var(--radis-passive-bottom-height, calc(var(--radis-runway-height) + max(3.9dvh, 28px))); }
 .radis-passive_bottom > .radis-strip, .radis-passive_bottom > .radis-drop-gap { flex-shrink: 0; }
 .radis-passive_bottom > :first-child { margin-top: auto; }
+/* ACTIVE_BOTTOM is the lower half of the ACTIVE area until the board measures
+   the strips and moves the split. Like PASSIVE_BOTTOM it stacks from the bottom. */
+.radis-active_bottom { display: flex; flex-direction: column; }
+.radis-left[style*="--radis-active-bottom-height"] > .radis-active_bottom { flex: none; height: var(--radis-active-bottom-height); }
+.radis-active_bottom > .radis-strip, .radis-active_bottom > .radis-drop-gap { flex-shrink: 0; }
+.radis-active_bottom > :first-child { margin-top: auto; }
 .radis-bay.is-over { outline: 2px solid var(--color-drop-valid); outline-offset: -2px; }
 .radis-runway-title [role=separator] { display: grid; place-items: center; width: 100%; height: 100%; cursor: ns-resize; touch-action: none; user-select: none; }
 .radis-runway-title [role=separator]:focus-visible { outline: 2px solid var(--color-strip-selection); outline-offset: -2px; }

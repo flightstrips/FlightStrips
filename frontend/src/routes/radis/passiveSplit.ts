@@ -1,9 +1,10 @@
 // The height of PASSIVE_BOTTOM, in px. By default its top lines up with the
-// ACTIVE/RUNWAY split (`base`). A section whose strips do not fit grows into
-// free space in the other one. Each section asks for room for its strips and
-// one spare strip slot (`slack`), so a drop gap opened at its end stays in
-// view, and a section only gives up space it does not need for that. When both
-// fit or both overflow, the split stays at the default.
+// ACTIVE/RUNWAY split (`base`). ACTIVE_BOTTOM uses the same rule, with the
+// default in the middle of the ACTIVE area. A section whose strips do not fit
+// grows into free space in the other one. Each section asks for room for its
+// strips and one spare strip slot (`slack`), so a drop gap opened at its end
+// stays in view, and a section only gives up space it does not need for that.
+// When both fit or both overflow, the split stays at the default.
 export interface PassiveSplitInput {
   // The height of PASSIVE_TOP and PASSIVE_BOTTOM together.
   total: number;

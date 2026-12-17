@@ -8,15 +8,24 @@ import (
 	"fmt"
 )
 
+func loadAirportDefinitions(cfg Config) (*appconfig.AirportRegistry, error) {
+	var navigationAirport string
+	if cfg.Navigation.Enabled() || cfg.EnableEFB {
+		navigationAirport = "EKCH"
+	}
+	return appconfig.LoadAirportFiles(appconfig.ProductionAirportCatalog(), cfg.AirportFiles, appconfig.AirportLoadOptions{
+		RepositoryRoot:     cfg.AirportRepositoryRoot,
+		DeploymentServices: map[string]bool{"cdm": cfg.EnableCDMConfigStore, "stand_assignment": cfg.EnableStandAssignment, "text_pilot": true, "aman": cfg.AMAN.Mode != aman.ModeDisabled, "pdc": cfg.EnablePDC, "ecfmp": cfg.EnableECFMP || cfg.EnableECFMPAPI},
+		NavigationAirport:  navigationAirport,
+		GSXEnabled:         cfg.EnableGSXStandFeed,
+	})
+}
+
 func configureAirports(cfg Config) (Config, error) {
 	if len(cfg.AirportFiles) == 0 {
 		return cfg, nil
 	} // Isolated application fixtures supply their own dependencies.
-	registry, err := appconfig.LoadAirportFiles(appconfig.ProductionAirportCatalog(), cfg.AirportFiles, appconfig.AirportLoadOptions{
-		RepositoryRoot:     cfg.AirportRepositoryRoot,
-		DeploymentServices: map[string]bool{"cdm": cfg.EnableCDMConfigStore, "stand_assignment": cfg.EnableStandAssignment, "text_pilot": true, "aman": cfg.AMAN.Mode != aman.ModeDisabled, "pdc": cfg.EnablePDC, "ecfmp": cfg.EnableECFMP || cfg.EnableECFMPAPI},
-		NavigationEnabled:  cfg.Navigation.Enabled() || cfg.EnableEFB, GSXEnabled: cfg.EnableGSXStandFeed,
-	})
+	registry, err := loadAirportDefinitions(cfg)
 	if err != nil {
 		return cfg, err
 	}

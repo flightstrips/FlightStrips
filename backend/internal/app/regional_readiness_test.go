@@ -1,12 +1,55 @@
 package app
 
 import (
+	"FlightStrips/internal/aman"
 	appconfig "FlightStrips/internal/config"
+	"FlightStrips/internal/navigation"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestNavigationGeometryIsScopedToEKCH(t *testing.T) {
+	t.Setenv("GRPLUGIN_ICAO_AIRCRAFT_JSON", "backend/config/test/ICAO_Aircraft.json")
+	for _, tc := range []struct {
+		name   string
+		source string
+		efb    bool
+		mode   aman.RolloutMode
+	}{
+		{"viff with AMAN", navigation.SourceVIFF, false, aman.ModeAuthoritative},
+		{"navigation without AMAN", navigation.SourceAIRACNet, false, aman.ModeDisabled},
+		{"EFB only", "", true, aman.ModeDisabled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			definitions, err := loadAirportDefinitions(Config{
+				AirportRepositoryRoot: "../../..",
+				AirportFiles: []string{
+					"backend/config/airports/ekch.airport.yaml",
+					"backend/config/airports/ekbi.airport.yaml",
+					"backend/config/airports/ekyt.airport.yaml",
+				},
+				Navigation: navigation.Config{Source: tc.source},
+				EnableEFB:  tc.efb,
+				AMAN:       aman.RuntimeConfig{Mode: tc.mode},
+			})
+			require.NoError(t, err)
+			ekch, ok := definitions.Lookup("EKCH")
+			require.True(t, ok)
+			require.Equal(t, tc.mode != aman.ModeDisabled, ekch.ServiceEnabled("aman"))
+			_, ok = ekch.Resource("services.aman.terminal")
+			require.True(t, ok)
+			for _, airport := range []string{"EKBI", "EKYT"} {
+				definition, ok := definitions.Lookup(airport)
+				require.True(t, ok)
+				require.False(t, definition.ServiceEnabled("aman"))
+				_, ok = definition.Resource("services.aman.terminal")
+				require.False(t, ok)
+			}
+		})
+	}
+}
 
 func TestRealRegionalDefinitionsAssembleReadyStandServicesWithoutDeferredFeatures(t *testing.T) {
 	root, err := filepath.Abs("../../..")

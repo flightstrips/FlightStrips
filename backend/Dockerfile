@@ -21,7 +21,7 @@ COPY --from=builder /app/bin/api /app/bin/api
 COPY ./config /app/backend/config
 
 ENV AIRPORT_REPOSITORY_ROOT=/app
-ENV AIRPORT_CONFIG_FILES=backend/config/airports/ekch.airport.yaml
+ENV AIRPORT_CONFIG_FILES=backend/config/airports/ekch.airport.yaml,backend/config/airports/ekbi.airport.yaml,backend/config/airports/ekyt.airport.yaml
 
 CMD ["/app/bin/api"]
 EXPOSE 8090

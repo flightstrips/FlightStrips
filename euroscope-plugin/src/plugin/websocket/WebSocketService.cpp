@@ -227,8 +227,14 @@ namespace FlightStrips::websocket {
             return;
         }
         const auto& state=m_plugin->GetConnectionState();
+        const bool removingMember = envelope.has_membership_removed() &&
+            memberships_.members.contains(envelope.context().membership_id());
         const bool accepted=memberships_.Accept(envelope,instance_id_,transport_generation_,GetLoginSessionName(state));
-        if(envelope.has_membership_removed() && memberships_.retired.contains(envelope.context().membership_id())) m_plugin->RemoveMembershipAirport(envelope.context().membership_id());
+        if (removingMember && memberships_.retired.contains(envelope.context().membership_id())) {
+            const auto& id = envelope.context().membership_id();
+            m_plugin->RemoveMembershipAirport(id);
+            m_connection_handlers->OnMembershipRemoved(envelope.context().airport(), id);
+        }
         if(!accepted) return;
         if(envelope.has_session_info()) {
             auto& member=memberships_.members.at(envelope.context().membership_id());
@@ -502,7 +508,11 @@ namespace FlightStrips::websocket {
         }
 
         if (last_control_at_.has_value() && (observer != state.observer || last_control_callsign_!=state.callsign)) {
-            for(const auto& [id,m]:memberships_.members) {memberships_.retired.insert(id);m_plugin->RemoveMembershipAirport(id);}
+            for (const auto& [id, member] : memberships_.members) {
+                memberships_.retired.insert(id);
+                m_plugin->RemoveMembershipAirport(id);
+                m_connection_handlers->OnMembershipRemoved(member.context.airport(), id);
+            }
             memberships_.members.clear();active_membership_.clear();
         }
         const auto priorControllers = visible_controllers_;

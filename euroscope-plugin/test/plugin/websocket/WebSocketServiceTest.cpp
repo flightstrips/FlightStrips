@@ -11,6 +11,7 @@
 #include "handlers/ConnectionEventHandlers.h"
 #include "handlers/MessageHandlers.h"
 #include "flightplan/FlightPlanService.h"
+#include "aman/AMANGainLossStore.h"
 
 using namespace FlightStrips;
 using namespace FlightStrips::websocket;
@@ -847,6 +848,54 @@ TEST_F(WebSocketServiceOnTimerTest, OnTimer_AirportHintLost_WaitsForScopedBacken
     svc->OnTimer(1);
     // Control evidence does not locally revoke unrelated memberships.
     EXPECT_TRUE(svc->ShouldSend());
+}
+
+TEST_F(WebSocketServiceOnTimerTest, ReconnectRetainsOnlyGuidanceFromMembershipsStillActiveAtDisconnect) {
+    SetShouldConnect();
+    ON_CALL(*mockImpl, GetStatus()).WillByDefault(Return(WEBSOCKET_STATUS_CONNECTED));
+    auto store = std::make_shared<aman::AMANGainLossStore>();
+    msgHandlers->RegisterHandler(store);
+    connHandlers->RegisterHandler(store);
+    const auto ekch = AddMembership(*svc, 42, "EKCH", "slave");
+    const auto ekbi = AddMembership(*svc, 43, "EKBI", "slave");
+    for (const auto& context : {ekch, ekbi}) {
+        protobuf::wire::Envelope event;
+        *event.mutable_context() = context;
+        auto* guidance = event.mutable_aman_gain_loss();
+        guidance->set_version(1);
+        guidance->set_generated_at("2026-11-10T23:40:00Z");
+        guidance->set_airport(context.airport());
+        guidance->set_authoritative(true);
+        auto* value = guidance->add_values();
+        value->set_callsign("SAS123");
+        value->set_data_status("fresh");
+        value->set_holding_eat_unix_seconds(1794355380);
+        svc->ProcessServerMessage(event.SerializeAsString());
+        ASSERT_TRUE(store->Snapshot(context.airport())->authoritative);
+    }
+
+    protobuf::wire::Envelope removed;
+    *removed.mutable_context() = ekch;
+    removed.mutable_membership_removed();
+    svc->ProcessServerMessage(removed.SerializeAsString());
+    EXPECT_FALSE(store->Snapshot("EKCH")->authoritative);
+    svc->Reconnect();
+    connHandlers->OnOnline();
+    EXPECT_FALSE(store->Snapshot("EKCH")->authoritative);
+    EXPECT_EQ(store->Snapshot("EKBI")->byCallsign.at("SAS123").dataStatus, "disconnected");
+
+    // Rejoin with a new ID, then leave before the first AMAN replacement arrives.
+    SetTestRole(*svc, STATE_SLAVE);
+    protobuf::wire::Envelope rejoined;
+    *rejoined.mutable_context() = ekbi;
+    rejoined.mutable_context()->set_membership_id("rejoined");
+    rejoined.mutable_context()->set_generation(44);
+    rejoined.mutable_session_info()->set_role("slave");
+    svc->ProcessServerMessage(rejoined.SerializeAsString());
+    ASSERT_TRUE(svc->Memberships().members.contains("rejoined"));
+    rejoined.mutable_membership_removed();
+    svc->ProcessServerMessage(rejoined.SerializeAsString());
+    EXPECT_FALSE(store->Snapshot("EKBI")->authoritative);
 }
 
 TEST_F(WebSocketServiceOnTimerTest, FinalMembershipRemovalKeepsControlAndFutureJoinAvailable) {

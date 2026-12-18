@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -37,18 +36,18 @@ namespace FlightStrips::aman {
 
     class AMANGainLossStore final : public handlers::MessageHandler, public handlers::ConnectionEventHandler {
     public:
-        AMANGainLossStore();
-
         void OnMessages(const std::vector<std::string>& messages) override;
         void Online() override;
         void SessionChanged(const std::string& identity) override;
-        [[nodiscard]] std::shared_ptr<const GainLossSnapshot> Snapshot() const;
+        void MembershipRemoved(const std::string& airport, const std::string& membershipId) override;
+        // An unscoped lookup is only unambiguous with a single airport.
+        [[nodiscard]] std::shared_ptr<const GainLossSnapshot> Snapshot(
+            const std::string& airport = {}, const std::optional<std::string>& membershipId = std::nullopt) const;
         [[nodiscard]] std::optional<GainLossValue> FindByCallsign(const std::string& callsign) const;
         [[nodiscard]] std::optional<long long> CurrentHoldingEat(
             const std::string& callsign, const std::string& airport, const std::string& membershipId) const;
 
     private:
-        std::atomic<std::shared_ptr<const GainLossSnapshot>> snapshot_;
         std::string sessionIdentity_;
         struct AirportStream {
             std::string membershipId;

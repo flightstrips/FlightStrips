@@ -18,9 +18,6 @@ namespace FlightStrips::aman {
         }
     }
 
-    AMANGainLossStore::AMANGainLossStore()
-        : snapshot_(std::make_shared<const GainLossSnapshot>()) {}
-
     void AMANGainLossStore::OnMessages(const std::vector<std::string>& messages) {
         for (const auto& bytes : messages) {
             flightstrips::euroscope::v1::Envelope envelope;
@@ -38,12 +35,12 @@ namespace FlightStrips::aman {
                 // values without advancing the airport sequence revision.
                 // Reject only older snapshots; same-revision replacements are
                 // still newer projections and must be applied.
-                if (stream == streams_.end() || stream->second.membershipId != membershipId ||
+                if (stream == streams_.end() || !stream->second.snapshot->hasRevision ||
+                    stream->second.membershipId != membershipId ||
                     replacement->revision >= stream->second.snapshot->revision) {
                     Logger::Debug("Accepted AMAN gain/loss replacement revision={} authoritative={} values={}",
                                   replacement->revision, replacement->authoritative, replacement->byCallsign.size());
-                    streams_.insert_or_assign(airport, AirportStream{membershipId, replacement});
-                    snapshot_.store(std::move(replacement));
+                    streams_.insert_or_assign(airport, AirportStream{membershipId, std::move(replacement)});
                 }
             } catch (const std::exception& exception) {
                 Logger::Warning("Rejected AMAN gain/loss replacement: {}", exception.what());
@@ -55,27 +52,46 @@ namespace FlightStrips::aman {
         }
     }
 
-    auto AMANGainLossStore::Snapshot() const -> std::shared_ptr<const GainLossSnapshot> {
-        return snapshot_.load();
+    auto AMANGainLossStore::Snapshot(const std::string& airport, const std::optional<std::string>& membershipId) const
+        -> std::shared_ptr<const GainLossSnapshot> {
+        static const auto empty = std::make_shared<const GainLossSnapshot>();
+        std::lock_guard lock(sessionMutex_);
+        const auto stream = airport.empty() && streams_.size() == 1 ? streams_.begin() : streams_.find(airport);
+        if (stream == streams_.end()) return empty;
+        const auto& current = stream->second;
+        // Retained guidance is grey during reconnect. Live guidance belongs only to its admission.
+        if (membershipId && current.snapshot->hasRevision &&
+            (membershipId->empty() || current.membershipId != *membershipId)) return empty;
+        return current.snapshot;
     }
 
     void AMANGainLossStore::Online() {
         std::lock_guard lock(sessionMutex_);
-        streams_.clear();
         // A reconnect starts a new revision stream. Keep the last complete
         // values visibly stale until the new connection supplies a replacement.
-        auto retained = std::make_shared<GainLossSnapshot>(*Snapshot());
-        retained->hasRevision = false;
-        for (auto& [callsign, value] : retained->byCallsign) value.dataStatus = "disconnected";
-        snapshot_.store(std::move(retained));
+        for (auto& [airport, stream] : streams_) {
+            auto retained = std::make_shared<GainLossSnapshot>(*stream.snapshot);
+            retained->hasRevision = false;
+            for (auto& [callsign, value] : retained->byCallsign) value.dataStatus = "disconnected";
+            stream.snapshot = std::move(retained);
+        }
     }
 
     void AMANGainLossStore::SessionChanged(const std::string& identity) {
         std::lock_guard lock(sessionMutex_);
         if (sessionIdentity_ != identity) {
             streams_.clear();
-            snapshot_.store(std::make_shared<const GainLossSnapshot>());
             sessionIdentity_ = identity;
+        }
+    }
+
+    void AMANGainLossStore::MembershipRemoved(const std::string& airport, const std::string& membershipId) {
+        std::lock_guard lock(sessionMutex_);
+        const auto stream = streams_.find(airport);
+        if (stream == streams_.end()) return;
+        // A rejoined airport can leave before replacing its disconnected guidance.
+        if (!stream->second.snapshot->hasRevision || stream->second.membershipId == membershipId) {
+            streams_.erase(stream);
         }
     }
 
@@ -88,12 +104,9 @@ namespace FlightStrips::aman {
 
     auto AMANGainLossStore::CurrentHoldingEat(const std::string& callsign, const std::string& airport,
                                              const std::string& membershipId) const -> std::optional<long long> {
-        if (membershipId.empty()) return std::nullopt;
-        std::lock_guard lock(sessionMutex_);
-        const auto stream = streams_.find(airport);
-        if (stream == streams_.end() || stream->second.membershipId != membershipId) return std::nullopt;
-        const auto& snapshot = stream->second.snapshot;
-        if (!snapshot->authoritative) return std::nullopt;
+        if (airport.empty() || membershipId.empty()) return std::nullopt;
+        const auto snapshot = Snapshot(airport, membershipId);
+        if (!snapshot->hasRevision || !snapshot->authoritative) return std::nullopt;
         const auto value = snapshot->byCallsign.find(NormalizeCallsign(callsign));
         if (value == snapshot->byCallsign.end() || value->second.dataStatus != "fresh") return std::nullopt;
         return value->second.holdingEatUnixSeconds;
@@ -168,7 +181,6 @@ namespace FlightStrips::aman {
         auto& current = stream->second.snapshot;
         auto retained = std::make_shared<GainLossSnapshot>(*current);
         for (auto& [callsign, value] : retained->byCallsign) value.dataStatus = "stale";
-        if (Snapshot() == current) snapshot_.store(retained);
         current = std::move(retained);
     }
 

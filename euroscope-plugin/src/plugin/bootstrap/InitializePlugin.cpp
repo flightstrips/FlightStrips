@@ -103,9 +103,10 @@ namespace FlightStrips {
         const auto weakPlugin = std::weak_ptr<FlightStripsPlugin>(this->container->plugin);
         this->container->amanGainLossHandler = std::make_shared<TagItems::AMANGainLossHandler>(
             this->container->amanGainLossStore,
-            [weakWebSocket] {
+            [weakWebSocket](const std::string& airport) -> std::optional<std::string> {
                 const auto webSocket = weakWebSocket.lock();
-                return webSocket && webSocket->IsConnected();
+                if (!webSocket || !webSocket->IsConnected()) return std::nullopt;
+                return webSocket->Memberships().IdForAirport(airport);
             },
             [weakPlugin] {
                 const auto plugin = weakPlugin.lock();

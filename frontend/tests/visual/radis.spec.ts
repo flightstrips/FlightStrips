@@ -379,6 +379,53 @@ test("on the ground in ACTIVE the HDG box opens the taxi map and carries the rou
   await expect(page.getByRole("dialog", {name: "Route / heading"})).toBeVisible();
 });
 
+test("in ACTIVE the ALT box edits the cleared altitude on the ground and in the air", async ({context}) => {
+  const server = await setup(context);
+  const departure = server.boards.get(1)!;
+  departure.bay = "ACTIVE";
+  const page = await context.newPage(), peer = await context.newPage();
+  await Promise.all([page, peer].map(p => p.goto("/visual-tests/airport-session-preview.html")));
+  for (const p of [page, peer]) await p.getByRole("button", {name: "EKBI", exact: true}).click();
+  const alt = page.getByRole("button", {name: "ALT FT SAME123", exact: true});
+  await alt.click();
+  await page.getByRole("textbox", {name: "Cleared altitude (feet)", exact: true}).fill("3400");
+  await expect(page.getByRole("dialog", {name: "Taxi · SAME123"})).toHaveCount(0);
+  await page.getByRole("button", {name: "OK", exact: true}).click();
+  await expect(peer.getByRole("button", {name: "ALT FT SAME123", exact: true})).toContainText("A034");
+  expect(server.actions).toEqual(expect.arrayContaining([expect.objectContaining({type: "update_strip_data", altitude: 3400})]));
+  await page.getByTestId("radis-strip-SAME123").screenshot({path: test.info().outputPath("radis-ground-altitude.png")});
+  // The lateral box keeps the taxi map on the ground.
+  await page.getByRole("button", {name: "HDG SAME123", exact: true}).click();
+  await expect(page.getByRole("dialog", {name: "Taxi · SAME123"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  departure.board_state.annotations.atd = "1234";
+  departure.version++;
+  server.emit(1);
+  await expect(page.getByTestId("radis-strip-SAME123")).toHaveAttribute("data-strip-version", String(departure.version));
+  await alt.click();
+  await expect(page.getByRole("textbox", {name: "Cleared altitude (feet)", exact: true})).toBeVisible();
+});
+
+test("in ACTIVE the ALT box stays disabled on the ground without a EuroScope flight plan", async ({context}) => {
+  const server = await setup(context);
+  Object.assign(server.boards.get(1)!, {bay: "ACTIVE", has_fp: false});
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  await expect(page.getByRole("button", {name: "ALT FT SAME123", exact: true})).toBeDisabled();
+});
+
+test("in a passive bay the ALT box opens the flight plan on the ground", async ({context}) => {
+  await setup(context);
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  await expect(page.getByRole("region", {name: "PASSIVE TOP", exact: true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+  await page.getByRole("button", {name: "ALT FT SAME123", exact: true}).click();
+  await expect(page.getByRole("dialog", {name: "Flight plan · SAME123"})).toBeVisible();
+  await expect(page.getByRole("textbox", {name: "Cleared altitude (feet)", exact: true})).toHaveCount(0);
+});
+
 test("paper proportions and bay icons survive resizing", async ({context}, info) => {
   await setup(context);
   const page = await context.newPage();

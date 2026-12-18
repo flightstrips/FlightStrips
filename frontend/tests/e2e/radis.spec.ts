@@ -31,7 +31,7 @@ test("RADIS production sessions converge through database, own-plugin commands a
     await note(b, "PRODUCTION SHARED NOTE");
     await expect(a.getByRole("button", {name: "Notes RADIS1", exact: true})).toHaveText("PRODUCTION SHARED NOTE");
     await expect(other.getByRole("button", {name: "Notes RADIS1", exact: true})).toHaveText("");
-    // On the ground in an active bay the strip's ALT box opens the taxi map, so set
+    // On the ground in a passive bay the strip's ALT box opens the flight plan, so set
     // the cleared altitude from the ATC clearance window instead.
     await b.getByRole("button", {name: "ATC clearance RADIS1", exact: true}).click();
     const clearance = b.getByRole("dialog", {name: /ATC clearance/});

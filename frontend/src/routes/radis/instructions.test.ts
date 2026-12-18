@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import type {FrontendStrip} from "@/api/models";
-import {radisInstruction, radisOnGround, radisTaxiLabel} from "./instructions";
+import {radisInstruction, radisOnGround, radisTaxiLabel, radisVerticalInstruction} from "./instructions";
 
 const strip = (origin: string, destination: string, bay: string, atd = "", ata: string | null = null) =>
   ({origin, destination, bay, board_state: {annotations: {atd, ata}}}) as unknown as FrontendStrip;
@@ -43,5 +43,25 @@ describe("radisInstruction", () => {
   });
   it("opens the flight plan where the airport has no taxi map", () => {
     expect(radisInstruction(strip("EKRN", "EKCH", "ACTIVE"), "EKRN")).toBe("flight-plan");
+  });
+});
+
+describe("radisVerticalInstruction", () => {
+  it.each(["ACTIVE", "ACTIVE_BOTTOM", "RUNWAY"])("edits the altitude of ground traffic in %s", bay => {
+    expect(radisVerticalInstruction(strip("EKBI", "EKCH", bay), "EKBI")).toBe("edit");
+    expect(radisVerticalInstruction(strip("EKCH", "EKBI", bay, "", "2026-12-10T12:00:00Z"), "EKBI")).toBe("edit");
+  });
+  it.each(["ACTIVE", "ACTIVE_BOTTOM", "RUNWAY"])("edits the altitude of airborne traffic in %s", bay => {
+    expect(radisVerticalInstruction(strip("EKBI", "EKCH", bay, "1200"), "EKBI")).toBe("edit");
+    expect(radisVerticalInstruction(strip("EKCH", "EKBI", bay), "EKBI")).toBe("edit");
+  });
+  it("edits the altitude in an active bay where the airport has no taxi map", () => {
+    expect(radisVerticalInstruction(strip("EKRN", "EKCH", "ACTIVE"), "EKRN")).toBe("edit");
+  });
+  it.each(["PASSIVE_TOP", "PASSIVE_BOTTOM"])("opens the flight plan of ground traffic in %s", bay => {
+    expect(radisVerticalInstruction(strip("EKBI", "EKCH", bay), "EKBI")).toBe("flight-plan");
+  });
+  it.each(["PASSIVE_TOP", "PASSIVE_BOTTOM"])("edits the altitude of airborne traffic in %s", bay => {
+    expect(radisVerticalInstruction(strip("EKCH", "EKBI", bay), "EKBI")).toBe("edit");
   });
 });

@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.16.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.15.2...docs/v1.16.0) (2026-12-18)
+
+
+### Features
+
+* **strip:** show the owner in the SI box on split positions ([#1445](https://github.com/flightstrips/FlightStrips/issues/1445)) ([cbaad56](https://github.com/flightstrips/FlightStrips/commit/cbaad56d984c838ac12c7cb37347a0472f0f2ef1))
+
+
+### Bug Fixes
+
+* **aman:** publish EAT at the feeder fix ([#1406](https://github.com/flightstrips/FlightStrips/issues/1406)) ([ecd9dee](https://github.com/flightstrips/FlightStrips/commit/ecd9dee928e18063791d1c2c98ad6715c819bf6a))
+
 ## [1.15.2](https://github.com/flightstrips/FlightStrips/compare/docs/v1.15.1...docs/v1.15.2) (2026-12-17)
 
 

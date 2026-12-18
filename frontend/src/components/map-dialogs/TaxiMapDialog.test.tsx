@@ -40,13 +40,13 @@ vi.mock("./MapDialogShell", async (importOriginal) => {
       children: React.ReactNode;
     }) => open && <>
       {points
-        .filter((point) => point.label === "A1")
-        .map((point) => <button
-          key={point.left}
-          disabled={isPointDisabled("A1", point)}
-          onClick={() => onSelect("A1", point)}
+        .flatMap((point) => point.label === "A1" || point.label === "V1" || point.label === "V2" ? [{ point, label: point.label }] : [])
+        .map(({ point, label }) => <button
+          key={label}
+          disabled={isPointDisabled(label, point)}
+          onClick={() => onSelect(label, point)}
         >
-          A1 chart point
+          {label} chart point
         </button>)}
       {children}
     </>,
@@ -73,6 +73,23 @@ describe("TaxiMapDialog free-text holding points", () => {
     fireEvent.click(okButton);
 
     expect(state.setReleasePoint).not.toHaveBeenCalled();
+  });
+
+  it("allows V1 but not V2 for an A388 by chart point and manual entry", () => {
+    state.strip.aircraft_type = "A388";
+    state.strip.aircraft_category = "J";
+    render(<TaxiMapDialog open onOpenChange={vi.fn()} callsign="SAS123" />);
+
+    expect(screen.getByRole("button", { name: "V2 chart point" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "V1 chart point" }));
+    expect(state.setReleasePoint).toHaveBeenCalledWith("SAS123", "V1");
+    state.setReleasePoint.mockClear();
+
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "V2" } });
+    expect(screen.getByRole("button", { name: "OK" })).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "V1" } });
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(state.setReleasePoint).toHaveBeenCalledWith("SAS123", "V1");
   });
 
   it("allows manual entry of an unrestricted holding point", () => {

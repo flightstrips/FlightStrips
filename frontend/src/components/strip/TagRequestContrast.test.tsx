@@ -17,10 +17,12 @@ const state = vi.hoisted(() => ({
   standAssignments: [],
   displayedLayout: "AA",
   hasTagRequest: true,
+  position: "",
+  controllers: [] as { position: string; identifier: string; owned_sectors: string[] }[],
 }));
 
 vi.mock("@/store/store-hooks", () => ({
-  useControllers: () => [],
+  useControllers: () => state.controllers,
   useSelectedCallsign: () => state.selectedCallsign,
   useSelectStrip: () => vi.fn(),
   useTagRequestArmed: () => false,
@@ -69,6 +71,27 @@ describe.each(Object.entries(layouts))("%s tag request contrast", (_, Component)
     act(() => vi.advanceTimersByTime(1000));
     expect(column.style.color).toBe("white");
     expect(row.style.color).toBe("black");
+  });
+});
+
+describe.each(Object.entries(layouts))("%s owner on a split position", (_, Component) => {
+  afterEach(() => {
+    state.position = "";
+    state.controllers = [];
+    state.hasTagRequest = true;
+  });
+
+  it("follows the white strip text on a closed runway", () => {
+    state.hasTagRequest = false;
+    state.position = "121.630";
+    state.controllers = [
+      { position: "121.630", identifier: "AA", owned_sectors: ["AA"] },
+      { position: "121.730", identifier: "AD", owned_sectors: ["AD"] },
+    ];
+    render(<Component callsign="SAS123" runway="04L" bay={Bay.Taxi} owner="121.730" myPosition="121.630" />);
+    const si = screen.getByText("AD");
+    expect(si.style.color).toBe("inherit");
+    expect(si.closest(".text-white")).not.toBeNull();
   });
 });
 

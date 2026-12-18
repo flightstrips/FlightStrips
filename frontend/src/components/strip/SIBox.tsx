@@ -188,7 +188,10 @@ export function SIBox({
 
   // Purely visual: click handling above does not depend on this.
   const showOwner = isSplitPosition && isUnconcerned && !initiatedByMe && !targetedToMe;
-  const ownerLabel = owner ? controllers.find(c => c.position === owner)?.identifier || owner : "";
+  const ownerController = owner ? controllers.find(c => c.position === owner) : undefined;
+  // Approach and centre own no local sector, so they have no identifier of their own.
+  const airborneOwnerLabel = /_(APP|DEP|CTR)$/i.test(ownerController?.callsign ?? "") ? airborneHandoverLabel(owner) : undefined;
+  const ownerLabel = ownerController?.identifier || airborneOwnerLabel || owner || "";
   const normalLabel = hideLabel && !showTagRequester ? null : nextLabel;
 
   return (
@@ -201,6 +204,7 @@ export function SIBox({
         height: "100%",
         background: showOwner ? "transparent" : background,
         minWidth: 0,
+        overflow: "hidden",
         ...getSIBoxBorderStyle(!!marked, baseBorderColor),
         fontFamily: FONT,
         fontSize: "0.98vw",
@@ -210,7 +214,7 @@ export function SIBox({
       }}
       onClick={isClickable ? handleClick : undefined}
     >
-      {showOwner && !showTagRequester ? ownerLabel : normalLabel}
+      {showOwner ? ownerLabel : normalLabel}
     </div>
   );
 }

@@ -135,6 +135,7 @@ describe("split positions", () => {
     { name: "TW of a split tower", layout: "TWTE", mine: ["TW"], theirs: ["TE"], expected: ["TE", "TW"] },
     { name: "AA of a split apron", layout: "AA", mine: ["AA"], theirs: ["SQ", "AD"], expected: ["AA", "AD"] },
     { name: "AD of a split apron", layout: "AD", mine: ["AD"], theirs: ["AA"], expected: ["AA", "AD"] },
+    { name: "AA still on the combined board after AD joins", layout: "AAAD", mine: ["AA", "SQ"], theirs: ["AD"], expected: ["AA", "AD"] },
     { name: "combined tower", layout: "TWTE", mine: ["TE", "TW"], theirs: ["GWA"], expected: undefined },
     { name: "combined apron", layout: "AAAD", mine: ["AA", "AD"], theirs: ["SQ"], expected: undefined },
     { name: "a runway setup without a TW sector", layout: "TWTE", mine: ["TE"], theirs: ["GWA"], expected: undefined },
@@ -154,6 +155,14 @@ describe("split positions", () => {
     setSectors("TWTE", mine, theirs);
     const { result } = renderHook(() => useStripBg(undefined, "normal", false, true, undefined, Bay.TwyArr, route));
     expect(result.current.bg).toBe(expected);
+  });
+
+  it("keeps the route colour on the combined apron board only while it is split", () => {
+    const render = () => renderHook(() => useStripBg(undefined, "normal", false, true, undefined, Bay.Taxi, ["SQ", "AD", "GW", "TW"])).result.current.bg;
+    setSectors("AAAD", ["AA", "SQ"], ["AD"]);
+    expect(render()).toBe("normal");
+    setSectors("AAAD", ["AA", "AD"], ["SQ"]);
+    expect(render()).toBe(COLOR_UNCONCERNED_BG);
   });
 });
 

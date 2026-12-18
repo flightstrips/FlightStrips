@@ -275,6 +275,7 @@ describe("owner on split positions", () => {
       { position: AD, identifier: "AD", owned_sectors: ["AD"] },
       { position: AA, identifier: "AA", owned_sectors: ["AA"] },
       { position: GW, identifier: "GW", owned_sectors: ["GWA", "GWD"] },
+      { position: "119.805", identifier: "", callsign: "EKCH_W_APP", section: "APP", owned_sectors: [] },
     ] as FrontendController[];
   });
   afterEach(() => {
@@ -291,6 +292,8 @@ describe("owner on split positions", () => {
     { name: "a STAND strip owned by the other side", props: { owner: AA, bay: "STAND" }, label: "AA" },
     { name: "an unowned strip", props: { owner: "" }, label: "" },
     { name: "a strip whose normal label is hidden", props: { owner: AA, hideLabel: true }, label: "AA" },
+    { name: "a strip GW has requested from the other side", props: { owner: AA, transferFrom: AA, transferringTo: GW, isTagRequest: true }, label: "AA" },
+    { name: "a strip held by approach", props: { owner: "119.805" }, label: "W" },
     { name: "an owner that is no longer listed", props: { owner: "119.900" }, label: "119.900" },
   ])("shows the owner on the strip colour for $name", ({ props, label }) => {
     const box = renderBox(props);

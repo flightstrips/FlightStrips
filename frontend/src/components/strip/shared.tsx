@@ -456,7 +456,8 @@ export function routeReachesApron(routeSectors: string[] | undefined): boolean {
 }
 
 const SPLIT_POSITIONS = [
-  { layouts: APRON_LAYOUTS, sectors: ["AA", "AD"] },
+  // AAAD can stay on screen while split, for example when AD joins AA without SEQ PLN online.
+  { layouts: new Set([...APRON_LAYOUTS, "AAAD"]), sectors: ["AA", "AD"] },
   { layouts: new Set(["TWTE"]), sectors: ["TE", "TW"] },
 ];
 

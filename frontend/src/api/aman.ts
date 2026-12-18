@@ -198,13 +198,26 @@ export interface AMANTimelineMapping {
   right: string | null;
 }
 
+export interface AMANFeederEAT {
+  fix: string;
+  time: string;
+}
+
 export interface AMANHoldingEntry {
   callsign: string;
   holding: string;
+  /** Legacy release at the holding fix. */
   eat: string | null;
+  feeder_eat?: AMANFeederEAT | null;
   cleared_altitude: number | null;
   source_status: AMANDataStatus;
   observed_at: string;
+}
+
+/** Only an older server omits the crossing. An explicit null means unavailable. */
+export function holdingEAT(entry: Pick<AMANHoldingEntry, "feeder_eat" | "eat" | "holding">) {
+  if (entry.feeder_eat !== undefined) return entry.feeder_eat;
+  return entry.eat === null ? null : {fix: entry.holding, time: entry.eat};
 }
 
 export type AMANTrafficStatus = "ready" | "degraded" | "disconnected";
@@ -292,6 +305,7 @@ export interface AMANFlight {
   holding_elapsed_seconds?: number;
   holding_entry_time: string | null;
   approach_release_time: string | null;
+  feeder_eat?: AMANFeederEAT | null;
   expected_holding_seconds: number | null;
   post_holding_transit_seconds: number | null;
   additional_approach_seconds?: number;
@@ -663,6 +677,10 @@ function isGoAroundConfirmation(value: unknown): value is AMANGoAroundConfirmati
     && (value.resulting_revision === null || isNonNegativeInteger(value.resulting_revision));
 }
 
+function isOptionalFeederEAT(value: unknown): value is AMANFeederEAT | null | undefined {
+  return value === undefined || value === null || (isObject(value) && isIdentity(value.fix) && isTimestamp(value.time));
+}
+
 function isFlight(value: unknown): value is AMANFlight {
   return isObject(value) && isString(value.callsign) && value.callsign !== "" && isString(value.callsign)
     && (value.aircraft_type === undefined || isIdentity(value.aircraft_type))
@@ -685,6 +703,7 @@ function isFlight(value: unknown): value is AMANFlight {
     && (value.holding_start_source === undefined || ["fix_crossing", "near_fix", "estimated_detection"].includes(String(value.holding_start_source)))
     && (value.holding_elapsed_seconds === undefined || isNonNegativeInteger(value.holding_elapsed_seconds))
     && isNullableTimestamp(value.holding_fix_eta) && isNullableTimestamp(value.holding_entry_time) && isNullableTimestamp(value.approach_release_time)
+    && isOptionalFeederEAT(value.feeder_eat)
     && (value.additional_approach_seconds === undefined || isNonNegativeInteger(value.additional_approach_seconds))
     && isNullableFiniteNumber(value.expected_holding_seconds) && isNullableFiniteNumber(value.post_holding_transit_seconds) && (value.route_fact === null || isRouteFact(value.route_fact))
     && isNullableTimestamp(value.raw_teta) && isNullableTimestamp(value.operational_teta)
@@ -839,6 +858,7 @@ function isTrafficPrediction(value: unknown): value is AMANTrafficPrediction {
 function isHoldingEntry(value: unknown): value is AMANHoldingEntry {
   return isObject(value) && isString(value.callsign) && value.callsign.length > 0
     && isString(value.callsign) && isString(value.holding) && value.holding.length > 0
+    && isOptionalFeederEAT(value.feeder_eat)
     && isNullableTimestamp(value.eat) && isNullableFiniteNumber(value.cleared_altitude)
     && isString(value.source_status) && dataStatuses.has(value.source_status as AMANDataStatus)
     && isTimestamp(value.observed_at);

@@ -79,9 +79,11 @@ export function AMANHoldingSequenceList({flights, eats = {}, disabled = false, t
       {flights.map((flight, index) => {
         const isSelected = selected === flight.callsign;
         const gainLoss = flight.gain_loss_seconds;
-        const time = formatEAT(eats[flight.callsign]) ?? formatEAT(flight.holding_fix_eta);
+        const holding = Object.hasOwn(eats, flight.callsign);
+        const time = formatEAT(holding ? eats[flight.callsign] : flight.holding_fix_eta);
+        const timeLabel = holding ? "EAT" : "Holding-fix ETA";
         const tmaProtected = flight.freeze_reason === "tma";
-        const unavailableTimeLabel = `${tmaProtected ? "TMA entry protection; " : ""}holding-fix ETA / EAT unavailable`;
+        const unavailableTimeLabel = `${tmaProtected ? "TMA entry protection; " : ""}${timeLabel} unavailable`;
         return (
           <div
             aria-label={`${flight.callsign} sequence position ${index + 1}`}
@@ -130,7 +132,7 @@ export function AMANHoldingSequenceList({flights, eats = {}, disabled = false, t
             <span className="text-right">{gainLoss === null ? "" : formatGainLoss(gainLoss, GAIN_LOSS_CONTEXT)}</span>
             <span
               className={cn("text-right", time === null && "text-[#a9bdc5]")}
-              title={time === null ? unavailableTimeLabel : "Holding-fix ETA / EAT (UTC)"}
+              title={time === null ? unavailableTimeLabel : `${timeLabel} (UTC)`}
             >{time ?? <>
               <span aria-hidden="true">{tmaProtected ? "TMA" : "—"}</span>
               <span className="sr-only">{unavailableTimeLabel}</span>

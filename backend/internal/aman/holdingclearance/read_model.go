@@ -19,6 +19,8 @@ type ReadModel struct {
 type Entry struct {
 	Callsign        string
 	Holding         string
+	ReleaseTime     *time.Time
+	EATFix          string
 	EAT             *time.Time
 	ClearedAltitude *int32
 	SourceStatus    aman.DataStatus
@@ -37,12 +39,13 @@ func BuildReadModel(state aman.AirportState) ReadModel {
 			ClearedAltitude: cloneAltitude(clearance.ClearedAltitude), SourceStatus: flight.DataStatus,
 			ObservedAt: clearance.ObservedAt,
 		}
-		// Display AMAN's calculated release independently of EuroScope EAT
-		// writeback, which may be disabled or unavailable without tracking.
-		if prediction := flight.Prediction; prediction != nil && prediction.Publishable && prediction.HoldingPlan != nil &&
-			!prediction.HoldingPlan.ApproachReleaseTime.IsZero() {
-			release := prediction.HoldingPlan.ApproachReleaseTime.UTC()
-			entry.EAT = &release
+		if p := flight.Prediction; p != nil && p.Publishable && p.HoldingPlan != nil && !p.HoldingPlan.ApproachReleaseTime.IsZero() {
+			release := p.HoldingPlan.ApproachReleaseTime.UTC()
+			entry.ReleaseTime = &release
+		}
+		entry.EAT = aman.HoldingEAT(flight)
+		if entry.EAT != nil {
+			entry.EATFix = *flight.SelectedFeederFix
 		}
 		result.Entries = append(result.Entries, entry)
 		if entry.EAT == nil {
@@ -52,7 +55,7 @@ func BuildReadModel(state aman.AirportState) ReadModel {
 			warning := aman.Warning{Source: aman.WarningSourceSequence, Component: &component, Callsign: &callsign,
 				RelatedCallsign: flight.Prediction.HoldingPlanBlockedBy, Severity: aman.WarningSeverityWarning, Code: "holding_release_order_conflict"}
 			warning.Message = fmt.Sprintf("%s EAT %s for %s conflicts with the preferred holding release order behind %s. The calculated EAT and assigned runway slot are retained; review the holding sequence.",
-				callsign, entry.EAT.Format("15:04 UTC"), clearance.Hold, *warning.RelatedCallsign)
+				callsign, entry.EAT.Format("15:04 UTC"), entry.EATFix, *warning.RelatedCallsign)
 			warning.ID = warning.Identity()
 			result.Warnings = append(result.Warnings, warning)
 		}
@@ -87,6 +90,8 @@ func unavailableReleaseWarning(flight aman.AMANFlight) aman.Warning {
 	case prediction.HoldingPlanBlockedBy != nil:
 		warning.Code, warning.RelatedCallsign = "holding_release_order_conflict", prediction.HoldingPlanBlockedBy
 		cause = "a safe release behind " + *prediction.HoldingPlanBlockedBy + " cannot be established in the holding queue"
+	case prediction.HoldingPlan != nil:
+		cause = "the planned crossing time at the feeder fix is unavailable"
 	case prediction.HoldingFixETA == nil:
 		cause = "the current trajectory has no time at the cleared holding fix"
 	case !flight.Slot.Time.After(prediction.RawTETA):

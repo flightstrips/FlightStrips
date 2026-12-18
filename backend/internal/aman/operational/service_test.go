@@ -2401,6 +2401,56 @@ func TestRefreshHoldingPlansDerivesFeederETAFromAuthoritativeReleaseAndConfigure
 	require.Equal(t, first, state.Flights[0].FeederETA, "replaying the same release and configuration must be deterministic")
 }
 
+func TestHoldingEATAfterTerminalResolutionFailure(t *testing.T) {
+	now := time.Date(2026, time.September, 11, 18, 0, 0, 0, time.UTC)
+	for _, fix := range []navdata.FixID{"TNO", "KUBIS"} {
+		t.Run(string(fix), func(t *testing.T) {
+			service, state := holdingFeederETAServiceState(now, "TESPI", "TNO", "EKCH-TESPI-PRIMARY", "ARRIVAL-22L", int64Pointer(195))
+			state.Flights[0].Prediction.OperationalTETA = now.Add(20 * time.Minute)
+			service.refreshHoldingPlans(&state)
+			original := state.Flights[0]
+			crossing := now.Add(23*time.Minute + 15*time.Second)
+			require.Equal(t, &crossing, aman.HoldingEAT(original))
+
+			flight := original
+			applyResolvedTerminalIdentity(&flight, navdata.TerminalPath{Feeder: "TESPI", FeederFix: fix})
+			state.Flights[0] = applyUnavailablePrediction(flight, aman.FlightObservation{SourceStatus: aman.DataFresh}, now, errors.New("route unavailable"))
+			service.refreshHoldingPlans(&state)
+
+			retained := state.Flights[0]
+			require.True(t, retained.Prediction.Publishable)
+			require.Equal(t, original.Slot, retained.Slot)
+			require.Equal(t, original.Prediction.HoldingPlan.ApproachReleaseTime, retained.Prediction.HoldingPlan.ApproachReleaseTime)
+			if fix == "TNO" {
+				require.Equal(t, &crossing, aman.HoldingEAT(retained))
+			} else {
+				require.Nil(t, aman.HoldingEAT(retained), "a retained plan cannot label the TNO crossing as KUBIS")
+			}
+			require.Equal(t, &crossing, aman.HoldingEAT(original), "reconciliation must leave the previous snapshot unchanged")
+		})
+	}
+}
+
+func TestHoldingEATUsesNewFeederTransitAfterFixChange(t *testing.T) {
+	now := time.Date(2026, time.September, 11, 18, 0, 0, 0, time.UTC)
+	service, state := holdingFeederETAServiceState(now, "TESPI", "TNO", "EKCH-TESPI-PRIMARY", "ARRIVAL-22L", nil)
+	flight := &state.Flights[0]
+	oldTransit := 3 * time.Minute
+	flight.Prediction.HoldingToFeederTransit = &oldTransit
+	service.refreshHoldingPlans(&state)
+	require.Equal(t, timePointer(now.Add(23*time.Minute)), aman.HoldingEAT(*flight))
+
+	applyResolvedTerminalIdentity(flight, navdata.TerminalPath{Feeder: "TESPI", FeederFix: "KUBIS"})
+	service.refreshHoldingPlans(&state)
+	require.Nil(t, aman.HoldingEAT(*flight), "the previous feeder transit cannot rebuild the crossing")
+
+	newTransit := 5 * time.Minute
+	flight.Prediction.HoldingToFeederTransit = &newTransit
+	service.refreshHoldingPlans(&state)
+	require.Equal(t, "KUBIS", *flight.SelectedFeederFix)
+	require.Equal(t, timePointer(now.Add(25*time.Minute)), aman.HoldingEAT(*flight))
+}
+
 func TestHoldingFeederETAUsesConfiguredTransitBeforeDerivedTiming(t *testing.T) {
 	for _, basis := range []aman.PredictionBasis{aman.PredictionBasisPerformanceWind, aman.PredictionBasisFallback} {
 		for _, test := range []struct {
@@ -2431,11 +2481,13 @@ func TestHoldingFeederETAUsesConfiguredTransitBeforeDerivedTiming(t *testing.T) 
 				service.refreshHoldingPlans(&state)
 				require.NotNil(t, state.Flights[0].Prediction.HoldingPlan)
 				if test.want == nil {
+					require.Nil(t, aman.HoldingEAT(state.Flights[0]))
 					require.Nil(t, state.Flights[0].FeederETA)
 					return
 				}
 				expected := state.Flights[0].Prediction.HoldingPlan.ApproachReleaseTime.Add(time.Duration(*test.want) * time.Second)
 				require.Equal(t, &aman.FeederETAState{ETA: &expected, Source: aman.FeederETASourceHolding}, state.Flights[0].FeederETA)
+				require.Equal(t, &expected, aman.HoldingEAT(state.Flights[0]))
 			})
 		}
 	}
@@ -2495,6 +2547,7 @@ func TestRefreshHoldingPlansRejectsInactiveAndNonAuthoritativeHoldingETA(t *test
 	require.NotNil(t, shadow.Flights[0].Prediction.HoldingPlan)
 	require.Equal(t, aman.FeederETASourceRoute, shadow.Flights[0].FeederETA.Source)
 	require.Equal(t, routeETA, *shadow.Flights[0].FeederETA.ETA)
+	require.Equal(t, now.Add(23*time.Minute+15*time.Second), *aman.HoldingEAT(shadow.Flights[0]))
 }
 
 func TestHoldingFeederETARequiresMatchingPredictionConfigAndPreservesPassedProvenance(t *testing.T) {

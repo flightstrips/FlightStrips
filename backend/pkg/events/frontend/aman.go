@@ -159,13 +159,20 @@ func ProjectAMANTimelineConfig(version string, mappings []navdata.TimelineMappin
 	return result
 }
 
+type AMANFeederEAT struct {
+	Fix  string `json:"fix"`
+	Time string `json:"time"`
+}
+
 type AMANHoldingEntry struct {
-	Callsign        string  `json:"callsign"`
-	Holding         string  `json:"holding"`
-	EAT             *string `json:"eat"`
-	ClearedAltitude *int32  `json:"cleared_altitude"`
-	SourceStatus    string  `json:"source_status"`
-	ObservedAt      string  `json:"observed_at"`
+	Callsign string `json:"callsign"`
+	Holding  string `json:"holding"`
+	// V1 clients always label eat with the holding fix in controller messages.
+	ReleaseTime     *string        `json:"eat"`
+	FeederEAT       *AMANFeederEAT `json:"feeder_eat"`
+	ClearedAltitude *int32         `json:"cleared_altitude"`
+	SourceStatus    string         `json:"source_status"`
+	ObservedAt      string         `json:"observed_at"`
 }
 
 type AMANTrafficPrediction struct {
@@ -240,6 +247,7 @@ type AMANFlight struct {
 	HoldingElapsedSeconds     *int64                    `json:"holding_elapsed_seconds,omitempty"`
 	HoldingEntryTime          *string                   `json:"holding_entry_time"`
 	ApproachReleaseTime       *string                   `json:"approach_release_time"`
+	FeederEAT                 *AMANFeederEAT            `json:"feeder_eat"`
 	ExpectedHoldingSeconds    *int64                    `json:"expected_holding_seconds"`
 	AdditionalApproachSeconds *int64                    `json:"additional_approach_seconds,omitempty"`
 	PostHoldingTransitSeconds *int64                    `json:"post_holding_transit_seconds"`
@@ -609,12 +617,16 @@ func mapAMANHoldingInformation(model holdingclearance.ReadModel) ([]AMANHoldingE
 			Callsign: entry.Callsign, Holding: entry.Holding,
 			ClearedAltitude: cloneInt32(entry.ClearedAltitude), SourceStatus: string(entry.SourceStatus), ObservedAt: observedAt,
 		}
+		result[index].ReleaseTime, err = formatOptionalTime(entry.ReleaseTime)
+		if err != nil {
+			return nil, err
+		}
 		if entry.EAT != nil {
 			formatted, formatErr := aman.FormatTime(*entry.EAT)
 			if formatErr != nil {
 				return nil, formatErr
 			}
-			result[index].EAT = &formatted
+			result[index].FeederEAT = &AMANFeederEAT{Fix: entry.EATFix, Time: formatted}
 		}
 	}
 	return result, nil
@@ -782,6 +794,13 @@ func mapAMANFlight(generatedAt time.Time, flight aman.AMANFlight) (AMANFlight, e
 			}
 			if result.ApproachReleaseTime, err = formatOptionalValue(prediction.HoldingPlan.ApproachReleaseTime); err != nil {
 				return AMANFlight{}, err
+			}
+			if eat := aman.HoldingEAT(flight); eat != nil {
+				formatted, formatErr := aman.FormatTime(*eat)
+				if formatErr != nil {
+					return AMANFlight{}, formatErr
+				}
+				result.FeederEAT = &AMANFeederEAT{Fix: *flight.SelectedFeederFix, Time: formatted}
 			}
 			expected, expectedErr := aman.WholeSeconds(prediction.HoldingPlan.ExpectedHoldingDuration.Round(time.Second))
 			transit, transitErr := aman.WholeSeconds(prediction.HoldingPlan.PostHoldingTransit.Round(time.Second))

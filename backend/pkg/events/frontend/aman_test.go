@@ -119,6 +119,8 @@ func TestApproachReleaseAdvanceExcludesAbsorptionFromBothGuidanceTransports(t *t
 			}
 			require.NoError(t, plan.Validate())
 			flight.Prediction.HoldingPlan = plan
+			eat := plan.ApproachReleaseTime.Add(195 * time.Second)
+			flight.DerivedFeederETA = &aman.FeederETAState{Source: aman.FeederETASourceHolding, ETA: &eat}
 			mapped, err := mapAMANFlight(input.At, *flight)
 			require.NoError(t, err)
 			require.EqualValues(t, -1, *mapped.GainLossSeconds, "controllers lose only time not planned for approach")
@@ -128,14 +130,17 @@ func TestApproachReleaseAdvanceExcludesAbsorptionFromBothGuidanceTransports(t *t
 			if test.reserved {
 				require.EqualValues(t, 299, *mapped.AdditionalApproachSeconds)
 			}
-			eat, err := aman.FormatTime(plan.ApproachReleaseTime)
+			releaseTime, err := aman.FormatTime(plan.ApproachReleaseTime)
 			require.NoError(t, err)
-			require.Equal(t, eat, *mapped.ApproachReleaseTime)
+			require.Equal(t, releaseTime, *mapped.ApproachReleaseTime)
+			feederTime, err := aman.FormatTime(eat)
+			require.NoError(t, err)
+			require.Equal(t, &AMANFeederEAT{Fix: *flight.SelectedFeederFix, Time: feederTime}, mapped.FeederEAT)
 			es, err := euroscopeEvents.NewAMANGainLossEvent(aman.AirportState{Airport: state.Airport, GeneratedAt: input.At, Flights: []aman.AMANFlight{*flight}})
 			require.NoError(t, err)
 			require.EqualValues(t, -1, *es.Values[0].GainLossSeconds)
 			require.Equal(t, *mapped.GuidanceTargetTime, *es.Values[0].TargetTime)
-			require.Equal(t, plan.ApproachReleaseTime.Unix(), *es.Values[0].HoldingEatUnixSeconds)
+			require.Equal(t, eat.Unix(), *es.Values[0].HoldingEatUnixSeconds)
 			if test.reserved {
 				require.Nil(t, es.Values[0].ApproachReleaseForecastUnixSeconds)
 			} else {
@@ -172,6 +177,7 @@ func TestFreshSurveillanceDoesNotMakeRetainedStaleGuidanceCurrentInEitherTranspo
 	state := goldenAMANState()
 	flight := &state.Flights[0]
 	flight.DataStatus = aman.DataStale
+	flight.FeederETA = &aman.FeederETAState{Source: aman.FeederETASourceHolding, ETA: timePointer(flight.Prediction.HoldingPlan.ApproachReleaseTime.Add(195 * time.Second))}
 	altitude, speed := 10000, 200.0
 	flight.LatestObservation = &aman.FlightObservation{Callsign: flight.Callsign, Origin: "ESSA", Destination: state.Airport, SourceStatus: aman.DataFresh, ReconciledAt: state.GeneratedAt, Surveillance: &aman.SurveillanceFact{ObservedAt: &state.GeneratedAt, AltitudeFeet: &altitude, GroundspeedKnots: &speed, LatitudeDegrees: 56, LongitudeDegrees: 12}}
 	reason := "route provider and cached terminal prediction unavailable"
@@ -386,26 +392,27 @@ func TestAMANStateEventIncludesAuthoritativeTrafficPrediction(t *testing.T) {
 func TestAMANStateEventSerializesOptionalHoldingFacts(t *testing.T) {
 	state := goldenAMANState()
 	altitude := int32(12000)
+	state.Flights[0].FeederETA = &aman.FeederETAState{Source: aman.FeederETASourceHolding, ETA: timePointer(state.GeneratedAt.Add(21*time.Minute + 15*time.Second))}
 	state.Flights[0].LatestObservation = &aman.FlightObservation{
 		Callsign: "SAS123", Origin: "ESSA", Destination: " ekch ",
 		ReconciledAt: state.GeneratedAt, SourceStatus: aman.DataFresh,
 	}
 	state.Flights[0].HoldingClearance = &aman.HoldingClearance{
-		Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute, HoldEAT: "1015",
+		Hold: "ROSBI", HoldType: aman.HoldingClearanceEnroute, HoldEAT: "1015",
 		ClearedAltitude: &altitude, ObservedAt: state.GeneratedAt,
 	}
 
 	event, err := NewAMANStateEvent(state, aman.EffectiveAuthoritative, goldenAMANHealth())
 	require.NoError(t, err)
-	expectedEAT := "2026-07-22T10:18:00.000Z"
+	releaseTime := "2026-07-22T10:18:00.000Z"
 	require.Equal(t, []AMANHoldingEntry{{
-		Callsign: "SAS123", Holding: "OLPIB", EAT: &expectedEAT,
+		Callsign: "SAS123", Holding: "ROSBI", ReleaseTime: &releaseTime, FeederEAT: &AMANFeederEAT{Fix: "TNO", Time: "2026-07-22T10:21:15.000Z"},
 		ClearedAltitude: &altitude, SourceStatus: "fresh", ObservedAt: "2026-07-22T10:00:00.000Z",
 	}}, event.Data.HoldingInformation)
 
 	encoded, err := event.Marshal()
 	require.NoError(t, err)
-	require.JSONEq(t, `{"callsign":"SAS123","callsign":"SAS123","holding":"OLPIB","eat":"2026-07-22T10:18:00.000Z","cleared_altitude":12000,"source_status":"fresh","observed_at":"2026-07-22T10:00:00.000Z"}`, firstHoldingJSON(t, encoded))
+	require.JSONEq(t, `{"callsign":"SAS123","holding":"ROSBI","eat":"2026-07-22T10:18:00.000Z","feeder_eat":{"fix":"TNO","time":"2026-07-22T10:21:15.000Z"},"cleared_altitude":12000,"source_status":"fresh","observed_at":"2026-07-22T10:00:00.000Z"}`, firstHoldingJSON(t, encoded))
 }
 
 func TestAMANStateEventSerializesMissingHoldingDataAsNull(t *testing.T) {
@@ -421,11 +428,13 @@ func TestAMANStateEventSerializesMissingHoldingDataAsNull(t *testing.T) {
 
 	event, err := NewAMANStateEvent(state, aman.EffectiveAuthoritative, goldenAMANHealth())
 	require.NoError(t, err)
-	require.Nil(t, event.Data.HoldingInformation[0].EAT)
+	require.Nil(t, event.Data.HoldingInformation[0].ReleaseTime)
+	require.Nil(t, event.Data.HoldingInformation[0].FeederEAT)
 	require.Nil(t, event.Data.HoldingInformation[0].ClearedAltitude)
 	encoded, err := event.Marshal()
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), `"eat":null`)
+	require.Contains(t, string(encoded), `"feeder_eat":null`)
 	require.Contains(t, string(encoded), `"cleared_altitude":null`)
 }
 

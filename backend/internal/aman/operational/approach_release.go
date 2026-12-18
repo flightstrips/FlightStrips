@@ -23,13 +23,32 @@ func (s *Service) prepareApproachCommitments(state *aman.AirportState, at time.T
 // command refresh can replace it. Manual protection does not remove capacity.
 func (s *Service) captureLegacyApproachRelease(f aman.AMANFlight, airport string, at time.Time) aman.AMANFlight {
 	policy := s.deps.Terminal.ApproachRelease
-	if policy == nil || !policy.Enabled || f.Expedited || f.ApproachRelease != nil || f.Slot == nil ||
+	if policy == nil || !policy.Enabled || f.Expedited || f.Slot == nil ||
 		!f.OnHoldingList(airport) || f.Prediction == nil ||
 		f.Prediction.HoldingPlan == nil || f.SelectedHolding == nil || f.SelectedFeederFix == nil ||
 		f.STARFamilyIdentity() == "" {
 		return f
 	}
 	p := f.Prediction.HoldingPlan
+	prior := f.ApproachRelease
+	if prior != nil && (prior.FeederTransit != nil || prior.HoldingID != *f.SelectedHolding ||
+		prior.FeederFix != *f.SelectedFeederFix || !prior.ReleaseAt.Equal(p.ApproachReleaseTime)) {
+		return f
+	}
+	var feederTransit *time.Duration
+	if eat := aman.HoldingEAT(f); eat != nil {
+		transit := eat.Sub(p.ApproachReleaseTime)
+		feederTransit = &transit
+	}
+	if prior != nil {
+		// Backfill an older reservation from its matching published plan.
+		if feederTransit != nil {
+			r := *prior
+			r.FeederTransit = feederTransit
+			f.ApproachRelease = &r
+		}
+		return f
+	}
 	if p.ApproachReleaseTime.After(at.Add(time.Duration(policy.LookaheadSeconds) * time.Second)) {
 		return f
 	}
@@ -45,7 +64,7 @@ func (s *Service) captureLegacyApproachRelease(f aman.AMANFlight, airport string
 		HoldingID: *f.SelectedHolding, STARFamily: f.STARFamilyIdentity(), FeederFix: *f.SelectedFeederFix,
 		RunwayGroupID: f.Slot.RunwayGroupID, HoldingEntryAt: p.HoldingEntryTime,
 		ReleaseAt: p.ApproachReleaseTime, Transit: p.PostHoldingTransit, AdditionalApproachTime: p.AdditionalApproachTime,
-		RouteDigest: digest, PolicyVersion: release.PolicyVersion,
+		FeederTransit: feederTransit, RouteDigest: digest, PolicyVersion: release.PolicyVersion,
 	}
 	return f
 }
@@ -170,6 +189,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		}
 		if f.Prediction != nil && f.Prediction.Publishable && fresh {
 			if f.Slot != nil && populateApproachReleaseTiming(f, &traffic, at) {
+				traffic.FeederTransit = holdingToFeederTransit(f, *f.Prediction, s.deps.Terminal)
 				traffic.NewHoldingEpisode = held && f.HoldingStack != nil && f.HoldingStack.Confirmed && f.HoldingStack.HoldingID == traffic.HoldingID && (f.ApproachRelease == nil || f.ApproachRelease.HoldingID != traffic.HoldingID || f.ApproachRelease.ReleasedAt != nil && f.HoldingStack.FirstObservedAt.After(*f.ApproachRelease.ReleasedAt))
 				traffic.Episode = fmt.Sprintf("%s/%s", traffic.HoldingID, traffic.EntryAt.UTC().Format(time.RFC3339Nano))
 				if r := f.ApproachRelease; r != nil && r.HoldingID == traffic.HoldingID && !traffic.NewHoldingEpisode {
@@ -203,7 +223,8 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 				if p := f.Prediction.HoldingPlan; f.ApproachRelease == nil && p != nil && held && !p.ApproachReleaseTime.After(horizon) && traffic.Eligible && !traffic.Unknown {
 					traffic.Reservation = &aman.ApproachReleaseReservation{Episode: traffic.Episode, HoldingID: traffic.HoldingID,
 						STARFamily: traffic.STARFamily, FeederFix: traffic.FeederFix, RunwayGroupID: traffic.RunwayGroupID,
-						HoldingEntryAt: traffic.EntryAt, ReleaseAt: p.ApproachReleaseTime, Transit: traffic.Transit, RouteDigest: traffic.RouteDigest, PolicyVersion: release.PolicyVersion}
+						HoldingEntryAt: traffic.EntryAt, ReleaseAt: p.ApproachReleaseTime, Transit: traffic.Transit, FeederTransit: traffic.FeederTransit,
+						RouteDigest: traffic.RouteDigest, PolicyVersion: release.PolicyVersion}
 				}
 			} else if traffic.Reservation != nil && !traffic.InApproach && !traffic.Released {
 				// An accepted admission cannot make missing physical timing safe.
@@ -282,7 +303,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		prediction := *f.Prediction
 		prediction.HoldingPlan = &p
 		f.Prediction = &prediction
-		applyDerivedFeederETA(f, holdingFeederETA(state.Authoritative, *f, prediction, s.deps.Terminal))
+		applyHoldingFeederTiming(state.Authoritative, f, &p, r.FeederTransit)
 	}
 }
 
@@ -356,7 +377,7 @@ func refreshAcceptedApproachRelease(f aman.AMANFlight, t release.Traffic, policy
 	if t.FeederFix != "" {
 		r.FeederFix = t.FeederFix
 	}
-	r.Transit, r.RouteDigest = t.Transit, t.RouteDigest
+	r.Transit, r.RouteDigest, r.FeederTransit = t.Transit, t.RouteDigest, t.FeederTransit
 	due := r.ReleasedAt != nil || !r.ReleaseAt.After(at)
 	if !due {
 		earliest := t.BaselineReleaseAt.Add(-time.Duration(policy.MaxAdvanceSeconds) * time.Second)
@@ -378,6 +399,9 @@ func refreshAcceptedApproachRelease(f aman.AMANFlight, t release.Traffic, policy
 		// Preserve the accepted journey and target, while the new physical
 		// timing remains visible in the trajectory and requires review.
 		r.Transit, r.RouteDigest = prior.Transit, prior.RouteDigest
+		if r.FeederFix == prior.FeederFix {
+			r.FeederTransit = prior.FeederTransit
+		}
 	}
 	r.AdditionalApproachTime = max(time.Duration(0), f.Slot.Time.Sub(r.ReleaseAt)-r.Transit)
 	if conflict {

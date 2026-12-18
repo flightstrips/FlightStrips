@@ -52,6 +52,14 @@ describe("holding sequence moves", () => {
     expect(row).not.toHaveClass("bg-[#5174b8]");
   });
 
+  it("keeps a missing EAT distinct from an inbound holding-fix ETA", () => {
+    const arrivals = flights.map(f => ({...f, holding_fix_eta: "2026-07-22T10:10:00Z"}));
+    render(createElement(AMANHoldingSequenceList, {flights: arrivals, onCommand: vi.fn(), eats: {A: null, B: "2026-07-22T10:21:15Z"}}));
+    expect(screen.getByLabelText("A sequence position 1")).toHaveTextContent("EAT unavailable");
+    expect(screen.getByLabelText("B sequence position 2")).toHaveTextContent("10:21");
+    expect(screen.getByLabelText("C sequence position 3")).toHaveTextContent("10:10");
+  });
+
   it("shows the EuroScope CFL between the callsign and the gain/lose", () => {
     const cleared = [
       {...flights[0], cleared_altitude: 9000},

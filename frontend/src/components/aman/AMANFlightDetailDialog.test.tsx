@@ -229,7 +229,7 @@ describe("AMAN flight detail dialog integration", () => {
       ...detail,
       flight: {...detail.flight, holding_fix: "ROSBI"},
       holding_plan: {
-        holding_entry_time: "2026-07-22T10:06:00.000Z", approach_release_time: "2026-07-23T01:18:30+02:00",
+        holding_entry_time: "2026-07-22T10:06:00.000Z", approach_release_time: "2026-07-22T23:15:15Z", eat: "2026-07-23T01:18:30+02:00",
         expected_holding_seconds: 750, post_holding_transit_seconds: 600,
       },
     };
@@ -239,15 +239,24 @@ describe("AMAN flight detail dialog integration", () => {
     await waitFor(() => expect(screen.getByLabelText("Holding EAT")).toHaveTextContent("23:18:30"));
     expect(screen.getByLabelText("Holding fix")).toHaveTextContent("ROSBI");
     expect(screen.getByLabelText("Holding information")).toHaveTextContent("UTC");
+    expect(screen.getByLabelText("Holding information")).toHaveTextContent("EAT TNO");
     expect(screen.getByLabelText("Expected holding duration")).toHaveTextContent("12:30");
     expect(screen.getByRole("button", {name: "Technical evidence"})).toHaveAttribute("aria-expanded", "false");
-    fetchDetail.mockResolvedValue({...holdingDetail, revision: 18, holding_plan: {...holdingDetail.holding_plan, approach_release_time: "2026-07-22T23:20:00Z"}});
+    fetchDetail.mockResolvedValue({...holdingDetail, revision: 18, holding_plan: {...holdingDetail.holding_plan, eat: "2026-07-22T23:20:00Z"}});
     rerender(<AMANFlightDetailDialog {...props} revision={18} />);
     await waitFor(() => expect(screen.getByLabelText("Holding EAT")).toHaveTextContent("23:20:00"));
-    fetchDetail.mockResolvedValue({...holdingDetail, revision: 19, holding_plan: null});
+    fetchDetail.mockResolvedValue({...holdingDetail, revision: 19, holding_plan: {...holdingDetail.holding_plan, eat: null}});
     rerender(<AMANFlightDetailDialog {...props} revision={19} />);
     await waitFor(() => expect(screen.getByLabelText("Holding EAT")).toBeEmptyDOMElement());
     expect(screen.getByLabelText("Holding fix")).toHaveTextContent("ROSBI");
+    expect(screen.getByLabelText("Expected holding duration")).toHaveTextContent("12:30");
+    fetchDetail.mockResolvedValue({...holdingDetail, revision: 20, holding_plan: {...holdingDetail.holding_plan, eat: undefined}});
+    rerender(<AMANFlightDetailDialog {...props} revision={20} />);
+    await waitFor(() => expect(screen.getByLabelText("Holding EAT")).toHaveTextContent("23:15:15"));
+    expect(screen.getByLabelText("Holding information")).toHaveTextContent("EAT ROSBI");
+    fetchDetail.mockResolvedValue({...holdingDetail, revision: 21, holding_plan: null});
+    rerender(<AMANFlightDetailDialog {...props} revision={21} />);
+    await waitFor(() => expect(screen.getByLabelText("Holding EAT")).toBeEmptyDOMElement());
     expect(screen.getByLabelText("Expected holding duration")).toBeEmptyDOMElement();
   });
 

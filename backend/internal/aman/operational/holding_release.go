@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"FlightStrips/internal/aman"
+	"FlightStrips/internal/aman/navdata"
 	"FlightStrips/internal/aman/predictor"
 	"FlightStrips/internal/aman/trajectory"
 )
@@ -61,6 +62,16 @@ func (s *Service) captureHoldingReleaseBasis(ctx context.Context, flight *aman.A
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(encoded))
 	if basis := activeHoldingReleaseBasis(*flight); basis != nil && basis.RouteDigest == digest {
+		// Older snapshots only retained the total journey. Seed its feeder
+		// portion once from the previous accepted prediction for this path.
+		if p := flight.Prediction; basis.FeederTransit == nil && flight.SelectedFeederFix != nil &&
+			p != nil && p.ConfigVersion == s.deps.Terminal.ConfigVersion && !flight.ArrivalPathChanged {
+			if transit := p.HoldingToFeederTransit; transit != nil && *transit >= 0 && *transit <= basis.PostHoldingTransit {
+				retained := *basis
+				retained.FeederFix, retained.FeederTransit = *flight.SelectedFeederFix, transit
+				flight.HoldingReleaseBasis = &retained
+			}
+		}
 		return nil
 	}
 	input.Remaining = legs
@@ -74,23 +85,33 @@ func (s *Service) captureHoldingReleaseBasis(ctx context.Context, flight *aman.A
 	// journey starting at the fix. Provider wind or nominal performance applies.
 	input.CurrentTrackTrueDegrees = nil
 	var transit time.Duration
+	var durations []time.Duration
 	if input.WakeTurbulenceCategory == predictor.CategoryLight {
 		estimate, err := predictor.EstimateRETA(input, predictor.PerformanceWindConfig{})
 		if err != nil {
 			return err
 		}
-		transit = estimate.Duration
+		transit, durations = estimate.Duration, estimate.LegDurations
 	} else {
 		estimate, err := predictor.EstimatePerformanceWind(ctx, nil, s.deps.Wind, input, predictor.PerformanceWindConfig{})
 		if err != nil {
 			return err
 		}
-		transit = estimate.Duration
+		transit, durations = estimate.Duration, estimate.LegDurations
 	}
 	flight.HoldingReleaseBasis = &aman.HoldingReleaseBasis{
 		HoldingID: string(projection.SelectedHolding.ID), Fix: string(projection.SelectedHolding.Fix),
 		RunwayGroupID: *flight.SelectedRunwayGroup, RouteDigest: digest,
 		HoldingEntryTime: flight.HoldingStack.FirstObservedAt, PostHoldingTransit: transit,
+	}
+	// Keep the feeder portion of the same accepted journey. Re-estimating
+	// it from the racetrack would move EAT even with a fixed release.
+	if fix := flight.SelectedFeederFix; fix != nil {
+		if crossing := waypointETA(input.PredictionAt, durations, remaining, navdata.FixID(*fix)); crossing != nil {
+			elapsed := crossing.Sub(input.PredictionAt)
+			flight.HoldingReleaseBasis.FeederFix = *fix
+			flight.HoldingReleaseBasis.FeederTransit = &elapsed
+		}
 	}
 	return nil
 }

@@ -19,6 +19,6 @@ export const flightInformationDetail: AMANFlightDetail = {
     degradation_reason: null, raw_samples: [], baseline: null, eta_review: null,
   },
   slot_basis: {time: "2026-10-20T21:40:00Z", runway_group_id: "ARRIVAL-22L", reason: "rate_wtc", sequence: 16, revision: 17, rate_per_hour: 30, rate_effective_at: null, previous_flight: null, frozen: false, infeasible: false},
-  holding_plan: {holding_entry_time: "2026-10-20T21:20:00Z", approach_release_time: "2026-10-20T21:31:30Z", expected_holding_seconds: 690, post_holding_transit_seconds: 510},
+  holding_plan: {eat: "2026-10-20T21:34:45Z", holding_entry_time: "2026-10-20T21:20:00Z", approach_release_time: "2026-10-20T21:31:30Z", expected_holding_seconds: 690, post_holding_transit_seconds: 510},
 };
 

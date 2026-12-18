@@ -153,6 +153,13 @@ func TestFlightDetailHoldingFixUsesClearanceOrConfiguredFixInsteadOfPatternID(t 
 	mapped, err := api.mapDetail(context.Background(), aman.AirportState{Airport: "EKCH", GeneratedAt: now}, flight)
 	require.NoError(t, err)
 	require.Equal(t, "ROSBI", *mapped.Flight.HoldingFix)
+	require.Nil(t, mapped.HoldingPlan.EAT)
+	feeder, crossing := "TNO", now.Add(10*time.Minute+195*time.Second)
+	flight.SelectedFeederFix = &feeder
+	flight.DerivedFeederETA = &aman.FeederETAState{Source: aman.FeederETASourceHolding, ETA: &crossing}
+	mapped, err = api.mapDetail(context.Background(), aman.AirportState{Airport: "EKCH", GeneratedAt: now}, flight)
+	require.NoError(t, err)
+	require.Equal(t, "2026-10-20T09:13:15.000Z", *mapped.HoldingPlan.EAT)
 	require.Equal(t, "2026-10-20T09:10:00.000Z", mapped.HoldingPlan.ApproachReleaseTime)
 	flight.HoldingClearance = &aman.HoldingClearance{Hold: "OLPIB", HoldType: aman.HoldingClearanceEnroute}
 	require.Equal(t, "OLPIB", *api.holdingFix(flight))

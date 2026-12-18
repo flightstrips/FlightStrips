@@ -151,6 +151,8 @@ export interface AMANSlotBasis {
 }
 
 export interface AMANHoldingPlan {
+  /** Planned feeder crossing. Older servers only sent the release time. */
+  eat?: string | null;
   holding_entry_time: string;
   approach_release_time: string;
   expected_holding_seconds: number;

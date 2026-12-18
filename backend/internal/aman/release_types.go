@@ -53,6 +53,7 @@ type ApproachReleaseReservation struct {
 	ReleaseAt              time.Time
 	ReleasedAt             *time.Time
 	Transit                time.Duration
+	FeederTransit          *time.Duration `json:",omitempty"`
 	AdditionalApproachTime time.Duration
 	RouteDigest            string
 	PolicyVersion          string
@@ -95,6 +96,9 @@ func (r ApproachReleaseReservation) Validate() error {
 	}
 	if err := requireUTCTime("approach reservation release", r.ReleaseAt); err != nil {
 		return err
+	}
+	if r.FeederTransit != nil && *r.FeederTransit < 0 {
+		return invalid("approach reservation feeder transit cannot be negative")
 	}
 	if !r.HoldingEntryAt.IsZero() {
 		if err := requireUTCTime("reservation holding entry", r.HoldingEntryAt); err != nil {

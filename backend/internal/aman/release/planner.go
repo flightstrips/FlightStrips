@@ -37,6 +37,7 @@ type Traffic struct {
 	RunwayGroupID                                             aman.RunwayGroupID
 	EntryAt, ReadyAt, BaselineReleaseAt, SlotAt               time.Time
 	Transit, MinimumSpacing, BusySpacing                      time.Duration
+	FeederTransit                                             *time.Duration
 	Reservation                                               *aman.ApproachReleaseReservation
 	PredictedApproachEntry                                    *time.Time
 	// Flights outside the holding list still contribute to approach workload,
@@ -136,6 +137,10 @@ func cloneReservation(r *aman.ApproachReleaseReservation) *aman.ApproachReleaseR
 		return nil
 	}
 	copy := *r
+	if r.FeederTransit != nil {
+		transit := *r.FeederTransit
+		copy.FeederTransit = &transit
+	}
 	if r.ReleasedAt != nil {
 		at := *r.ReleasedAt
 		copy.ReleasedAt = &at
@@ -405,7 +410,7 @@ func plan(input Input, previewHorizon time.Duration) Result {
 			reservations[flight.Callsign] = &aman.ApproachReleaseReservation{
 				Episode: flight.Episode, HoldingID: flight.HoldingID, STARFamily: flight.STARFamily, FeederFix: flight.FeederFix,
 				RunwayGroupID: flight.RunwayGroupID, HoldingEntryAt: flight.EntryAt, ReleaseAt: at, Transit: flight.Transit, AdditionalApproachTime: advance,
-				RouteDigest: flight.RouteDigest, PolicyVersion: PolicyVersion,
+				FeederTransit: flight.FeederTransit, RouteDigest: flight.RouteDigest, PolicyVersion: PolicyVersion,
 			}
 			if !countedReservation(existing) {
 				if flight.Incoming {

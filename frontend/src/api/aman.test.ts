@@ -436,6 +436,29 @@ describe("AMAN V1 full replacement contract", () => {
     expect(isAMANStateEvent(manual)).toBe(false);
   });
 
+  it("validates the planned feeder EAT before a holding clearance", () => {
+    const event = replacement(8);
+    event.data.flights[0].feeder_eat = {fix: "TNO", time: "2026-07-22T10:21:15.000Z"};
+    expect(isAMANStateEvent(event)).toBe(true);
+    event.data.flights[0].feeder_eat = {fix: "TNO", time: "invalid"};
+    expect(isAMANStateEvent(event)).toBe(false);
+    event.data.flights[0].feeder_eat = null;
+    expect(isAMANStateEvent(event)).toBe(true);
+    delete event.data.flights[0].feeder_eat;
+    expect(isAMANStateEvent(event)).toBe(true);
+  });
+
+  it("accepts a feeder reference and rejects an empty EAT fix", () => {
+    const event = replacement(8);
+    event.data.holding_information = [{
+      callsign: "SAS123", holding: "ROSBI", feeder_eat: {fix: "TNO", time: "2026-07-22T10:21:15.000Z"}, eat: "2026-07-22T10:18:00.000Z",
+      cleared_altitude: null, source_status: "fresh", observed_at: "2026-07-22T10:00:00.000Z",
+    }];
+    expect(isAMANStateEvent(event)).toBe(true);
+    event.data.holding_information[0].feeder_eat = {fix: "", time: "2026-07-22T10:21:15.000Z"};
+    expect(isAMANStateEvent(event)).toBe(false);
+  });
+
   it("accepts holding information with missing EAT and CFL", () => {
     const event = replacement(8);
     event.data.holding_information = [{

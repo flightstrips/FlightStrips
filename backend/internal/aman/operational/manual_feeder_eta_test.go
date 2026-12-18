@@ -79,6 +79,7 @@ func TestManualFeederETASuppressesHoldingDerivation(t *testing.T) {
 	require.Equal(t, aman.FeederETASourceManual, state.Flights[0].FeederETA.Source)
 	require.Equal(t, now.Add(23*time.Minute+15*time.Second), *state.Flights[0].DerivedFeederETA.ETA)
 	require.Equal(t, aman.FeederETASourceHolding, state.Flights[0].DerivedFeederETA.Source)
+	require.Equal(t, now.Add(23*time.Minute+15*time.Second), *aman.HoldingEAT(state.Flights[0]))
 }
 
 func TestManualFeederETAPersistsAndReplaysDeterministically(t *testing.T) {

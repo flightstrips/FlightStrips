@@ -1871,7 +1871,7 @@ func (s *Service) applyProjectedPrediction(ctx context.Context, state aman.Airpo
 	previousState := flight.State
 	previousFreeze := flight.FreezeReason
 	raw.HoldingPlan = holdingPlanForFlight(flight, raw)
-	applyDerivedFeederETA(&flight, holdingFeederETA(state.Authoritative, flight, raw, s.deps.Terminal))
+	updateHoldingFeederTiming(state.Authoritative, &flight, raw, s.deps.Terminal)
 	nextState := lifecycleState(lifecycle.DefaultConfig(), flight, raw.RawTETA, now)
 	reduced, err := prediction.Reduce(prediction.DefaultConfig(), flight, prediction.Input{
 		RefreshCalculation:           bypassFilter || s.deps.DisablePredictionFiltering,
@@ -2101,6 +2101,18 @@ func applyResolvedTerminalIdentity(flight *aman.AMANFlight, path navdata.Termina
 	if flight.SelectedFeederFix == nil || *flight.SelectedFeederFix != feederFix {
 		flight.FeederETA = nil
 		flight.DerivedFeederETA = nil
+		// A failed route refresh can retain the slotted prediction. Keep its
+		// release, but neither the crossing nor the transit belongs to the new fix.
+		if flight.Prediction != nil {
+			prediction := *flight.Prediction
+			prediction.HoldingToFeederTransit = nil
+			if prediction.HoldingPlan != nil {
+				plan := *prediction.HoldingPlan
+				plan.FeederEAT = nil
+				prediction.HoldingPlan = &plan
+			}
+			flight.Prediction = &prediction
+		}
 	}
 	flight.SelectedFeeder = stringPointer(starFamily)
 	flight.SelectedSTARFamily = stringPointer(starFamily)
@@ -2559,7 +2571,7 @@ func (s *Service) refreshHoldingPlanTimings(state *aman.AirportState) {
 		prediction := *flight.Prediction
 		if flight.Expedited {
 			prediction.HoldingPlan, prediction.HoldingPlanBlockedBy = nil, nil
-			applyDerivedFeederETA(flight, holdingFeederETA(state.Authoritative, *flight, prediction, s.deps.Terminal))
+			updateHoldingFeederTiming(state.Authoritative, flight, prediction, s.deps.Terminal)
 			flight.Prediction = &prediction
 			continue
 		}
@@ -2577,7 +2589,7 @@ func (s *Service) refreshHoldingPlanTimings(state *aman.AirportState) {
 		}
 		prediction.HoldingPlanBlockedBy = nil
 		prediction.HoldingPlan = holdingPlanForFlight(*flight, prediction)
-		applyDerivedFeederETA(flight, holdingFeederETA(state.Authoritative, *flight, prediction, s.deps.Terminal))
+		updateHoldingFeederTiming(state.Authoritative, flight, prediction, s.deps.Terminal)
 		flight.Prediction = &prediction
 	}
 	s.checkHoldingPlanOrder(state, false)
@@ -2657,33 +2669,51 @@ func holdingPlanOrderTime(flight aman.AMANFlight) time.Time {
 	return flight.Prediction.HoldingPlan.ApproachReleaseTime
 }
 
-// holdingFeederETA lets an active authoritative holding plan supersede the
-// route clock using the configured transit, or accepted terminal-leg timing
-// when that transit is absent. Prediction and terminal configuration versions
-// must match. A passed-feeder fact remains authoritative over any derived clock.
-func holdingFeederETA(authoritative bool, flight aman.AMANFlight, prediction aman.Prediction, config terminal.Configuration) *aman.FeederETAState {
+func holdingToFeederTransit(flight aman.AMANFlight, prediction aman.Prediction, config terminal.Configuration) *time.Duration {
+	if prediction.ConfigVersion != config.ConfigVersion {
+		return nil
+	}
+	if transit := configuredHoldingToFeederTransit(flight, prediction.ConfigVersion, config); transit != nil {
+		return transit
+	}
+	if basis := activeHoldingReleaseBasis(flight); basis != nil && basis.FeederTransit != nil && basis.FeederFix == stringValue(flight.SelectedFeederFix) {
+		return basis.FeederTransit
+	}
+	return prediction.HoldingToFeederTransit
+}
+
+func updateHoldingFeederTiming(authoritative bool, flight *aman.AMANFlight, prediction aman.Prediction, config terminal.Configuration) {
+	var transit *time.Duration
+	if prediction.HoldingPlan != nil {
+		transit = holdingToFeederTransit(*flight, prediction, config)
+	}
+	applyHoldingFeederTiming(authoritative, flight, prediction.HoldingPlan, transit)
+}
+
+// Populate the newly built holding plan in all modes. Only an authoritative
+// plan can replace the route estimate used by the flight lifecycle.
+func applyHoldingFeederTiming(authoritative bool, flight *aman.AMANFlight, plan *aman.HoldingPlan, transit *time.Duration) {
 	derived := flight.DerivedFeederETA
 	if derived == nil && (flight.FeederETA == nil || flight.FeederETA.Source != aman.FeederETASourceManual) {
 		derived = flight.FeederETA
 	}
 	if derived != nil && derived.Passed {
-		return derived
+		applyDerivedFeederETA(flight, derived)
+		return
 	}
-	if !authoritative || prediction.HoldingPlan == nil {
-		if derived != nil && derived.Source == aman.FeederETASourceHolding {
-			return nil
+	if plan != nil && transit != nil {
+		eta := plan.ApproachReleaseTime.Add(*transit)
+		plan.FeederEAT = &eta
+	}
+	if authoritative && plan != nil {
+		derived = nil
+		if plan.FeederEAT != nil {
+			derived = &aman.FeederETAState{ETA: plan.FeederEAT, Source: aman.FeederETASourceHolding}
 		}
-		return derived
+	} else if derived != nil && derived.Source == aman.FeederETASourceHolding {
+		derived = nil
 	}
-	transit := configuredHoldingToFeederTransit(flight, prediction.ConfigVersion, config)
-	if transit == nil && prediction.ConfigVersion == config.ConfigVersion && prediction.HoldingToFeederTransit != nil {
-		transit = prediction.HoldingToFeederTransit
-	}
-	if transit == nil {
-		return nil
-	}
-	eta := prediction.HoldingPlan.ApproachReleaseTime.Add(*transit)
-	return &aman.FeederETAState{ETA: &eta, Source: aman.FeederETASourceHolding}
+	applyDerivedFeederETA(flight, derived)
 }
 
 func clearInactiveHoldingFeederETA(flight *aman.AMANFlight) {

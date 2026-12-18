@@ -18,7 +18,7 @@ import {AMANSettingsPanel} from "@/components/aman/AMANSettingsPanel";
 import {AMANWarningPanel, type AMANWarningFlightNavigation} from "@/components/aman/AMANWarningPanel";
 import {TMTHoldingGraph} from "@/components/aman/TMTHoldingGraph";
 import {TMTTrafficPrediction} from "@/components/aman/TMTTrafficPrediction";
-import {type AMANState, canInsertAMANFlight, getAMANSwapBlockReason, getAMANMutationBlockReason, isExcludedAMANFlight, isUnslottedAMANFlight} from "@/api/aman";
+import {type AMANState, canInsertAMANFlight, getAMANSwapBlockReason, getAMANMutationBlockReason, holdingEAT, isExcludedAMANFlight, isUnslottedAMANFlight} from "@/api/aman";
 import {membershipKey} from "@/api/sessions";
 import {markAMANStateReceived, measureAMANStatePaint} from "@/lib/aman-performance";
 import {useWebSocketStore} from "@/store/store-hooks";
@@ -38,7 +38,7 @@ function holdingEATForMessage(state: AMANState | null, callsign: string | null) 
   const flight = state.flights.find(item => item.callsign === callsign);
   if (!flight?.holding_fix || !flight.approach_release_time || !participatesInTimeline(flight)) return null;
   if (unreliablePredictionCallsigns([flight], state.warnings).has(callsign)) return null;
-  return {callsign, holding: flight.holding_fix, eat: flight.approach_release_time, source_status: flight.data_status};
+  return {callsign, holding: flight.holding_fix, eat: flight.approach_release_time, feeder_eat: flight.feeder_eat, source_status: flight.data_status};
 }
 
 export default function AMAN() {
@@ -130,9 +130,10 @@ export default function AMAN() {
   const dialogFlight = state?.flights.find((flight) => flight.callsign === dialogCallsign) ?? null;
   const holdingInformation = state?.holding_information ?? [];
   const dialogHolding = holdingEATForMessage(state, sendHoldingEATCallsign ?? dialogCallsign);
-  const holdingEAT = dialogHolding?.eat ? new Date(dialogHolding.eat) : null;
-  const holdingEATMessage = dialogHolding && holdingEAT && Number.isFinite(holdingEAT.valueOf())
-    ? `${dialogHolding.callsign} EAT ${holdingEAT.toISOString().slice(11, 16).replace(":", "")}Z AT ${dialogHolding.holding}`
+  const crossing = dialogHolding && holdingEAT(dialogHolding);
+  const eatTime = crossing && new Date(crossing.time);
+  const holdingEATMessage = dialogHolding && crossing && eatTime && Number.isFinite(eatTime.valueOf())
+    ? `${dialogHolding.callsign} EAT ${eatTime.toISOString().slice(11, 16).replace(":", "")}Z AT ${crossing.fix}`
     : null;
   const sendEATBlockReason = holdingEATMessage === null ? "No calculated holding EAT is available."
     : connectionState !== "connected" || awaitingSnapshot || dialogHolding?.source_status !== "fresh" ? "Live holding data is unavailable."
@@ -271,7 +272,7 @@ export default function AMAN() {
                 }));
                 return <div className="flex min-h-0 min-w-0 flex-col gap-1" key={holding}>
                   <div className="min-h-0 flex-1">{graph}</div>
-                  <AMANHoldingSequenceList disabled={mutationBlockReason !== null} eats={Object.fromEntries(holdingInformation.map((entry) => [entry.callsign, entry.eat]))} flights={sequence} onCommand={sendCommand} transitionAltitude={transitionAltitude} />
+                  <AMANHoldingSequenceList disabled={mutationBlockReason !== null} eats={Object.fromEntries(holdingInformation.map((entry) => [entry.callsign, holdingEAT(entry)?.time ?? null]))} flights={sequence} onCommand={sendCommand} transitionAltitude={transitionAltitude} />
                 </div>;
               })}
             </div>}

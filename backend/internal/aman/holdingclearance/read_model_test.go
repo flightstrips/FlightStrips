@@ -10,11 +10,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func withFeederTime(flight *aman.AMANFlight, fix string, transit time.Duration) {
+	flight.SelectedFeederFix = &fix
+	eta := flight.Prediction.HoldingPlan.ApproachReleaseTime.Add(transit)
+	flight.DerivedFeederETA = &aman.FeederETAState{Source: aman.FeederETASourceHolding, ETA: &eta}
+}
+
 func TestBuildReadModelSelectsOnlyAuthoritativeEnrouteArrivals(t *testing.T) {
 	now := time.Date(2026, 9, 11, 23, 50, 0, 0, time.UTC)
 	altitude := int32(12000)
 	eligible := readModelFlight("flight-2", " sas200 ", " ekch ", aman.HoldingClearanceEnroute, "OLPIB", "0005", &altitude, now)
 	eligible.Prediction = &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: now.Add(15 * time.Minute)}}
+	withFeederTime(&eligible, "NEKSO", 200*time.Second)
 	missing := readModelFlight("flight-1", "SAS100", "EKCH", aman.HoldingClearanceEnroute, "SOK", "", nil, now)
 	state := aman.AirportState{Airport: "ekch", Flights: []aman.AMANFlight{
 		eligible,
@@ -27,7 +34,7 @@ func TestBuildReadModelSelectsOnlyAuthoritativeEnrouteArrivals(t *testing.T) {
 	model := BuildReadModel(state)
 	require.Equal(t, []Entry{
 		{Callsign: "SAS100", Holding: "SOK", SourceStatus: aman.DataFresh, ObservedAt: now},
-		{Callsign: " sas200 ", Holding: "OLPIB", EAT: readModelTimePointer(now.Add(15 * time.Minute)), ClearedAltitude: &altitude, SourceStatus: aman.DataFresh, ObservedAt: now},
+		{Callsign: " sas200 ", Holding: "OLPIB", ReleaseTime: readModelTimePointer(now.Add(15 * time.Minute)), EATFix: "NEKSO", EAT: readModelTimePointer(now.Add(15*time.Minute + 200*time.Second)), ClearedAltitude: &altitude, SourceStatus: aman.DataFresh, ObservedAt: now},
 	}, model.Entries)
 }
 
@@ -72,8 +79,9 @@ func TestBuildReadModelUsesCalculatedEATWithoutEuroScopeAssignment(t *testing.T)
 		t.Run("assignment="+assigned, func(t *testing.T) {
 			flight := readModelFlight("", "SAS123", "EKCH", aman.HoldingClearanceEnroute, "OLPIB", assigned, nil, now)
 			flight.Prediction = &aman.Prediction{Publishable: true, HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}}
+			withFeederTime(&flight, "NEKSO", 200*time.Second)
 			model := BuildReadModel(aman.AirportState{Airport: "EKCH", Flights: []aman.AMANFlight{flight}})
-			require.Equal(t, &release, model.Entries[0].EAT)
+			require.Equal(t, readModelTimePointer(release.Add(200*time.Second)), model.Entries[0].EAT)
 			require.Equal(t, assigned, flight.HoldingClearance.HoldEAT, "display must not change the assigned clearance")
 		})
 	}
@@ -110,9 +118,10 @@ func TestBuildReadModelShowsRetainedEATDuringSourceOutage(t *testing.T) {
 			flight := readModelFlight("", "SAS123", "EKCH", aman.HoldingClearanceEnroute, "OLPIB", "", nil, now)
 			flight.DataStatus = status
 			flight.Prediction = &aman.Prediction{Publishable: true, GeneratedAt: now.Add(-15 * time.Minute), HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release}}
+			withFeederTime(&flight, "NEKSO", 200*time.Second)
 			model := BuildReadModel(aman.AirportState{Airport: "EKCH", GeneratedAt: now, Flights: []aman.AMANFlight{flight}})
 			require.Len(t, model.Entries, 1)
-			require.Equal(t, &release, model.Entries[0].EAT)
+			require.Equal(t, readModelTimePointer(release.Add(200*time.Second)), model.Entries[0].EAT)
 			require.Equal(t, status, model.Entries[0].SourceStatus)
 		})
 	}
@@ -136,9 +145,10 @@ func TestMissingHoldingReleaseExplainsBlockerAndResolvesWithAcceptedPlan(t *test
 	require.Contains(t, model.Warnings[0].Message, "assigned runway slot is retained")
 	state.Flights[0].Prediction.HoldingPlanBlockedBy = nil
 	state.Flights[0].Prediction.HoldingPlan = &aman.HoldingPlan{ApproachReleaseTime: now.Add(10 * time.Minute)}
+	withFeederTime(&state.Flights[0], "KOR", 255*time.Second)
 	model = BuildReadModel(state)
 	require.Empty(t, model.Warnings)
-	require.Equal(t, now.Add(10*time.Minute), *model.Entries[0].EAT)
+	require.Equal(t, now.Add(10*time.Minute+255*time.Second), *model.Entries[0].EAT)
 }
 
 func TestHoldingReleaseOrderWarningKeepsCalculatedEAT(t *testing.T) {
@@ -148,13 +158,14 @@ func TestHoldingReleaseOrderWarningKeepsCalculatedEAT(t *testing.T) {
 	eat := now.Add(12 * time.Minute)
 	flight.Slot = &aman.Slot{Time: now.Add(25 * time.Minute)}
 	flight.Prediction = &aman.Prediction{Publishable: true, HoldingPlanBlockedBy: &blocker,
-		HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: eat}}
+		HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: eat.Add(-195 * time.Second)}}
+	withFeederTime(&flight, "TNO", 195*time.Second)
 	model := BuildReadModel(aman.AirportState{Airport: "EKCH", Flights: []aman.AMANFlight{flight}})
 	require.Equal(t, &eat, model.Entries[0].EAT)
 	require.Len(t, model.Warnings, 1)
 	require.Equal(t, "holding_release_order_conflict", model.Warnings[0].Code)
 	require.Equal(t, &blocker, model.Warnings[0].RelatedCallsign)
-	require.Contains(t, model.Warnings[0].Message, "EAT 18:55 UTC")
+	require.Contains(t, model.Warnings[0].Message, "EAT 18:55 UTC for TNO")
 	require.Contains(t, model.Warnings[0].Message, "calculated EAT and assigned runway slot are retained")
 	require.NotContains(t, model.Warnings[0].Message, "no calculated EAT")
 }

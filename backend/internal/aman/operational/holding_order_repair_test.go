@@ -53,6 +53,9 @@ func TestIndependentHoldingFillsSTARSpacingGapWithoutMissingEATs(t *testing.T) {
 					flight := operationalFlight(callsign, group, family, "M", now.Add(target))
 					flight.State, flight.DataStatus = aman.StateStable, aman.DataFresh
 					flight.SelectedSTARFamily, flight.SelectedHolding = &family, &hold
+					flight.SelectedFeederFix = stringPointer("FIX-" + family)
+					transit := 3 * time.Minute
+					flight.Prediction.HoldingToFeederTransit = &transit
 					flight.LatestObservation.Destination = "EKCH"
 					flight.HoldingClearance = &aman.HoldingClearance{Hold: hold, HoldType: aman.HoldingClearanceEnroute, ObservedAt: now}
 					flight.HoldingStack = &aman.HoldingStackState{HoldingID: hold, FirstObservedAt: now.Add(-time.Duration(age) * time.Minute), CandidateObservedAt: now, Confirmed: true}
@@ -301,6 +304,10 @@ func holdingOrderRepairFixture(freeze aman.FreezeReason) (*Service, aman.Airport
 		entry := now.Add(time.Duration(-10+i*5) * time.Minute)
 		flight := operationalFlight(callsign, group, "TESPI", "M", now.Add(time.Duration(i*12)*time.Minute))
 		flight.State, flight.SelectedHolding = aman.StateStable, &hold
+		flight.SelectedSTARFamily = flight.SelectedFeeder
+		flight.SelectedFeederFix = stringPointer("TNO")
+		transit := 195 * time.Second
+		flight.Prediction.HoldingToFeederTransit = &transit
 		flight.LatestObservation.Destination = "EKCH"
 		flight.HoldingClearance = &aman.HoldingClearance{Hold: "ROSBI", HoldType: aman.HoldingClearanceEnroute, ObservedAt: entry}
 		flight.HoldingStack = &aman.HoldingStackState{HoldingID: hold, FirstObservedAt: entry, CandidateObservedAt: now, Confirmed: true}

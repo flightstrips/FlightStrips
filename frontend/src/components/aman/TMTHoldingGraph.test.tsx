@@ -41,6 +41,13 @@ describe("TMT holding graph", () => {
     expect(onOpenFlightActions).toHaveBeenCalledTimes(9);
   });
 
+  it("identifies the feeder crossing while retaining the holding group", () => {
+    const aircraft = {...entry("SAS101", "2026-09-11T10:26:40.000Z", 12000), feeder_eat: {fix: "NEKSO", time: "2026-09-11T10:30:00.000Z"}};
+    render(<TMTHoldingGraph entries={[aircraft]} now={now} holding="OLPIB" />);
+    expect(screen.getByLabelText(/SAS101, OLPIB, .*EAT 10:30 at NEKSO/)).toBeVisible();
+    expect(screen.getByTitle(/EAT 10:30 at NEKSO/)).toBeVisible();
+  });
+
   it("renders fixed time and altitude axes with positioned authoritative entries", () => {
     render(<TMTHoldingGraph entries={[entry("SAS101", "2026-09-11T10:30:00.000Z", 18500)]} now={now} />);
 

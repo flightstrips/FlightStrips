@@ -200,6 +200,9 @@ func TestApproachPreviewSurvivesUnheldStreamLeaderCrossingItsSlot(t *testing.T) 
 			{ID: "to-runway", From: *f.SelectedHolding, To: "RWY", DistanceNM: 80, StartLatitude: 1, StartLongitude: -1, EndLatitude: 1, EndLongitude: 1, Duration: 18 * time.Minute},
 		}}
 	}
+	transit := 255 * time.Second
+	svc.deps.Terminal.ConfigVersion = state.Flights[1].Prediction.ConfigVersion
+	state.Flights[1].Prediction.HoldingToFeederTransit = &transit
 	state.Flights[0].Callsign, state.Flights[1].Callsign = "RYR25K", "EZY601"
 	prepareApproachEventFixture(&state, at)
 	leaderSlot, followerSlot := *state.Flights[0].Slot, *state.Flights[1].Slot
@@ -239,7 +242,8 @@ func TestApproachPreviewSurvivesUnheldStreamLeaderCrossingItsSlot(t *testing.T) 
 		require.Equal(t, web.Data.Flights[1].GuidanceTargetTime, tags.Values[1].TargetTime)
 		require.Equal(t, follower.ApproachGuidance.Plan.ApproachReleaseTime.Unix(), *tags.Values[1].ApproachReleaseForecastUnixSeconds)
 		require.NotNil(t, web.Data.Flights[1].ApproachReleaseForecastTime)
-		require.Equal(t, follower.Prediction.HoldingPlan.ApproachReleaseTime.Unix(), *tags.Values[1].HoldingEatUnixSeconds, "a forecast must not replace the EAT in either feed")
+		require.NotNil(t, tags.Values[1].HoldingEatUnixSeconds)
+		require.Equal(t, follower.Prediction.HoldingPlan.ApproachReleaseTime.Add(transit).Unix(), *tags.Values[1].HoldingEatUnixSeconds, "a forecast must not replace the EAT in either feed")
 		state = cloneGapState(t, state)
 	}
 	// Manual protection and actual holding remain valid stream blockers.
@@ -341,14 +345,71 @@ func TestDueEATRetainsAcceptedJourneyWhenNewTransitCannotMeetSlot(t *testing.T) 
 	f.LatestObservation.Surveillance.ObservedAt = &at
 	f.Slot.Time = at.Add(10 * time.Minute)
 	f.HoldingReleaseBasis.PostHoldingTransit = 20 * time.Minute
+	svc.deps.Terminal.ConfigVersion = f.Prediction.ConfigVersion
+	rejectedTransit := 4 * time.Minute
+	f.HoldingReleaseBasis.FeederFix = *f.SelectedFeederFix
+	f.HoldingReleaseBasis.FeederTransit = &rejectedTransit
 	entry := at.Add(-4 * time.Minute)
-	f.Prediction.HoldingPlan = &aman.HoldingPlan{HoldingEntryTime: entry, ApproachReleaseTime: at, ExpectedHoldingDuration: 4 * time.Minute, PostHoldingTransit: 10 * time.Minute}
+	acceptedEAT := at.Add(2 * time.Minute)
+	f.Prediction.HoldingPlan = &aman.HoldingPlan{HoldingEntryTime: entry, ApproachReleaseTime: at, FeederEAT: &acceptedEAT, ExpectedHoldingDuration: 4 * time.Minute, PostHoldingTransit: 10 * time.Minute}
 	svc.refreshHoldingPlans(&state)
 	require.Equal(t, at, state.Flights[0].Prediction.HoldingPlan.ApproachReleaseTime)
 	require.Equal(t, 10*time.Minute, state.Flights[0].Prediction.HoldingPlan.PostHoldingTransit)
+	require.Equal(t, &acceptedEAT, aman.HoldingEAT(state.Flights[0]))
 	require.Contains(t, state.ReleaseBuffer.AdvisoryReasons, "approach_release_timing_conflict")
 	require.Empty(t, state.ReleaseBuffer.BlockedReasons)
 	require.Equal(t, "ready", state.ReleaseBuffer.Status)
+
+	state = cloneGapState(t, state)
+	require.Equal(t, 2*time.Minute, *state.Flights[0].ApproachRelease.FeederTransit)
+	svc.refreshHoldingPlans(&state)
+	require.Equal(t, &acceptedEAT, state.Flights[0].Prediction.HoldingPlan.FeederEAT)
+	require.Equal(t, &acceptedEAT, state.Flights[0].DerivedFeederETA.ETA)
+	tags, err := euroscopeEvents.NewAMANGainLossEvent(state)
+	require.NoError(t, err)
+	require.Equal(t, acceptedEAT.Unix(), tags.Values[0].GetHoldingEatUnixSeconds())
+}
+
+func TestAutomaticReservationKeepsFeederEATUntilNewJourneyFits(t *testing.T) {
+	svc, state, at := approachFixture(t)
+	state.Flights = state.Flights[:1]
+	prepareApproachEventFixture(&state, at)
+	f := &state.Flights[0]
+	f.UpdatedAt = at
+	f.Prediction.OperationalReason = aman.OperationalReasonPredicted
+	svc.deps.Terminal.ConfigVersion = f.Prediction.ConfigVersion
+	// The baseline release is beyond the lookahead. Spare capacity allows
+	// the planner to admit this aircraft now.
+	f.Slot.Time = at.Add(17 * time.Minute)
+	transit := 2 * time.Minute
+	f.Prediction.HoldingToFeederTransit = &transit
+	svc.refreshHoldingPlans(&state)
+	require.Equal(t, at, f.ApproachRelease.ReleaseAt)
+	require.Equal(t, &transit, f.ApproachRelease.FeederTransit)
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy=%v", legacy), func(t *testing.T) {
+			restored := cloneGapState(t, state)
+			flight := &restored.Flights[0]
+			if legacy {
+				flight.ApproachRelease.FeederTransit = nil
+			}
+			updated := 4 * time.Minute
+			flight.Prediction.HoldingToFeederTransit = &updated
+			flight.HoldingReleaseBasis.PostHoldingTransit = 20 * time.Minute
+			flight.HoldingReleaseBasis.RouteDigest = "revised"
+			svc.refreshHoldingPlans(&restored)
+			require.Equal(t, "physical-path", flight.ApproachRelease.RouteDigest)
+			require.Equal(t, at.Add(transit), *aman.HoldingEAT(*flight))
+			web, err := frontendEvents.NewAMANStateEvent(restored, aman.EffectiveAuthoritative, aman.TechnicalHealth{DesiredMode: restored.Mode, EffectiveMode: aman.EffectiveAuthoritative})
+			require.NoError(t, err)
+			require.Equal(t, "2026-10-13T12:02:00.000Z", web.Data.HoldingInformation[0].FeederEAT.Time)
+
+			flight.HoldingReleaseBasis.PostHoldingTransit = 16 * time.Minute
+			svc.refreshHoldingPlans(&restored)
+			require.Equal(t, "revised", flight.ApproachRelease.RouteDigest)
+			require.Equal(t, at.Add(updated), *aman.HoldingEAT(*flight))
+		})
+	}
 }
 
 func TestReadinessSlipPostponesFutureEATButPreservesDueTarget(t *testing.T) {

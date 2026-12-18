@@ -2101,6 +2101,18 @@ func applyResolvedTerminalIdentity(flight *aman.AMANFlight, path navdata.Termina
 	if flight.SelectedFeederFix == nil || *flight.SelectedFeederFix != feederFix {
 		flight.FeederETA = nil
 		flight.DerivedFeederETA = nil
+		// A failed route refresh can retain the slotted prediction. Keep its
+		// release, but neither the crossing nor the transit belongs to the new fix.
+		if flight.Prediction != nil {
+			prediction := *flight.Prediction
+			prediction.HoldingToFeederTransit = nil
+			if prediction.HoldingPlan != nil {
+				plan := *prediction.HoldingPlan
+				plan.FeederEAT = nil
+				prediction.HoldingPlan = &plan
+			}
+			flight.Prediction = &prediction
+		}
 	}
 	flight.SelectedFeeder = stringPointer(starFamily)
 	flight.SelectedSTARFamily = stringPointer(starFamily)

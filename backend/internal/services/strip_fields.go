@@ -345,7 +345,7 @@ func (s *StripService) UpdateClearedFlag(ctx context.Context, session int32, cal
 	bay := *decision.Bay
 
 	if decision.ReconciledCLD != nil && existingStrip.BoardState != nil {
-		if err := s.reconcileCLDMark(ctx, session, existingStrip, cleared); err != nil {
+		if err := s.reconcileCLDMark(ctx, session, existingStrip, cleared, decision.ReconciledClearedPoint); err != nil {
 			return err
 		}
 	} else if _, err = s.fieldStore.UpdateClearedFlag(ctx, session, callsign, cleared, bay, nil); err != nil {

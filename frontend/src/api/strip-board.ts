@@ -12,6 +12,8 @@ export interface StripAnnotations {
   heading_mark?: string;
   /** Departure point picked from the HDG box's POINT map, shown in the SID/POINT box. */
   point?: string;
+  /** What CLD wrote in the SID/POINT box where no SIDs are used: the route's first waypoint at that moment. */
+  cleared_point?: string;
 }
 export interface StripBoardState {
  created_at?:string;

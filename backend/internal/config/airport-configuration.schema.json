@@ -2061,6 +2061,26 @@
                   ],
                   "additionalProperties": false
                 },
+                "cleared_point": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
                 "approach": {
                   "type": "object",
                   "properties": {

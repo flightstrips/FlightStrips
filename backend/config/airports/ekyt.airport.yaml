@@ -261,4 +261,4 @@ services:
 validation: {}
 provenance:
 - path: backend/config/ekyt/source.json
-  sha256: c1f4d296871d25018be26548ab4a255adf1ef72a6192d983448ae5aa100ed909
+  sha256: c5d9d94153e5b2051c14827f249201907f9066925609beea735681dd6e5beb42

@@ -42,6 +42,13 @@
     "priority": "Descending sector PRIORITY mapped to ordered equal-weight tiers; no stand appears in multiple priority tiers.",
     "manual": "Exclude MANUAL stands from automatic candidates; stand 36 remains explicitly selectable.",
     "cargo_callsigns_source": "EKDK/Plugins/GRplugin/GRpluginCargoCallsigns.txt",
-    "cargo_callsigns_sha256": "94b1a28739d39c67f276246420b2976edc5dfdfcf609abf19aca19ccd1437c19"
+    "cargo_callsigns_sha256": "94b1a28739d39c67f276246420b2976edc5dfdfcf609abf19aca19ccd1437c19",
+    "cargo_callsigns_supplements": [
+      {
+        "callsign": "ADZ",
+        "reason": "Compass Cargo Airlines; absent from the recorded sector cargo callsign source.",
+        "reference": "https://github.com/flightstrips/FlightStrips/issues/1432"
+      }
+    ]
   }
 }

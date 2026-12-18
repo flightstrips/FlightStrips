@@ -656,3 +656,47 @@ test("ACTIVE splits in the middle, stacks its lower section from the bottom and 
   expect(await overflow(top)).toBe(true);
   expect(await overflow(bottom)).toBe(true);
 });
+
+test("the altitude window offers each airport's levels and shares the pick", async ({context}, info) => {
+  const server = await setup(context);
+  for (const board of server.boards.values()) Object.assign(board, {cleared_altitude: 5000});
+  for (const board of server.boards.values()) Object.assign(board.board_state.annotations, {atd: "1205"});
+  const a = await context.newPage(), b = await context.newPage(), other = await context.newPage();
+  for (const [page, airport] of [[a, /EKBI/], [b, /EKBI/], [other, /EKYT/]] as const) {
+    await page.goto("/visual-tests/airport-session-preview.html");
+    await page.getByRole("button", {name: airport}).click();
+  }
+  const altitude = (page: typeof a) => page.getByRole("button", {name: "ALT FT SAME123", exact: true});
+  for (const [page, airport, msa] of [[a, "EKBI", "2300"], [other, "EKYT", "2200"]] as const) {
+    await altitude(page).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", {name: msa, exact: true})).toBeVisible();
+    // Positions on the 385x407 ALTITUDE SELECTION sheet.
+    const sheet = (await dialog.boundingBox())!;
+    for (const [name, x, y] of [["FL120", 35, 76], [msa, 146, 217], ["ERASE", 35, 300], ["OK", 255, 300]] as const) {
+      const box = (await dialog.getByRole("button", {name, exact: true}).boundingBox())!;
+      expect(Math.abs(box.x - sheet.x - x)).toBeLessThan(2.5);
+      expect(Math.abs(box.y - sheet.y - y)).toBeLessThan(2.5);
+    }
+    await dialog.screenshot({path: info.outputPath(`radis-altitude-${airport}.png`)});
+  }
+  await other.keyboard.press("Escape");
+  await expect(altitude(other)).toContainText("A050");
+  await a.getByRole("button", {name: "2300", exact: true}).click();
+  await expect(a.getByRole("dialog")).toHaveCount(0);
+  await expect(altitude(b)).toContainText("A023");
+  await expect(altitude(other)).not.toContainText("A023");
+  await b.reload();
+  await expect(altitude(b)).toContainText("A023");
+
+  await altitude(a).click();
+  await a.getByRole("textbox", {name: "Cleared altitude (feet)", exact: true}).fill("5050");
+  await a.getByRole("button", {name: "OK", exact: true}).click();
+  await expect(a.getByRole("alert")).toBeVisible();
+  await a.getByRole("dialog").screenshot({path: info.outputPath("radis-altitude-refused.png")});
+  await a.keyboard.press("Escape");
+  await expect(a.getByRole("dialog")).toHaveCount(0);
+  await altitude(a).click();
+  await a.getByRole("button", {name: "ERASE", exact: true}).click();
+  await expect(altitude(b)).not.toContainText("A023");
+});

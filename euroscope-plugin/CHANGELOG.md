@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.9.3](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.9.2...plugin/v2.9.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **aman:** show the planned holding EAT in EuroScope tags and flight lists ([#1418](https://github.com/flightstrips/FlightStrips/issues/1418)) ([6f7c335](https://github.com/flightstrips/FlightStrips/commit/6f7c335bf89b166d315fa14035c6e6249832b996))
+
 ## [2.9.2](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.9.1...plugin/v2.9.2) (2026-12-17)
 
 

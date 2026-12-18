@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.19.2](https://github.com/flightstrips/FlightStrips/compare/backend/v3.19.1...backend/v3.19.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **aman:** publish EAT at the feeder fix ([#1406](https://github.com/flightstrips/FlightStrips/issues/1406)) ([ecd9dee](https://github.com/flightstrips/FlightStrips/commit/ecd9dee928e18063791d1c2c98ad6715c819bf6a))
+* **clearance:** write the EKYT first route waypoint in the SID box when CLD is pressed ([#1427](https://github.com/flightstrips/FlightStrips/issues/1427)) ([88ce6f8](https://github.com/flightstrips/FlightStrips/commit/88ce6f84cd83dbe9e7316d7307606f3c77b462e7))
+* **clearance:** write the RADIS initial flight level only once the clearance is given ([#1422](https://github.com/flightstrips/FlightStrips/issues/1422)) ([8e66de8](https://github.com/flightstrips/FlightStrips/commit/8e66de8fdf3d32c2d14056088b63303e073a1c8f))
+* **stand:** allow Code F aircraft on the EKCH cargo stands ([#1440](https://github.com/flightstrips/FlightStrips/issues/1440)) ([15840e5](https://github.com/flightstrips/FlightStrips/commit/15840e5d4a9b71486d0e59c1ee313ba54a2fbdf2))
+* **stand:** recognize ADZ flights as cargo ([#1435](https://github.com/flightstrips/FlightStrips/issues/1435)) ([5d3ea36](https://github.com/flightstrips/FlightStrips/commit/5d3ea3667ee6dbf0a11cecfe1c9838cb649687cb))
+* **strip:** stop RADIS runway moves writing LAND into the EuroScope tag ([#1436](https://github.com/flightstrips/FlightStrips/issues/1436)) ([312cbe0](https://github.com/flightstrips/FlightStrips/commit/312cbe065bc6816d139c17da23451c55384342e5))
+
 ## [3.19.1](https://github.com/flightstrips/FlightStrips/compare/backend/v3.19.0...backend/v3.19.1) (2026-12-17)
 
 

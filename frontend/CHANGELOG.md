@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.20.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.19.0...frontend/v2.20.0) (2026-12-18)
+
+
+### Features
+
+* **aman:** send a planned EAT before a holding clearance ([#1415](https://github.com/flightstrips/FlightStrips/issues/1415)) ([eb54523](https://github.com/flightstrips/FlightStrips/commit/eb54523a9f43dd4dd90aa930728a494a2724f201))
+* **pdc:** show PDC validations on the EST screen ([#1446](https://github.com/flightstrips/FlightStrips/issues/1446)) ([f4f7f87](https://github.com/flightstrips/FlightStrips/commit/f4f7f87e7ac7025fd6e6f1a48ef7714c7ec27fa8))
+* **strip:** offer EKBI and EKYT levels in the RADIS altitude window ([#1443](https://github.com/flightstrips/FlightStrips/issues/1443)) ([d2c837f](https://github.com/flightstrips/FlightStrips/commit/d2c837f908f747aa454a602cad13fd6a9219ee6b))
+* **strip:** show the owner in the SI box on split positions ([#1445](https://github.com/flightstrips/FlightStrips/issues/1445)) ([cbaad56](https://github.com/flightstrips/FlightStrips/commit/cbaad56d984c838ac12c7cb37347a0472f0f2ef1))
+
+
+### Bug Fixes
+
+* **aman:** publish EAT at the feeder fix ([#1406](https://github.com/flightstrips/FlightStrips/issues/1406)) ([ecd9dee](https://github.com/flightstrips/FlightStrips/commit/ecd9dee928e18063791d1c2c98ad6715c819bf6a))
+* **clearance:** write the EKYT first route waypoint in the SID box when CLD is pressed ([#1427](https://github.com/flightstrips/FlightStrips/issues/1427)) ([88ce6f8](https://github.com/flightstrips/FlightStrips/commit/88ce6f84cd83dbe9e7316d7307606f3c77b462e7))
+* **strip:** allow holding point V1 for the A388 ([#1430](https://github.com/flightstrips/FlightStrips/issues/1430)) ([c72e6e4](https://github.com/flightstrips/FlightStrips/commit/c72e6e45a68d3d8a148ad3c18fd1568638f4c7af))
+* **strip:** block V2 for the A388 on the apron taxi map ([#1433](https://github.com/flightstrips/FlightStrips/issues/1433)) ([c70747f](https://github.com/flightstrips/FlightStrips/commit/c70747f781906a4872cb63b725f9e463656e2a1f))
+* **strip:** keep the RADIS vertical box on the altitude in active bays ([#1425](https://github.com/flightstrips/FlightStrips/issues/1425)) ([a3f83f4](https://github.com/flightstrips/FlightStrips/commit/a3f83f4885b8084c0debe8aab75011a0769fdecc))
+
 ## [2.19.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.18.0...frontend/v2.19.0) (2026-12-17)
 
 

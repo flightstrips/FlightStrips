@@ -220,7 +220,8 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 		}
 
 		newClearedAlt := strip.ClearedAltitude
-		if newClearedAlt == 0 && (bay == shared.BAY_NOT_CLEARED || bound.BoardStatePolicy().Revisioned && strip.Origin == airport && strip.HasFp && strip.FlightRules != "V") {
+		// Only the not-cleared bay pre-fills the initial level; RADIS writes it on CLD.
+		if newClearedAlt == 0 && bay == shared.BAY_NOT_CLEARED {
 			if autoCfl, ok := workflowInitialCFL(bound, runwayForStrip); ok {
 				newClearedAlt = int32(autoCfl)
 			}
@@ -435,7 +436,8 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 			updateHeading = 0
 			updateClearedAlt = 0
 		}
-		if updateClearedAlt == 0 && (bay == shared.BAY_NOT_CLEARED || bound.BoardStatePolicy().Revisioned && strip.Origin == airport && strip.HasFp && flightRules != "V" && (!existingStrip.HasFP || existingStrip.Runway == nil || *existingStrip.Runway == "")) {
+		// Only the not-cleared bay pre-fills the initial level; RADIS writes it on CLD.
+		if updateClearedAlt == 0 && bay == shared.BAY_NOT_CLEARED {
 			existingCfl := int32(0)
 			if !restartLifecycle && existingStrip.ClearedAltitude != nil {
 				existingCfl = *existingStrip.ClearedAltitude

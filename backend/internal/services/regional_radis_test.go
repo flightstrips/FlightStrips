@@ -53,7 +53,14 @@ func TestRegionalRADISPersistsATDAndManualAdmissionWithRealDefinitions(t *testin
 			require.NoError(t, s.SyncStrip(ctx, session, "MASTER", unassociated, airport))
 			associated, err := repo.GetByCallsign(ctx, session, "NOFP")
 			require.NoError(t, err)
-			require.Equal(t, int32(geo.InitialCFLFT[unassociated.Runway]), *associated.ClearedAltitude, "first real flight-plan association receives initial clearance")
+			require.Zero(t, valueInt32(associated.ClearedAltitude), "the initial level waits for the ATC clearance")
+			require.Len(t, commander.ClearedAltitudes, commandsBefore, "no initial level is written to EuroScope before CLD")
+			cldRevision := pkg.StripRevision{StripID: associated.ID, Version: associated.Version, Definition: definition.Revision()}
+			cldBinding := &testutil.MockCommandBinding{SessionID: session, CIDValue: "OWN"}
+			cld, err := shared.WithHumanCommand(ctx, cldBinding)
+			require.NoError(t, err)
+			require.NoError(t, s.AnnotateStrip(cld, session, "NOFP", "OWN", airport, "", cldRevision, airportworkflow.StripAnnotation{Field: "cld", Enabled: true}))
+			require.Equal(t, []es.OutgoingMessage{es.ClearedFlagEvent{Callsign: "NOFP", Cleared: true}, es.ClearedAltitudeEvent{Callsign: "NOFP", Altitude: int32(geo.InitialCFLFT[unassociated.Runway])}}, cldBinding.Sent(), "CLD writes the runway's initial level")
 			vfr := unassociated
 			vfr.Callsign, vfr.Destination, vfr.FlightRules = "CIRCUIT", airport, "V"
 			commandsBefore = len(commander.ClearedAltitudes)
@@ -81,8 +88,8 @@ func TestRegionalRADISPersistsATDAndManualAdmissionWithRealDefinitions(t *testin
 			require.NoError(t, s.SyncStrip(ctx, session, "MASTER", delayedRunway, airport))
 			withRunway, err := repo.GetByCallsign(ctx, session, delayedRunway.Callsign)
 			require.NoError(t, err)
-			require.Equal(t, int32(geo.InitialCFLFT[delayedRunway.Runway]), valueInt32(withRunway.ClearedAltitude))
-			require.Len(t, commander.ClearedAltitudes, commandsBefore+1, "initial clearance waits for the first known runway")
+			require.Zero(t, valueInt32(withRunway.ClearedAltitude))
+			require.Len(t, commander.ClearedAltitudes, commandsBefore, "a newly known runway does not write the initial level before CLD")
 			for _, departure := range []bool{true, false} {
 				callsign, origin, destination := "ARR1", "EGLL", airport
 				if departure {
@@ -104,8 +111,8 @@ func TestRegionalRADISPersistsATDAndManualAdmissionWithRealDefinitions(t *testin
 				}
 				require.NoError(t, s.SyncStrip(ctx, session, "MASTER", event, airport))
 				if departure {
-					require.Equal(t, int32(geo.InitialCFLFT[event.Runway]), *read().ClearedAltitude)
-					require.Equal(t, int32(geo.InitialCFLFT[event.Runway]), commander.ClearedAltitudes[len(commander.ClearedAltitudes)-1].Altitude)
+					require.Zero(t, valueInt32(read().ClearedAltitude), "an uncleared departure has no initial level")
+					require.Len(t, commander.ClearedAltitudes, commandsBefore)
 				}
 				require.Empty(t, read().BoardState.Annotations.ATD)
 				if departure {

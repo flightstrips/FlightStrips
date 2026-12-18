@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Bay, CommunicationType, type FrontendStrip } from "@/api/models";
+import { Bay, CommunicationType, type FrontendStrip, type ValidationStatus } from "@/api/models";
 import type { EstView } from "@/components/est/metadata";
 import type { WebSocketState } from "@/store/store";
 import EST from "./EST";
@@ -20,15 +20,17 @@ const state = vi.hoisted(() => ({
   toggleMarked: vi.fn(),
   updateStrip: vi.fn(),
   standArrivalRestrictions: [],
+  markArmed: false,
+  transfers: {} as Record<string, { from: string; to: string; isTagRequest: boolean }>,
 }));
 
 // Hooks must return stable values, as EST derives memoised state from them.
-const stable = vi.hoisted(() => ({ list: [], transfers: {}, noop: () => {} }));
+const stable = vi.hoisted(() => ({ list: [], noop: () => {} }));
 
 vi.mock("@/store/store-hooks.ts", () => ({
   useWebSocketStore: (selector: (value: WebSocketState) => unknown) => selector(state as unknown as WebSocketState),
   useAirport: () => "EKCH",
-  useMarkArmed: () => false,
+  useMarkArmed: () => state.markArmed,
   useMyPosition: () => "121.905",
   useSelectStrip: () => stable.noop,
   useSelectedCallsign: () => null,
@@ -37,7 +39,7 @@ vi.mock("@/store/store-hooks.ts", () => ({
   useStandBlocks: () => stable.list,
   useOccupyStand: () => stable.noop,
   useVacateStand: () => stable.noop,
-  useStripTransfers: () => stable.transfers,
+  useStripTransfers: () => state.transfers,
 }));
 
 vi.mock("@/components/est/standDisplay", () => ({
@@ -90,7 +92,21 @@ vi.mock("@/components/est/EstViewButtons", () => ({
 }));
 vi.mock("@/components/est/EstDeIceDialog", () => ({ default: () => null }));
 vi.mock("@/components/est/EstStandStatusDialog", () => ({ default: () => null }));
-vi.mock("@/components/FlightPlanDialog", () => ({ default: () => null }));
+vi.mock("@/components/FlightPlanDialog", () => ({
+  default: ({ open, callsign }: { open: boolean; callsign: string }) => open ? <div>dcl menu {callsign}</div> : null,
+}));
+vi.mock("@/components/strip/ValidationStatusDialog", () => ({
+  ValidationStatusDialog: ({ callsign, status, onOpenChange, onOpenFlightPlan }: {
+    callsign: string;
+    status: ValidationStatus;
+    onOpenChange: (open: boolean) => void;
+    onOpenFlightPlan: () => void;
+  }) => <div>
+    validation {callsign} {status.message}
+    <button type="button" onClick={() => { onOpenFlightPlan(); onOpenChange(false); }}>OPEN DCL MENU</button>
+    <button type="button" onClick={() => onOpenChange(false)}>ESC</button>
+  </div>,
+}));
 vi.mock("@/components/StripListPopup.tsx", () => ({ StripListPopup: () => null }));
 
 const STAND = "A7";
@@ -119,6 +135,87 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   state.prepareStartRequestTransfer.mockResolvedValue("121.630");
   state.assumeStripAndWait.mockResolvedValue(true);
+  state.markArmed = false;
+  state.transfers = {};
+});
+
+describe("EST PDC validations", () => {
+  function withValidation(overrides: Partial<ValidationStatus> = {}): Partial<FrontendStrip>[] {
+    return [{
+      ...departure(CommunicationType.Voice),
+      bay: Bay.NotCleared,
+      owner: "119.905",
+      validation_status: { issue_type: "PDC INVALID", message: "Wrong SID", owning_position: "119.905", active: true, activation_key: "a", ...overrides },
+    }];
+  }
+
+  it.each(["PDC INVALID", "CUSTOM PDC"])("opens the validation instead of the stand menu for %s owned by another position", async (issueType) => {
+    state.strips = withValidation({ issue_type: issueType });
+    await openMenu();
+    expect(screen.getByText(/validation SAS123 Wrong SID/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "PUSH" })).toBeNull();
+  });
+
+  it.each([
+    ["another validation type", { issue_type: "DUPLICATE SQUAWK" }],
+    ["an acknowledged PDC validation", { active: false }],
+  ])("keeps the stand menu for %s", async (_name, overrides) => {
+    state.strips = withValidation(overrides);
+    await openMenu();
+    expect(screen.queryByText(/validation SAS123/)).toBeNull();
+    expect(screen.getByRole("button", { name: "PUSH" })).toBeDefined();
+  });
+
+  it("keeps marking ahead of the validation", async () => {
+    state.markArmed = true;
+    state.strips = withValidation();
+    await openMenu();
+    expect(state.toggleMarked).toHaveBeenCalledWith("SAS123", true);
+    expect(screen.queryByText(/validation SAS123/)).toBeNull();
+  });
+
+  it("keeps an active transfer ahead of the validation", async () => {
+    state.transfers = { SAS123: { from: "121.905", to: "121.630", isTagRequest: false } };
+    state.strips = withValidation();
+    await openMenu();
+    expect(screen.queryByText(/validation SAS123/)).toBeNull();
+  });
+
+  it("closes an open stand menu when a validation arrives", async () => {
+    state.strips = withValidation({ active: false });
+    const { rerender } = render(<EST />);
+    await click(`stand ${STAND}`);
+    expect(screen.getByRole("button", { name: "PUSH" })).toBeDefined();
+    state.strips = withValidation({ activation_key: "b" });
+    rerender(<EST />);
+    expect(screen.queryByRole("button", { name: "PUSH" })).toBeNull();
+    await click(`stand ${STAND}`);
+    expect(screen.getByText(/validation SAS123/)).toBeDefined();
+  });
+
+  it("keeps the DCL menu open when a correction clears the validation", async () => {
+    state.strips = withValidation();
+    const { rerender } = render(<EST />);
+    await click(`stand ${STAND}`);
+    await click("OPEN DCL MENU");
+    state.strips = [{ ...state.strips[0], validation_status: undefined }];
+    rerender(<EST />);
+    expect(screen.getByText("dcl menu SAS123")).toBeDefined();
+  });
+
+  it("closes when resolved elsewhere and does not reopen for a later validation", async () => {
+    state.strips = withValidation();
+    const { rerender } = render(<EST />);
+    await click(`stand ${STAND}`);
+    state.strips = withValidation({ active: false });
+    rerender(<EST />);
+    expect(screen.queryByText(/validation SAS123/)).toBeNull();
+    state.strips = withValidation({ activation_key: "b" });
+    rerender(<EST />);
+    expect(screen.queryByText(/validation SAS123/)).toBeNull();
+    await click(`stand ${STAND}`);
+    expect(screen.getByText(/validation SAS123/)).toBeDefined();
+  });
 });
 
 describe("EST stand menu for text pilots", () => {

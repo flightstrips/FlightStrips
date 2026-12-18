@@ -595,3 +595,28 @@ describe("EstStandCell", () => {
     expect(clicked).toBe(true);
   });
 });
+
+describe("EstStandCell PDC validation", () => {
+  const validation = { issue_type: "PDC INVALID", message: "", owning_position: "119.905", active: true, activation_key: "a" };
+
+  it.each([
+    ["PDC INVALID", true, true],
+    ["CUSTOM PDC", true, true],
+    ["PDC INVALID", false, false],
+    ["DUPLICATE SQUAWK", true, false],
+  ])("%s with active=%s flashes: %s", (issue_type, active, flashes) => {
+    render(<EstStandCell
+      stand={stand}
+      strip={makeStrip({ validation_status: { ...validation, issue_type, active } })}
+      selected={false}
+      blocked={false}
+      actionActive={false}
+      blinking={false}
+      startReqActive={false}
+      ctotImproved={false}
+      nowMs={0}
+      onClick={() => {}}
+    />);
+    expect(screen.getByRole("button").classList.contains("est-pdc-validation-blink")).toBe(flashes);
+  });
+});

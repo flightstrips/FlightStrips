@@ -2,6 +2,8 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import { Bay, type FrontendStrip } from "@/api/models";
 import FlightPlanDialog from "@/components/FlightPlanDialog";
+import { ValidationStatusDialog } from "@/components/strip/ValidationStatusDialog";
+import { isPdcValidationActive } from "@/lib/validation-status";
 import EstDeIceDialog from "@/components/est/EstDeIceDialog";
 import EstStandCell from "@/components/est/EstStandCell";
 import EstStandMenu, { type EstMenuAnchor } from "@/components/est/EstStandMenu";
@@ -150,6 +152,7 @@ export default function EST() {
   const [pushbackTarget, setPushbackTarget] = useState<StandDialogTarget | null>(null);
   const [apronTaxiTarget, setApronTaxiTarget] = useState<StandDialogTarget | null>(null);
   const [flightPlanCallsign, setFlightPlanCallsign] = useState<string | null>(null);
+  const [validationCallsign, setValidationCallsign] = useState<string | null>(null);
   const [blockedStands, setBlockedStands] = useState<Record<string, true>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [boardScale, setBoardScale] = useState(1);
@@ -235,6 +238,19 @@ export default function EST() {
 
   const menuStrip = menuState ? stripByStand.get(menuState.stand) : undefined;
   const statusStrip = statusStand ? stripByStand.get(statusStand) : undefined;
+  const validationStatus = validationCallsign
+    ? strips.find((strip) => strip.callsign === validationCallsign)?.validation_status
+    : undefined;
+  const activePdcValidation = isPdcValidationActive(validationStatus) ? validationStatus : undefined;
+  // Forget a resolved validation, so a later one does not reopen the window by itself.
+  if (validationCallsign && !activePdcValidation) {
+    setValidationCallsign(null);
+  }
+  // The validation blocks the menu's actions, so close it and let the flashing stand be clicked.
+  if (menuState && isPdcValidationActive(menuStrip?.validation_status)) {
+    setMenuState(null);
+    setDeIceOpen(false);
+  }
   const visibleStands = useMemo(() => getEstStandsForView(boardView), [boardView]);
 
   function beginStandAction() {
@@ -262,6 +278,7 @@ export default function EST() {
     setPushbackTarget(null);
     setApronTaxiTarget(null);
     setFlightPlanCallsign(null);
+    setValidationCallsign(null);
   }
 
   function handleBoardViewChange(nextView: EstView) {
@@ -320,6 +337,12 @@ export default function EST() {
 
     if (isActiveStripTransfer(stripTransfers[strip.callsign])) {
       setMenuState(null);
+      return;
+    }
+
+    if (isPdcValidationActive(strip.validation_status)) {
+      closeAllOverlays();
+      setValidationCallsign(strip.callsign);
       return;
     }
 
@@ -722,6 +745,20 @@ export default function EST() {
         }}
         callsign={apronTaxiTarget?.callsign ?? ""}
       />
+
+      {validationCallsign && activePdcValidation && (
+        <ValidationStatusDialog
+          callsign={validationCallsign}
+          status={activePdcValidation}
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setValidationCallsign(null);
+            }
+          }}
+          onOpenFlightPlan={() => setFlightPlanCallsign(validationCallsign)}
+        />
+      )}
 
       {flightPlanCallsign && (
         <FlightPlanDialog

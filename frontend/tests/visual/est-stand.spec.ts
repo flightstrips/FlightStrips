@@ -27,3 +27,30 @@ test("inbound assignments appear on grey until an arrival occupies the stand", a
     contentType: "image/png",
   });
 });
+
+test("only active PDC validations flash the whole stand", async ({ page }, testInfo) => {
+  await page.goto("/visual-tests/est-preview.html");
+  const board = page.getByTestId("est-pdc-visual");
+  const showAt = (ms: number) => page.evaluate((time) => {
+    for (const animation of document.getAnimations()) {
+      animation.pause();
+      animation.currentTime = time;
+    }
+  }, ms);
+  const stand = (callsign: string) => board.getByRole("button", { name: callsign });
+
+  for (const [name, ms, invalid, ready, text] of [
+    ["flash", 250, "rgb(242, 242, 242)", "rgb(242, 242, 242)", "rgb(0, 0, 0)"],
+    ["normal", 750, "rgb(149, 149, 149)", "rgb(19, 19, 118)", "rgb(255, 255, 255)"],
+  ] as const) {
+    await showAt(ms);
+    await expect(stand("SAS502")).toHaveCSS("background-color", invalid);
+    await expect(stand("SAS503")).toHaveCSS("background-color", ready);
+    await expect(stand("SAS503")).toHaveCSS("color", text);
+    await expect(stand("SAS501")).toHaveCSS("background-color", "rgb(149, 149, 149)");
+    await expect(stand("SAS504")).toHaveCSS("background-color", "rgb(149, 149, 149)");
+    const path = testInfo.outputPath(`est-pdc-${name}.png`);
+    await board.screenshot({ path });
+    await testInfo.attach(`est-pdc-${name}`, { path, contentType: "image/png" });
+  }
+});

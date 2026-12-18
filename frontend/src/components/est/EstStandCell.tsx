@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { Bay, type FrontendStrip } from "@/api/models";
 import { SELECTION_COLOR } from "@/components/strip/shared";
 import { cn, getSimpleAircraftType } from "@/lib/utils";
+import { isPdcValidationActive } from "@/lib/validation-status";
 import { CDM_GREEN, CDM_RED, CTOT_BLUE, computeCDMColors, computeCTOTColors, isTsatWithinStartRequestWindow } from "@/lib/cdmColors";
 
 import {
@@ -92,6 +93,7 @@ export default function EstStandCell({
   const startupGiven = !!strip?.startup_given;
   const isPushing = strip?.bay === Bay.Push;
   const isArrival = strip?.bay === Bay.Stand;
+  const hasPdcValidation = isPdcValidationActive(strip?.validation_status);
 
   let backgroundClass = "bg-[#D9D9D9]";
   let textClass = "text-[#333333]";
@@ -165,7 +167,7 @@ export default function EstStandCell({
               "relative overflow-hidden rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-white",
               backgroundClass,
               textClass,
-              blinking && "animate-pulse",
+              hasPdcValidation ? "est-pdc-validation-blink" : blinking && "animate-pulse",
             )}
             style={buttonStyle}
           >

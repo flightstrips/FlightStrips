@@ -139,6 +139,15 @@ body.public-content-page {
   50% { background-color: var(--validation-blink-background, transparent); color: var(--validation-blink-foreground); }
 }
 
+/* EST stands: near-white for half the cycle, then the stand's own colours. */
+@keyframes est-pdc-validation-blink {
+  from { background-color: #F2F2F2; color: #000000; }
+}
+
+.est-pdc-validation-blink {
+  animation: est-pdc-validation-blink 1s steps(2, jump-none) infinite;
+}
+
 @layer components {
   /* ── AMAN desktop workspace ─────────────────────────────────────────────── */
   .aman-workspace-page {

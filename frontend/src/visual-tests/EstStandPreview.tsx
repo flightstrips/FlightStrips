@@ -62,6 +62,21 @@ const arrivalAssignments: FrontendStandAssignmentEntry[] = [
 const display = deriveEstStandDisplay([assignedInbound, parkedArrival, reservedDeparture], arrivalAssignments, true);
 const clearedDeparture = makeArrival("SAS123", "C32", Bay.Cleared);
 
+const pdcValidation = {
+  issue_type: "PDC INVALID",
+  message: "Pilot requested PDC, but the clearance is invalid.",
+  owning_position: "",
+  active: true,
+  activation_key: "preview",
+};
+const uncleared = { origin: "EKCH", destination: "ESSA", runway: "22R", eobt: "1830", tobt: "1830", tsat: "1835" };
+const pdcStrips = [
+  { ...makeArrival("SAS501", "B4", Bay.NotCleared), ...uncleared },
+  { ...makeArrival("SAS502", "B6", Bay.NotCleared), ...uncleared, validation_status: pdcValidation },
+  { ...makeArrival("SAS503", "B8", Bay.NotCleared), ...uncleared, start_req: true, validation_status: pdcValidation },
+  { ...makeArrival("SAS504", "B10", Bay.NotCleared), ...uncleared, validation_status: { ...pdcValidation, issue_type: "DUPLICATE SQUAWK" } },
+];
+
 function PreviewCell({ stand }: { stand: string }) {
   return (
     <EstStandCell
@@ -103,6 +118,24 @@ function EstStandPreview() {
           <PreviewCell stand="A20" />
           <p className="max-w-44 text-center text-xs">No SAT reservation information before physical occupancy</p>
         </section>
+      </div>
+
+      <div data-testid="est-pdc-visual" className="mt-8 flex w-fit gap-12 rounded-xl bg-[#555355] p-8">
+        {pdcStrips.map((strip) => (
+          <EstStandCell
+            key={strip.stand}
+            stand={{ label: strip.stand }}
+            strip={strip}
+            selected={false}
+            blocked={false}
+            actionActive={false}
+            blinking={false}
+            startReqActive={strip.start_req}
+            ctotImproved={false}
+            nowMs={Date.UTC(2026, 8, 1, 18, 0, 0)}
+            onClick={() => {}}
+          />
+        ))}
       </div>
 
       <button

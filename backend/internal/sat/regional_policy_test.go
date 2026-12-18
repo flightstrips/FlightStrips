@@ -127,6 +127,12 @@ func TestCompassCargoIsAssignedAsCargo(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, selected)
 	assert.Contains(t, policy.StandGroups["CARGO"], selected.Stand)
+	passenger := facts
+	passenger.Callsign = "SAS123"
+	selected, err = policy.SelectStand(passenger, eligible, func() float64 { return 0 })
+	require.NoError(t, err)
+	require.NotNil(t, selected)
+	assert.NotContains(t, policy.StandGroups["CARGO"], selected.Stand)
 
 	for _, test := range []struct {
 		airport string

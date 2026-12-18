@@ -35,7 +35,7 @@ const ADDITIONAL_TWR_A35K = new Set(["C/30"]);
 const ADDITIONAL_TWR_A345 = new Set(["B3"]);
 const WTC_J_TWR_TAXI = new Set([
   "B/Z", "B/30", "B/C", "C/D", "D/30", "30/D", "D/A", "A/D", "A/A1",
-  "LINE 2", "B1", "B3",
+  "LINE 2", "B1", "B3", "V1",
 ]);
 
 type AircraftProfile = "default" | "cat-d" | "a359" | "a35k" | "a345" | "h" | "j";

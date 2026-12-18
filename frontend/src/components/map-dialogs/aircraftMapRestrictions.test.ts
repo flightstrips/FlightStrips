@@ -80,6 +80,12 @@ describe("aircraft map restrictions", () => {
     expect(isRestrictedTwrPoint("A1", "hp", "A388", "J")).toBe(true);
   });
 
+  it("allows V1 but not the other runway 22L holding points for the A388", () => {
+    expect(isRestrictedTwrPoint("V1", "hp", "A388", "J")).toBe(false);
+    expect(isRestrictedTwrPoint("V2", "hp", "A388", "J")).toBe(true);
+    expect(isRestrictedTwrPoint("I", "hp", "A388", "J")).toBe(true);
+  });
+
   it("allows B1 for all aircraft and B3 except for A345-family aircraft", () => {
     const aircraftTypes = ["B738", "B752", "A359", "A35K", "A345", "A346", "B778", "B779"];
     for (const aircraftType of aircraftTypes) {

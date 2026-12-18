@@ -258,4 +258,12 @@ func TestEKCHCargoWidebodyStandsAcceptCodeFExceptA388(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, selected)
 	assert.Contains(t, widebody, selected.Stand)
+
+	// A passenger B748 must not take a cargo stand, even when it is the only fit.
+	for _, border := range []BorderStatus{BorderStatusSchengen, BorderStatusNonSchengen, BorderStatusUnknown} {
+		passenger := AssignmentFlightFacts{Callsign: "DLH123", AircraftType: "B748", AircraftUse: "A", BorderStatus: border}
+		selected, err = policy.SelectStand(passenger, widebody, func() float64 { return 0 })
+		require.NoError(t, err)
+		assert.Nil(t, selected, border)
+	}
 }

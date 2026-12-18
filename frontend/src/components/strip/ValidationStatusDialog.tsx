@@ -127,6 +127,8 @@ interface ValidationStatusDialogProps {
   status: ValidationStatus;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Lets the parent own the DCL menu, so it stays open when a correction clears the validation. */
+  onOpenFlightPlan?: () => void;
 }
 
 export function ValidationStatusDialog({
@@ -134,6 +136,7 @@ export function ValidationStatusDialog({
   status,
   open,
   onOpenChange,
+  onOpenFlightPlan,
 }: ValidationStatusDialogProps) {
   const acknowledgeValidationStatus = useWebSocketStore((state) => state.acknowledgeValidationStatus);
   const forceAssumeStrip = useWebSocketStore((state) => state.forceAssumeStrip);
@@ -179,7 +182,11 @@ export function ValidationStatusDialog({
       return;
     }
     if (status.custom_action?.action_kind === "open_dcl_menu") {
-      setFlightPlanOpen(true);
+      if (onOpenFlightPlan) {
+        onOpenFlightPlan();
+      } else {
+        setFlightPlanOpen(true);
+      }
       onOpenChange(false);
       return;
     }

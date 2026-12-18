@@ -42,6 +42,11 @@ export function isPdcValidationStatus(validationStatus: ValidationStatus | undef
   return validationStatus != null && PDC_VALIDATION_ISSUE_TYPES.has(validationStatus.issue_type);
 }
 
+/** PDC validations concern every controller, so they are active regardless of strip ownership. */
+export function isPdcValidationActive(validationStatus: ValidationStatus | undefined): boolean {
+  return validationStatus?.active === true && isPdcValidationStatus(validationStatus);
+}
+
 export function isValidationActiveForPosition(validationStatus: ValidationStatus | undefined, myPosition?: string, owner?: string): boolean {
   return validationStatus?.active === true
     && (isPdcValidationStatus(validationStatus) || (owner || validationStatus.owning_position) === myPosition);

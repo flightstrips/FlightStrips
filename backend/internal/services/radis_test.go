@@ -335,8 +335,12 @@ func TestRADISRunwayMoveNeverSendsLANDToEuroScope(t *testing.T) {
 			require.NoError(t, err)
 			definition, _ := definitions.Lookup(airport)
 			geo := definition.Document().Geography
-			for _, flight := range []struct{ callsign, origin, destination string }{{"ARR1", "EGLL", airport}, {"DEP1", airport, "EGLL"}} {
-				require.NoError(t, s.SyncStrip(ctx, session, "MASTER", es.Strip{Callsign: flight.callsign, Origin: flight.origin, Destination: flight.destination, HasFp: true, GroundState: es.GroundStateTaxi, Position: &es.Position{Lat: geo.Latitude, Lon: geo.Longitude, Altitude: 100}}, airport))
+			// The arrival sits above the 3500 ft arrival admission floor so it reaches the board.
+			for _, flight := range []struct {
+				callsign, origin, destination string
+				altitude                      int32
+			}{{"ARR1", "EGLL", airport, 5000}, {"DEP1", airport, "EGLL", 100}} {
+				require.NoError(t, s.SyncStrip(ctx, session, "MASTER", es.Strip{Callsign: flight.callsign, Origin: flight.origin, Destination: flight.destination, HasFp: true, GroundState: es.GroundStateTaxi, Position: &es.Position{Lat: geo.Latitude, Lon: geo.Longitude, Altitude: flight.altitude}}, airport))
 			}
 			binding := &testutil.MockCommandBinding{SessionID: session, CIDValue: "ONE"}
 			human, err := shared.WithHumanCommand(ctx, binding)
@@ -357,12 +361,18 @@ func TestRADISRunwayMoveNeverSendsLANDToEuroScope(t *testing.T) {
 			move("DEP1", "ACTIVE")
 			move("DEP1", "RUNWAY")
 			require.Equal(t, "RUNWAY", read("DEP1").Bay)
+			// The arrival's RUNWAY move carries no ground-state text (never LAND);
+			// departures keep TKOFF to avoid EuroScope's takeoff-without-clearance warning.
+			groundStates := map[string][]string{}
 			for _, sent := range binding.Sent() {
 				if event, ok := sent.(es.GroundStateEvent); ok {
-					require.NotEqual(t, es.GroundStateLand, event.GroundState, "LAND must never reach EuroScope")
+					groundStates[event.Callsign] = append(groundStates[event.Callsign], event.GroundState)
 				}
 			}
-			require.Contains(t, binding.Sent(), es.OutgoingMessage(es.GroundStateEvent{Callsign: "DEP1", GroundState: es.GroundStateTakeoff}), "departures keep TKOFF to avoid EuroScope's takeoff-without-clearance warning")
+			require.Equal(t, map[string][]string{
+				"ARR1": {es.GroundStateTaxi, es.GroundStateUnknown},
+				"DEP1": {es.GroundStateTaxi, es.GroundStateTakeoff},
+			}, groundStates)
 			// The placement is durable: a fresh repository (another client or a reconnect) reads the same bay.
 			restored, err := postgres.NewStripRepository(pool).GetByCallsign(ctx, session, "ARR1")
 			require.NoError(t, err)

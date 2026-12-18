@@ -11,13 +11,18 @@ const state = vi.hoisted(() => ({
   selectStrip: vi.fn(),
   acknowledgeUnexpectedChange: vi.fn(),
   transitionAltitude: 5000,
+  position: "121.630",
+  displayedLayout: "",
 }));
 
 const cdm = vi.hoisted(() => ({ tobtBg: "", tsatBg: "" }));
 vi.mock("@/hooks/useCDMColors", () => ({ useCDMColors: () => cdm }));
 
 vi.mock("@/store/store-hooks", () => ({
-  useControllers: () => [{ callsign: "EKCH_A_GND", position: "121.730", identifier: "AD" }],
+  useControllers: () => [
+    { callsign: "EKCH_A_GND", position: "121.730", identifier: "AD", owned_sectors: ["AD"] },
+    { callsign: "EKCH_AA_GND", position: "121.630", identifier: "AA", owned_sectors: ["AA"] },
+  ],
   useSelectedCallsign: () => null,
   useSelectStrip: () => state.selectStrip,
   useTagRequestArmed: () => false,
@@ -85,6 +90,18 @@ describe("LocalMiniStrip", () => {
     expect(owner).toHaveTextContent("AD");
     expect(owner.style.background).toBe("");
     expect(owner.style.backgroundColor).toBe("");
+  });
+
+  it.each([
+    { name: "keeps the colour of a strip through the apron", routeSectors: ["SQ", "AD", "GW"], isGrey: false },
+    { name: "greys a strip bypassing the apron", routeSectors: ["SQ", "GW", "TW"], isGrey: true },
+  ])("on a split apron, $name", ({ routeSectors, isGrey }) => {
+    state.displayedLayout = "AA";
+    const strip = renderMini("PUSH", { owner: "121.730", myPosition: "121.630", routeSectors });
+    state.displayedLayout = "";
+
+    const background = (strip.firstElementChild as HTMLElement).style.backgroundColor;
+    expect(background === "var(--color-strip-unconcerned)").toBe(isGrey);
   });
 
   it("leaves the SI area empty when nobody owns the strip", () => {

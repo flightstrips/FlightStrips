@@ -16,7 +16,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 Strip behaviour matches [AA + AD](/ekch/aa-ad/) in general, but this scope has a smaller set of bays and some columns are locked.
 
-Strips whose ground route passes through **APRON ARR** or **APRON DEP** keep their normal colour here: yellow for arrivals, blue for departures. This depends only on the route, not on who staffs those positions. Strips whose route bypasses the apron, such as west-stand departures to runway 12, are shown grey.
+Strips whose ground route passes through **APRON ARR** or **APRON DEP** keep their normal colour here: yellow for arrivals, blue for departures. This depends only on the route, not on who staffs those positions. Strips whose route bypasses the apron, such as west-stand departures to runway 12, are shown grey. On strips that are never yours, the SI box takes the strip's colour and shows the current owner, such as **AA** or **AD**.
 
 While **SEQ PLN** is online (another controller on **121.905** or **119.905**), cleared strips stay hidden from **STARTUP** until SEQ PLN transfers them to you or you own them. Without SEQ PLN online, every cleared strip shows in **STARTUP** straight away. Startup is given the moment SEQ PLN clicks SI, or **START REQ+TRF** is pressed on EST, and the TSAT freezes then: **STARTUP** shows it without TSAT colouring, and moving the strip to **PUSH BACK** skips the TSAT window check. When apron controls startup itself, both apply as normal.
 

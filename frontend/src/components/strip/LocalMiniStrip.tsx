@@ -108,6 +108,7 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
     owner,
     nextControllers,
     previousControllers,
+    routeSectors,
     myPosition,
     selectable,
     marked = false,
@@ -142,7 +143,7 @@ export function LocalMiniStrip(props: StripProps & { status?: StripStatus }) {
   const bgPdcStatus = isClearance && (pdcStatus === "CLEARED" || pdcStatus === "REQUESTED_WITH_FAULTS") ? "NONE" : pdcStatus;
   const normalBg = isTwyDep && grayTwyDepAppearance ? HALF_STRIP_VARIANT_BG["APN-PUSH"] : getStripBg(bgPdcStatus, arrival, bay);
   const useOwnershipBg = status !== "CLR" && !isControlzone && !ignoreOwnershipBackground;
-  const { bg, textWhite, callsignStyle } = useStripBg(runway, normalBg, isTagRequest, isUnconcerned && useOwnershipBg, bgPdcStatus, bay);
+  const { bg, textWhite, callsignStyle } = useStripBg(runway, normalBg, isTagRequest, isUnconcerned && useOwnershipBg, bgPdcStatus, bay, routeSectors);
   const manualBlue = isManual && !(isTagRequest ? callsignStyle.color === "white" : textWhite) ? COLOR_MANUAL_BLUE : undefined;
   // Cleared PDCs highlight the callsign on clearance strips, as on DelStrip and ClxClearedStrip.
   const showClearedCallsignHighlight = usePdcClearedCallsignBlink(isClearance ? pdcStatus : undefined);

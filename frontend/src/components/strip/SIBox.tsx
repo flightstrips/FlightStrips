@@ -4,14 +4,16 @@ import { isValidationBlocking } from "@/lib/validation-status";
 import { Bay } from "@/api/models";
 import React from "react";
 import { useControllers, useWebSocketStore } from "@/store/store-hooks";
-import { getSIBoxBorderStyle, FONT, COLOR_BTN_ORANGE, COLOR_SI_ASSUMED, COLOR_SI_UNCONCERNED, COLOR_SI_CONCERNED, getStripOwnership } from "./shared";
+import { getSIBoxBorderStyle, FONT, COLOR_BTN_ORANGE, COLOR_SI_ASSUMED, COLOR_SI_UNCONCERNED, COLOR_SI_CONCERNED, getStripOwnership, useSplitSectors } from "./shared";
 
 /** Text colour for the next-controller identifier label. */
 const COLOR_SI_LABEL = "#8F8F8F";
 
 const F_SI = 8 * 0.9;
 
-/** SI / ownership indicator. Purple = unassumed, white = assumed, orange = transferred away. */
+/** SI / ownership indicator. Purple = unassumed, white = assumed, orange = transferred away.
+ *  On a split position (AA/AD or TE/TW), strips this position has no dealings with show the
+ *  owner's identifier on the strip colour; orange is kept for strips this position handed off. */
 export function SIBox({
   callsign,
   bay,
@@ -54,6 +56,7 @@ export function SIBox({
   hideLabel?: boolean;
 }) {
   const controllers = useControllers();
+  const isSplitPosition = !!useSplitSectors();
   const strip = useWebSocketStore(s => s.strips.find(s => s.callsign === callsign));
   const openTextPilotMenu = useWebSocketStore(s => s.openTextPilotMenu);
   const readbacks = useWebSocketStore(s => s.textPilotReadbacks);
@@ -66,7 +69,7 @@ export function SIBox({
   const openStripContextMenu = useWebSocketStore(s => s.openStripContextMenu);
   const acceptTagRequest = useWebSocketStore(s => s.acceptTagRequest);
 
-  const { isAssumed, isTransferredAway, isConcerned } = getStripOwnership(myPosition, owner, nextControllers, previousControllers);
+  const { isAssumed, isTransferredAway, isConcerned, isUnconcerned } = getStripOwnership(myPosition, owner, nextControllers, previousControllers);
 
   const initiatedByMe = !!myPosition && !!transferFrom && transferFrom === myPosition;
   const targetedToMe = !!myPosition && !!transferringTo && transferringTo === myPosition;
@@ -183,6 +186,14 @@ export function SIBox({
     background = COLOR_SI_UNCONCERNED;
   }
 
+  // Purely visual: click handling above does not depend on this.
+  const showOwner = isSplitPosition && isUnconcerned && !initiatedByMe && !targetedToMe;
+  const ownerController = owner ? controllers.find(c => c.position === owner) : undefined;
+  // Approach and centre own no local sector, so they have no identifier of their own.
+  const airborneOwnerLabel = /_(APP|DEP|CTR)$/i.test(ownerController?.callsign ?? "") ? airborneHandoverLabel(owner) : undefined;
+  const ownerLabel = ownerController?.identifier || airborneOwnerLabel || owner || "";
+  const normalLabel = hideLabel && !showTagRequester ? null : nextLabel;
+
   return (
     <div
       aria-busy={assumePending}
@@ -191,17 +202,19 @@ export function SIBox({
       style={{
         flex: `${flexGrow} 0 0%`,
         height: "100%",
-        background: background,
+        background: showOwner ? "transparent" : background,
         minWidth: 0,
+        overflow: "hidden",
         ...getSIBoxBorderStyle(!!marked, baseBorderColor),
         fontFamily: FONT,
         fontSize: "0.98vw",
-        color: COLOR_SI_LABEL,
+        // On the strip colour, follow the strip's own text colour to stay readable.
+        color: showOwner ? "inherit" : COLOR_SI_LABEL,
         cursor: assumePending ? "wait" : isClickable ? "pointer" : "default",
       }}
       onClick={isClickable ? handleClick : undefined}
     >
-      {hideLabel && !showTagRequester ? null : nextLabel}
+      {showOwner ? ownerLabel : normalLabel}
     </div>
   );
 }

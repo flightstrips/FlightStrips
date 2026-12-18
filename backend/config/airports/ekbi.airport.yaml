@@ -139,7 +139,7 @@ workflow:
         arrival: TAXI
       RUNWAY:
         departure: TKOFF
-        arrival: LAND
+        arrival: ''
       PASSIVE_TOP:
         departure: ''
         arrival: ''

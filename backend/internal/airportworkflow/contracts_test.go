@@ -83,8 +83,14 @@ func TestInvalidActionRegistrationAndFieldIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := "BOGUS"
-	if err := b.Validate(Context{Session: 1, Source: HumanSource}, Decision{GroundState: &state}); err == nil {
-		t.Fatal("accepted invalid outbound state")
+	// LAND is not a EuroScope ground state: it would land in the scratchpad as text.
+	for _, state := range []string{"BOGUS", "LAND"} {
+		if err := b.Validate(Context{Session: 1, Source: HumanSource}, Decision{GroundState: &state}); err == nil {
+			t.Fatalf("accepted invalid outbound state %q", state)
+		}
+	}
+	takeoff := "TKOFF"
+	if err := b.Validate(Context{Session: 1, Source: HumanSource}, Decision{GroundState: &takeoff}); err != nil {
+		t.Fatalf("rejected TKOFF: %v", err)
 	}
 }

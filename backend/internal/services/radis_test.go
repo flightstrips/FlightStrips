@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"github.com/stretchr/testify/require"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -313,6 +314,71 @@ func TestRADISMoveBetweenActiveSectionsKeepsEuroScopeState(t *testing.T) {
 	move("RUNWAY")
 	require.Equal(t, es.GroundStateTakeoff, *read().State)
 	require.Equal(t, es.GroundStateEvent{Callsign: "ACT1", GroundState: es.GroundStateTakeoff}, binding.Sent()[1])
+}
+
+// An arrival moved to RUNWAY must never send LAND to EuroScope: LAND is not a
+// ground state, so the plugin would write it into the scratchpad, where it reads
+// as the LAND waypoint. Departures keep TKOFF.
+func TestRADISRunwayMoveNeverSendsLANDToEuroScope(t *testing.T) {
+	for _, airport := range []string{"EKBI", "EKYT"} {
+		t.Run(airport, func(t *testing.T) {
+			pool, q := testdata.SetupTestDB(t)
+			ctx := t.Context()
+			definitions, err := config.LoadAirportFiles(config.ProductionAirportCatalog(), []string{"backend/config/airports/" + strings.ToLower(airport) + ".airport.yaml"}, config.AirportLoadOptions{RepositoryRoot: "..", LookupEnv: func(string) (string, bool) { return "backend/config/test/ICAO_Aircraft.json", true }})
+			require.NoError(t, err)
+			registry, err := airportworkflow.NewRegistry(definitions, airportworkflow.RADISDescriptor())
+			require.NoError(t, err)
+			repo := postgres.NewStripRepository(pool)
+			s := NewStripService(repo, WithAirportWorkflows(registry), WithSessionReader(postgres.NewSessionRepository(pool)), WithStripEventPublisher(&productionWorkflowPublisher{}), WithControllerReader(postgres.NewControllerRepository(pool)), WithSectorOwnerRepository(postgres.NewSectorOwnerRepository(pool)), WithCoordinationStore(postgres.NewCoordinationRepository(pool)), WithEuroscopeCommander(&testutil.MockEuroscopeHub{}))
+			require.NoError(t, q.InsertAirport(ctx, airport))
+			session, err := q.InsertSession(ctx, database.InsertSessionParams{Airport: airport, Name: "LIVE"})
+			require.NoError(t, err)
+			definition, _ := definitions.Lookup(airport)
+			geo := definition.Document().Geography
+			// The arrival sits above the 3500 ft arrival admission floor so it reaches the board.
+			for _, flight := range []struct {
+				callsign, origin, destination string
+				altitude                      int32
+			}{{"ARR1", "EGLL", airport, 5000}, {"DEP1", airport, "EGLL", 100}} {
+				require.NoError(t, s.SyncStrip(ctx, session, "MASTER", es.Strip{Callsign: flight.callsign, Origin: flight.origin, Destination: flight.destination, HasFp: true, GroundState: es.GroundStateTaxi, Position: &es.Position{Lat: geo.Latitude, Lon: geo.Longitude, Altitude: flight.altitude}}, airport))
+			}
+			binding := &testutil.MockCommandBinding{SessionID: session, CIDValue: "ONE"}
+			human, err := shared.WithHumanCommand(ctx, binding)
+			require.NoError(t, err)
+			read := func(callsign string) *models.Strip {
+				v, err := repo.GetByCallsign(ctx, session, callsign)
+				require.NoError(t, err)
+				return v
+			}
+			move := func(callsign, bay string) {
+				v := read(callsign)
+				require.NoError(t, s.MoveFrontendStrip(WithWorkflowRevision(human, WorkflowRevision{StripID: v.ID, Version: v.Version, Definition: definition.Revision()}), session, callsign, bay, "ONE", airport, "TWR", false, false))
+			}
+
+			move("ARR1", "ACTIVE")
+			move("ARR1", "RUNWAY")
+			require.Equal(t, "RUNWAY", read("ARR1").Bay)
+			move("DEP1", "ACTIVE")
+			move("DEP1", "RUNWAY")
+			require.Equal(t, "RUNWAY", read("DEP1").Bay)
+			// The arrival's RUNWAY move carries no ground-state text (never LAND);
+			// departures keep TKOFF to avoid EuroScope's takeoff-without-clearance warning.
+			groundStates := map[string][]string{}
+			for _, sent := range binding.Sent() {
+				if event, ok := sent.(es.GroundStateEvent); ok {
+					groundStates[event.Callsign] = append(groundStates[event.Callsign], event.GroundState)
+				}
+			}
+			require.Equal(t, map[string][]string{
+				"ARR1": {es.GroundStateTaxi, es.GroundStateUnknown},
+				"DEP1": {es.GroundStateTaxi, es.GroundStateTakeoff},
+			}, groundStates)
+			// The placement is durable: a fresh repository (another client or a reconnect) reads the same bay.
+			restored, err := postgres.NewStripRepository(pool).GetByCallsign(ctx, session, "ARR1")
+			require.NoError(t, err)
+			require.Equal(t, "RUNWAY", restored.Bay)
+		})
+	}
 }
 
 func TestRADISOffBlockSetsAndUndoesPushInEuroScope(t *testing.T) {

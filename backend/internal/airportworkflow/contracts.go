@@ -287,7 +287,7 @@ func (b *Bound) Validate(c Context, d Decision) error {
 	}
 	if d.GroundState != nil {
 		switch *d.GroundState {
-		case euroscope.GroundStateUnknown, euroscope.GroundStateStartup, euroscope.GroundStatePush, euroscope.GroundStateTaxi, euroscope.GroundStateLineup, euroscope.GroundStateDepart, euroscope.GroundStateParked, euroscope.GroundStateTakeoff, euroscope.GroundStateLand:
+		case euroscope.GroundStateUnknown, euroscope.GroundStateStartup, euroscope.GroundStatePush, euroscope.GroundStateTaxi, euroscope.GroundStateLineup, euroscope.GroundStateDepart, euroscope.GroundStateParked, euroscope.GroundStateTakeoff:
 		default:
 			return fmt.Errorf("workflow returned invalid ground state %q", *d.GroundState)
 		}

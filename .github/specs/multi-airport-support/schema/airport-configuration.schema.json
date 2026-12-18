@@ -1452,8 +1452,7 @@
                       "LINEUP",
                       "DEPA",
                       "PARK",
-                      "TKOFF",
-                      "LAND"
+                      "TKOFF"
                     ]
                   }
                 },
@@ -1468,8 +1467,7 @@
                       "LINEUP",
                       "DEPA",
                       "PARK",
-                      "TKOFF",
-                      "LAND"
+                      "TKOFF"
                     ]
                   },
                   "additionalProperties": {
@@ -1586,8 +1584,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         },
                         "arrival": {
@@ -1599,8 +1596,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         }
                       },
@@ -1622,8 +1618,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         },
                         "arrival": {
@@ -1635,8 +1630,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         }
                       },
@@ -1658,8 +1652,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         },
                         "arrival": {
@@ -1671,8 +1664,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         }
                       },
@@ -1694,8 +1686,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         },
                         "arrival": {
@@ -1707,8 +1698,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         }
                       },
@@ -1730,8 +1720,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         },
                         "arrival": {
@@ -1743,8 +1732,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         }
                       },

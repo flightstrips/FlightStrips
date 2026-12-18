@@ -17,7 +17,9 @@ namespace FlightStrips::TagItems {
 
     class AMANGainLossHandler final : public TagItemHandler {
     public:
-        AMANGainLossHandler(std::shared_ptr<aman::AMANGainLossStore> store, std::function<bool()> connected,
+        // A disconnected socket retains grey guidance. A connected socket may have no live membership.
+        using MembershipLookup = std::function<std::optional<std::string>(const std::string&)>;
+        AMANGainLossHandler(std::shared_ptr<aman::AMANGainLossStore> store, MembershipLookup membershipForAirport,
                             std::function<std::string()> currentAirport,
                             std::function<std::string()> currentControllerCallsign,
                             CallsignAirportMap allowedCallsigns);
@@ -38,7 +40,7 @@ namespace FlightStrips::TagItems {
 
     private:
         std::shared_ptr<aman::AMANGainLossStore> store_;
-        std::function<bool()> connected_;
+        MembershipLookup membershipForAirport_;
         std::function<std::string()> currentAirport_;
         std::function<std::string()> currentControllerCallsign_;
         CallsignAirportMap allowedCallsigns_;

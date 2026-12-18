@@ -44,11 +44,11 @@ namespace FlightStrips::TagItems {
     }
 
     AMANGainLossHandler::AMANGainLossHandler(std::shared_ptr<aman::AMANGainLossStore> store,
-                                             std::function<bool()> connected,
+                                             MembershipLookup membershipForAirport,
                                              std::function<std::string()> currentAirport,
                                              std::function<std::string()> currentControllerCallsign,
                                              CallsignAirportMap allowedCallsigns)
-        : store_(std::move(store)), connected_(std::move(connected)), currentAirport_(std::move(currentAirport)),
+        : store_(std::move(store)), membershipForAirport_(std::move(membershipForAirport)), currentAirport_(std::move(currentAirport)),
           currentControllerCallsign_(std::move(currentControllerCallsign)), allowedCallsigns_(std::move(allowedCallsigns)) {}
 
     void AMANGainLossHandler::Handle(EuroScopePlugIn::CFlightPlan flightPlan, EuroScopePlugIn::CRadarTarget,
@@ -62,9 +62,11 @@ namespace FlightStrips::TagItems {
             ? flightPlan.GetControllerAssignedData().GetFlightStripAnnotation(flightplan::TOPSKY_HOLD_ANNOTATION)
             : nullptr;
         const auto holding = flightplan::ParseTopSkyHoldAnnotation(annotation == nullptr ? "" : annotation).active;
-        const auto currentAirport = currentAirport_ ? currentAirport_() : std::string{};
+        const auto currentAirport = currentAirport_ ? Normalize(currentAirport_()) : std::string{};
+        const auto membership = membershipForAirport_ ? membershipForAirport_(currentAirport) : std::nullopt;
+        const auto snapshot = store_ ? store_->Snapshot(currentAirport, membership) : nullptr;
         const auto presentation = Resolve(
-            allowedCallsigns_, connected_ && connected_(), store_ ? store_->Snapshot() : nullptr, callsign, destination, currentAirport,
+            allowedCallsigns_, membership.has_value(), snapshot, callsign, destination, currentAirport,
             holding, flightPlan.IsValid() && flightPlan.GetTrackingControllerIsMe(),
             currentControllerCallsign_ ? currentControllerCallsign_() : std::string{},
             std::chrono::system_clock::now(),

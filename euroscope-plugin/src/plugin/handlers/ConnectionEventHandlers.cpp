@@ -26,5 +26,13 @@ namespace FlightStrips::handlers {
             });
         }
     }
+
+    void ConnectionEventHandlers::OnMembershipRemoved(const std::string& airport, const std::string& membershipId) const {
+        for (const auto& handler : m_handlers) {
+            exceptions::RunGuarded("ConnectionEventHandlers::OnMembershipRemoved", [handler, &airport, &membershipId] {
+                handler->MembershipRemoved(airport, membershipId);
+            });
+        }
+    }
 } // handlers
 // FlightStrip

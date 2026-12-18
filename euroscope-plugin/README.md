@@ -50,7 +50,9 @@ Use a test session with two EuroScope instances; unit tests cannot exercise live
 - Confirm malformed pulses or a pulse naming another aircraft do not drop the selected tag, and normal scratchpad/holding updates continue to work.
 - After assumption, check that FlightStrips receives the tracking-controller update and completes the existing coordination/bay transition.
 
-## AMAN holding release reminder
+## AMAN holding release time
+
+The `EAT` tag item and flight-list column show AMAN's calculated holding release in UTC (`HHMM`) as soon as a fresh, authoritative time is available for the arrival. This works before a TopSky hold is entered and with EAT writeback disabled. Without a current AMAN holding time, the item uses the existing shared or TopSky EAT if available. An approach forecast alone leaves the item blank.
 
 The `AMAN G/L` tag item appears for aircraft with an active TopSky hold once AMAN's calculated EAT is four minutes away or less. It counts down as `L04`, `L03`, etc., then shows `G00` at EAT and gain minutes after EAT. Earlier holds and holds without a calculated EAT stay blank. This uses AMAN's EAT independently of EuroScope EAT writeback.
 

@@ -48,6 +48,16 @@ namespace FlightStrips::websocket {
         std::unordered_set<std::string> retired;
         void Reset() { members.clear(); retired.clear(); }
 
+        [[nodiscard]] std::string IdForAirport(const std::string& airport) const {
+            std::string match;
+            for (const auto& [id, member] : members) {
+                if (member.context.airport() != airport) continue;
+                if (!match.empty()) return {}; // No unique session for this destination.
+                match = id;
+            }
+            return match;
+        }
+
         static bool IsSdkCommand(const membership_wire::Envelope& event) {
             using E=membership_wire::Envelope;
             switch(event.event_case()) {

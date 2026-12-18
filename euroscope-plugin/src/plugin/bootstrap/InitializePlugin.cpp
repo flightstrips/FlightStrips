@@ -103,9 +103,10 @@ namespace FlightStrips {
         const auto weakPlugin = std::weak_ptr<FlightStripsPlugin>(this->container->plugin);
         this->container->amanGainLossHandler = std::make_shared<TagItems::AMANGainLossHandler>(
             this->container->amanGainLossStore,
-            [weakWebSocket] {
+            [weakWebSocket](const std::string& airport) -> std::optional<std::string> {
                 const auto webSocket = weakWebSocket.lock();
-                return webSocket && webSocket->IsConnected();
+                if (!webSocket || !webSocket->IsConnected()) return std::nullopt;
+                return webSocket->Memberships().IdForAirport(airport);
             },
             [weakPlugin] {
                 const auto plugin = weakPlugin.lock();
@@ -162,7 +163,13 @@ namespace FlightStrips {
         flightplan::FlightPlanBootstrapper::Bootstrap(*this->container);
         this->container->deIceHandler->SetFlightPlanService(this->container->flightPlanService);
         this->container->tagItemHandlers->RegisterHandler(
-            std::make_shared<TagItems::SharedFieldHandler>(this->container->flightPlanService, TagItems::SharedFieldHandler::Field::Eat), TAG_ITEM_EAT);
+            std::make_shared<TagItems::SharedFieldHandler>(
+                this->container->flightPlanService, TagItems::SharedFieldHandler::Field::Eat,
+                this->container->amanGainLossStore, [weakWebSocket](const std::string& airport) {
+                    const auto webSocket = weakWebSocket.lock();
+                    return webSocket && webSocket->IsConnected()
+                        ? webSocket->Memberships().IdForAirport(airport) : std::string{};
+                }), TAG_ITEM_EAT);
         this->container->tagItemHandlers->RegisterHandler(
             std::make_shared<TagItems::SharedFieldHandler>(this->container->flightPlanService, TagItems::SharedFieldHandler::Field::ScratchPad), TAG_ITEM_FS_SCRATCH_PAD);
         this->container->tagItemHandlers->RegisterHandler(

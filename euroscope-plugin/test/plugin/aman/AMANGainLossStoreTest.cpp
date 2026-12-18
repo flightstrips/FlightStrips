@@ -1,5 +1,7 @@
 #include "aman/AMANGainLossStore.h"
+#include "tag_items/AMANGainLossHandler.h"
 
+#include <atomic>
 #include <thread>
 
 #include <gtest/gtest.h>
@@ -31,6 +33,63 @@ namespace {
     auto Bytes(const wire::Envelope& envelope) -> std::string {
         return envelope.SerializeAsString();
     }
+}
+
+TEST(AMANGainLossStoreTest, AnotherAirportCannotDisplaceGainLossOrHoldingCountdown) {
+    AMANGainLossStore store;
+    auto ekch = Event(42);
+    auto ekbi = Event(1);
+    ekch.mutable_context()->set_airport("EKCH");
+    ekch.mutable_context()->set_membership_id("member-EKCH");
+    ekbi.mutable_context()->set_airport("EKBI");
+    ekbi.mutable_context()->set_membership_id("member-EKBI");
+    ekbi.mutable_aman_gain_loss()->set_airport("EKBI");
+    ekbi.mutable_aman_gain_loss()->mutable_values(0)->set_gain_loss_seconds(-180);
+    ekch.mutable_aman_gain_loss()->mutable_values(0)->set_holding_eat_unix_seconds(1794355380);
+    const auto now = std::chrono::system_clock::time_point{std::chrono::seconds{1794355140}};
+    const auto display = [&](const std::string& airport, bool holding = false) {
+        return FlightStrips::TagItems::AMANGainLossHandler::Resolve(
+            {{airport, {"EKDK_*"}}}, true, store.Snapshot(airport, "member-" + airport), "SAS123", airport, airport,
+            holding, true, "EKDK_CTR", now).text;
+    };
+
+    store.OnMessages({Bytes(ekch)});
+    ASSERT_EQ(display("EKCH"), "G02");
+    ASSERT_EQ(display("EKCH", true), "L04");
+    store.OnMessages({Bytes(ekbi)});
+    EXPECT_EQ(display("EKBI"), "L03");
+    EXPECT_EQ(display("EKCH"), "G02");
+    EXPECT_EQ(display("EKCH", true), "L04");
+    EXPECT_FALSE(store.Snapshot("EKCH", "")->authoritative);
+    EXPECT_FALSE(store.Snapshot("EKCH", "readmitted")->authoritative);
+    EXPECT_FALSE(store.FindByCallsign("SAS123"));
+
+    ekch.mutable_aman_gain_loss()->mutable_values(0)->clear_reference_point();
+    store.OnMessages({Bytes(ekch)});
+    EXPECT_EQ(store.Snapshot("EKCH")->byCallsign.at("SAS123").dataStatus, "stale");
+    EXPECT_EQ(store.Snapshot("EKBI")->byCallsign.at("SAS123").dataStatus, "fresh");
+}
+
+TEST(AMANGainLossStoreTest, ReconnectRetainsEachAirportUntilReplacedOrSessionChanges) {
+    AMANGainLossStore store;
+    store.SessionChanged("LIVE");
+    auto ekbi = Event(50);
+    ekbi.mutable_aman_gain_loss()->set_airport("EKBI");
+    store.OnMessages({Bytes(Event(42)), Bytes(ekbi)});
+    store.Online();
+    for (const auto airport : {"EKCH", "EKBI"}) {
+        const auto snapshot = store.Snapshot(airport);
+        EXPECT_FALSE(snapshot->hasRevision);
+        EXPECT_EQ(snapshot->byCallsign.at("SAS123").dataStatus, "disconnected");
+    }
+
+    store.OnMessages({Bytes(Event(1))});
+    EXPECT_EQ(store.Snapshot("EKCH")->revision, 1);
+    EXPECT_EQ(store.Snapshot("EKCH")->byCallsign.at("SAS123").dataStatus, "fresh");
+    EXPECT_EQ(store.Snapshot("EKBI")->byCallsign.at("SAS123").dataStatus, "disconnected");
+    store.SessionChanged("SWEATBOX");
+    EXPECT_TRUE(store.Snapshot("EKCH")->byCallsign.empty());
+    EXPECT_TRUE(store.Snapshot("EKBI")->byCallsign.empty());
 }
 
 TEST(AMANGainLossStoreTest, ReadsProtobufReplacement) {
@@ -109,6 +168,26 @@ TEST(AMANGainLossStoreTest, ReplacesAndClearsHoldingEatIndependentlyOfLandingGui
     value->clear_holding_eat_unix_seconds();
     store.OnMessages({Bytes(event)});
     EXPECT_FALSE(store.FindByCallsign("SAS123")->holdingEatUnixSeconds.has_value());
+}
+
+TEST(AMANGainLossStoreTest, CurrentHoldingEatRequiresFreshAuthoritativeDataForTheAirport) {
+    AMANGainLossStore store;
+    auto event = Event(42);
+    event.mutable_context()->set_airport("EKCH");
+    event.mutable_context()->set_membership_id("member");
+    auto* value = event.mutable_aman_gain_loss()->mutable_values(0);
+    value->set_holding_eat_unix_seconds(1794355380);
+    store.OnMessages({Bytes(event)});
+    EXPECT_EQ(store.CurrentHoldingEat("SAS123", "EKCH", "member"), 1794355380);
+    EXPECT_FALSE(store.CurrentHoldingEat("SAS123", "EKBI", "member"));
+
+    value->set_data_status("stale");
+    store.OnMessages({Bytes(event)});
+    EXPECT_FALSE(store.CurrentHoldingEat("SAS123", "EKCH", "member"));
+    value->set_data_status("fresh");
+    event.mutable_aman_gain_loss()->set_authoritative(false);
+    store.OnMessages({Bytes(event)});
+    EXPECT_FALSE(store.CurrentHoldingEat("SAS123", "EKCH", "member"));
 }
 
 TEST(AMANGainLossStoreTest, KeepsSameSessionReconnectButClearsDifferentSession) {

@@ -111,3 +111,57 @@ func TestSectorUseIsOptInAndRejectsAmbiguousVariantUse(t *testing.T) {
 	_, err = LoadAirlineAssignment(strings.NewReader(strings.Replace(document, `"enforce_stand_use":true`, `"cargo_callsigns":[""]`, 1)), stands.ForAirport("EKBI"))
 	require.ErrorContains(t, err, "invalid airline prefix")
 }
+
+func TestCompassCargoIsAssignedAsCargo(t *testing.T) {
+	stands, policy := regionalPolicy(t, "EKCH")
+	facts := AssignmentFlightFacts{Callsign: "ADZ123", AircraftType: "B738", AircraftUse: "A", BorderStatus: BorderStatusSchengen}
+	match, err := policy.MatchRule(facts)
+	require.NoError(t, err)
+	require.NotNil(t, match.Rule)
+	assert.Equal(t, "CARGO_OPERATORS", match.Rule.ID)
+	eligible := []string{}
+	for _, stand := range stands.Stands("EKCH") {
+		eligible = append(eligible, stand.Name)
+	}
+	selected, err := policy.SelectStand(facts, eligible, func() float64 { return 0 })
+	require.NoError(t, err)
+	require.NotNil(t, selected)
+	assert.Contains(t, policy.StandGroups["CARGO"], selected.Stand)
+
+	for _, test := range []struct {
+		airport string
+		want    []string
+	}{
+		{"EKBI", []string{"4", "5", "6", "7"}},
+		{"EKYT", nil}, // No EKYT stand permits cargo use.
+	} {
+		t.Run(test.airport, func(t *testing.T) {
+			stands, policy := regionalPolicy(t, test.airport)
+			eligible := []string{}
+			for _, stand := range stands.Stands(test.airport) {
+				eligible = append(eligible, stand.Name)
+			}
+			preview, err := policy.PreviewStandSelection(facts, eligible)
+			require.NoError(t, err)
+			selectable := []string{}
+			for _, candidate := range preview.Candidates {
+				selectable = append(selectable, candidate.Stand)
+			}
+			assert.ElementsMatch(t, test.want, selectable)
+			selected, err := policy.SelectStand(facts, eligible, func() float64 { return 0 })
+			require.NoError(t, err)
+			if len(test.want) == 0 {
+				assert.Nil(t, selected)
+			} else {
+				require.NotNil(t, selected)
+				assert.Contains(t, test.want, selected.Stand)
+			}
+			passenger := facts
+			passenger.Callsign = "SAS123"
+			selected, err = policy.SelectStand(passenger, eligible, func() float64 { return 0 })
+			require.NoError(t, err)
+			require.NotNil(t, selected)
+			assert.NotContains(t, test.want, selected.Stand)
+		})
+	}
+}

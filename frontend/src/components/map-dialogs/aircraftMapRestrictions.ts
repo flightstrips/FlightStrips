@@ -26,7 +26,7 @@ const A35K_APRON_TAXI = new Set([
   "F", "Z/D", "Y/Q", "Q/Y", "D", "Y/V", "B/Y", "B", "R/V", "R/W",
   "S/W", "S/V", "W/S", "V/S", "DE-ICE V", "V2", "V/T", "T/S", "V1",
 ]);
-const WTC_J_APRON_TAXI = new Set(["Z/D", "D", "B", "R/V", "S/W", "S/V", "V2", "V1", "V/T", "T/S"]);
+const WTC_J_APRON_TAXI = new Set(["Z/D", "D", "B", "R/V", "S/W", "S/V", "V1", "V/T", "T/S"]);
 
 const CAT_D_TWR_TAXI = new Set(["A4", "LINE 1", "LINE 3"]);
 const ADDITIONAL_TWR_H = new Set(["A3"]);

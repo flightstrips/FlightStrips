@@ -32,6 +32,8 @@ describe("aircraft map restrictions", () => {
     expect(isRestrictedMapPoint("T4", jPushback)).toBe(false);
     expect(isRestrictedMapPoint("F", jApronTaxi)).toBe(true);
     expect(isRestrictedMapPoint("Z/D", jApronTaxi)).toBe(false);
+    expect(isRestrictedMapPoint("V1", jApronTaxi)).toBe(false);
+    expect(isRestrictedMapPoint("V2", jApronTaxi)).toBe(true);
     expect(isRestrictedMapPoint("B/Z", jTwrTaxi)).toBe(false);
     expect(isRestrictedMapPoint("V2", jTwrTaxi)).toBe(true);
   });

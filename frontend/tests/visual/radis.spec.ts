@@ -4,7 +4,7 @@ function strip(airport: string) {
   return {id: airport === "EKBI" ? 11 : 21, version: 1, callsign: "SAME123", origin: "EKBI", destination: "EKYT", alternate: "", route: "DCT SYNTH", remarks: "", runway: "09", squawk: "2401", assigned_squawk: "2401", sid: "", star: "", cleared_altitude: 2300, requested_altitude: 7000, heading: 0, aircraft_type: "C172", aircraft_category: "L", stand: "", capabilities: "", communication_type: "V", eobt: "1200", tobt: "1200", tsat: "1210", ctot: "", eldt: "1230", bay: airport === "EKBI" ? "PASSIVE_TOP" : "PASSIVE_BOTTOM", sequence: 1000, version_label: "synthetic", next_controllers: [], previous_controllers: [], owner: "", pdc_state: "NONE", start_req: false, marked: false, runway_cleared: false, runway_confirmed: false, registration: "SYNTH", has_fp: true, board_state: {local: false, removed_at: null as string|null, removal_reason: "", annotations: {notes: "", deicing: false, rea: null, ata: null, atd: "", endurance_pob: "", qnh: "", rnav: "", vfr: false}}};
 }
 
-async function setup(context: BrowserContext, annotationsAvailable = true) {
+async function setup(context: BrowserContext, annotationsAvailable = true, transitionAltitude = 5000) {
   const boards = new Map([[1, strip("EKBI")], [2, strip("EKYT")]]);
   const actions: Record<string, unknown>[] = [];
   const sockets: Array<{ws: WebSocketRoute; board: Record<string, unknown>}> = [];
@@ -24,7 +24,7 @@ async function setup(context: BrowserContext, annotationsAvailable = true) {
         board = event.board;
         sockets.push({ws, board});
         const member = members.find(m => m.session_id === board.session_id)!;
-        ws.send(JSON.stringify({type: "initial", board, definition: {view: "radis", definition_revision: member.definition_revision, actions: member.actions, capabilities, runways: ["09", "27"], board_state: {revisioned:true,recovery_seconds: 123}}, session_id: member.session_id, airport: member.airport, callsign: member.callsign, layout: "RADIS", reset_layout: "RADIS", read_only: false, own_plugin_ready: true, observer: false, position_available: true, controllers: [], strips: [boards.get(member.session_id)], tactical_strips: [], me: {callsign: member.callsign, position: member.position, identifier: "T", section: "TWR", owned_sectors: []}, runway_setup: {departure: ["09"], arrival: ["27"], runway_status: {}}, coordinations: [], messages: [], available_sids: [], initial_cfl_by_runway: {}, transition_altitude: 5000, stand_assignment_enabled: true, stand_assignments: [], stand_blocks: []}));
+        ws.send(JSON.stringify({type: "initial", board, definition: {view: "radis", definition_revision: member.definition_revision, actions: member.actions, capabilities, runways: ["09", "27"], board_state: {revisioned:true,recovery_seconds: 123}}, session_id: member.session_id, airport: member.airport, callsign: member.callsign, layout: "RADIS", reset_layout: "RADIS", read_only: false, own_plugin_ready: true, observer: false, position_available: true, controllers: [], strips: [boards.get(member.session_id)], tactical_strips: [], me: {callsign: member.callsign, position: member.position, identifier: "T", section: "TWR", owned_sectors: []}, runway_setup: {departure: ["09"], arrival: ["27"], runway_status: {}}, coordinations: [], messages: [], available_sids: [], initial_cfl_by_runway: {}, transition_altitude: transitionAltitude, stand_assignment_enabled: true, stand_assignments: [], stand_blocks: []}));
         return;
       }
       actions.push(event);
@@ -655,4 +655,52 @@ test("ACTIVE splits in the middle, stacks its lower section from the bottom and 
   await expect.poll(async () => Math.abs((await box(bottom)).height - half)).toBeLessThan(2);
   expect(await overflow(top)).toBe(true);
   expect(await overflow(bottom)).toBe(true);
+});
+
+test("the altitude window offers each airport's levels and shares the pick", async ({context}, info) => {
+  const server = await setup(context, true, 3000);
+  for (const board of server.boards.values()) Object.assign(board, {cleared_altitude: 5000});
+  for (const board of server.boards.values()) Object.assign(board.board_state.annotations, {atd: "1205"});
+  const a = await context.newPage(), b = await context.newPage(), other = await context.newPage();
+  for (const [page, airport] of [[a, /EKBI/], [b, /EKBI/], [other, /EKYT/]] as const) {
+    await page.goto("/visual-tests/airport-session-preview.html");
+    await page.getByRole("button", {name: airport}).click();
+  }
+  const altitude = (page: typeof a) => page.getByRole("button", {name: "ALT FT SAME123", exact: true});
+  for (const [page, airport, msa] of [[a, "EKBI", "2300"], [other, "EKYT", "2200"]] as const) {
+    await altitude(page).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", {name: msa, exact: true})).toBeVisible();
+    await expect(dialog.getByRole("button", {name: "FL50", exact: true})).toHaveCSS("background-color", "rgb(27, 255, 22)");
+    await expect(dialog.getByRole("button", {name: "FL50", exact: true})).toHaveCSS("font-weight", "600");
+    await expect(dialog.getByRole("textbox")).toHaveCSS("border-top-width", "0px");
+    // Positions on the 385x407 ALTITUDE SELECTION sheet.
+    const sheet = (await dialog.boundingBox())!;
+    for (const [name, x, y] of [["FL120", 35, 76], [msa, 146, 217], ["ERASE", 35, 300], ["OK", 255, 300]] as const) {
+      const box = (await dialog.getByRole("button", {name, exact: true}).boundingBox())!;
+      expect(Math.abs(box.x - sheet.x - x)).toBeLessThan(2.5);
+      expect(Math.abs(box.y - sheet.y - y)).toBeLessThan(2.5);
+    }
+    await dialog.screenshot({path: info.outputPath(`radis-altitude-${airport}.png`)});
+  }
+  await other.mouse.click(5, 5); // Outside the window.
+  await expect(other.getByRole("dialog")).toHaveCount(0);
+  await expect(altitude(other)).toContainText("F050");
+  await a.getByRole("button", {name: "2300", exact: true}).click();
+  await expect(a.getByRole("dialog")).toHaveCount(0);
+  await expect(altitude(b)).toContainText("A023");
+  await expect(altitude(other)).not.toContainText("A023");
+  await b.reload();
+  await expect(altitude(b)).toContainText("A023");
+
+  await altitude(a).click();
+  await a.getByRole("textbox", {name: "Cleared altitude (feet)", exact: true}).fill("5050");
+  await a.getByRole("button", {name: "OK", exact: true}).click();
+  await expect(a.getByRole("alert")).toBeVisible();
+  await a.getByRole("dialog").screenshot({path: info.outputPath("radis-altitude-refused.png")});
+  await a.keyboard.press("Escape");
+  await expect(a.getByRole("dialog")).toHaveCount(0);
+  await altitude(a).click();
+  await a.getByRole("button", {name: "ERASE", exact: true}).click();
+  await expect(altitude(b)).not.toContainText("A023");
 });

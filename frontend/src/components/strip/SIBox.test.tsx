@@ -1,5 +1,5 @@
 import { fireEvent, render } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Bay, type FrontendController, type ValidationStatus } from "@/api/models";
 import { SortableStrip } from "@/components/bays/SortableBay";
 import { SIBox } from "./SIBox";
@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({
   pendingAssumptions: {} as Record<string, boolean>,
   strips: [] as { callsign: string; communication_type: string; validation_status?: ValidationStatus }[],
   controllers: [] as FrontendController[],
-  textPilotReadbacks: {} as Record<string, boolean>, layout: "", displayedLayout: "", callsign: "EKCH_GND",
+  textPilotReadbacks: {} as Record<string, boolean>, layout: "", displayedLayout: "", callsign: "EKCH_GND", position: "",
 }));
 const openTextPilotMenu = vi.hoisted(() => vi.fn());
 const assumeStrip = vi.hoisted(() => vi.fn());
@@ -259,5 +259,76 @@ describe("text-pilot SI entry points", () => {
     const { container } = render(<SIBox callsign="SAS123" bay="CLEARED" owner="121.905" myPosition="121.905" />);
     fireEvent.click(container.firstElementChild!);
     expect(openTextPilotMenu).toHaveBeenCalledWith(expect.objectContaining({ initialSelected: ["readback", "freq:121.905"] }));
+  });
+});
+
+describe("owner on split positions", () => {
+  const AD = "121.730";
+  const AA = "121.630";
+  const GW = "118.580";
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.strips = [{ callsign: "SAS123", communication_type: "V" }];
+    state.layout = state.displayedLayout = "AD";
+    state.position = AD;
+    state.controllers = [
+      { position: AD, identifier: "AD", owned_sectors: ["AD"] },
+      { position: AA, identifier: "AA", owned_sectors: ["AA"] },
+      { position: GW, identifier: "GW", owned_sectors: ["GWA", "GWD"] },
+    ] as FrontendController[];
+  });
+  afterEach(() => {
+    state.layout = state.displayedLayout = state.position = "";
+    state.controllers = [];
+  });
+  const renderBox = (props: Partial<Parameters<typeof SIBox>[0]>) =>
+    render(<SIBox callsign="SAS123" bay="TWY_ARR" myPosition={AD} {...props} />).container.firstElementChild as HTMLElement;
+
+  it.each([
+    { name: "a strip owned by the other side", props: { owner: AA }, label: "AA" },
+    { name: "a strip on its way to the other side", props: { owner: GW, nextControllers: [AA] }, label: "GW" },
+    { name: "a strip the other side handed off", props: { owner: GW, previousControllers: [AA] }, label: "GW" },
+    { name: "a STAND strip owned by the other side", props: { owner: AA, bay: "STAND" }, label: "AA" },
+    { name: "an unowned strip", props: { owner: "" }, label: "" },
+    { name: "a strip whose normal label is hidden", props: { owner: AA, hideLabel: true }, label: "AA" },
+    { name: "an owner that is no longer listed", props: { owner: "119.900" }, label: "119.900" },
+  ])("shows the owner on the strip colour for $name", ({ props, label }) => {
+    const box = renderBox(props);
+    // jsdom serialises a transparent background shorthand as "none".
+    expect(["none", "transparent"]).toContain(box.style.background);
+    expect(box.style.color).toBe("inherit");
+    expect(box.textContent).toBe(label);
+    fireEvent.click(box);
+    expect(assumeStrip).not.toHaveBeenCalled();
+    expect(transferStrip).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "assumed", props: { owner: AD }, background: "var(--color-si-assumed)" },
+    { name: "concerned", props: { owner: AA, nextControllers: [AD] }, background: "var(--color-si-concerned)" },
+    { name: "owned STAND", props: { owner: AD, bay: "STAND" }, background: "var(--color-si-unconcerned)" },
+    { name: "concerned STAND", props: { owner: AA, nextControllers: [AD], bay: "STAND" }, background: "var(--color-si-unconcerned)" },
+    { name: "handed-off STAND", props: { owner: AA, previousControllers: [AD], bay: "STAND" }, background: "var(--color-si-unconcerned)" },
+    { name: "tag requester", props: { owner: AA, transferFrom: AA, transferringTo: AD, isTagRequest: true }, background: "var(--color-si-concerned)" },
+    { name: "sending", props: { owner: AD, transferFrom: AD, transferringTo: GW }, background: "linear-gradient" },
+    { name: "receiving", props: { owner: GW, transferFrom: GW, transferringTo: AD }, background: "linear-gradient" },
+  ])("leaves the $name SI unchanged", ({ props, background }) => {
+    expect(renderBox(props).style.background).toContain(background);
+  });
+
+  it.each([
+    { name: "I handed off", props: { owner: GW, previousControllers: [AD] } },
+    { name: "I handed to the other side", props: { owner: AA, previousControllers: [AD] } },
+  ])("keeps the orange SI for a strip $name", ({ props }) => {
+    const box = renderBox(props);
+    expect(box.style.background).toBe("var(--color-si-unconcerned)");
+    expect(box.textContent).toBe("");
+  });
+
+  it("keeps the plain orange SI when the positions are combined", () => {
+    state.controllers = [{ position: AD, identifier: "AD", owned_sectors: ["AA", "AD"] }] as FrontendController[];
+    const box = renderBox({ owner: GW });
+    expect(box.style.background).toBe("var(--color-si-unconcerned)");
+    expect(box.textContent).toBe("");
   });
 });

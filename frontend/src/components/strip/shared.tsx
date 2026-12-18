@@ -455,11 +455,34 @@ export function routeReachesApron(routeSectors: string[] | undefined): boolean {
   return !!routeSectors?.some((sector) => APRON_SECTORS.has(sector));
 }
 
+const SPLIT_POSITIONS = [
+  { layouts: APRON_LAYOUTS, sectors: ["AA", "AD"] },
+  { layouts: new Set(["TWTE"]), sectors: ["TE", "TW"] },
+];
+
+/**
+ * Returns the sector pair (AA/AD or TE/TW) when this position works one side of it and
+ * another controller works the other, otherwise undefined. Split and combined tower
+ * share the TWTE layout, so the layout alone cannot tell them apart.
+ */
+export function useSplitSectors(): string[] | undefined {
+  const controllers = useControllers();
+  const position = useWebSocketStore((state) => state.position);
+  const displayedLayout = useWebSocketStore((state) => state.displayedLayout);
+  const sectors = SPLIT_POSITIONS.find(({ layouts }) => layouts.has(displayedLayout))?.sectors;
+  if (!position || !sectors) return undefined;
+  const owners = sectors.map((sector) =>
+    controllers.find((controller) => controller.owned_sectors?.includes(sector))?.position);
+  const isSplit = owners.includes(position) && owners.every(Boolean) && new Set(owners).size > 1;
+  return isSplit ? sectors : undefined;
+}
+
 /**
  * Hook that resolves strip background colour and whether text should be white.
  * On APRON ARR and APRON DEP, strips whose route passes through an apron sector keep
  * their normal colour; strips whose route bypasses the apron (for example west-stand
  * departures to runway 12) turn grey.
+ * While TE and TW are split, strips routed through either tower sector keep theirs too.
  * Encapsulates runway-status lookup, closed-runway check, and resolveStripBg — one call per strip.
  *
  * Priority: tag-request (pink) → closed runway (red) → unconcerned (grey) → normalBg.
@@ -477,8 +500,10 @@ export function useStripBg(
 ): { bg: string; textWhite: boolean; callsignStyle: CSSProperties } {
   const runwaySetup = useRunwaySetup();
   const displayedLayout = useWebSocketStore((state) => state.displayedLayout);
-  const isUnconcerned = isUnconcernedInput
-    && !(APRON_LAYOUTS.has(displayedLayout) && routeReachesApron(routeSectors));
+  const splitSectors = useSplitSectors();
+  const keepsRouteColour = (APRON_LAYOUTS.has(displayedLayout) && routeReachesApron(routeSectors))
+    || !!routeSectors?.some((sector) => splitSectors?.includes(sector));
+  const isUnconcerned = isUnconcernedInput && !keepsRouteColour;
   const [blink, setBlink] = useState({ active: isTagRequest, highlighted: true });
   if (blink.active !== isTagRequest) {
     setBlink({ active: isTagRequest, highlighted: true });

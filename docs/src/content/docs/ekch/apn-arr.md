@@ -9,7 +9,7 @@ sidebar:
 
 **Apron Arrival** is the scope used by **AA_GND** when **SP_GND** and/or **AD_GND** is online: arrival apron is split from departure, but strip behaviour matches the combined [AA + AD](/ekch/aa-ad/) layout.
 
-Strips whose ground route passes through **APRON ARR** or **APRON DEP** keep their normal colour here: yellow for arrivals, blue for departures. This depends only on the route, not on who staffs those positions. Strips whose route bypasses the apron, such as west-stand departures to runway 12, are shown grey.
+Strips whose ground route passes through **APRON ARR** or **APRON DEP** keep their normal colour here: yellow for arrivals, blue for departures. This depends only on the route, not on who staffs those positions. Strips whose route bypasses the apron, such as west-stand departures to runway 12, are shown grey. On strips that are never yours, the SI box takes the strip's colour and shows the current owner, such as **AA** or **AD**.
 
 Strips sit in **bays** that are **ACTIVE** or **LOCKED**. Traffic you do not own is handled with **REQ** where the bay allows; fully locked strip types cannot be requested.
 

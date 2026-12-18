@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { Bay } from "@/api/models";
-import { canForceAssumeStrip, COLOR_CLOSED_RWY, COLOR_UNCONCERNED_BG, getStripFrameColor, getValidationBlockedCursor, SELECTION_COLOR, useNextFrequencyDisplay, useStripBg, useStripCallsignInteraction } from "./shared";
+import { canForceAssumeStrip, COLOR_CLOSED_RWY, COLOR_UNCONCERNED_BG, getStripFrameColor, getValidationBlockedCursor, SELECTION_COLOR, useNextFrequencyDisplay, useSplitSectors, useStripBg, useStripCallsignInteraction } from "./shared";
 
 const storeState = vi.hoisted(() => ({
   strips: [] as Array<Record<string, unknown>>,
@@ -17,10 +17,12 @@ const storeState = vi.hoisted(() => ({
   stripTransfers: {} as Record<string, { from: string; to: string; isTagRequest: boolean }>,
   runwayStatus: {} as Record<string, string>,
   displayedLayout: "",
+  position: "",
+  controllers: undefined as Array<{ position: string; owned_sectors: string[] }> | undefined,
 }));
 
 vi.mock("@/store/store-hooks", () => ({
-  useControllers: () => [
+  useControllers: () => storeState.controllers ?? [
     {
       callsign: "EKCH_A_TWR",
       position: "118.105",
@@ -107,6 +109,50 @@ describe("apron layout unconcerned colouring", () => {
   ])("on $layout with route $route resolves $expected", ({ layout, route, expected }) => {
     storeState.displayedLayout = layout;
     const { result } = renderHook(() => useStripBg(undefined, "normal", false, true, undefined, Bay.Stand, route));
+    expect(result.current.bg).toBe(expected);
+  });
+});
+
+describe("split positions", () => {
+  const me = "118.105";
+  const other = "119.355";
+  const setSectors = (layout: string, mine: string[], theirs: string[]) => {
+    storeState.displayedLayout = layout;
+    storeState.position = me;
+    storeState.controllers = [
+      { position: me, owned_sectors: mine },
+      { position: other, owned_sectors: theirs },
+    ];
+  };
+  afterEach(() => {
+    storeState.displayedLayout = "";
+    storeState.position = "";
+    storeState.controllers = undefined;
+  });
+
+  it.each([
+    { name: "TE of a split tower", layout: "TWTE", mine: ["TE", "GWA"], theirs: ["TW"], expected: ["TE", "TW"] },
+    { name: "TW of a split tower", layout: "TWTE", mine: ["TW"], theirs: ["TE"], expected: ["TE", "TW"] },
+    { name: "AA of a split apron", layout: "AA", mine: ["AA"], theirs: ["SQ", "AD"], expected: ["AA", "AD"] },
+    { name: "AD of a split apron", layout: "AD", mine: ["AD"], theirs: ["AA"], expected: ["AA", "AD"] },
+    { name: "combined tower", layout: "TWTE", mine: ["TE", "TW"], theirs: ["GWA"], expected: undefined },
+    { name: "combined apron", layout: "AAAD", mine: ["AA", "AD"], theirs: ["SQ"], expected: undefined },
+    { name: "a runway setup without a TW sector", layout: "TWTE", mine: ["TE"], theirs: ["GWA"], expected: undefined },
+    { name: "a position outside the tower", layout: "TWTE", mine: ["GWA"], theirs: ["TE", "TW"], expected: undefined },
+    { name: "another layout", layout: "GEGW", mine: ["TE"], theirs: ["TW"], expected: undefined },
+  ])("resolves $name", ({ layout, mine, theirs, expected }) => {
+    setSectors(layout, mine, theirs);
+    expect(renderHook(() => useSplitSectors()).result.current).toEqual(expected);
+  });
+
+  it.each([
+    { name: "split, via TW", mine: ["TE"], theirs: ["TW"], route: ["SQ", "AD", "GW", "TW"], expected: "normal" },
+    { name: "split, via TE", mine: ["TW"], theirs: ["TE"], route: ["TE", "GWA", "AA"], expected: "normal" },
+    { name: "split, bypassing the tower", mine: ["TE"], theirs: ["TW"], route: ["AA", "GE"], expected: COLOR_UNCONCERNED_BG },
+    { name: "combined", mine: ["TE", "TW"], theirs: ["GWA"], route: ["SQ", "AD", "GW", "TW"], expected: COLOR_UNCONCERNED_BG },
+  ])("colours unconcerned tower strips: $name", ({ mine, theirs, route, expected }) => {
+    setSectors("TWTE", mine, theirs);
+    const { result } = renderHook(() => useStripBg(undefined, "normal", false, true, undefined, Bay.TwyArr, route));
     expect(result.current.bg).toBe(expected);
   });
 });

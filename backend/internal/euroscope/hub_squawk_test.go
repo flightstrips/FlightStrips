@@ -112,6 +112,22 @@ func TestResolveGenerateSquawkCid_FallsBackToMasterWhenDelOwnerHasNoEsClient(t *
 	assert.Equal(t, "MASTER-CID", hub.resolveGenerateSquawkCid(context.Background(), 7))
 }
 
+// RADIS airports have no sector ownership, so no position owns DEL.
+func TestResolveGenerateSquawkCid_FallsBackToMasterWithoutSectorOwners(t *testing.T) {
+	hub := &Hub{
+		server: &testutil.MockServer{
+			ControllerRepoVal: &testutil.MockControllerRepository{},
+			SectorRepoVal: &testutil.MockSectorOwnerRepository{ListBySessionFn: func(context.Context, int32) ([]*models.SectorOwner, error) {
+				return nil, nil
+			}},
+		},
+		master: map[int32]*Client{7: {user: shared.NewAuthenticatedUser("MASTER-CID", 0, nil)}},
+	}
+
+	registerAuthorityClients(hub, 7, "MASTER-CID")
+	assert.Equal(t, "MASTER-CID", hub.resolveGenerateSquawkCid(context.Background(), 7))
+}
+
 func TestResolveGenerateSquawkCid_IgnoresControllersWithWrongPrefixOnDelFrequency(t *testing.T) {
 	t.Cleanup(config.SetPositionsForTest([]config.Position{
 		{Name: "EKCH_CL_DEL", Frequency: "121.730"},

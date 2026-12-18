@@ -247,6 +247,7 @@ type AMANFlight struct {
 	HoldingElapsedSeconds     *int64                    `json:"holding_elapsed_seconds,omitempty"`
 	HoldingEntryTime          *string                   `json:"holding_entry_time"`
 	ApproachReleaseTime       *string                   `json:"approach_release_time"`
+	FeederEAT                 *AMANFeederEAT            `json:"feeder_eat"`
 	ExpectedHoldingSeconds    *int64                    `json:"expected_holding_seconds"`
 	AdditionalApproachSeconds *int64                    `json:"additional_approach_seconds,omitempty"`
 	PostHoldingTransitSeconds *int64                    `json:"post_holding_transit_seconds"`
@@ -793,6 +794,13 @@ func mapAMANFlight(generatedAt time.Time, flight aman.AMANFlight) (AMANFlight, e
 			}
 			if result.ApproachReleaseTime, err = formatOptionalValue(prediction.HoldingPlan.ApproachReleaseTime); err != nil {
 				return AMANFlight{}, err
+			}
+			if eat := aman.HoldingEAT(flight); eat != nil {
+				formatted, formatErr := aman.FormatTime(*eat)
+				if formatErr != nil {
+					return AMANFlight{}, formatErr
+				}
+				result.FeederEAT = &AMANFeederEAT{Fix: *flight.SelectedFeederFix, Time: formatted}
 			}
 			expected, expectedErr := aman.WholeSeconds(prediction.HoldingPlan.ExpectedHoldingDuration.Round(time.Second))
 			transit, transitErr := aman.WholeSeconds(prediction.HoldingPlan.PostHoldingTransit.Round(time.Second))

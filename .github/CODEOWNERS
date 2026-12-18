@@ -2,6 +2,30 @@
 
 * @frederikrosenberg
 
+# Playback and controller session recordings
+/frontend/playback/ @frederikrosenberg @bjerrecs
+/frontend/src/playback/ @frederikrosenberg @bjerrecs
+/frontend/playback-board.html @frederikrosenberg @bjerrecs
+/frontend/vite.playback.config.ts @frederikrosenberg @bjerrecs
+/backend/internal/recordings/ @frederikrosenberg @bjerrecs
+/backend/internal/euroscope/recording_board.go @frederikrosenberg @bjerrecs
+/backend/internal/frontend/recording_snapshot.go @frederikrosenberg @bjerrecs
+/backend/internal/frontend/recordings_test.go @frederikrosenberg @bjerrecs
+/backend/internal/metrics/playback.go @frederikrosenberg @bjerrecs
+/backend/internal/metrics/playback_test.go @frederikrosenberg @bjerrecs
+/backend/migrations/0069-controller-recordings.sql @frederikrosenberg @bjerrecs
+/backend/migrations/0070-recording-imports.sql @frederikrosenberg @bjerrecs
+/backend/migrations/0071-recording-chunks.sql @frederikrosenberg @bjerrecs
+/backend/migrations/0072-recording-tombstones.sql @frederikrosenberg @bjerrecs
+/backend/migrations/0073-recording-access.sql @frederikrosenberg @bjerrecs
+/backend/migrations/0074-recording-journal-xact.sql @frederikrosenberg @bjerrecs
+/backend/migrations/0075-recording-journal-xact-index.sql @frederikrosenberg @bjerrecs
+/euroscope-plugin/src/plugin/recordings/ @frederikrosenberg @bjerrecs
+/euroscope-plugin/test/plugin/recordings/ @frederikrosenberg @bjerrecs
+/euroscope-plugin/test/recordings/ @frederikrosenberg @bjerrecs
+/observability/grafana/dashboards/flightstrips-playback.json @frederikrosenberg @bjerrecs
+/docs/session-recordings.md @frederikrosenberg @bjerrecs
+
 # Release Please metadata can be approved by either owner.
 /.release-please-manifest.json @frederikrosenberg @bjerrecs
 /backend/CHANGELOG.md @frederikrosenberg @bjerrecs

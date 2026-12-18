@@ -3,7 +3,7 @@ import {chooseAirport, test} from "./fixtures";
 import {identity} from "./identity";
 
 const backend = "http://127.0.0.1:4184";
-type Row = {ID: number; Version: number; Callsign: string; State: string; Bay: string; Sequence: number; FlightPlanEET: string; CdmData: {tobt?: string}; BoardState: {local?: boolean; annotations: {notes: string}; removed_at?: string}};
+type Row = {ID: number; Version: number; Callsign: string; State: string; Bay: string; Sequence: number; FlightPlanEET: string; Route?: string; CdmData: {tobt?: string}; BoardState: {local?: boolean; annotations: {notes: string; cld?: boolean; cleared_point?: string}; removed_at?: string}};
 const strip = (page: Page, callsign = "RADIS1") => page.getByTestId(`radis-strip-${callsign}`);
 async function rows(request: APIRequestContext, airport = "EKBI", environment = "LIVE"): Promise<Row[]> {
   const response = await request.get(`${backend}/e2e/persisted?airport=${airport}&environment=${environment}`);
@@ -31,7 +31,7 @@ test("RADIS production sessions converge through database, own-plugin commands a
     await note(b, "PRODUCTION SHARED NOTE");
     await expect(a.getByRole("button", {name: "Notes RADIS1", exact: true})).toHaveText("PRODUCTION SHARED NOTE");
     await expect(other.getByRole("button", {name: "Notes RADIS1", exact: true})).toHaveText("");
-    // On the ground in an active bay the strip's ALT box opens the taxi map, so set
+    // On the ground in a passive bay the strip's ALT box opens the flight plan, so set
     // the cleared altitude from the ATC clearance window instead.
     await b.getByRole("button", {name: "ATC clearance RADIS1", exact: true}).click();
     const clearance = b.getByRole("dialog", {name: /ATC clearance/});
@@ -199,4 +199,34 @@ test("RADIS production sessions converge through database, own-plugin commands a
     }
   });
   await a.screenshot({path:info.outputPath("radis-production-board.png")});
+});
+
+test("EKYT CLD writes the first route waypoint for every controller and keeps it through route amendments", async ({session, request}, info) => {
+  test.setTimeout(120_000);
+  // Two separate boards on the EKYT session.
+  const a = await session("__TEST_TOKEN__"), b = await session("__TEST_TOKEN__");
+  await Promise.all([open(a, "EKYT"), open(b, "EKYT")]);
+  const box = (page: Page) => page.getByRole("button", {name: "SID/POINT YTDEP1", exact: true, includeHidden: true});
+  const persisted = async () => (await rows(request, "EKYT")).find(s => s.Callsign === "YTDEP1")!.BoardState.annotations;
+  const amend = async (route: string, cleared: boolean) => expect((await request.post(`${backend}/e2e/ekyt/route?route=${encodeURIComponent(route)}&cleared=${cleared}`)).ok()).toBe(true);
+  for (const page of [a, b]) await expect(strip(page, "YTDEP1")).toBeVisible();
+  for (const page of [a, b]) await expect(box(page)).toHaveText("SID/POINT");
+
+  // A route amended before the clearance changes what CLD writes.
+  await amend("N0120F060 DCT GIPUG DCT ODN", false);
+  await a.getByRole("button", {name: "ATC clearance YTDEP1", exact: true}).click();
+  const dialog = a.getByRole("dialog", {name: /ATC clearance/});
+  await dialog.getByRole("button", {name: "CLD", exact: true}).click();
+  await expect(dialog).toHaveCount(0);
+  for (const page of [a, b]) await expect(box(page)).toContainText("GIPUG");
+  await expect.poll(persisted).toMatchObject({cld: true, cleared_point: "GIPUG"});
+
+  // A route amended after the clearance leaves what was written, also after a reload.
+  await amend("N0120F060 DCT BAKIT DCT ODN", true);
+  await expect.poll(async () => (await rows(request, "EKYT")).find(s => s.Callsign === "YTDEP1")?.Route).toBe("N0120F060 DCT BAKIT DCT ODN");
+  await b.reload();
+  await expect(strip(b, "YTDEP1")).toBeVisible();
+  for (const page of [a, b]) await expect(box(page)).toContainText("GIPUG");
+  expect(await persisted()).toMatchObject({cld: true, cleared_point: "GIPUG"});
+  await a.screenshot({path: info.outputPath("radis-ekyt-cld-waypoint.png")});
 });

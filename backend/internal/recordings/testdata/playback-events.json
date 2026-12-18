@@ -30,6 +30,7 @@
               },
               "expected_holding_seconds": 480,
               "feeder": "TESPI",
+              "feeder_eat": null,
               "feeder_fix": "TNO",
               "feeder_fix_eta": "2026-07-22T10:12:00.000Z",
               "feeder_fix_eta_source": "route",

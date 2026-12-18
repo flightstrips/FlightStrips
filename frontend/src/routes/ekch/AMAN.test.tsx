@@ -104,6 +104,11 @@ describe("AMAN route authorization", () => {
     callsign: "SAS456", holding: "OLPIB", feeder_eat: {fix: "NEKSO", time: "2026-07-22T23:59:30Z"}, eat: "2026-07-22T23:56:10Z",
     cleared_altitude: null, source_status: "fresh", observed_at: "2026-07-22T23:55:00Z",
   };
+  const plannedFlight = {
+    callsign: "SAS123", lifecycle_state: "stable", data_status: "fresh", holding_fix: "ROSBI",
+    holding_fix_eta: "2026-07-22T21:00:00Z", approach_release_time: "2026-07-22T21:07:30Z",
+    approach_release_forecast_time: "2026-07-22T21:04:00Z",
+  };
 
   beforeEach(() => {
     storeState.amanSelectedCallsign = null;
@@ -322,8 +327,74 @@ describe("AMAN route authorization", () => {
     expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS456 EAT 2356Z AT OLPIB");
   });
 
-  it.each([{feeder_eat: null}, {source_status: "stale" as const}])("disables sending when the holding EAT is unavailable (%o)", overrides => {
-    storeState.amanState = {...authoritativeState([]), holding_information: [{...holdingEntry, ...overrides}]};
+  it("updates a planned feeder EAT draft when the holding clearance arrives", () => {
+    const flight = {...plannedFlight, feeder_eat: {fix: "TNO", time: "2026-07-22T21:10:45Z"}};
+    storeState.amanState = authoritativeState([flight]);
+    render(<AMAN />);
+    fireEvent.click(screen.getByRole("button", {name: "Open actions"}));
+    fireEvent.click(screen.getByRole("button", {name: "Send holding EAT…"}));
+    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS123 EAT 2110Z AT TNO");
+    act(() => {
+      storeState.amanState = {...authoritativeState([flight]), holding_information: [{...holdingEntry, callsign: flight.callsign}]};
+      storeListeners.forEach(listener => listener());
+    });
+    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS123 EAT 2359Z AT NEKSO");
+  });
+
+  it("sends the latest planned EAT from the timeline before a holding clearance", async () => {
+    storeState.amanState = {...authoritativeState([plannedFlight]), holding_information: [holdingEntry]};
+    render(<AMAN />);
+    fireEvent.click(screen.getByRole("button", {name: "Open actions"}));
+    fireEvent.click(screen.getByRole("button", {name: "Send holding EAT…"}));
+    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS123 EAT 2107Z AT ROSBI");
+    fireEvent.change(screen.getByLabelText("Controller callsign"), {target: {value: "EKDK_CTR"}});
+
+    act(() => {
+      storeState.amanAwaitingSnapshot = true;
+      storeState.readOnly = true;
+      storeListeners.forEach(listener => listener());
+    });
+    expect(screen.getByRole("button", {name: "Send message"})).toBeDisabled();
+    act(() => {
+      storeState.amanAwaitingSnapshot = false;
+      storeState.readOnly = false;
+      storeState.amanState = authoritativeState([{...plannedFlight, holding_fix: "ERNOV", approach_release_time: "2026-07-22T21:12:00Z"}]);
+      storeListeners.forEach(listener => listener());
+    });
+    expect(screen.getByLabelText("Message preview")).toHaveTextContent("SAS123 EAT 2112Z AT ERNOV");
+    fireEvent.click(screen.getByRole("button", {name: "Send message"}));
+    expect(await screen.findByText("Queued for EuroScope. Delivery is unconfirmed.")).toBeVisible();
+    expect(storeState.submitPrivateMessage).toHaveBeenCalledExactlyOnceWith("EKDK_CTR", "SAS123 EAT 2112Z AT ERNOV");
+    expect(storeState.sendAMANCommand).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {feeder_eat: null},
+    {approach_release_time: null},
+    {holding_fix: null},
+    {data_status: "stale"},
+    {sequence_disposition: "desequenced"},
+    {lifecycle_state: "removed"},
+    {prediction_reason: "prediction_unreliable"},
+  ])("blocks an open draft when the planned EAT becomes unavailable (%o)", overrides => {
+    storeState.amanState = authoritativeState([plannedFlight]);
+    render(<AMAN />);
+    fireEvent.click(screen.getByRole("button", {name: "Open actions"}));
+    fireEvent.click(screen.getByRole("button", {name: "Send holding EAT…"}));
+    fireEvent.change(screen.getByLabelText("Controller callsign"), {target: {value: "EKCH_APP"}});
+    const send = screen.getByRole("button", {name: "Send message"});
+    expect(send).toBeEnabled();
+    act(() => {
+      storeState.amanState = authoritativeState([{...plannedFlight, ...overrides}]);
+      storeListeners.forEach(listener => listener());
+    });
+    expect(send).toBeDisabled();
+    fireEvent.click(send);
+    expect(storeState.submitPrivateMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([{feeder_eat: null}, {feeder_eat: undefined, eat: null}, {source_status: "stale" as const}])("disables sending when the holding EAT is unavailable (%o)", overrides => {
+    storeState.amanState = {...authoritativeState([{...plannedFlight, callsign: holdingEntry.callsign}]), holding_information: [{...holdingEntry, ...overrides}]};
     render(<AMAN />);
     fireEvent.click(screen.getByRole("button", {name: "Holding SAS456"}));
     expect(screen.getByRole("button", {name: "Send holding EAT…"})).toBeDisabled();

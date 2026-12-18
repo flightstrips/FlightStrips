@@ -33,6 +33,7 @@ type Snapshot struct {
 	Annotations                                            pkgmodels.StripAnnotations
 	GroundStateKnown                                       bool
 	Runway                                                 string
+	Route, SID                                             string
 	Landed                                                 bool
 	EuroscopeSeen                                          bool
 	Exists                                                 bool
@@ -124,6 +125,7 @@ type Decision struct {
 	Annotations                       *pkgmodels.StripAnnotations
 	ReconciledATD                     *string
 	ReconciledCLD                     *bool
+	ReconciledClearedPoint            *string // stored with ReconciledCLD
 	ATDManual                         bool
 	AutoAssume, ConfirmVoiceClearance bool
 	Ignore                            bool
@@ -246,6 +248,18 @@ func (b *Bound) HasBay(bay string) bool                { return b.bays[bay] }
 // DeclaresAnnotation reports whether the airport definition declares a board
 // annotation with this JSON name and type.
 func (b *Bound) DeclaresAnnotation(name, typ string) bool { return b.annotations[name] == typ }
+
+// ClearedPoint reports what CLD writes in the SID/POINT box for this strip,
+// for a clearance mark set outside a CLD press, such as a strip that joins the
+// board already cleared. ok is false when the airport records no such point.
+func (b *Bound) ClearedPoint(s Snapshot, cleared bool) (point string, ok bool) {
+	if h, has := b.handler.(interface {
+		clearedPoint(Snapshot, bool) (string, bool)
+	}); has {
+		return h.clearedPoint(s, cleared)
+	}
+	return "", false
+}
 func (b *Bound) context(c Context) (Context, error) {
 	if c.Session <= 0 || (c.Definition != nil && c.Definition != b.definition) {
 		return c, fmt.Errorf("workflow scope mismatch")
@@ -259,6 +273,9 @@ func (b *Bound) Validate(c Context, d Decision) error {
 	}
 	if d.ReconciledCLD != nil && (c.Source != ObservationSource || !b.boardState.Revisioned || b.annotations["cld"] != "boolean") {
 		return fmt.Errorf("invalid CLD observation decision")
+	}
+	if d.ReconciledClearedPoint != nil && (d.ReconciledCLD == nil || b.annotations["cleared_point"] != "string") {
+		return fmt.Errorf("invalid cleared point observation decision")
 	}
 	if d.ATDManual && (c.Source != HumanSource || d.Annotations == nil) {
 		return fmt.Errorf("manual ATD requires a human annotation")
@@ -287,7 +304,7 @@ func (b *Bound) Validate(c Context, d Decision) error {
 	}
 	if d.GroundState != nil {
 		switch *d.GroundState {
-		case euroscope.GroundStateUnknown, euroscope.GroundStateStartup, euroscope.GroundStatePush, euroscope.GroundStateTaxi, euroscope.GroundStateLineup, euroscope.GroundStateDepart, euroscope.GroundStateParked, euroscope.GroundStateTakeoff, euroscope.GroundStateLand:
+		case euroscope.GroundStateUnknown, euroscope.GroundStateStartup, euroscope.GroundStatePush, euroscope.GroundStateTaxi, euroscope.GroundStateLineup, euroscope.GroundStateDepart, euroscope.GroundStateParked, euroscope.GroundStateTakeoff:
 		default:
 			return fmt.Errorf("workflow returned invalid ground state %q", *d.GroundState)
 		}

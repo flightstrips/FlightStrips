@@ -18,16 +18,28 @@ import {AMANSettingsPanel} from "@/components/aman/AMANSettingsPanel";
 import {AMANWarningPanel, type AMANWarningFlightNavigation} from "@/components/aman/AMANWarningPanel";
 import {TMTHoldingGraph} from "@/components/aman/TMTHoldingGraph";
 import {TMTTrafficPrediction} from "@/components/aman/TMTTrafficPrediction";
-import {holdingEAT, canInsertAMANFlight, getAMANSwapBlockReason, getAMANMutationBlockReason, isExcludedAMANFlight, isUnslottedAMANFlight} from "@/api/aman";
+import {type AMANState, canInsertAMANFlight, getAMANSwapBlockReason, getAMANMutationBlockReason, holdingEAT, isExcludedAMANFlight, isUnslottedAMANFlight} from "@/api/aman";
 import {membershipKey} from "@/api/sessions";
 import {markAMANStateReceived, measureAMANStatePaint} from "@/lib/aman-performance";
 import {useWebSocketStore} from "@/store/store-hooks";
 import {EKCH_STAR_FAMILY_HOLDING, EKCH_TMT_HOLDING_ORDER, holdingsForFamilies} from "@/config/aman";
 import {AMANHoldingSequenceList} from "@/components/aman/AMANHoldingSequenceList";
-import {operationalMarkerTimestamp, orderAMANFlights, unreliablePredictionCallsigns} from "@/components/aman/presentation";
+import {operationalMarkerTimestamp, orderAMANFlights, participatesInTimeline, unreliablePredictionCallsigns} from "@/components/aman/presentation";
 import {Dialog, DialogContent, DialogTitle} from "@/components/ui/dialog";
 import {placeFlightMenu} from "@/components/aman/flightMenuPlacement";
 import {cn} from "@/lib/utils";
+
+function holdingEATForMessage(state: AMANState | null, callsign: string | null) {
+  if (!state || !callsign) return null;
+  const entry = state.holding_information?.find(item => item.callsign === callsign);
+  // A clearance takes precedence even when its EAT is unavailable or stale.
+  if (entry) return entry;
+
+  const flight = state.flights.find(item => item.callsign === callsign);
+  if (!flight?.holding_fix || !flight.approach_release_time || !participatesInTimeline(flight)) return null;
+  if (unreliablePredictionCallsigns([flight], state.warnings).has(callsign)) return null;
+  return {callsign, holding: flight.holding_fix, eat: flight.approach_release_time, feeder_eat: flight.feeder_eat, source_status: flight.data_status};
+}
 
 export default function AMAN() {
   const boardContext = useWebSocketStore(s => s.boardContext);
@@ -117,7 +129,7 @@ export default function AMAN() {
     : null;
   const dialogFlight = state?.flights.find((flight) => flight.callsign === dialogCallsign) ?? null;
   const holdingInformation = state?.holding_information ?? [];
-  const dialogHolding = holdingInformation.find(entry => entry.callsign === (sendHoldingEATCallsign ?? dialogCallsign));
+  const dialogHolding = holdingEATForMessage(state, sendHoldingEATCallsign ?? dialogCallsign);
   const crossing = dialogHolding && holdingEAT(dialogHolding);
   const eatTime = crossing && new Date(crossing.time);
   const holdingEATMessage = dialogHolding && crossing && eatTime && Number.isFinite(eatTime.valueOf())

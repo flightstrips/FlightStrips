@@ -1452,8 +1452,7 @@
                       "LINEUP",
                       "DEPA",
                       "PARK",
-                      "TKOFF",
-                      "LAND"
+                      "TKOFF"
                     ]
                   }
                 },
@@ -1468,8 +1467,7 @@
                       "LINEUP",
                       "DEPA",
                       "PARK",
-                      "TKOFF",
-                      "LAND"
+                      "TKOFF"
                     ]
                   },
                   "additionalProperties": {
@@ -1556,6 +1554,7 @@
                 "departure_initial_bay": {
                   "enum": [
                     "ACTIVE",
+                    "ACTIVE_BOTTOM",
                     "RUNWAY",
                     "PASSIVE_TOP",
                     "PASSIVE_BOTTOM"
@@ -1564,6 +1563,7 @@
                 "arrival_initial_bay": {
                   "enum": [
                     "ACTIVE",
+                    "ACTIVE_BOTTOM",
                     "RUNWAY",
                     "PASSIVE_TOP",
                     "PASSIVE_BOTTOM"
@@ -1584,8 +1584,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         },
                         "arrival": {
@@ -1597,8 +1596,41 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "departure",
+                        "arrival"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "ACTIVE_BOTTOM": {
+                      "type": "object",
+                      "properties": {
+                        "departure": {
+                          "enum": [
+                            "",
+                            "ST-UP",
+                            "PUSH",
+                            "TAXI",
+                            "LINEUP",
+                            "DEPA",
+                            "PARK",
+                            "TKOFF"
+                          ]
+                        },
+                        "arrival": {
+                          "enum": [
+                            "",
+                            "ST-UP",
+                            "PUSH",
+                            "TAXI",
+                            "LINEUP",
+                            "DEPA",
+                            "PARK",
+                            "TKOFF"
                           ]
                         }
                       },
@@ -1620,8 +1652,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         },
                         "arrival": {
@@ -1633,8 +1664,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         }
                       },
@@ -1656,8 +1686,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         },
                         "arrival": {
@@ -1669,8 +1698,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         }
                       },
@@ -1692,8 +1720,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         },
                         "arrival": {
@@ -1705,8 +1732,7 @@
                             "LINEUP",
                             "DEPA",
                             "PARK",
-                            "TKOFF",
-                            "LAND"
+                            "TKOFF"
                           ]
                         }
                       },
@@ -1719,6 +1745,7 @@
                   },
                   "required": [
                     "ACTIVE",
+                    "ACTIVE_BOTTOM",
                     "RUNWAY",
                     "PASSIVE_TOP",
                     "PASSIVE_BOTTOM"
@@ -2015,6 +2042,26 @@
                   "additionalProperties": false
                 },
                 "point": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    },
+                    "scope": {
+                      "const": "session"
+                    },
+                    "default": {
+                      "const": ""
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "scope",
+                    "default"
+                  ],
+                  "additionalProperties": false
+                },
+                "cleared_point": {
                   "type": "object",
                   "properties": {
                     "type": {

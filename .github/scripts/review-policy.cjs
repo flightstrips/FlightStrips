@@ -17,7 +17,7 @@ function parseOwnership(contents) {
   if (!rules.length || rules[0].split(/\s+/)[0] !== '*') {
     throw new Error('Review policy requires a global CODEOWNERS rule first.');
   }
-  const fileOwners = new Map();
+  const overrides = [];
   let defaultOwners;
   for (const [index, rule] of rules.entries()) {
     const [pattern, ...owners] = rule.split(/\s+/);
@@ -27,15 +27,21 @@ function parseOwnership(contents) {
     const logins = new Set(owners.map(owner => owner.slice(1).toLowerCase()));
     if (index === 0) {
       defaultOwners = logins;
-    } else if (/^\/(?:[a-z\d_.-]+\/)*[a-z\d_.-]+$/i.test(pattern) &&
+    } else if (/^\/(?:[a-z\d_.-]+\/)*[a-z\d_.-]+\/?$/i.test(pattern) &&
         !pattern.split('/').some(part => part === '.' || part === '..')) {
-      // Exact rooted files override the default; the last matching rule wins.
-      fileOwners.set(pattern.slice(1), logins);
+      overrides.push({ path: pattern.slice(1), owners: logins });
     } else {
-      throw new Error('CODEOWNERS overrides must be exact rooted file paths.');
+      throw new Error('CODEOWNERS overrides must be rooted file or directory paths.');
     }
   }
-  return { defaultOwners, fileOwners };
+  return { defaultOwners, overrides };
+}
+
+function ownersForPath(ownership, filename) {
+  // Keep the trailing slash so directory rules match only descendants.
+  const rule = ownership.overrides.findLast(({ path }) =>
+    path.endsWith('/') ? filename.startsWith(path) : filename === path);
+  return rule?.owners ?? ownership.defaultOwners;
 }
 
 function isReleasePullRequest(pr, repository) {
@@ -57,10 +63,9 @@ function evaluate({ pr, ownership, reviews, files, repository }) {
   if (files.length !== pr.changed_files || files.length === 0) {
     return { state: 'failure', description: 'Unable to verify ownership of every changed file.' };
   }
-  // Renames change both paths: a metadata owner cannot approve moving source
-  // into a release-owned filename without the source owner's approval.
+  // A rename requires ownership of both the old and new paths.
   const changedPaths = files.flatMap(file => [file.filename, file.previous_filename].filter(Boolean));
-  const ownerGroups = changedPaths.map(path => ownership.fileOwners.get(path) || ownership.defaultOwners);
+  const ownerGroups = changedPaths.map(path => ownersForPath(ownership, path));
   const owners = new Set(ownerGroups.flatMap(group => [...group]));
   const author = pr.user.login.toLowerCase();
 

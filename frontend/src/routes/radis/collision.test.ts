@@ -56,10 +56,10 @@ describe("RADIS drops between strips", () => {
   });
 });
 
-it("keeps the landing side stable above and below bottom-anchored paper", () => {
+it.each(["radis-passive_bottom", "radis-active_bottom"])("keeps the landing side stable above and below bottom-anchored paper in %s", bay => {
   const gap = {classList: new Set<string>(), getBoundingClientRect: () => ({top: 230, bottom: 394})};
   const paper = {
-    parentElement: {clientHeight: 450, scrollHeight: 450, classList: {contains: (name: string) => name === "radis-passive_bottom"}},
+    parentElement: {clientHeight: 450, scrollHeight: 450, classList: {contains: (name: string) => name === bay}},
     previousElementSibling: {...gap, classList: {contains: () => true}},
     getBoundingClientRect: () => ({top: 314, height: 80}),
   };

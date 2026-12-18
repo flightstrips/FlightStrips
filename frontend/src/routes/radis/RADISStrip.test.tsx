@@ -49,6 +49,21 @@ it("writes the first filed waypoint when no SID is filed", () => {
   expect(sidPoint()).toBe("VEJLE");
 });
 
+it("writes the point recorded at CLD, not the SID or the amended route", () => {
+  const strip = departure({sid: "ALS1B", route: "N0120F060 DCT BAKIT"}, true);
+  strip.board_state!.annotations.cleared_point = "UPZIW";
+  render(<RADISStripPreview strip={strip}/>);
+  expect(sidPoint()).toBe("UPZIW");
+});
+
+it("lets a picked departure point replace the point recorded at CLD", () => {
+  const strip = departure({route: "DCT UPZIW"}, true);
+  strip.board_state!.annotations.cleared_point = "UPZIW";
+  strip.board_state!.annotations.point = "GIPUG";
+  render(<RADISStripPreview strip={strip}/>);
+  expect(sidPoint()).toBe("GIPUG");
+});
+
 
 it("shrinks END/POB so endurance and persons on board both fit", () => {
   state.readOnly = true; // read-only shows END/POB without the reveal click
@@ -174,4 +189,13 @@ it("gives an arrival the flight plan and the POINT map instead of the clearance 
   expect(open).toHaveBeenLastCalledWith("clearance");
   fireEvent.click(screen.getByRole("button", {name: "SID/POINT SAS123"}));
   expect(edit).toHaveBeenLastCalledWith("sid", "SID", "ALS1B");
+});
+
+it("keeps manual squawk entry on the strip itself", () => {
+  state.readOnly = false;
+  const edit = vi.fn();
+  const strip = departure({assigned_squawk: "1234"});
+  render(<DndContext><SortableContext items={[strip.callsign]}><RADISStrip strip={strip} edit={edit} open={vi.fn()} taxi={vi.fn()}/></SortableContext></DndContext>);
+  fireEvent.click(screen.getByRole("button", {name: "Squawk SAS123", hidden: true}));
+  expect(edit).toHaveBeenCalledWith("assigned_squawk", "Squawk", "1234");
 });

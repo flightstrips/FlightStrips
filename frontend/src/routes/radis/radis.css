@@ -14,9 +14,17 @@
 .radis-heading-icon img { display: block; width: 100%; height: 100%; padding: 10%; object-fit: contain; }
 .radis-bay { container-type: inline-size; min-height: 0; overflow-y: auto; padding: .3vw .3vw .3vw 0; background: var(--color-bay-panel); flex: 1; scrollbar-width: thin; scrollbar-color: var(--color-bay-page) var(--color-bay-panel); }
 .radis-runway { flex: none; height: var(--radis-runway-height); background: var(--color-bay-dark); }
-.radis-passive_bottom { border-top: 0; display: flex; flex-direction: column; }
+/* PASSIVE_BOTTOM's top lines up with the RUNWAY heading's until the board
+   measures the strips and moves the split. */
+.radis-passive_bottom { border-top: 0; display: flex; flex-direction: column; flex: none; height: var(--radis-passive-bottom-height, calc(var(--radis-runway-height) + max(3.9dvh, 28px))); }
 .radis-passive_bottom > .radis-strip, .radis-passive_bottom > .radis-drop-gap { flex-shrink: 0; }
 .radis-passive_bottom > :first-child { margin-top: auto; }
+/* ACTIVE_BOTTOM is the lower half of the ACTIVE area until the board measures
+   the strips and moves the split. Like PASSIVE_BOTTOM it stacks from the bottom. */
+.radis-active_bottom { display: flex; flex-direction: column; }
+.radis-left[style*="--radis-active-bottom-height"] > .radis-active_bottom { flex: none; height: var(--radis-active-bottom-height); }
+.radis-active_bottom > .radis-strip, .radis-active_bottom > .radis-drop-gap { flex-shrink: 0; }
+.radis-active_bottom > :first-child { margin-top: auto; }
 .radis-bay.is-over { outline: 2px solid var(--color-drop-valid); outline-offset: -2px; }
 .radis-runway-title [role=separator] { display: grid; place-items: center; width: 100%; height: 100%; cursor: ns-resize; touch-action: none; user-select: none; }
 .radis-runway-title [role=separator]:focus-visible { outline: 2px solid var(--color-strip-selection); outline-offset: -2px; }
@@ -159,24 +167,6 @@
 .radis-keypad input { grid-column: span 2; background: white; box-shadow: 0 1.3333cqw 1.3333cqw #0004; }
 .radis-edit-keypad .radis-dialog-actions { display: grid; grid-template-columns: 75fr 161fr; gap: 4cqw; margin-top: 5cqw; }
 .radis-edit-keypad .radis-dialog-actions button { height: 18.3333cqw; }
-.radis-dialog.radis-edit-altitude, .radis-dialog.radis-edit-heading { width: min(300px, 95vw, calc(90svh * 300 / 449)); aspect-ratio: 300 / 449; }
-.radis-edit-altitude .radis-edit-panel, .radis-edit-heading .radis-edit-panel { margin: 8cqw 3cqw 0 5cqw; height: 134cqw; padding: 6cqw 7.6667cqw 0; }
-.radis-edit-altitude .radis-menu-presets, .radis-edit-heading .radis-menu-presets { column-gap: 10.3333cqw; }
-.radis-edit-altitude .radis-menu-presets button, .radis-edit-heading .radis-menu-presets button { height: 18.3333cqw; }
-.radis-edit-altitude .radis-menu-presets { row-gap: 13cqw; }
-.radis-edit-altitude .radis-menu-presets button:nth-child(n+5) { transform: translateY(2.6667cqw); }
-.radis-edit-altitude .radis-edit-value { margin-top: 5.3333cqw; }
-.radis-edit-altitude .radis-edit-panel input { height: 9.3333cqw; background: transparent; font-size: 7.3333cqw; }
-.radis-edit-altitude .radis-edit-panel input:focus { background: white; }
-.radis-edit-altitude .radis-dialog-actions { margin-top: 4cqw; }
-.radis-edit-altitude .radis-dialog-actions > button, .radis-edit-heading .radis-dialog-actions > button { width: 33cqw; height: 18.3333cqw; }
-.radis-edit-heading .radis-menu-presets { row-gap: 4.3333cqw; }
-.radis-edit-heading .radis-menu-presets button:nth-child(n+5) { transform: translateY(3cqw); }
-.radis-edit-heading .radis-edit-value { margin-top: 8cqw; }
-.radis-edit-heading .radis-edit-panel input { height: 18cqw; background: white; }
-.radis-edit-heading .radis-dialog-actions { margin-top: 8cqw; }
-.radis-edit-dialog .radis-edit-panel .radis-custom-submit { position: absolute; right: 7.6667cqw; bottom: 32cqw; width: 16cqw; height: 9.3333cqw; font-size: 5.3333cqw; }
-.radis-edit-heading .radis-edit-panel .radis-custom-submit { bottom: 37cqw; }
 .radis-dialog.radis-edit-eobt { width: min(300px, 95vw, calc(90svh * 300 / 284)); aspect-ratio: 300 / 284; }
 .radis-edit-eobt .radis-edit-panel { margin: 6cqw 3cqw 0 5cqw; height: 56.6667cqw; padding: 7.6667cqw; }
 .radis-edit-caption { background: #d6d6d6; text-align: center; font-size: 9.3333cqw; font-weight: 600; height: 18cqw; line-height: 18cqw; box-shadow: 0 1.3333cqw 1.3333cqw #0004; }
@@ -223,6 +213,7 @@
 .radis-fpl .radis-fpl-field > span { height: 2.4125cqw; white-space: nowrap; }
 .radis-fpl .radis-fpl-field button, .radis-fpl .radis-fpl-field select { border: 1px solid #555; background: #ededed; height: 4.9457cqw; min-height: 0; padding: 0; font: 600 2.4608cqw/1 RadisRubik, sans-serif; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .radis-fpl .radis-fpl-field button:disabled { opacity: 1; color: black; background: #9f9c9f; }
+.radis-fpl .radis-fpl-field button.radis-fpl-pending:disabled { opacity: .5; background: #ededed; }
 .radis-fpl .radis-fpl-field select { appearance: none; background: #9f9c9f; text-align: center; }
 .radis-fpl-slot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4946cqw; }
 .radis-fpl-timing { display: flex; justify-content: space-between; margin-top: 3.0157cqw; }

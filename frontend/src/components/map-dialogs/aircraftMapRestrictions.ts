@@ -26,7 +26,7 @@ const A35K_APRON_TAXI = new Set([
   "F", "Z/D", "Y/Q", "Q/Y", "D", "Y/V", "B/Y", "B", "R/V", "R/W",
   "S/W", "S/V", "W/S", "V/S", "DE-ICE V", "V2", "V/T", "T/S", "V1",
 ]);
-const WTC_J_APRON_TAXI = new Set(["Z/D", "D", "B", "R/V", "S/W", "S/V", "V2", "V1", "V/T", "T/S"]);
+const WTC_J_APRON_TAXI = new Set(["Z/D", "D", "B", "R/V", "S/W", "S/V", "V1", "V/T", "T/S"]);
 
 const CAT_D_TWR_TAXI = new Set(["A4", "LINE 1", "LINE 3"]);
 const ADDITIONAL_TWR_H = new Set(["A3"]);
@@ -35,7 +35,7 @@ const ADDITIONAL_TWR_A35K = new Set(["C/30"]);
 const ADDITIONAL_TWR_A345 = new Set(["B3"]);
 const WTC_J_TWR_TAXI = new Set([
   "B/Z", "B/30", "B/C", "C/D", "D/30", "30/D", "D/A", "A/D", "A/A1",
-  "LINE 2", "B1", "B3",
+  "LINE 2", "B1", "B3", "V1",
 ]);
 
 type AircraftProfile = "default" | "cat-d" | "a359" | "a35k" | "a345" | "h" | "j";

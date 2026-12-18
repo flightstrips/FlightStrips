@@ -44,6 +44,7 @@ func newRADISSuite() suite {
 	var ekchOwn *websocket.Conn
 	var endpoint string
 	var primarySend func(proto.Message, es.EventType) error
+	var ekytSend func(proto.Message, es.EventType) error
 	instance := uuid.NewString()
 	ekchInstance := uuid.NewString()
 	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -182,6 +183,23 @@ func newRADISSuite() suite {
 				mu.Unlock()
 				w.WriteHeader(204)
 			})
+			// EuroScope amending YTDEP1's route, keeping its clearance flag as given.
+			mux.HandleFunc("POST /e2e/ekyt/route", func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				send := ekytSend
+				mu.Unlock()
+				if send == nil {
+					http.Error(w, "EKYT connection not ready", 503)
+					return
+				}
+				flight := ekytDeparture(r.URL.Query().Get("route"))
+				flight.Cleared = r.URL.Query().Get("cleared") == "true"
+				if err := send(&es.StripUpdateEvent{Strip: flight}, es.StripUpdate); err != nil {
+					http.Error(w, err.Error(), 500)
+					return
+				}
+				w.WriteHeader(204)
+			})
 			mux.HandleFunc("POST /e2e/runways", func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
 				send := primarySend
@@ -247,6 +265,11 @@ func newRADISSuite() suite {
 				if airport == "EKBI" && environment == "LIVE" {
 					expose = func(send func(proto.Message, es.EventType) error) { mu.Lock(); primarySend = send; mu.Unlock() }
 				}
+				if airport == "EKYT" && environment == "LIVE" {
+					// EKYT uses no SIDs: a departure with a filed SID shows CLD writes its first waypoint.
+					snapshot.Strips = append(snapshot.Strips, ekytDeparture("N0120F060 DCT UPZIW DCT ODN"))
+					expose = func(send func(proto.Message, es.EventType) error) { mu.Lock(); ekytSend = send; mu.Unlock() }
+				}
 				c, err := connect(ctx, airport, environment, services.TestToken, airport+"_TWR", frequency, snapshot, uuid.NewString(), expose)
 				if err != nil {
 					return err
@@ -289,6 +312,9 @@ func newRADISSuite() suite {
 			return nil
 		},
 	}
+}
+func ekytDeparture(route string) *es.Strip {
+	return &es.Strip{Callsign: "YTDEP1", Origin: "EKYT", Destination: "EKCH", AircraftType: "DH8D", AircraftCategory: "M", CommunicationType: "V", HasFp: true, GroundState: es.GroundStateStartup, RequestedAltitude: 6000, AssignedSquawk: "2402", Route: route, Sid: "UPZIW1A", Eobt: time.Now().UTC().Add(time.Hour).Format("1504"), EnrouteDuration: "0040", Runway: "08R", Position: &es.Position{Lat: 57.09278889, Lon: 9.84916389, Altitude: 10}}
 }
 func mustProto(m proto.Message) []byte { data, _ := proto.Marshal(m); return data }
 func commandCallsign(kind es.EventType, payload []byte) string {

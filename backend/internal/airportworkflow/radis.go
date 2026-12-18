@@ -8,6 +8,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -16,10 +17,35 @@ var departurePoints = map[string]map[string]bool{
 	"EKYT": {"GIPUG": true, "UPZIW": true, "BAKIT": true, "EWTIQ": true},
 }
 
+// firstWaypointClearance lists the airports that use no SIDs: CLD writes the
+// first waypoint of the filed route in the SID/POINT box instead.
+var firstWaypointClearance = map[string]bool{"EKYT": true}
+
+// ICAO item 15 speed/level groups (N0450F350, K0800S1200, M082F390, N0120VFR)
+// and the plain route keywords that are not points to fly to.
+var routeSpeedLevel = regexp.MustCompile(`^(?:[NK]\d{4}|M\d{3})(?:[FA]\d{3}|[SM]\d{4}|VFR)?$`)
+var routeKeywords = map[string]bool{"DCT": true, "SID": true, "STAR": true, "IFR": true, "VFR": true, "OAT": true, "GAT": true, "IFPSTOP": true, "IFPSTART": true}
+
+// firstRouteWaypoint is the first point of the filed route, skipping the
+// origin, a SID written in the route, speed/level groups and keywords.
+func firstRouteWaypoint(route, origin, sid string) string {
+	for _, raw := range strings.Fields(strings.ToUpper(route)) {
+		token, _, _ := strings.Cut(raw, "/")
+		if token == "" || token == origin || sid != "" && token == strings.ToUpper(sid) || routeKeywords[token] || routeSpeedLevel.MatchString(token) {
+			continue
+		}
+		return token
+	}
+	return ""
+}
+
 type radis struct {
 	airport                        string
 	latitude, longitude, elevation float64
 	settings                       config.RADISSettings
+	// recordsClearedPoint is set when the airport declares cleared_point, so an
+	// older airport definition keeps clearing without it.
+	recordsClearedPoint bool
 }
 
 func RADISDescriptor() Descriptor {
@@ -32,7 +58,7 @@ func RADISDescriptor() Descriptor {
 		if !ok {
 			return nil, nil, fmt.Errorf("RADIS requires typed settings")
 		}
-		h := radis{d.Airport(), doc.Geography.Latitude, doc.Geography.Longitude, doc.Geography.ElevationFT, s}
+		h := radis{d.Airport(), doc.Geography.Latitude, doc.Geography.Longitude, doc.Geography.ElevationFT, s, doc.Workflow.Annotations["cleared_point"].Type == "string"}
 		return h, []ActionDescriptor{Action("strip.annotate", h.annotate), Action("strip.create-local", h.createLocal), Action("flight.find-connected", h.findConnected), Action("strip.admit-connected", h.admitConnected), Action("strip.remove", h.remove), Action("strip.restore", h.restore), Action("strip.move", h.move), Action("strip.state-for-move", h.move)}, nil
 	}}
 }
@@ -48,6 +74,19 @@ func (h radis) initial(origin string) string {
 func (h radis) initialAtTop(origin string) bool {
 	return origin != h.airport
 }
+
+// clearedPoint is what CLD writes for a departure at an airport without SIDs:
+// the first waypoint of its route at that moment. Elsewhere it records nothing
+// and the board keeps showing the SID.
+func (h radis) clearedPoint(s Snapshot, cleared bool) (string, bool) {
+	if !h.recordsClearedPoint || !firstWaypointClearance[h.airport] {
+		return "", false
+	}
+	if !cleared {
+		return "", true
+	}
+	return firstRouteWaypoint(s.Route, s.Origin, s.SID), true
+}
 func (h radis) move(c Context, a Move) (Decision, error) {
 	states, ok := h.settings.BayGroundStates[a.Bay]
 	if !ok || a.Clearance || a.ConfirmedRemoval {
@@ -62,6 +101,11 @@ func (h radis) move(c Context, a Move) (Decision, error) {
 		v := c.Strip.Annotations
 		v.RunwayMark = ""
 		annotations = &v
+	}
+	// Moving between bays with the same ground states, such as the two ACTIVE
+	// sections, only rearranges the board, like ordering within one bay.
+	if from, ok := h.settings.BayGroundStates[c.Strip.Bay]; ok && from == states {
+		return Decision{Bay: &a.Bay, Annotations: annotations}, nil
 	}
 	if (c.Strip.Local || c.Strip.ManualAdmission) && !c.Strip.HasFP ||
 		c.Strip.RemovedAt != nil && (!c.Strip.EuroscopeSeen || !c.Strip.HasFP) {
@@ -112,6 +156,9 @@ func (h radis) Observe(c Context, o Observation) (Decision, error) {
 	if o.Kind == ClearedFlag && c.Strip.BoardMember && c.Strip.Origin == h.airport {
 		if c.Strip.Annotations.CLD != o.Cleared {
 			d.ReconciledCLD = &o.Cleared
+			if point, ok := h.clearedPoint(c.Strip, o.Cleared); ok {
+				d.ReconciledClearedPoint = &point
+			}
 		} else if c.Strip.Cleared == o.Cleared {
 			// The echo of our own CLD/bin command: nothing to store, no version bump.
 			d.Ignore = true
@@ -218,7 +265,7 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 		if len(a.Value) > 8 || !regexp.MustCompile(`^[A-Z0-9/]*$`).MatchString(a.Value) {
 			return Decision{}, fmt.Errorf("invalid taxi point")
 		}
-		if a.Value != "" && ((c.Strip.Bay != "ACTIVE" && c.Strip.Bay != "RUNWAY") || (v.ATA == nil && (c.Strip.Origin != h.airport || v.ATD != ""))) {
+		if a.Value != "" && ((c.Strip.Bay != "ACTIVE" && c.Strip.Bay != "ACTIVE_BOTTOM" && c.Strip.Bay != "RUNWAY") || (v.ATA == nil && (c.Strip.Origin != h.airport || v.ATD != ""))) {
 			return Decision{}, shared.RejectAction("taxi requires a ground strip in an active bay")
 		}
 		v.Taxi = a.Value
@@ -254,6 +301,9 @@ func (h radis) annotate(c Context, a StripAnnotation) (Decision, error) {
 		}
 		// CLD is the ATC clearance: it also sets EuroScope's clearance flag.
 		v.CLD = a.Enabled
+		if point, ok := h.clearedPoint(c.Strip, a.Enabled); ok {
+			v.ClearedPoint = point
+		}
 		return Decision{Annotations: &v, Cleared: &a.Enabled}, nil
 	case "approach":
 		if c.Strip.Origin == h.airport || c.Strip.Destination != h.airport {
@@ -326,6 +376,7 @@ func (h radis) remove(c Context, _ StripRemoval) (Decision, error) {
 	if c.Strip.Origin == h.airport && (c.Strip.Annotations.CLD || c.Strip.Cleared) {
 		v, cleared := c.Strip.Annotations, false
 		v.CLD = false
+		v.ClearedPoint = ""
 		d.Annotations, d.Cleared = &v, &cleared
 	}
 	return d, nil
@@ -337,4 +388,13 @@ func (h radis) restore(c Context, _ StripRestoration) (Decision, error) {
 	// A controller may restore a removed strip at any time. The recovery window
 	// only limits automatic reappearance (see visibility).
 	return Decision{Visibility: &StripVisibility{Visible: true}}, nil
+}
+
+// RADIS requests a departure squawk until the flight has departed: it has no
+// ATD and has not climbed to the automatic ATD height.
+func (h radis) departureSquawk(r DepartureSquawk) bool {
+	if strings.TrimSpace(r.ATD) != "" {
+		return false
+	}
+	return h.settings.AutomaticATDAGLFT == nil || float64(r.Altitude)-h.elevation < float64(*h.settings.AutomaticATDAGLFT)
 }

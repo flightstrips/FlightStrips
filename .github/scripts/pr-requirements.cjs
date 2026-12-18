@@ -60,10 +60,18 @@ async function checkRequirements({ pr, files, loadIssue }) {
       !sections.get('visual verification')?.some(hasText)) {
     return 'Describe the UI checks or explain why nothing visible changed under "## Visual verification".';
   }
-  const rounds = sections.get('subagent reviews') || [];
-  for (const round of [1, 2]) {
-    const prefix = new RegExp(`^[-*] +Round ${round} *[—–:-] *`, 'i');
-    if (!rounds.some(line => prefix.test(line) && hasText(line.replace(prefix, '')))) {
+  const reviewed = new Set();
+  for (const line of sections.get('subagent reviews') || []) {
+    const entry = line.replace(/^(?:[-*+]|\d+[.)])\s+/, '');
+    // Accept emphasized labels and sentences, but require a separator so Round 10 cannot count as Round 1.
+    const match = /^[*_]{0,2}round\s+([12])[*_]{0,2}(?:\s*[—–:-][*_]{0,2}\s*|\s+)(.*)$/i.exec(entry);
+    if (!match) continue;
+    // "Round 2 review is pending" is still a placeholder.
+    const summary = match[2].replace(/^(?:review\b[\s:—–-]*)?(?:is\b\s*)?/i, '');
+    if (hasText(summary)) reviewed.add(match[1]);
+  }
+  for (const round of ['1', '2']) {
+    if (!reviewed.has(round)) {
       return `Summarize Round ${round} under "## Subagent reviews" using the PR template.`;
     }
   }

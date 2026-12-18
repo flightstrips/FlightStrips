@@ -255,7 +255,7 @@ EAT is the planned crossing time at the selected feeder fix. AMAN adds the confi
 
 The holding graph, flight information, controller messages, EuroScope countdown and EAT writeback use this crossing. The holding clearance stays at its original fix. The same display rule applies during playback and read-only viewing, independently of tracking and writeback. Without a usable plan or feeder time, show EAT as unavailable. Manual, route and EuroScope estimates cannot substitute for it.
 
-Web clients use the nullable holding entry `feeder_eat` object (fix and UTC time) and flight detail `holding_plan.eat`. The legacy holding entry `eat` and detail `approach_release_time` remain holding release times for older clients. Only an absent new field indicates a legacy server.
+Web clients use the nullable `feeder_eat` object (fix and UTC time) on timeline flights and holding entries, and flight detail `holding_plan.eat`. Before clearance, messages use the timeline flight's planned crossing. Once a holding entry exists, it takes precedence even if its EAT is unavailable or stale. The legacy holding entry `eat` and detail `approach_release_time` remain holding release times for older clients. Only an absent new field indicates a legacy server.
 
 On reconnect, the EuroScope session master replays locally known holding assignments after its complete aircraft snapshot, including untracked playback aircraft. A tracking slave replays its own aircraft. Empty remote annotations or an empty backend reconnect snapshot do not cancel a known local hold; explicit cancellation commands remain authoritative.
 

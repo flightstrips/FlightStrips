@@ -24,6 +24,10 @@ type StripAnnotations struct {
 	// Point is a departure point picked from the HDG box's POINT map. It is
 	// written in the SID/POINT box, in place of the cleared SID or first fix.
 	Point string `json:"point"`
+	// ClearedPoint is the first route waypoint CLD wrote in the SID/POINT box at
+	// an airport that uses no SIDs, such as EKYT. A later route amendment does
+	// not change it.
+	ClearedPoint string `json:"cleared_point"`
 }
 
 // StripRevision fences reused callsigns and concurrent edits as well as changes

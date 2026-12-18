@@ -136,7 +136,7 @@ def validate_workflow(document):
         require(document['geography']['latitude'] == 55.6181 and document['geography']['longitude'] == 12.656 and document['geography']['elevation_ft'] == 17 and settings['relevant_distance_nm'] == 30, 'EKCH helper still requires its legacy geography/distance')
     elif workflow['handler'] == 'radis/v1':
         require(document['ownership']['strips'] == 'none' and document['ownership']['sectors'] == 'none', 'RADIS requires no ownership')
-        require(bays == {'ACTIVE', 'RUNWAY', 'PASSIVE_TOP', 'PASSIVE_BOTTOM'}, 'RADIS requires exactly four bays')
+        require(bays == {'ACTIVE', 'ACTIVE_BOTTOM', 'RUNWAY', 'PASSIVE_TOP', 'PASSIVE_BOTTOM'}, 'RADIS requires exactly five bays')
         require((settings['removal_distance_nm'] is None or settings['removal_distance_nm'] >= settings['admission_distance_nm']) and (settings['departure_removal_agl_ft'] is None or settings['departure_removal_agl_ft'] > settings['departure_admission_agl_ft']), 'RADIS removal bounds must exceed admission bounds')
         require(all(document['services'].get(key, {}).get('availability', 'disabled') == 'disabled' for key in ['aman', 'pdc']), 'RADIS PDC/AMAN must be disabled')
     else:

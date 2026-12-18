@@ -28,7 +28,9 @@ type RADISBayStates struct {
 	Arrival   string `yaml:"arrival"`
 }
 
-var RADISBays = []string{"ACTIVE", "RUNWAY", "PASSIVE_TOP", "PASSIVE_BOTTOM"}
+// ACTIVE is the upper ACTIVE section, which stacks from the top; ACTIVE_BOTTOM
+// is the lower one, which stacks from the bottom.
+var RADISBays = []string{"ACTIVE", "ACTIVE_BOTTOM", "RUNWAY", "PASSIVE_TOP", "PASSIVE_BOTTOM"}
 
 func RADISDescriptor() HandlerDescriptor {
 	return HandlerDescriptor{ID: "radis/v1", View: "radis", Layouts: []string{"RADIS"}, RequiredBays: RADISBays,
@@ -41,7 +43,7 @@ func RADISDescriptor() HandlerDescriptor {
 				return fmt.Errorf("RADIS requires ownership disabled")
 			}
 			if len(d.Workflow.Bays) != len(RADISBays) {
-				return fmt.Errorf("RADIS requires exactly four bays")
+				return fmt.Errorf("RADIS requires exactly %d bays", len(RADISBays))
 			}
 			known := func(value string) bool {
 				for _, b := range RADISBays {
@@ -54,7 +56,7 @@ func RADISDescriptor() HandlerDescriptor {
 			if !known(s.DepartureInitialBay) || !known(s.ArrivalInitialBay) {
 				return fmt.Errorf("unknown RADIS initial bay")
 			}
-			if len(s.BayGroundStates) != 4 {
+			if len(s.BayGroundStates) != len(RADISBays) {
 				return fmt.Errorf("RADIS requires explicit bay mappings")
 			}
 			for b := range s.BayGroundStates {

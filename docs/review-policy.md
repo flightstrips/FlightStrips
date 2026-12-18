@@ -22,7 +22,9 @@ Only [verified Release Please PRs](#release-prs) skip the description requiremen
    checkbox with text under **Acceptance criteria**.
 3. Fill in the [PR template](../.github/pull_request_template.md). Include
    **Problem**, **Fix**, **Verification**, and **Subagent reviews** with
-   separate `- Round 1 — …` and `- Round 2 — …` summaries. Use Markdown headings.
+   a separate summary for each round. Start each summary with `Round 1` or
+   `Round 2` on its own line. Both `- Round 1 — Found missing coverage.` and
+   `- Round 2 confirmed the fix.` work. Use Markdown headings for the sections.
    Include **Visual verification** for UI changes. The check looks for common
    component, stylesheet and image files in `frontend/src` and `frontend/public`,
    `frontend/index.html` and EuroScope plugin graphics, including renamed or
@@ -55,17 +57,23 @@ To reproduce on Linux x86_64 with Go, Python 3 and curl, run
 
 ## Code ownership
 
-`.github/CODEOWNERS` assigns all files to `@frederikrosenberg`, with `@bjerrecs`
-(Simon) as a co-owner of the release manifest and each component's changelog and
-version file. The policy supports a global `*` rule followed by exact rooted file
-overrides with individual usernames. The last matching rule wins. Unsupported
-ownership rules fail closed rather than silently granting an exemption.
+[`.github/CODEOWNERS`](../.github/CODEOWNERS) assigns all files to
+`@frederikrosenberg`. Simon (`@bjerrecs`) co-owns the playback app, historical
+strip board, dedicated controller recording files, playback metrics, dashboard
+and session recording documentation. Both also own the release manifest and
+each component's changelog and version file.
+
+The global `*` rule comes first. Overrides use individual usernames and rooted
+paths. A trailing slash, as in `/frontend/playback/`, covers all files under
+that directory, including new subdirectories. Other paths match exact files.
+The last matching rule wins. Unsupported rules fail the check.
 
 The `Code owner review` commit status checks every changed file. Each file must
 be owned by the PR author or have an owner's approving review whose `commit_id`
 matches the PR's current head SHA. Renames check both the old and new paths.
-Simon can approve release metadata; a PR also changing source needs that source's
-owner to approve it. An incomplete file listing fails the ownership check.
+Either owner can author or approve playback-only changes. A change that also
+touches shared application code still needs Frederik as author or approver.
+An incomplete file listing fails the ownership check.
 Comments do not erase decisions. Dismissed approvals and approvals of older
 commits do not count; an owner's outstanding request for changes blocks approval.
 

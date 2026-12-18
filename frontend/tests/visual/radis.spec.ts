@@ -4,7 +4,7 @@ function strip(airport: string) {
   return {id: airport === "EKBI" ? 11 : 21, version: 1, callsign: "SAME123", origin: "EKBI", destination: "EKYT", alternate: "", route: "DCT SYNTH", remarks: "", runway: "09", squawk: "2401", assigned_squawk: "2401", sid: "", star: "", cleared_altitude: 2300, requested_altitude: 7000, heading: 0, aircraft_type: "C172", aircraft_category: "L", stand: "", capabilities: "", communication_type: "V", eobt: "1200", tobt: "1200", tsat: "1210", ctot: "", eldt: "1230", bay: airport === "EKBI" ? "PASSIVE_TOP" : "PASSIVE_BOTTOM", sequence: 1000, version_label: "synthetic", next_controllers: [], previous_controllers: [], owner: "", pdc_state: "NONE", start_req: false, marked: false, runway_cleared: false, runway_confirmed: false, registration: "SYNTH", has_fp: true, board_state: {local: false, removed_at: null as string|null, removal_reason: "", annotations: {notes: "", deicing: false, rea: null, ata: null, atd: "", endurance_pob: "", qnh: "", rnav: "", vfr: false}}};
 }
 
-async function setup(context: BrowserContext, annotationsAvailable = true) {
+async function setup(context: BrowserContext, annotationsAvailable = true, transitionAltitude = 5000) {
   const boards = new Map([[1, strip("EKBI")], [2, strip("EKYT")]]);
   const actions: Record<string, unknown>[] = [];
   const sockets: Array<{ws: WebSocketRoute; board: Record<string, unknown>}> = [];
@@ -24,7 +24,7 @@ async function setup(context: BrowserContext, annotationsAvailable = true) {
         board = event.board;
         sockets.push({ws, board});
         const member = members.find(m => m.session_id === board.session_id)!;
-        ws.send(JSON.stringify({type: "initial", board, definition: {view: "radis", definition_revision: member.definition_revision, actions: member.actions, capabilities, runways: ["09", "27"], board_state: {revisioned:true,recovery_seconds: 123}}, session_id: member.session_id, airport: member.airport, callsign: member.callsign, layout: "RADIS", reset_layout: "RADIS", read_only: false, own_plugin_ready: true, observer: false, position_available: true, controllers: [], strips: [boards.get(member.session_id)], tactical_strips: [], me: {callsign: member.callsign, position: member.position, identifier: "T", section: "TWR", owned_sectors: []}, runway_setup: {departure: ["09"], arrival: ["27"], runway_status: {}}, coordinations: [], messages: [], available_sids: [], initial_cfl_by_runway: {}, transition_altitude: 5000, stand_assignment_enabled: true, stand_assignments: [], stand_blocks: []}));
+        ws.send(JSON.stringify({type: "initial", board, definition: {view: "radis", definition_revision: member.definition_revision, actions: member.actions, capabilities, runways: ["09", "27"], board_state: {revisioned:true,recovery_seconds: 123}}, session_id: member.session_id, airport: member.airport, callsign: member.callsign, layout: "RADIS", reset_layout: "RADIS", read_only: false, own_plugin_ready: true, observer: false, position_available: true, controllers: [], strips: [boards.get(member.session_id)], tactical_strips: [], me: {callsign: member.callsign, position: member.position, identifier: "T", section: "TWR", owned_sectors: []}, runway_setup: {departure: ["09"], arrival: ["27"], runway_status: {}}, coordinations: [], messages: [], available_sids: [], initial_cfl_by_runway: {}, transition_altitude: transitionAltitude, stand_assignment_enabled: true, stand_assignments: [], stand_blocks: []}));
         return;
       }
       actions.push(event);
@@ -316,6 +316,39 @@ test("SID and RNAV use the EKCH picker with the runway's SIDs only", async ({con
   expect(server.actions[0]).toMatchObject({type: "update_strip_data", sid: "VEDAR1A", heading: 0});
 });
 
+test("the flight plan SSR field requests a generated squawk that every client sees, while the strip keeps the keypad", async ({context}) => {
+  const server = await setup(context);
+  const pages = [await context.newPage(), await context.newPage()];
+  for (const page of pages) {
+    await page.goto("/visual-tests/airport-session-preview.html");
+    await page.getByRole("button", {name: "EKBI", exact: true}).click();
+    await expect(page.getByTestId("radis-strip-SAME123")).toBeVisible();
+  }
+  const [page, peer] = pages;
+  await page.getByRole("button", {name: "Flight plan SAME123", exact: true}).click();
+  const sheet = page.getByRole("dialog", {name: /Flight plan/});
+  const ssr = sheet.locator(".radis-fpl-field", {has: page.getByText("SSR", {exact: true})}).getByRole("button");
+  await expect(ssr).toHaveText("2401");
+  await sheet.screenshot({path: test.info().outputPath("radis-ssr-before.png")});
+  await ssr.click();
+  await expect.poll(() => server.actions.map(a => a.type)).toEqual(["generate_squawk"]);
+  expect(server.actions[0]).toMatchObject({callsign: "SAME123"});
+  await expect(page.getByRole("dialog", {name: "Squawk"})).toHaveCount(0);
+  await expect(ssr).toBeDisabled();
+  await expect(ssr).toHaveCSS("opacity", "0.5");
+  await sheet.screenshot({path: test.info().outputPath("radis-ssr-pending.png")});
+  for (const socket of server.sockets) if (socket.board.session_id === 1) socket.ws.send(JSON.stringify({type: "assigned_squawk", callsign: "SAME123", squawk: "2417", board: socket.board}));
+  await expect(ssr).toHaveText("2417");
+  await expect(ssr).toBeEnabled();
+  await expect(ssr).toHaveCSS("opacity", "1");
+  await sheet.screenshot({path: test.info().outputPath("radis-ssr-assigned.png")});
+  await expect(peer.getByRole("button", {name: "Squawk SAME123", exact: true})).toHaveText("2417");
+  await sheet.getByRole("button", {name: "OK", exact: true}).click();
+  await page.getByRole("button", {name: "Squawk SAME123", exact: true}).click();
+  await expect(page.getByRole("dialog", {name: "Squawk"})).toBeVisible();
+  await page.getByRole("dialog", {name: "Squawk"}).screenshot({path: test.info().outputPath("radis-strip-squawk-keypad.png")});
+});
+
 test("on the ground in ACTIVE the HDG box opens the taxi map and carries the routing", async ({context}) => {
   const server = await setup(context);
   const departure = server.boards.get(1)!;
@@ -344,6 +377,53 @@ test("on the ground in ACTIVE the HDG box opens the taxi map and carries the rou
   await expect(hdg).not.toHaveText(/K\/N/);
   await hdg.click();
   await expect(page.getByRole("dialog", {name: "Route / heading"})).toBeVisible();
+});
+
+test("in ACTIVE the ALT box edits the cleared altitude on the ground and in the air", async ({context}) => {
+  const server = await setup(context);
+  const departure = server.boards.get(1)!;
+  departure.bay = "ACTIVE";
+  const page = await context.newPage(), peer = await context.newPage();
+  await Promise.all([page, peer].map(p => p.goto("/visual-tests/airport-session-preview.html")));
+  for (const p of [page, peer]) await p.getByRole("button", {name: "EKBI", exact: true}).click();
+  const alt = page.getByRole("button", {name: "ALT FT SAME123", exact: true});
+  await alt.click();
+  await page.getByRole("textbox", {name: "Cleared altitude (feet)", exact: true}).fill("3400");
+  await expect(page.getByRole("dialog", {name: "Taxi · SAME123"})).toHaveCount(0);
+  await page.getByRole("button", {name: "OK", exact: true}).click();
+  await expect(peer.getByRole("button", {name: "ALT FT SAME123", exact: true})).toContainText("A034");
+  expect(server.actions).toEqual(expect.arrayContaining([expect.objectContaining({type: "update_strip_data", altitude: 3400})]));
+  await page.getByTestId("radis-strip-SAME123").screenshot({path: test.info().outputPath("radis-ground-altitude.png")});
+  // The lateral box keeps the taxi map on the ground.
+  await page.getByRole("button", {name: "HDG SAME123", exact: true}).click();
+  await expect(page.getByRole("dialog", {name: "Taxi · SAME123"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  departure.board_state.annotations.atd = "1234";
+  departure.version++;
+  server.emit(1);
+  await expect(page.getByTestId("radis-strip-SAME123")).toHaveAttribute("data-strip-version", String(departure.version));
+  await alt.click();
+  await expect(page.getByRole("textbox", {name: "Cleared altitude (feet)", exact: true})).toBeVisible();
+});
+
+test("in ACTIVE the ALT box stays disabled on the ground without a EuroScope flight plan", async ({context}) => {
+  const server = await setup(context);
+  Object.assign(server.boards.get(1)!, {bay: "ACTIVE", has_fp: false});
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  await expect(page.getByRole("button", {name: "ALT FT SAME123", exact: true})).toBeDisabled();
+});
+
+test("in a passive bay the ALT box opens the flight plan on the ground", async ({context}) => {
+  await setup(context);
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  await expect(page.getByRole("region", {name: "PASSIVE TOP", exact: true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+  await page.getByRole("button", {name: "ALT FT SAME123", exact: true}).click();
+  await expect(page.getByRole("dialog", {name: "Flight plan · SAME123"})).toBeVisible();
+  await expect(page.getByRole("textbox", {name: "Cleared altitude (feet)", exact: true})).toHaveCount(0);
 });
 
 test("paper proportions and bay icons survive resizing", async ({context}, info) => {
@@ -447,4 +527,227 @@ test("EKYT arrival point and approach are shared and survive a reload", async ({
   if (!await restored.isVisible()) await chooser.click();
   await expect(peer.getByRole("button", {name: "SID/POINT SAME123"})).toContainText("VEJLE");
   await expect((await plan(peer)).getByRole("button", {name: "STAR", exact: true})).toHaveText("RNP");
+});
+
+test("the passive split lines up with the runway bay and follows the strips", async ({context, page}) => {
+  const server = await setup(context);
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  const top = page.getByRole("region", {name: "PASSIVE TOP", exact: true});
+  const bottom = page.getByRole("region", {name: "PASSIVE BOTTOM", exact: true});
+  const runwayTitle = page.locator(".radis-runway-title");
+  await expect(top.getByTestId("radis-strip-SAME123")).toBeVisible();
+  const box = async (locator: typeof top) => (await locator.boundingBox())!;
+  const overflow = (locator: typeof top) => locator.evaluate(el => el.scrollHeight > el.clientHeight + 1);
+  // Default: PASSIVE_BOTTOM starts where the RUNWAY heading starts.
+  await expect.poll(async () => Math.abs((await box(bottom)).y - (await box(runwayTitle)).y)).toBeLessThan(2);
+  const base = (await box(bottom)).height;
+  await page.screenshot({path: test.info().outputPath("radis-passive-default.png")});
+
+  // Dragging the runway separator moves the default split with it.
+  const handle = page.getByRole("separator", {name: "Runway area height"});
+  await handle.focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(async () => Math.abs((await box(bottom)).y - (await box(runwayTitle)).y)).toBeLessThan(2);
+  await page.keyboard.press("Home");
+  await expect.poll(async () => Math.abs((await box(bottom)).y - (await box(runwayTitle)).y)).toBeLessThan(2);
+  for (let i = 0; i < 11; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(async () => Math.abs((await box(bottom)).height - base)).toBeLessThan(2);
+
+  const send = (callsign: string, bay: string, sequence: number) => {
+    for (const s of server.sockets) if (s.board.session_id === 1) s.ws.send(JSON.stringify({type: "strip_update", ...strip("EKBI"), id: 100 + sequence, callsign, bay, sequence, board: s.board}));
+  };
+  // A full PASSIVE_BOTTOM grows into the free space above it, and every strip fits.
+  for (let i = 0; i < 6; i++) send(`BOT${i}`, "PASSIVE_BOTTOM", 1000 + i);
+  await expect(bottom.getByTestId("radis-strip-BOT5")).toBeVisible();
+  await expect.poll(async () => (await box(bottom)).height).toBeGreaterThan(base + 50);
+  await expect.poll(() => overflow(bottom)).toBe(false);
+  expect(await overflow(top)).toBe(false);
+  await page.screenshot({path: test.info().outputPath("radis-passive-bottom-grown.png")});
+  const gapInside = async () => {
+    const [gap, bay] = await Promise.all([box(bottom.locator(".radis-drop-gap")), box(bottom)]);
+    return gap.height > 20 && gap.y >= bay.y - 1 && gap.y + gap.height <= bay.y + bay.height + 1;
+  };
+  const dragOnto = async (paper: {x: number; y: number; width: number; height: number}) => {
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+    const from = await box(top.getByTestId("radis-strip-SAME123").locator(".radis-strip-view"));
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2, {steps: 3});
+    const approach = paper.y + paper.height * 1.5;
+    await page.mouse.move(from.x + from.width / 2 + 10, approach, {steps: 10});
+    await page.mouse.move(paper.x + paper.width / 2, approach, {steps: 10});
+    await page.mouse.move(paper.x + paper.width / 2, paper.y + paper.height * 0.8, {steps: 5});
+    await expect(bottom.locator(".radis-drop-gap")).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+  };
+  // A drop after the last strip of the grown PASSIVE_BOTTOM opens its gap in view, and it stays there.
+  await dragOnto(await box(bottom.getByTestId("radis-strip-BOT5")));
+  expect(await gapInside()).toBe(true);
+  await page.waitForTimeout(500);
+  expect(await gapInside()).toBe(true);
+  const beforeCancel = server.actions.length;
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(bottom.locator(".radis-drop-gap")).toHaveCount(0);
+  expect(server.actions.length).toBe(beforeCancel);
+
+  // After the window gets shorter than the grown PASSIVE_BOTTOM, the sections fill the column again.
+  const column = page.locator(".radis-right");
+  const fill = async () => {
+    const heading = await box(page.locator(".radis-right > .radis-bay-title"));
+    return Math.abs((await box(top)).height + (await box(bottom)).height - ((await box(column)).height - heading.height));
+  };
+  await page.setViewportSize({width: 1920, height: 560});
+  await expect.poll(fill).toBeLessThan(2);
+  expect(await column.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  await page.setViewportSize({width: 1920, height: 1080});
+  await expect.poll(fill).toBeLessThan(2);
+  await expect.poll(() => overflow(bottom)).toBe(false);
+
+  // A full PASSIVE_TOP takes the space PASSIVE_BOTTOM does not need.
+  for (let i = 1; i < 6; i++) send(`BOT${i}`, "PASSIVE_TOP", 2000 + i);
+  for (let i = 0; i < 6; i++) send(`TOP${i}`, "PASSIVE_TOP", 3000 + i);
+  await expect(top.getByTestId("radis-strip-TOP5")).toBeAttached();
+  await expect.poll(async () => (await box(bottom)).height).toBeLessThan(base - 50);
+  expect(await overflow(bottom)).toBe(false);
+  await expect(bottom.getByTestId("radis-strip-BOT0")).toBeVisible();
+  await page.screenshot({path: test.info().outputPath("radis-passive-top-grown.png")});
+  // PASSIVE_BOTTOM still stacks from the bottom and keeps a spare strip slot.
+  const paper = await box(bottom.getByTestId("radis-strip-BOT0"));
+  const shrunk = await box(bottom);
+  expect(shrunk.y + shrunk.height - (paper.y + paper.height)).toBeLessThan(20);
+  expect(shrunk.height).toBeGreaterThan(paper.height * 2);
+
+  // A drop into the shrunk PASSIVE_BOTTOM shows its gap inside the bay.
+  await dragOnto(paper);
+  expect(await gapInside()).toBe(true);
+  const before = server.actions.length;
+  await page.mouse.up();
+  await expect.poll(() => server.actions.length).toBe(before + 1);
+  expect(server.actions.at(-1)).toMatchObject({type: "move", callsign: "SAME123", bay: "PASSIVE_BOTTOM"});
+  await expect(bottom.getByTestId("radis-strip-SAME123")).toBeVisible();
+
+  // When both sections overflow, the split goes back to the default.
+  for (let i = 6; i < 12; i++) send(`BOT${i}`, "PASSIVE_BOTTOM", 4000 + i);
+  await expect(bottom.getByTestId("radis-strip-BOT11")).toBeAttached();
+  await expect.poll(async () => Math.abs((await box(bottom)).height - base)).toBeLessThan(2);
+  expect(await overflow(top)).toBe(true);
+  expect(await overflow(bottom)).toBe(true);
+});
+
+test("ACTIVE splits in the middle, stacks its lower section from the bottom and follows the strips", async ({context}) => {
+  const server = await setup(context);
+  const [a, b] = [await context.newPage(), await context.newPage()];
+  for (const page of [a, b]) {
+    await page.goto("/visual-tests/airport-session-preview.html");
+    await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  }
+  const top = a.getByRole("region", {name: "ACTIVE", exact: true});
+  const bottom = a.getByRole("region", {name: "ACTIVE BOTTOM", exact: true});
+  await expect(a.getByTestId("radis-strip-SAME123")).toBeVisible();
+  const box = async (locator: typeof top) => (await locator.boundingBox())!;
+  const overflow = (locator: typeof top) => locator.evaluate(el => el.scrollHeight > el.clientHeight + 1);
+  // Default: the two sections share the ACTIVE area equally, ACTIVE_BOTTOM
+  // directly above the RUNWAY heading.
+  await expect.poll(async () => Math.abs((await box(top)).height - (await box(bottom)).height)).toBeLessThan(2);
+  const half = (await box(bottom)).height;
+  const runwayTitle = await box(a.locator(".radis-runway-title"));
+  expect(Math.abs((await box(bottom)).y + half - runwayTitle.y)).toBeLessThan(2);
+  await a.screenshot({path: test.info().outputPath("radis-active-default.png")});
+
+  // A drop in ACTIVE_BOTTOM lands at its bottom, and the second client and a reload agree.
+  const handle = a.getByRole("button", {name: "Remove SAME123", exact: true});
+  const [from, to] = [await box(handle), await box(bottom)];
+  await a.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await a.mouse.down();
+  await a.mouse.move(to.x + to.width - 16, to.y + to.height / 2, {steps: 12});
+  await expect(bottom).toHaveClass(/is-over/);
+  await expect(top).not.toHaveClass(/is-over/);
+  await a.mouse.up();
+  await expect.poll(() => server.actions.at(-1)).toMatchObject({type: "move", callsign: "SAME123", bay: "ACTIVE_BOTTOM"});
+  for (const page of [a, b]) await expect(page.getByRole("region", {name: "ACTIVE BOTTOM", exact: true}).getByTestId("radis-strip-SAME123")).toBeVisible();
+  await a.reload();
+  const chooser = a.getByRole("button", {name: "EKBI", exact: true});
+  const paper = bottom.getByTestId("radis-strip-SAME123");
+  await expect(chooser.or(paper).first()).toBeVisible();
+  if (await chooser.isVisible()) await chooser.click();
+  await expect(paper).toBeVisible();
+  await expect.poll(async () => (await box(bottom)).y + (await box(bottom)).height - ((await box(paper)).y + (await box(paper)).height)).toBeLessThan(20);
+  await a.screenshot({path: test.info().outputPath("radis-active-bottom-stacked.png")});
+
+  const send = (callsign: string, bay: string, sequence: number) => {
+    for (const s of server.sockets) if (s.board.session_id === 1) s.ws.send(JSON.stringify({type: "strip_update", ...strip("EKBI"), id: 100 + sequence, callsign, bay, sequence, board: s.board}));
+  };
+  // A full ACTIVE_BOTTOM grows into the free space above it, and every strip fits.
+  for (let i = 0; i < 5; i++) send(`LOW${i}`, "ACTIVE_BOTTOM", 1000 + i);
+  await expect(bottom.getByTestId("radis-strip-LOW4")).toBeVisible();
+  await expect.poll(async () => (await box(bottom)).height).toBeGreaterThan(half + 50);
+  await expect.poll(() => overflow(bottom)).toBe(false);
+  expect(await overflow(top)).toBe(false);
+  await a.screenshot({path: test.info().outputPath("radis-active-bottom-grown.png")});
+
+  // A full ACTIVE takes the space ACTIVE_BOTTOM does not need.
+  for (let i = 0; i < 5; i++) send(`LOW${i}`, "ACTIVE", 2000 + i);
+  for (let i = 0; i < 4; i++) send(`UPP${i}`, "ACTIVE", 3000 + i);
+  await expect(top.getByTestId("radis-strip-UPP3")).toBeAttached();
+  await expect.poll(async () => (await box(bottom)).height).toBeLessThan(half - 50);
+  expect(await overflow(bottom)).toBe(false);
+  await expect(paper).toBeVisible();
+  await a.screenshot({path: test.info().outputPath("radis-active-top-grown.png")});
+
+  // When both overflow, the split returns to the middle and each section scrolls.
+  for (let i = 0; i < 10; i++) send(`OVR${i}`, "ACTIVE_BOTTOM", 4000 + i);
+  await expect(bottom.getByTestId("radis-strip-OVR9")).toBeAttached();
+  await expect.poll(async () => Math.abs((await box(bottom)).height - half)).toBeLessThan(2);
+  expect(await overflow(top)).toBe(true);
+  expect(await overflow(bottom)).toBe(true);
+});
+
+test("the altitude window offers each airport's levels and shares the pick", async ({context}, info) => {
+  const server = await setup(context, true, 3000);
+  for (const board of server.boards.values()) Object.assign(board, {cleared_altitude: 5000});
+  for (const board of server.boards.values()) Object.assign(board.board_state.annotations, {atd: "1205"});
+  const a = await context.newPage(), b = await context.newPage(), other = await context.newPage();
+  for (const [page, airport] of [[a, /EKBI/], [b, /EKBI/], [other, /EKYT/]] as const) {
+    await page.goto("/visual-tests/airport-session-preview.html");
+    await page.getByRole("button", {name: airport}).click();
+  }
+  const altitude = (page: typeof a) => page.getByRole("button", {name: "ALT FT SAME123", exact: true});
+  for (const [page, airport, msa] of [[a, "EKBI", "2300"], [other, "EKYT", "2200"]] as const) {
+    await altitude(page).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", {name: msa, exact: true})).toBeVisible();
+    await expect(dialog.getByRole("button", {name: "FL50", exact: true})).toHaveCSS("background-color", "rgb(27, 255, 22)");
+    await expect(dialog.getByRole("button", {name: "FL50", exact: true})).toHaveCSS("font-weight", "600");
+    await expect(dialog.getByRole("textbox")).toHaveCSS("border-top-width", "0px");
+    // Positions on the 385x407 ALTITUDE SELECTION sheet.
+    const sheet = (await dialog.boundingBox())!;
+    for (const [name, x, y] of [["FL120", 35, 76], [msa, 146, 217], ["ERASE", 35, 300], ["OK", 255, 300]] as const) {
+      const box = (await dialog.getByRole("button", {name, exact: true}).boundingBox())!;
+      expect(Math.abs(box.x - sheet.x - x)).toBeLessThan(2.5);
+      expect(Math.abs(box.y - sheet.y - y)).toBeLessThan(2.5);
+    }
+    await dialog.screenshot({path: info.outputPath(`radis-altitude-${airport}.png`)});
+  }
+  await other.mouse.click(5, 5); // Outside the window.
+  await expect(other.getByRole("dialog")).toHaveCount(0);
+  await expect(altitude(other)).toContainText("F050");
+  await a.getByRole("button", {name: "2300", exact: true}).click();
+  await expect(a.getByRole("dialog")).toHaveCount(0);
+  await expect(altitude(b)).toContainText("A023");
+  await expect(altitude(other)).not.toContainText("A023");
+  await b.reload();
+  await expect(altitude(b)).toContainText("A023");
+
+  await altitude(a).click();
+  await a.getByRole("textbox", {name: "Cleared altitude (feet)", exact: true}).fill("5050");
+  await a.getByRole("button", {name: "OK", exact: true}).click();
+  await expect(a.getByRole("alert")).toBeVisible();
+  await a.getByRole("dialog").screenshot({path: info.outputPath("radis-altitude-refused.png")});
+  await a.keyboard.press("Escape");
+  await expect(a.getByRole("dialog")).toHaveCount(0);
+  await altitude(a).click();
+  await a.getByRole("button", {name: "ERASE", exact: true}).click();
+  await expect(altitude(b)).not.toContainText("A023");
 });

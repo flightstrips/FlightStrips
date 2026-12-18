@@ -1,6 +1,8 @@
 package sat
 
 import (
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -188,4 +190,80 @@ func rejectionCapabilities(result StandCompatibilityEvaluation, stand string) []
 		}
 	}
 	return resultCapabilities
+}
+
+func TestEKCHCargoWidebodyStandsAcceptCodeFExceptA388(t *testing.T) {
+	config := filepath.Join("..", "..", "config", "ekch")
+	stands, err := LoadStandCapabilityFile(filepath.Join(config, "GRpluginStands.txt"))
+	require.NoError(t, err)
+	aircraft, err := LoadAircraftReferenceFile(filepath.Join(config, "GRpluginAircraftInfo.txt"))
+	require.NoError(t, err)
+	policy, err := LoadAirlineAssignmentFile(filepath.Join(config, "airline_assignment.json"), stands)
+	require.NoError(t, err)
+
+	neighbours := map[string][]string{
+		"G118": {"G117", "G119"},
+		"G121": {"G120", "G122"},
+		"G124": {"G123", "G125"},
+		"G127": {"G126", "G128"},
+		"G130": {"G129", "G131"},
+		"G133": {"G132", "G134"},
+		"G136": {"G135", "G137"},
+	}
+	widebody := []string{}
+	cargo := []string{}
+	for stand, adjacent := range neighbours {
+		widebody = append(widebody, stand)
+		cargo = append(cargo, stand)
+		cargo = append(cargo, adjacent...)
+	}
+	matches := func(t *testing.T, aircraftType, wtc string) (all, onCargo []string) {
+		t.Helper()
+		reference, ok := aircraft.Lookup(aircraftType)
+		require.True(t, ok)
+		facts := FlightCompatibilityFacts{AircraftKnown: true, Aircraft: reference, WTC: wtc, EngineType: EngineJet}
+		for _, match := range stands.EvaluateCompatibility("EKCH", facts).Matches {
+			all = append(all, match.Stand.Name)
+			if slices.Contains(cargo, match.Stand.Name) {
+				onCargo = append(onCargo, match.Stand.Name)
+				if adjacent, ok := neighbours[match.Stand.Name]; ok {
+					assert.ElementsMatch(t, adjacent, match.Blocks)
+				}
+			}
+		}
+		return all, onCargo
+	}
+
+	for _, test := range []struct {
+		aircraftType string
+		wtc          string
+		want         []string
+	}{
+		{"B748", "H", widebody},
+		{"A124", "H", widebody},
+		{"B744", "H", widebody},
+		{"B738", "M", cargo},
+		{"A225", "H", nil},
+		{"A388", "J", nil},
+		{"A388", "H", nil}, // The exclusion must not depend on the wake category.
+	} {
+		t.Run(test.aircraftType+"/"+test.wtc, func(t *testing.T) {
+			_, got := matches(t, test.aircraftType, test.wtc)
+			assert.ElementsMatch(t, test.want, got)
+		})
+	}
+
+	eligible, _ := matches(t, "B748", "H")
+	selected, err := policy.SelectStand(AssignmentFlightFacts{Callsign: "CLX123", AircraftType: "B748", AircraftUse: "A"}, eligible, func() float64 { return 0 })
+	require.NoError(t, err)
+	require.NotNil(t, selected)
+	assert.Contains(t, widebody, selected.Stand)
+
+	// A passenger B748 must not take a cargo stand, even when it is the only fit.
+	for _, border := range []BorderStatus{BorderStatusSchengen, BorderStatusNonSchengen, BorderStatusUnknown} {
+		passenger := AssignmentFlightFacts{Callsign: "DLH123", AircraftType: "B748", AircraftUse: "A", BorderStatus: border}
+		selected, err = policy.SelectStand(passenger, widebody, func() float64 { return 0 })
+		require.NoError(t, err)
+		assert.Nil(t, selected, border)
+	}
 }

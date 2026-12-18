@@ -436,6 +436,18 @@ describe("AMAN V1 full replacement contract", () => {
     expect(isAMANStateEvent(manual)).toBe(false);
   });
 
+  it("validates the planned feeder EAT before a holding clearance", () => {
+    const event = replacement(8);
+    event.data.flights[0].feeder_eat = {fix: "TNO", time: "2026-07-22T10:21:15.000Z"};
+    expect(isAMANStateEvent(event)).toBe(true);
+    event.data.flights[0].feeder_eat = {fix: "TNO", time: "invalid"};
+    expect(isAMANStateEvent(event)).toBe(false);
+    event.data.flights[0].feeder_eat = null;
+    expect(isAMANStateEvent(event)).toBe(true);
+    delete event.data.flights[0].feeder_eat;
+    expect(isAMANStateEvent(event)).toBe(true);
+  });
+
   it("accepts a feeder reference and rejects an empty EAT fix", () => {
     const event = replacement(8);
     event.data.holding_information = [{

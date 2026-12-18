@@ -1,5 +1,27 @@
 # Changelog
 
+## [3.19.1](https://github.com/flightstrips/FlightStrips/compare/backend/v3.19.0...backend/v3.19.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **aman:** allow holding lookups before the first session state ([#1416](https://github.com/flightstrips/FlightStrips/issues/1416)) ([267c660](https://github.com/flightstrips/FlightStrips/commit/267c660d306ef17b1943d90d48c1a6fd955eb9d6))
+* **session:** keep AMAN failures from blocking controller login ([#1417](https://github.com/flightstrips/FlightStrips/issues/1417)) ([329a07f](https://github.com/flightstrips/FlightStrips/commit/329a07f09feaed3d3d42aa6c5503b8d35d4a27b4))
+
+## [3.19.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.18.0...backend/v3.19.0) (2026-12-17)
+
+
+### Features
+
+* **airport:** enable EKBI and EKYT alongside EKCH ([#1404](https://github.com/flightstrips/FlightStrips/issues/1404)) ([cdef2e6](https://github.com/flightstrips/FlightStrips/commit/cdef2e6f1206ad4f5b1c7643e4c7dbb85de8488b))
+* **strip:** assign departure squawks automatically at RADIS airports ([#1398](https://github.com/flightstrips/FlightStrips/issues/1398)) ([8b3ffda](https://github.com/flightstrips/FlightStrips/commit/8b3ffda65fe176d88f1b3cd50627b483b64b342d))
+* **strip:** split the RADIS ACTIVE bay into top-down and bottom-up sections ([#1400](https://github.com/flightstrips/FlightStrips/issues/1400)) ([64e6f0f](https://github.com/flightstrips/FlightStrips/commit/64e6f0f75a664274e1a5f33c231b7314afc8d8aa)), refs [#1394](https://github.com/flightstrips/FlightStrips/issues/1394)
+
+
+### Bug Fixes
+
+* **playback:** synchronize radar tag clearances with EuroScope assignments ([#1386](https://github.com/flightstrips/FlightStrips/issues/1386)) ([ec90282](https://github.com/flightstrips/FlightStrips/commit/ec902823bb881e72f161443830c6e5f451a47e56))
+
 ## [3.18.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.17.0...backend/v3.18.0) (2026-12-15)
 
 

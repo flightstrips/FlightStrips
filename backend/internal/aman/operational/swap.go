@@ -10,7 +10,7 @@ func (s *Service) SwapFlights(auth aman.CommandContext, command aman.SwapFlights
 		state.Flights = append([]aman.AMANFlight(nil), state.Flights...)
 		invalidateHoldingRebuild(&state, command.Callsign)
 		invalidateHoldingRebuild(&state, command.OtherCallsign)
-		decision, err := sequence.ApplySwap(s.reorderInput(state, auth), command)
+		decision, err := s.swapAndInterleave(state, auth, command)
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}

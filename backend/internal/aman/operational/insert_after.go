@@ -89,6 +89,7 @@ func (s *Service) InsertFlightAfter(ctx context.Context, auth aman.CommandContex
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
+		s.interleaveAfterReorder(state, &decision, command.Callsign, auth)
 		candidate := s.applyDecision(state, decision)
 		for i := range candidate.Flights {
 			before, after := state.Flights[i], &candidate.Flights[i]

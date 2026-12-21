@@ -16,6 +16,8 @@ import (
 	"FlightStrips/internal/coordinationrequest"
 	"FlightStrips/internal/shared"
 	events "FlightStrips/pkg/events/frontend"
+
+	"github.com/google/uuid"
 )
 
 func registerAMANCommandHandlers(handlers *shared.MessageHandlers[events.EventType, *Client]) {
@@ -468,6 +470,40 @@ func handleAMANChangeRunway(ctx context.Context, client *Client, message Message
 	return runAMANCommand(ctx, client, command.Metadata.CommandID, func(auth aman.CommandContext) (aman.CommandExecution, error) {
 		return client.hub.amanCommandService.ChangeRunway(ctx, auth, command)
 	})
+}
+
+// A successful MissedApproach has already verified ownership and the arrival
+// bay. Only that strip action can report without the direct command's FMP role.
+func (hub *Hub) reportStripGoAround(ctx context.Context, client *Client, identity clientIdentity, callsign string) error {
+	if hub.amanCommandService == nil || !hub.amanMutations || identity.session <= 0 {
+		return nil
+	}
+	controller, err := hub.coordinationContextForIdentity(client, identity)
+	if err != nil {
+		return err
+	}
+	auth := aman.CommandContext{
+		SessionID: identity.session, Airport: controller.Airport, Actor: controller.Actor,
+		Role: controller.Role, ReceivedAt: controller.ReceivedAt,
+	}
+	ctx = aman.WithSession(ctx, auth.SessionID)
+	command := aman.ReportGoAroundCommand{
+		Metadata: aman.CommandMetadata{CommandID: "strip-go-around:" + uuid.NewString()},
+		Callsign: aman.Callsign(callsign), DetectedAt: auth.ReceivedAt,
+	}
+	// A surveillance update can advance the revision between the read and
+	// commit. Retry once with the same report ID and detection time.
+	for attempt := 0; attempt < 2; attempt++ {
+		command.Metadata.ExpectedRevision, err = hub.amanCommandService.CurrentRevision(ctx, auth.Airport)
+		if err != nil {
+			return err
+		}
+		_, err = hub.amanCommandService.ReportGoAround(ctx, auth, command)
+		if err == nil || stableAMANError(err).Class != aman.ErrorRevisionConflict {
+			return err
+		}
+	}
+	return err
 }
 
 func handleAMANReportGoAround(ctx context.Context, client *Client, message Message) error {

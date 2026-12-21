@@ -279,7 +279,7 @@ func TestAMANRepositoryRestartsWithActiveRunwaySetAndDecodesLegacySelection(t *t
 	require.NoError(t, err)
 	var stored []byte
 	require.NoError(t, pool.QueryRow(ctx, "SELECT runway_groups FROM aman_airport_states WHERE airport = $1", state.Airport).Scan(&stored))
-	require.JSONEq(t, `[{"ID":"north","Active":true,"Selected":true,"SelectionSchedule":null,"SelectionConflict":null,"ActiveRatePerHour":0,"RateEffectiveAt":null,"RateSchedule":null,"SameSTARSpacing":null,"SequenceWarnings":null,"Gaps":null,"Closures":null,"CapacityReservations":null},{"ID":"south","Active":true,"Selected":false,"SelectionSchedule":null,"SelectionConflict":null,"ActiveRatePerHour":0,"RateEffectiveAt":null,"RateSchedule":null,"SameSTARSpacing":null,"SequenceWarnings":null,"Gaps":null,"Closures":null,"CapacityReservations":null}]`, string(stored))
+	require.JSONEq(t, `[{"ID":"north","WakeSpacing":null,"Active":true,"Selected":true,"SelectionSchedule":null,"SelectionConflict":null,"ActiveRatePerHour":0,"RateEffectiveAt":null,"RateSchedule":null,"SameSTARSpacing":null,"SequenceWarnings":null,"Gaps":null,"Closures":null,"CapacityReservations":null},{"ID":"south","WakeSpacing":null,"Active":true,"Selected":false,"SelectionSchedule":null,"SelectionConflict":null,"ActiveRatePerHour":0,"RateEffectiveAt":null,"RateSchedule":null,"SameSTARSpacing":null,"SequenceWarnings":null,"Gaps":null,"Closures":null,"CapacityReservations":null}]`, string(stored))
 	var legacyDecoder []struct {
 		ID       aman.RunwayGroupID
 		Selected bool
@@ -297,7 +297,24 @@ func TestAMANRepositoryRestartsWithActiveRunwaySetAndDecodesLegacySelection(t *t
 	legacy, err := NewAMANRepository(pool).LoadAirportState(ctx, state.Airport)
 	require.NoError(t, err)
 	require.Equal(t, []aman.RunwayGroupID{"north"}, legacy.ActiveRunwayGroups)
+	require.Equal(t, aman.DefaultWakeSpacing(), legacy.WakeSpacing())
 	require.True(t, legacy.RunwayGroups[0].Selected, "legacy Selected remains the deterministic compatibility source")
+}
+
+func TestAMANRepositoryRetainsWakeSpacingAcrossRestart(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	state := amanState(1, "CID-WAKE", "SAS101")
+	state.RunwayGroups = append(state.RunwayGroups, aman.RunwayGroupPolicy{ID: "south"})
+	spacing := aman.DefaultWakeSpacing()
+	spacing[2][1] = 0
+	spacing[1][2] = 145
+	state.SetWakeSpacing(spacing)
+	_, err := NewAMANRepository(pool).Commit(t.Context(), aman.StateCommit{State: state})
+	require.NoError(t, err)
+	restored, err := NewAMANRepository(pool).LoadAirportState(t.Context(), state.Airport)
+	require.NoError(t, err)
+	require.Equal(t, spacing, restored.WakeSpacing())
+	require.Equal(t, state.RunwayGroups, restored.RunwayGroups)
 }
 
 func TestAMANRepositoryRetainsRateBoundaryAcrossRestart(t *testing.T) {

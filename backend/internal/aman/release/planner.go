@@ -11,6 +11,7 @@ import (
 
 const PolicyVersion = "aman-approach-release-v1"
 
+const SpacingConflictReason = "approach_release_spacing_conflict"
 const TimingConflictReason = "approach_release_timing_conflict"
 
 // GuidanceLookahead supports enroute planning independently of the two-minute
@@ -625,7 +626,7 @@ func revalidateReservations(input Input, traffic []Traffic, reservations map[ama
 			}
 			boundary, _ := streamReleaseBoundary(entryAt, flight, preceding, reservations, false, r)
 			if boundary.After(entryAt) {
-				reason = "approach_release_spacing_conflict"
+				reason = SpacingConflictReason
 			}
 		} else if !flight.Unknown && flight.Transit > 0 && !flight.EntryAt.IsZero() && !flight.ReadyAt.IsZero() {
 			start := r.ReleaseAt

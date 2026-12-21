@@ -74,26 +74,25 @@ func (c SetWakeSpacingCommand) Validate() error {
 	if err := validateCommandMetadata(c.Metadata); err != nil {
 		return err
 	}
-	if len(c.Changes) == 0 {
-		return commandInvalid("no wake spacing changes supplied")
-	}
-	var seen [4][4]bool
-	for _, change := range c.Changes {
-		i, j := wakeIndex(change.Leader), wakeIndex(change.Follower)
-		if i < 0 || j < 0 || seen[i][j] {
-			return commandInvalid("unknown or duplicate wake category pair")
-		}
-		if change.Seconds == nil || *change.Seconds < 0 || *change.Seconds > MaxWakeSeconds {
-			return commandInvalid("wake spacing must be between 0 and 600 seconds")
-		}
-		seen[i][j] = true
-	}
-	return nil
+	_, err := WakeSpacing{}.WithChanges(c.Changes)
+	return err
 }
 
-func (m WakeSpacing) WithChanges(changes []WakeSpacingChange) WakeSpacing {
-	for _, change := range changes {
-		m[wakeIndex(change.Leader)][wakeIndex(change.Follower)] = *change.Seconds
+func (m WakeSpacing) WithChanges(changes []WakeSpacingChange) (WakeSpacing, error) {
+	if len(changes) == 0 {
+		return WakeSpacing{}, commandInvalid("no wake spacing changes supplied")
 	}
-	return m
+	var seen [4][4]bool
+	for _, change := range changes {
+		i, j := wakeIndex(change.Leader), wakeIndex(change.Follower)
+		if i < 0 || j < 0 || seen[i][j] {
+			return WakeSpacing{}, commandInvalid("unknown or duplicate wake category pair")
+		}
+		if change.Seconds == nil || *change.Seconds < 0 || *change.Seconds > MaxWakeSeconds {
+			return WakeSpacing{}, commandInvalid("wake spacing must be between 0 and 600 seconds")
+		}
+		seen[i][j] = true
+		m[i][j] = *change.Seconds
+	}
+	return m, nil
 }

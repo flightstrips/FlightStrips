@@ -1,5 +1,5 @@
 import { Fragment } from "react"
-import { ChevronDown, Map as MapIcon, PlaneLanding, type LucideIcon } from "lucide-react"
+import { ChartColumn, ChevronDown, Map as MapIcon, PlaneLanding, type LucideIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -14,7 +14,7 @@ import { Kbd } from "@/components/ui/kbd"
 import type { ApproachAirportOption } from "@/lib/final-approach"
 import { VIEW_LABEL, VIEW_ORDER, type ViewMode } from "@/lib/views"
 
-const VIEW_ICON: Record<ViewMode, LucideIcon> = { map: MapIcon, final: PlaneLanding }
+const VIEW_ICON: Record<ViewMode, LucideIcon> = { map: MapIcon, final: PlaneLanding, stats: ChartColumn }
 
 interface ViewMenuProps {
   view: ViewMode

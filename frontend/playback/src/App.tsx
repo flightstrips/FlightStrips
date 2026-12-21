@@ -57,7 +57,9 @@ import { RecordingIndicator } from "@/desktop/RecordingIndicator"
 import { captureCacheId, withAlignment, type CapturePlayback } from "@/desktop/capture-playback"
 import type { RadarAlignment } from "@/desktop/types"
 import { useCaptureAudioView } from "@/desktop/use-capture-audio-view"
-import { useOnlineSectors } from "@/hooks/use-online-sectors"
+import { useCoverage, useOnlineSectors } from "@/hooks/use-online-sectors"
+import { useOccupancy } from "@/hooks/use-statistics"
+import { DEFAULT_STATS_PREFS, StatisticsView, type StatsPrefs } from "@/components/stats/StatisticsView"
 import { useCaptureLibrary } from "@/desktop/use-capture-library"
 import { useDesktopBridge } from "@/desktop/use-desktop-bridge"
 import { useRecorder } from "@/desktop/use-recorder"
@@ -184,6 +186,8 @@ export default function App() {
   /** Manual separation selection (ordered) and whether its window is shown. */
   const [sepSet, setSepSet] = useState<string[]>([])
   const [sepWindowOpen, setSepWindowOpen] = useState(false)
+  /** Statistics view choices; they belong to the recording that is open. */
+  const [statsState, setStatsState] = useState<{ id?: string; prefs: StatsPrefs }>({ prefs: DEFAULT_STATS_PREFS })
   const sepSetRef = useRef<string[]>([])
   sepSetRef.current = sepSet
   const selectedIdRef = useRef<string | null>(null)
@@ -447,7 +451,15 @@ export default function App() {
   const sepContext = useSeparationContext(analysisSession, sector, detectedMovements, sepInputsReady)
   const airspace = sector?.airspace
   const controllerPresence = session?.controllerPresence
-  const onlineSectors = useOnlineSectors(settings.onlineSectors ? controllerPresence : undefined, time, settings.sectorLevel, sectorState)
+  const sessionKey = session?.id
+  const statsPrefs = statsState.id === sessionKey ? statsState.prefs : DEFAULT_STATS_PREFS
+  const patchStats = useCallback((patch: Partial<StatsPrefs>) => {
+    setStatsState((current) => ({ id: sessionKey, prefs: { ...(current.id === sessionKey ? current.prefs : DEFAULT_STATS_PREFS), ...patch } }))
+  }, [sessionKey])
+  const statisticsWanted = !!session && viewMode === "stats"
+  const coverage = useCoverage(controllerPresence, settings.onlineSectors || statisticsWanted)
+  const onlineSectors = useOnlineSectors(coverage, settings.onlineSectors, time, settings.sectorLevel, sectorState)
+  const occupancy = useOccupancy(analysisSession, coverage, sectorState, statisticsWanted)
   const detectedPosition = useMemo(() => recordedPositionFor(airspace, session), [airspace, session])
   // Older versions saved an explicit undefined for Whole session; preserve that choice too.
   const positionId = !Object.hasOwn(prefs, "separationScope") ? detectedPosition
@@ -1204,6 +1216,17 @@ export default function App() {
             onContextMenu={setMapMenuAt}
           />
           </div>
+          {view === "stats" && session && (
+            <StatisticsView
+              key={session.id}
+              engine={engine}
+              session={analysisSession ?? session}
+              occupancy={occupancy}
+              coverage={coverage}
+              prefs={statsPrefs}
+              onPrefs={patchStats}
+            />
+          )}
           {view === "final" &&
             (finalGeometry ? (
               <FinalApproachView
@@ -1251,7 +1274,7 @@ export default function App() {
                     </TooltipContent>
                   </Tooltip>
                 )}
-                {isDesktop &&
+                {isDesktop && view !== "stats" &&
                   detailsCard("pointer-events-auto w-[22rem] max-h-[calc(100dvh-9rem)] overflow-y-auto", false)}
                 {bridge && session && (
                   <Button className="pointer-events-auto border-line-strong" variant="outline" onClick={() => setRecordOpen(true)} data-testid="record-button">
@@ -1294,7 +1317,7 @@ export default function App() {
 
             <div className="flex flex-col items-center gap-2">
               {view === "map" && ruler && <RulerPanel ruler={ruler} states={liveStates} navPoints={sector?.navPoints} onChange={setRuler} />}
-              {!isDesktop && detailsCard("pointer-events-auto w-full max-w-md", true)}
+              {!isDesktop && view !== "stats" && detailsCard("pointer-events-auto w-full max-w-md", true)}
             </div>
           </div>
 

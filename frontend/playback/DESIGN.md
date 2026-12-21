@@ -116,7 +116,7 @@ goes inside this class; anything that is a control stays outside it. Map layer c
 * **Map toolbar (top right):** features that open panels get words (*Holds*, *Separation*, *Layers*; icon-only on
   phones); map actions stay as an icon column below (zoom, fit, follow).
 * **View button (first in the map toolbar, only with a session open):** a dropdown that says what fills the main area:
-  *Map* (default) or *Final approach*; `V` cycles. It is not remembered between visits. The map stays mounted underneath,
+  *Map* (default), *Final approach* or *Statistics*; `V` cycles. It is not remembered between visits. The map stays mounted underneath,
   so its position and zoom are unchanged on return. In the final approach view a runway button follows it (*In use* or a
   runway end of an airport with traffic), the zoom / fit / follow column is gone, and *Layers* drops the map-only settings
   and adds the glide path angle.
@@ -176,6 +176,25 @@ speed and the assigned speed when there is one. Between the panels, a dimension 
 ahead with the distance between them: neutral, amber when close, red when the separation tool would call it an
 infringement (same rules and reduced-final settings; the required minimum is in the tooltip). Selected = green with a
 ring and a dashed guide through both panels; trails use the map's trail length. No legend: the notation is the map's.
+
+## Statistics view
+
+One scrolling page in the main area, in this order:
+
+* **Header:** *Statistics*, the position picker (positions grouped per FIR, the recording's own FIR first, the
+  recording's position marked *you*) and, while a range is selected, its times with *Clear range*.
+* **Occupancy** (bars, like the TopSky occupancy window): aircraft per bin (2 minutes, longer for long recordings, at
+  most 240 bins) for the chosen position, stacked *assumed, in sector* (`--stat-assumed`), *in sector, not assumed*
+  (`--stat-inside`) and *assumed, outside sector* (`--stat-outside`). Hatched where the position was offline.
+* **Summary:** at playback time, then the whole recording or the selected range. Numbers count up when they change.
+* **Positions in this recording:** a table, 5 rows by default (5 / 10 / 25) with pages. A row shows that position's
+  occupancy.
+
+Cards carry a title and nothing else. Warnings (no ownership data, no VATGlasses match, regions that failed to load)
+are the only extra text and are amber. Every chart has the same interaction: hover or the arrow keys inspect a bin or
+minute (the tooltip changes side past 62 % of the width, an `aria-live` line reads the values), a click moves the
+playhead, a drag of at least a minute selects a range for every chart and the summary, Escape ends the inspection.
+The playhead is the green `--live` line. Bars rise from the baseline one after another; reduced motion turns this off.
 
 ## Type and density
 

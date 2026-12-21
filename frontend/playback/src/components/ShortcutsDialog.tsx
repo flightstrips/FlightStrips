@@ -14,7 +14,7 @@ export const SHORTCUTS: { keys: string[]; label: string; character?: boolean }[]
   { keys: ["F"], label: "Follow selected aircraft", character: true },
   { keys: ["T"], label: "Fit traffic in view", character: true },
   { keys: ["B"], label: "Show / hide the sidebar", character: true },
-  { keys: ["V"], label: "Switch view (map / final approach)", character: true },
+  { keys: ["V"], label: "Switch view (map / final approach / statistics)", character: true },
   { keys: ["/"], label: "Search callsign", character: true },
   { keys: ["Esc"], label: "Deselect aircraft" },
   { keys: ["Ctrl", "click"], label: "Add / remove aircraft in the separation selection (also Shift, Cmd)" },

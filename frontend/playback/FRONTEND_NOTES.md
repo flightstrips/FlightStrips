@@ -284,7 +284,7 @@ First-run orientation: `components/WelcomeTour.tsx` (intro dialog + spotlight to
 
 ## Separation tool (UI)
 
-Engine: `src/separation/**` (see SEPARATION_NOTES.md). Entry point: toolbar button (Ruler, `SeparationMenuButton`) with a red badge = automatic pairs infringing right now; popover = Automatic switch, scan summary (N events / progress, "Show events" opens the Events tab), Manual row (N selected / Open / Clear), and a "Separation settings" button that opens Settings → Separation (margins, aerodrome exclusion, reduced final). The events list itself is the sidebar **Events** tab (`SeparationEventsPanel`, list fills the tab, the event last jumped to is highlighted); `[` / `]` step from that event (or from the current time) via `stepEvent` in App.
+Engine: `src/separation/**` (see SEPARATION_NOTES.md). Entry point: toolbar button (UnfoldHorizontal icon, `SeparationMenuButton`) with a red badge = automatic pairs infringing right now; popover = Automatic switch, scan summary (N events / progress, "Show events" opens the Events tab), Manual row (N selected / Open / Clear), and a "Separation settings" button that opens Settings → Separation (margins, aerodrome exclusion, reduced final). The events list itself is the sidebar **Events** tab (`SeparationEventsPanel`, list fills the tab, the event last jumped to is highlighted); `[` / `]` step from that event (or from the current time) via `stepEvent` in App.
 
 * **Settings** (`ViewerSettings.separation`, persisted, sanitised on load): `auto` (default on), `marginNm` 1 / `marginFt` 500 (the "close" margins), `excludeAerodrome` (default **on**) with `aerodromeAglFt` 2000 and `aerodromeRadiusNm` 8. Exclusion: a pair is ignored only when BOTH aircraft are aerodrome traffic (tagged `aerodromeTraffic`; the live check mirrors the scan, including its hysteresis via `LiveSeparation.excludedIds`); an aircraft is aerodrome traffic when it is below `aglFt` above the elevation of its departure or destination aerodrome AND within `radiusNm` of it (`separation/aerodrome.ts`, applied to the scan via `withAerodromeExclusion(statesAt, filter)` and to the live check). Aerodrome position = bundled airport table; elevation = sector runway analysis (`detectMovements().elevations`) else the median ground level of tracks that start/end on the ground there; aerodromes without both are not used.
 * **Airborne**: `createClassifier(SepContextData)` = `createAirborneClassifier` with detected movements (when a sector is attached, `detectMovements` is reused/cached) and a ground elevation from the nearest known aerodrome within 10 NM. `useSeparationContext` builds the (structured-clone-safe) `SepContextData` and returns null until the airport table has loaded, so a scan never starts on half the data.
@@ -313,9 +313,17 @@ Settings group "Reduced final" (`ReducedFinal` in `SettingsDialog`, Separation s
 
 ## Views (map / final approach)
 
-`App` holds `viewMode` (`lib/views.ts`: `"map" | "final" | "stats"`, not persisted; forced to `"map"` without a session). The view button
-(`ViewMenu`) is the first item of the `MapControls` toolbar; `V` cycles (`useHotkeys.cycleView`). Adding a view = a new id in
-`lib/views.ts`, an icon in `ViewMenu`, and a branch next to the final approach one in `App`'s `<main>`.
+`App` holds `viewMode` (`lib/views.ts`: `"map" | "final" | "stats"`, not persisted; forced to `"map"` without a session). The view switch
+(`ViewSwitch` in `components/ViewMenu.tsx`, a single-choice ToggleGroup) is the first item of the `MapControls` toolbar; `V` cycles
+(`useHotkeys.cycleView`). Adding a view = a new id in `lib/views.ts` (with `VIEW_LABEL` and the shorter `VIEW_SHORT_LABEL`
+the switch shows), an icon in `ViewMenu`, and a branch next to the final approach one in `App`'s `<main>`. A tooltip on a
+ToggleGroup item must hang off an inner element: as `TooltipTrigger asChild` on the item it overwrites the item's
+`data-state`, and the selected segment loses its look.
+
+Toolbar affordances (`MapControls`): buttons that open a menu end in `MenuChevron` (`data-menu-chevron`, tested in
+`map-toolbar.test.tsx`); panel toggles use `aria-pressed`. The outer `MapControls` div is a `@container/toolbar` that
+takes the width the map leaves (at least `min(22rem, 50%)`), and the labels use `@3xl/toolbar` (panels) and
+`@xl/toolbar` (view, Layers, group hairlines) variants.
 
 * **The map stays mounted.** Its wrapper gets `invisible`, `inert` and `isolate` (MapLibre controls and the aircraft tags set
   their own `visibility` / `z-index`, so the view on top must also be opaque). `MapView` takes `paused`: while set, traffic and

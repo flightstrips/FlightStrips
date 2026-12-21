@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { Layers } from "lucide-react"
+import { MenuChevron } from "@/components/MenuChevron"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -82,7 +83,8 @@ export function DisplayMenu({ settings, onChange, procedures, holds, airspace, v
       <PopoverTrigger asChild>
         <Button variant="outline" aria-label="Layers">
           <Layers />
-          <span className="hidden sm:inline">Layers</span>
+          <span className="hidden @xl/toolbar:inline">Layers</span>
+          <MenuChevron />
         </Button>
       </PopoverTrigger>
       <PopoverContent

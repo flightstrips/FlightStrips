@@ -1,5 +1,6 @@
 import { Fragment } from "react"
-import { ChartColumn, ChevronDown, Map as MapIcon, PlaneLanding, type LucideIcon } from "lucide-react"
+import { ChartColumn, Map as MapIcon, PlaneLanding, type LucideIcon } from "lucide-react"
+import { MenuChevron } from "@/components/MenuChevron"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -12,44 +13,52 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Kbd } from "@/components/ui/kbd"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { ApproachAirportOption } from "@/lib/final-approach"
-import { VIEW_LABEL, VIEW_ORDER, type ViewMode } from "@/lib/views"
+import { VIEW_LABEL, VIEW_ORDER, VIEW_SHORT_LABEL, type ViewMode } from "@/lib/views"
 
 const VIEW_ICON: Record<ViewMode, LucideIcon> = { map: MapIcon, final: PlaneLanding, stats: ChartColumn }
 
-interface ViewMenuProps {
+interface ViewSwitchProps {
   view: ViewMode
   onChange: (view: ViewMode) => void
 }
 
-/** First button of the toolbar: what fills the main area. The map is the default; the other views are occasional. */
-export function ViewMenu({ view, onChange }: ViewMenuProps) {
-  const Icon = VIEW_ICON[view]
+/**
+ * First control of the toolbar: what fills the main area, as a segmented control so it never reads like a menu.
+ * The map is the default; the other views are occasional. Labels give way to icons on a narrow map.
+ */
+export function ViewSwitch({ view, onChange }: ViewSwitchProps) {
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" aria-label={`View: ${VIEW_LABEL[view]}`} data-testid="view-menu">
-          <Icon />
-          <span className="hidden sm:inline">{VIEW_LABEL[view]}</span>
-          <ChevronDown className="text-muted-foreground" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto min-w-48">
-        <DropdownMenuLabel className="flex items-center justify-between gap-4">
-          View <Kbd>V</Kbd>
-        </DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={view} onValueChange={(v) => onChange(v as ViewMode)}>
-          {VIEW_ORDER.map((id) => {
-            const ItemIcon = VIEW_ICON[id]
-            return (
-              <DropdownMenuRadioItem key={id} value={id}>
-                <ItemIcon /> {VIEW_LABEL[id]}
-              </DropdownMenuRadioItem>
-            )
-          })}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <ToggleGroup
+      type="single"
+      aria-label="View"
+      value={view}
+      onValueChange={(v) => v && onChange(v as ViewMode)}
+      className="border border-line-strong bg-card"
+      data-testid="view-switch"
+    >
+      {VIEW_ORDER.map((id) => {
+        const Icon = VIEW_ICON[id]
+        return (
+          <ToggleGroupItem key={id} value={id} aria-label={VIEW_LABEL[id]} className="px-0">
+            {/* The tooltip hangs off an inner span: as the item's trigger it would replace the item's on/off state. */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="flex h-full items-center gap-1 px-2.5 @xl/toolbar:px-3">
+                  <Icon />
+                  <span className="hidden @xl/toolbar:inline">{VIEW_SHORT_LABEL[id]}</span>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {VIEW_LABEL[id]} <Kbd className="ml-2">V</Kbd>
+              </TooltipContent>
+            </Tooltip>
+          </ToggleGroupItem>
+        )
+      })}
+    </ToggleGroup>
   )
 }
 
@@ -77,7 +86,7 @@ export interface FinalRunwayMenuProps {
 const IN_USE = "in-use"
 const key = (c: RunwayChoice) => `${c.airport}/${c.id}`
 
-/** Which runway the final approach view shows. Sits next to the view button while that view is open. */
+/** Which runway the final approach view shows. Sits next to the view switch while that view is open. */
 export function FinalRunwayMenu({ airports, current, inUse, following, onChange, glidePath }: FinalRunwayMenuProps) {
   if (airports.length === 0) return null
   const value = following || !current ? IN_USE : key(current)
@@ -86,7 +95,7 @@ export function FinalRunwayMenu({ airports, current, inUse, following, onChange,
       <DropdownMenuTrigger asChild>
         <Button variant="outline" aria-label={current ? `Runway: ${current.airport} ${current.label}` : "Runway"} data-testid="final-runway-menu">
           <span className="font-mono">{current ? `${current.airport} ${current.label}` : "Runway"}</span>
-          <ChevronDown className="text-muted-foreground" />
+          <MenuChevron />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto min-w-48">

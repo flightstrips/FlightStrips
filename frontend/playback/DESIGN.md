@@ -95,7 +95,7 @@ goes inside this class; anything that is a control stays outside it. Map layer c
 
 ```
 ┌────────────┬──────────────────────────────────────────────┐
-│ name ⇕  ⟨B │             [Holds] [Separation] [Layers] [⚙] │
+│ name ⇕  ⟨B │(Map|Final) [Holds▾] [Separation▾] [Layers▾] ⚙ │
 │ Traffic    │                                          [+]  │
 │ Events     │              MAP (fills everything)      [−]  │
 │ Config     │                                          [⤢]  │
@@ -113,16 +113,23 @@ goes inside this class; anything that is a control stays outside it. Map layer c
   the list gets shorter while an aircraft is selected. The sidebar collapses (header button or `B`) for a full-width
   map; then a "Show sidebar" button sits top-left and the aircraft card floats there.
 * **No session:** one centred panel on the map (recent recordings + import); nothing else floats over the map.
-* **Map toolbar (top right):** features that open panels get words (*Holds*, *Separation*, *Occupancy*, *Layers*;
-  icon-only on phones); map actions stay as an icon column below (zoom, fit, follow). The menus hold only what is used
-  while reviewing; preferences that are set once (position source, transition altitude, separation rules, glide path
-  angle, photos, single-key shortcuts) live in the **Settings** dialog behind the gear button at the end of the toolbar.
+* **Map toolbar (top right):** four kinds of control, each with one look, in three groups split by a hairline: the
+  view (segmented control, plus the runway menu in the final view) | panels (*Strip board*, *Holds*, *Separation*,
+  *Occupancy*) | display (*Layers*, the gear). A panel toggle such as *Strip board* or *Occupancy* shows a pressed
+  (`soft`) state and has no chevron; a button that opens a menu or popover ends in a chevron; the gear opens the
+  Settings dialog. *Separation* has its own icon (`UnfoldHorizontal`); the ruler belongs to the distance ruler in the
+  icon column. Labels give way to icons as the map narrows (a container query on the toolbar, so a docked strip board
+  counts too): the panel labels go first, then the view and *Layers* labels with the hairlines; the buttons wrap only
+  after that. Map actions stay as an icon column below (zoom, fit, follow, ruler). The menus hold only what is used while
+  reviewing; preferences that are set once (position source, transition altitude, separation rules, glide path angle,
+  photos, single-key shortcuts) live in the **Settings** dialog behind the gear button at the end of the toolbar.
   *Layers* is the one place for everything the map draws: traffic (trail lines, leader lines, labels, level-off arc),
   overlays (holds, procedures, online sectors, the separation scope's airspace; each only when the session can draw
   it) and the base map. The map's right-click menu is a shortcut to the traffic options and opens *Layers*. The
   Statistics view draws no traffic, so it has no *Layers*.
-* **View button (first in the map toolbar, only with a session open):** a dropdown that says what fills the main area:
-  *Map* (default), *Final approach* or *Statistics*; `V` cycles. It is not remembered between visits. The map stays mounted underneath,
+* **View switch (first in the map toolbar, only with a session open):** a segmented control that says what fills the
+  main area: *Map* (default), *Final* (approach) or *Stats* (statistics); `V` cycles, and each segment's tooltip names
+  the view and the key. It is not remembered between visits. The map stays mounted underneath,
   so its position and zoom are unchanged on return. In the final approach view a runway button follows it (*In use* or a
   runway end of an airport with traffic), the zoom / fit / follow column is gone, and *Layers* keeps only the trail
   lines. When the runway has no approach path in the package, the runway menu says the glide path is assumed and

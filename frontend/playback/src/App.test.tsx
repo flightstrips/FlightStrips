@@ -695,13 +695,13 @@ describe("App", () => {
     importRecording.mockResolvedValue(makeSession())
     renderApp()
     // Nothing to look at another way until a recording is open.
-    expect(screen.queryByTestId("view-menu")).toBeNull()
+    expect(screen.queryByTestId("view-switch")).toBeNull()
     await user.keyboard("v")
     expect(screen.queryByTestId("final-approach-empty")).toBeNull()
 
     await chooseFile(user)
-    await user.click(await screen.findByRole("button", { name: "View: Map" }))
-    await user.click(screen.getByRole("menuitemradio", { name: "Final approach" }))
+    expect(await screen.findByRole("radio", { name: "Map" })).toBeChecked()
+    await user.click(screen.getByRole("radio", { name: "Final approach" }))
     // No sector is attached in this test: the view says what it needs instead of drawing a runway it does not know.
     expect(await screen.findByTestId("final-approach-empty")).toHaveTextContent("No sector attached")
     expect(screen.getByTestId("map")).toBeInTheDocument()
@@ -716,13 +716,16 @@ describe("App", () => {
     await user.click(document.body)
     await user.keyboard("v")
     expect(await screen.findByTestId("statistics-view")).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: "Statistics" })).toBeChecked()
     expect(screen.queryByTestId("final-approach-empty")).toBeNull()
-    // The occupancy window button belongs to the map and final approach views.
+    // The occupancy window button belongs to the map and final approach views, and the statistics draw nothing to layer.
     expect(screen.queryByTestId("occupancy-button")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Layers" })).toBeNull()
     expect(screen.getByTestId("map-layer")).toHaveClass("invisible")
     await user.click(document.body)
     await user.keyboard("v")
     await waitFor(() => expect(screen.queryByTestId("statistics-view")).toBeNull())
+    expect(screen.getByRole("radio", { name: "Map" })).toBeChecked()
     expect(screen.getByTestId("map-layer")).not.toHaveClass("invisible")
     expect(screen.getByTestId("occupancy-button")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument()

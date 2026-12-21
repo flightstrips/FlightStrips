@@ -2,6 +2,7 @@ import { Repeat } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { HoldsPanel } from "@/components/HoldsPanel"
+import { MenuChevron } from "@/components/MenuChevron"
 import type { HoldsModel } from "@/hooks/use-holds"
 
 export interface HoldsUiProps {
@@ -22,12 +23,13 @@ export function HoldsMenuButton({ ui }: Props) {
       <PopoverTrigger asChild>
         <Button variant="outline" aria-label={active > 0 ? `Holds, ${active} aircraft active` : "Holds"}>
           <Repeat />
-          <span className="hidden sm:inline">Holds</span>
+          <span className="hidden @3xl/toolbar:inline">Holds</span>
           {active > 0 && (
-            <span aria-hidden="true" className="tabular -mr-1 rounded-full bg-brand-soft px-1.5 text-[11.5px] leading-[18px] font-medium text-brand-ink">
+            <span aria-hidden="true" className="tabular rounded-full bg-brand-soft px-1.5 text-[11.5px] leading-[18px] font-medium text-brand-ink">
               {active}
             </span>
           )}
+          <MenuChevron />
         </Button>
       </PopoverTrigger>
       <PopoverContent side="bottom" align="end" className="max-h-[70dvh] w-80 space-y-3 overflow-y-auto">

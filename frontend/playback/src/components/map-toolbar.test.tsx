@@ -1,0 +1,114 @@
+import { render, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it, vi } from "vitest"
+import { MapControls } from "@/components/MapControls"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import type { HoldsModel } from "@/hooks/use-holds"
+import { DEFAULT_SEPARATION, DEFAULT_SETTINGS } from "@/lib/settings"
+import type { ViewMode } from "@/lib/views"
+
+const holds = { status: "ready", definitions: [], snapshots: [], summaries: [] } as unknown as HoldsModel
+
+function renderToolbar(over: { view?: ViewMode; stripsVisible?: boolean; onViewChange?: (v: ViewMode) => void; toggleStrips?: () => void } = {}) {
+  return render(
+    <TooltipProvider>
+      <MapControls
+        map={{ current: null }}
+        settings={DEFAULT_SETTINGS}
+        onSettings={() => {}}
+        canFollow={false}
+        following={false}
+        onToggleFollow={() => {}}
+        onFit={() => {}}
+        view={over.view ?? "map"}
+        onViewChange={over.onViewChange ?? (() => {})}
+        stripBoard={{ visible: over.stripsVisible ?? false, toggle: over.toggleStrips ?? (() => {}) }}
+        holdsUi={{ holds, openFixes: [], onOpen: () => {} }}
+        separationUi={{
+          settings: DEFAULT_SEPARATION,
+          onSettings: () => {},
+          infringements: 0,
+          scan: { status: "idle" },
+          onEventClick: () => {},
+          manualCount: 0,
+          windowOpen: false,
+          onOpenWindow: () => {},
+          onClearSet: () => {},
+        }}
+        onOpenSettings={() => {}}
+      />
+    </TooltipProvider>,
+  )
+}
+
+const hasChevron = (el: HTMLElement) => el.querySelector("[data-menu-chevron]") !== null
+
+describe("map toolbar", () => {
+  it("marks the buttons that open a menu with a chevron and nothing else", () => {
+    renderToolbar()
+    const toolbar = screen.getByRole("toolbar", { name: "Map features" })
+    for (const name of [/^Holds/, /^Separation/, "Layers"]) {
+      const button = within(toolbar).getByRole("button", { name })
+      expect(button).toHaveAttribute("aria-haspopup")
+      expect(hasChevron(button)).toBe(true)
+    }
+    // A panel toggle shows a pressed state instead; the gear opens a dialog; the views are a segmented control.
+    const strips = within(toolbar).getByRole("button", { name: "Strip board" })
+    expect(strips).toHaveAttribute("aria-pressed", "false")
+    expect(hasChevron(strips)).toBe(false)
+    expect(hasChevron(within(toolbar).getByRole("button", { name: "Settings" }))).toBe(false)
+    for (const radio of within(toolbar).getAllByRole("radio")) expect(hasChevron(radio)).toBe(false)
+  })
+
+  it("shows the strip board as pressed while it is open", async () => {
+    const user = userEvent.setup()
+    const toggle = vi.fn()
+    renderToolbar({ stripsVisible: true, toggleStrips: toggle })
+    const strips = screen.getByRole("button", { name: "Strip board" })
+    expect(strips).toHaveAttribute("aria-pressed", "true")
+    await user.click(strips)
+    expect(toggle).toHaveBeenCalledTimes(1)
+  })
+
+  it("switches views from the segmented control and adds the runway menu next to it in the final view", async () => {
+    const user = userEvent.setup()
+    const onViewChange = vi.fn()
+    const { rerender } = renderToolbar({ onViewChange })
+    const views = screen.getByRole("radiogroup", { name: "View" })
+    expect(within(views).getByRole("radio", { name: "Map" })).toBeChecked()
+    // The selected look comes from data-state, which a tooltip trigger on the item itself would overwrite.
+    expect(within(views).getByRole("radio", { name: "Map" })).toHaveAttribute("data-state", "on")
+    expect(within(views).getByRole("radio", { name: "Final approach" })).toHaveAttribute("data-state", "off")
+    await user.click(within(views).getByRole("radio", { name: "Final approach" }))
+    expect(onViewChange).toHaveBeenCalledWith("final")
+    rerender(
+      <TooltipProvider>
+        <MapControls
+          map={{ current: null }}
+          settings={DEFAULT_SETTINGS}
+          onSettings={() => {}}
+          canFollow={false}
+          following={false}
+          onToggleFollow={() => {}}
+          onFit={() => {}}
+          view="final"
+          onViewChange={onViewChange}
+          finalRunway={{ airports: [{ airport: "EKXX", options: [{ id: "rwy:18", label: "18", runway: "18" }], arrivals: 1 }], current: { airport: "EKXX", id: "rwy:18", label: "18" }, inUse: undefined, following: true, onChange: () => {} }}
+        />
+      </TooltipProvider>,
+    )
+    expect(screen.getByRole("radio", { name: "Final approach" })).toBeChecked()
+    const runway = screen.getByRole("button", { name: "Runway: EKXX 18" })
+    expect(hasChevron(runway)).toBe(true)
+    // The runway belongs to the view, so it sits in the view's group.
+    expect(runway.closest("[data-toolbar-group]")).toHaveAttribute("data-toolbar-group", "view")
+  })
+
+  it("gives the separation button its own icon instead of the distance ruler's", () => {
+    renderToolbar()
+    const sepIcon = screen.getByRole("button", { name: "Separation" }).querySelector("svg")
+    // Lucide names each icon in its class list.
+    expect(sepIcon?.getAttribute("class")).toMatch(/unfold-horizontal/)
+    expect(sepIcon?.getAttribute("class")).not.toMatch(/lucide-ruler/)
+  })
+})

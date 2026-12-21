@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import { FinalApproachEmpty, FinalApproachView } from "@/components/FinalApproachView"
 import { MapControls } from "@/components/MapControls"
-import { FinalRunwayMenu, ViewMenu } from "@/components/ViewMenu"
+import { FinalRunwayMenu, ViewSwitch } from "@/components/ViewMenu"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import type { AircraftState, AircraftTrack } from "@/lib/core-types"
 import { geometryFromApproach, geometryFromThresholds, glideAltitudeFt } from "@/lib/final-approach"
@@ -132,14 +132,21 @@ describe("FinalApproachView", () => {
 })
 
 describe("view and runway menus", () => {
-  it("switches the view from the toolbar button", async () => {
+  it("switches the view with a segmented control, not a menu", async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
-    render(<ViewMenu view="map" onChange={onChange} />)
-    await user.click(screen.getByRole("button", { name: "View: Map" }))
-    expect(screen.getByRole("menuitemradio", { name: "Map" })).toBeChecked()
-    expect(screen.getByRole("menuitemradio", { name: "Statistics" })).not.toBeChecked()
-    await user.click(screen.getByRole("menuitemradio", { name: "Final approach" }))
+    render(<TooltipProvider><ViewSwitch view="map" onChange={onChange} /></TooltipProvider>)
+    expect(screen.getByRole("radiogroup", { name: "View" })).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: "Map" })).toBeChecked()
+    expect(screen.getByRole("radio", { name: "Final approach" })).not.toBeChecked()
+    expect(screen.getByRole("radio", { name: "Statistics" })).not.toBeChecked()
+    expect(screen.getByRole("radio", { name: "Final approach" })).toHaveTextContent("Final")
+    expect(screen.getByRole("radio", { name: "Statistics" })).toHaveTextContent("Stats")
+    expect(screen.queryByRole("button", { expanded: false })).toBeNull()
+    // Clicking the view on screen keeps it: a segmented control always has one view chosen.
+    await user.click(screen.getByRole("radio", { name: "Map" }))
+    expect(onChange).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("radio", { name: "Final approach" }))
     expect(onChange).toHaveBeenCalledWith("final")
     expect(nextView("map")).toBe("final")
     expect(nextView("final")).toBe("stats")

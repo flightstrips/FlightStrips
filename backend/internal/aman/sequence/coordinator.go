@@ -65,21 +65,23 @@ func (e *PublicationError) Error() string {
 func (e *PublicationError) Unwrap() error { return e.Err }
 
 type CoordinatorDependencies struct {
-	States    aman.AirportStateReader
-	Outcomes  aman.CommandOutcomeReader
-	Committer aman.StateCommitter
-	Publisher FullStatePublisher
-	Now       func() time.Time
+	SwapHistory *SwapHistory
+	States      aman.AirportStateReader
+	Outcomes    aman.CommandOutcomeReader
+	Committer   aman.StateCommitter
+	Publisher   FullStatePublisher
+	Now         func() time.Time
 }
 
 // Coordinator serializes commands per airport in process while retaining the
 // repository compare-and-swap as the final authority across processes.
 type Coordinator struct {
-	states    aman.AirportStateReader
-	outcomes  aman.CommandOutcomeReader
-	committer aman.StateCommitter
-	publisher FullStatePublisher
-	now       func() time.Time
+	swapHistory *SwapHistory
+	states      aman.AirportStateReader
+	outcomes    aman.CommandOutcomeReader
+	committer   aman.StateCommitter
+	publisher   FullStatePublisher
+	now         func() time.Time
 
 	locksMu sync.Mutex
 	locks   map[string]*sync.Mutex
@@ -103,7 +105,8 @@ func NewCoordinator(deps CoordinatorDependencies) (*Coordinator, error) {
 		deps.Now = time.Now
 	}
 	return &Coordinator{
-		states: deps.States, outcomes: deps.Outcomes, committer: deps.Committer,
+		swapHistory: deps.SwapHistory,
+		states:      deps.States, outcomes: deps.Outcomes, committer: deps.Committer,
 		publisher: deps.Publisher, now: deps.Now, locks: make(map[string]*sync.Mutex),
 	}, nil
 }
@@ -123,6 +126,10 @@ func (c *Coordinator) CurrentState(ctx context.Context, airport string) (aman.Ai
 // IDs are resolved before policy, and unchanged outcomes are persisted without
 // allocating or publishing a revision.
 func (c *Coordinator) ExecuteCommand(ctx context.Context, airport string, metadata aman.CommandMetadata, apply CommandMutation) (CommandResult, error) {
+	return c.executeCommand(ctx, airport, metadata, apply, nil)
+}
+
+func (c *Coordinator) executeCommand(ctx context.Context, airport string, metadata aman.CommandMetadata, apply CommandMutation, swap *aman.SwapFlightsCommand) (CommandResult, error) {
 	if err := validateCommandRequest(airport, metadata, apply); err != nil {
 		return CommandResult{}, err
 	}
@@ -138,7 +145,7 @@ func (c *Coordinator) ExecuteCommand(ctx context.Context, airport string, metada
 	if err != nil {
 		return CommandResult{}, err
 	}
-	if metadata.ExpectedRevision != current.Revision {
+	if metadata.ExpectedRevision != current.Revision && (swap == nil || !c.swapHistory.matches(current, *swap)) {
 		return CommandResult{State: current}, revisionConflict(metadata.ExpectedRevision, current.Revision)
 	}
 

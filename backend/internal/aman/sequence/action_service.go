@@ -47,11 +47,11 @@ type ActionMutations interface {
 
 type commandCoordinator interface {
 	CurrentState(context.Context, string) (aman.AirportState, error)
-	ExecuteCommand(context.Context, string, aman.CommandMetadata, CommandMutation) (CommandResult, error)
+	executeCommand(context.Context, string, aman.CommandMetadata, CommandMutation, *aman.SwapFlightsCommand) (CommandResult, error)
 }
 
 // ActionService is the command-facing sequence component. It performs common
-// validation, then routes every operation through Coordinator.ExecuteCommand;
+// validation, then routes every operation through the coordinator;
 // it never assigns a revision itself.
 type ActionService struct {
 	coordinator commandCoordinator
@@ -84,7 +84,19 @@ func (s *ActionService) MoveFlight(ctx context.Context, auth aman.CommandContext
 }
 
 func (s *ActionService) SwapFlights(ctx context.Context, auth aman.CommandContext, command aman.SwapFlightsCommand) (aman.CommandExecution, error) {
-	return executeTyped(s, ctx, auth, command.Metadata, command.Validate, func() (CommandMutation, error) { return s.mutations.SwapFlights(auth, command) })
+	return executeAction(s, ctx, auth, command.Metadata, command.Validate, func() (CommandMutation, error) {
+		return func(state aman.AirportState) (CommandChange, error) {
+			// Only reached after duplicate resolution and the coordinator's
+			// intent check. Run the full policy against that exact revision.
+			current := command
+			current.Metadata.ExpectedRevision = state.Revision
+			apply, err := s.mutations.SwapFlights(auth, current)
+			if err != nil {
+				return CommandChange{}, err
+			}
+			return apply(state)
+		}, nil
+	}, &command)
 }
 
 func (s *ActionService) PlaceFlightAtTime(ctx context.Context, auth aman.CommandContext, command aman.PlaceFlightAtTimeCommand) (aman.CommandExecution, error) {
@@ -218,6 +230,10 @@ func (s *ActionService) RejectGoAround(ctx context.Context, auth aman.CommandCon
 }
 
 func executeTyped(service *ActionService, ctx context.Context, auth aman.CommandContext, metadata aman.CommandMetadata, validate func() error, build func() (CommandMutation, error)) (aman.CommandExecution, error) {
+	return executeAction(service, ctx, auth, metadata, validate, build, nil)
+}
+
+func executeAction(service *ActionService, ctx context.Context, auth aman.CommandContext, metadata aman.CommandMetadata, validate func() error, build func() (CommandMutation, error), swap *aman.SwapFlightsCommand) (aman.CommandExecution, error) {
 	if err := auth.Validate(); err != nil {
 		return aman.CommandExecution{}, err
 	}
@@ -229,7 +245,7 @@ func executeTyped(service *ActionService, ctx context.Context, auth aman.Command
 		return aman.CommandExecution{}, err
 	}
 	ctx = aman.WithSession(ctx, auth.SessionID)
-	result, err := service.coordinator.ExecuteCommand(ctx, auth.Airport, metadata, mutation)
+	result, err := service.coordinator.executeCommand(ctx, auth.Airport, metadata, mutation, swap)
 	execution := aman.CommandExecution{
 		CurrentRevision: result.State.Revision,
 		Outcome:         result.Outcome,

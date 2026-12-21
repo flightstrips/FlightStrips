@@ -86,8 +86,20 @@ func exchangeHoldingSlots(policy preparedPolicy, entries, trial, others []alloca
 	if !holdingExchangeSpacingValid(policy, trial, first, last) {
 		return false
 	}
-	if next == last && !stableExchangePreservesHoldingGaps(policy, trial, first, last, &entries[first], &entries[last]) {
-		return false
+	// A holder just outside the exchange can lose its gap exception when
+	// its neighbors change. The gap check can skip one older reservation.
+	// Compare against the entire original order, including multi-holder moves.
+	if policy.AllowCrossFeederOvertake {
+		for _, i := range []int{first - 2, first - 1, last + 1} {
+			if i < 0 || i >= len(trial) {
+				continue
+			}
+			e := &trial[i]
+			if holdingGapCandidate(e.flight) && e.time.Before(holdingPlacementNotBefore(policy, trial, &e.flight, e.time, i)) &&
+				!e.time.Before(holdingPlacementNotBefore(policy, entries, &e.flight, e.time, i)) {
+				return false
+			}
+		}
 	}
 	for index := first; index < len(trial); index++ {
 		candidate := &trial[index]

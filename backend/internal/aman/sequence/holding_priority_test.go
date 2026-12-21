@@ -221,6 +221,62 @@ func TestHoldingExchangeChecksProtectedWakeAcrossMovableArrival(t *testing.T) {
 	require.Equal(t, []aman.Callsign{"LEAD", "ORDINARY", "OTHER", "HELD"}, entryIDs(result))
 }
 
+func TestHoldingRotationPreservesEarlierCrossSTARException(t *testing.T) {
+	start := testTime()
+	policy := simplePolicy("A", start, 20)
+	policy.AllowCrossFeederOvertake = true
+	policy.SameSTARSpacing = sequence.SameSTARSpacing{Enabled: true, ActivationRatePerHour: 20, MinimumEmptySlots: 1}
+	input := sequence.Input{Policies: []sequence.Policy{policy}}
+	for i, row := range []struct {
+		id, family  string
+		slot, entry time.Duration
+	}{
+		{"YOUNGER", "A", 20, -5},
+		{"CLEARED", "B", 23, 5},
+		{"OLDER", "B", 29, -10},
+		{"LAST", "C", 32, -1},
+	} {
+		f := queueFlight(row.id, "A", start.Add(10*time.Minute), "M", i+1, start.Add(row.slot*time.Minute))
+		f.ProtectCurrentSlot, f.HoldingPriorityExchange, f.PromotionNotBefore = true, true, &f.OperationalTETA
+		entry := start.Add(row.entry * time.Minute)
+		f.STARFamily, f.HoldingQueueID, f.ArrivalQueueTime, f.HoldingQueueTime = row.family, row.family, &entry, &entry
+		if row.entry < 0 {
+			f.ActiveHoldingSince = &entry
+		}
+		input.Flights = append(input.Flights, f)
+	}
+	// YOUNGER can use the first slot only because OLDER cannot fit before
+	// CLEARED on STAR B. Moving both holders would remove that exception.
+	result, err := sequence.Generate(input)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, []aman.Callsign{"YOUNGER", "CLEARED", "OLDER", "LAST"}, entryIDs(result))
+}
+
+func TestMoveDoesNotExchangeOrdinarySlotsBeforeResolvingAnchor(t *testing.T) {
+	start := testTime()
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{simplePolicy("A", start, 20)}}
+	for i, id := range []aman.Callsign{"ORDINARY", "HELD", "TARGET"} {
+		f := queueFlight(id, "A", start.Add(10*time.Minute), "M", i+1, start.Add(time.Duration(20+i*3)*time.Minute))
+		f.ProtectCurrentSlot, f.HoldingPriorityExchange, f.PromotionNotBefore = true, true, &f.OperationalTETA
+		if id == "HELD" {
+			entered := start.Add(-time.Minute)
+			f.ActiveHoldingSince, f.ArrivalQueueTime = &entered, &entered
+		}
+		input.Flights = append(input.Flights, f)
+	}
+	automatic, err := sequence.Generate(input)
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"HELD", "ORDINARY", "TARGET"}, entryIDs(automatic))
+	anchor := aman.Callsign("ORDINARY")
+	decision, err := sequence.ApplyMove(input, sequence.MoveFlightCommand{
+		Metadata: aman.CommandMetadata{CommandID: "move", ExpectedRevision: 7}, Callsign: "TARGET", RunwayGroupID: "A", BeforeCallsign: &anchor,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"TARGET", "ORDINARY", "HELD"}, entryIDs(decision.Candidate))
+	require.True(t, policyFlight(t, decision.Input, "ORDINARY").HoldingPriorityExchange)
+}
+
 func TestHoldingExchangeUsesCurrentTransitBeforeFirstAllocation(t *testing.T) {
 	start := testTime()
 	entered, arriving := start.Add(-time.Minute), start.Add(5*time.Minute)

@@ -187,6 +187,10 @@ One scrolling page in the main area, in this order:
   most 240 bins) for the chosen position, stacked *assumed, in sector* (`--stat-assumed`), *in sector, not assumed*
   (`--stat-inside`) and *assumed, outside sector* (`--stat-outside`). Hatched where the position was offline.
 * **Summary:** at playback time, then the whole recording or the selected range. Numbers count up when they change.
+* **Airport movements:** the airport picker, then *Show* (arrivals, departures, both) and *Split by* (none, position,
+  runway) on one line. Two cards: *Accumulated movements* always shows arrivals, departures and the total;
+  *Operational rate per hour* follows *Show* and *Split by*, and split by position it shows only the airport's own
+  approach and departure sectors. Each chart has its own legend; a legend entry hides or shows its line.
 * **Positions in this recording:** a table, 5 rows by default (5 / 10 / 25) with pages. A row shows that position's
   occupancy.
 
@@ -194,7 +198,9 @@ Cards carry a title and nothing else. Warnings (no ownership data, no VATGlasses
 are the only extra text and are amber. Every chart has the same interaction: hover or the arrow keys inspect a bin or
 minute (the tooltip changes side past 62 % of the width, an `aria-live` line reads the values), a click moves the
 playhead, a drag of at least a minute selects a range for every chart and the summary, Escape ends the inspection.
-The playhead is the green `--live` line. Bars rise from the baseline one after another; reduced motion turns this off.
+The playhead is the green `--live` line. Bars rise from the baseline one after another and lines draw from left to
+right; reduced motion turns both off. Line series use blue and orange first (`--blue`, `--orange`), then
+`--stat-3` to `--stat-6`; the total is `--ink`.
 
 ## Type and density
 

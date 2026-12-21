@@ -7,6 +7,7 @@ import type { CoverageState } from "@/hooks/use-online-sectors"
 import type { OccupancyState } from "@/hooks/use-statistics"
 import { PlaybackEngine } from "@/lib/playback-engine"
 import type { Coverage } from "@/lib/vatglasses"
+import type { AirportMovement } from "@/stats/movements"
 import { computeOccupancy } from "@/stats/occupancy"
 import { DEFAULT_STATS_PREFS, StatisticsView, type StatsPrefs } from "./StatisticsView"
 import { niceScale } from "./TimeChart"
@@ -50,6 +51,12 @@ const session = {
 const result = computeOccupancy({ session, coverage })
 const occupancy: OccupancyState = { result, waitingForSectors: false }
 const coverageState: CoverageState = { presence: session.controllerPresence, coverage, settled: true, retry: () => {} }
+const movements: AirportMovement[] = [
+  { trackId: "A", callsign: "A", airport: "EKCH", runway: "22L", kind: "arrival", time: 300, positions: ["EKCH_W_APP"] },
+  { trackId: "B", callsign: "B", airport: "EKCH", runway: "22L", kind: "arrival", time: 600, positions: ["EKCH_E_APP"] },
+  { trackId: "C", callsign: "C", airport: "EKCH", runway: "22R", kind: "arrival", time: 700, positions: ["EKCH_W_APP"] },
+  { trackId: "D", callsign: "D", airport: "EKCH", runway: "22R", kind: "departure", time: 800, positions: [] },
+]
 
 function makeEngine() {
   const engine = new PlaybackEngine()
@@ -57,7 +64,7 @@ function makeEngine() {
   return engine
 }
 
-function View({ engine }: { engine: PlaybackEngine }) {
+function View({ engine, movementList = movements, onOpenLibrary = () => {} }: { engine: PlaybackEngine; movementList?: AirportMovement[] | null; onOpenLibrary?: () => void }) {
   const [prefs, setPrefs] = useState<StatsPrefs>(DEFAULT_STATS_PREFS)
   return (
     <StatisticsView
@@ -65,8 +72,11 @@ function View({ engine }: { engine: PlaybackEngine }) {
       session={session}
       occupancy={occupancy}
       coverage={coverageState}
+      movements={movementList ?? undefined}
+      sectorLoading={false}
       prefs={prefs}
       onPrefs={(patch) => setPrefs((p) => ({ ...p, ...patch }))}
+      onOpenLibrary={onOpenLibrary}
     />
   )
 }
@@ -102,6 +112,11 @@ describe("statistics view", () => {
     fireEvent.pointerUp(plot, { clientX: xOf(900), button: 0 })
     expect(engine.time).toBeCloseTo(600, 0)
     expect(screen.getAllByText("00:05–00:15").length).toBeGreaterThan(0)
+    // The rate chart draws the range average as a labelled line.
+    const label = within(screen.getByRole("group", { name: /^Operational rate per hour/ })).getByText("12.0")
+    // The axis grows to fit the average: the line sits at its value, not clamped to the top of the plot (y = 14).
+    const averageLine = label.previousElementSibling!
+    expect(Number(averageLine.getAttribute("y1"))).toBeGreaterThan(14)
     fireEvent.click(screen.getByRole("button", { name: "Clear range" }))
     expect(screen.queryByRole("button", { name: "Clear range" })).toBeNull()
   })
@@ -137,7 +152,7 @@ describe("statistics view", () => {
   })
 
   it("shows the loading, error and empty states", () => {
-    const props = { engine: makeEngine(), session, coverage: coverageState, prefs: DEFAULT_STATS_PREFS, onPrefs: () => {} }
+    const props = { engine: makeEngine(), session, coverage: coverageState, movements: movements, sectorLoading: false, prefs: DEFAULT_STATS_PREFS, onPrefs: () => {}, onOpenLibrary: () => {} }
     const { rerender } = render(<StatisticsView {...props} occupancy={{ waitingForSectors: true }} />)
     expect(screen.getByRole("status")).toHaveTextContent("Loading VATGlasses sectors…")
     rerender(<StatisticsView {...props} occupancy={{ waitingForSectors: false, progress: 0.42 }} />)
@@ -155,7 +170,7 @@ describe("statistics view", () => {
     const retry = vi.fn()
     const noOwnership = computeOccupancy({ session: { ...session, trackingEvents: [] }, coverage })
     const failed: CoverageState = { presence: session.controllerPresence, coverage: undefined, settled: true, retry }
-    const props = { engine: makeEngine(), session, prefs: DEFAULT_STATS_PREFS, onPrefs: () => {} }
+    const props = { engine: makeEngine(), session, movements, sectorLoading: false, prefs: DEFAULT_STATS_PREFS, onPrefs: () => {}, onOpenLibrary: () => {} }
     const { rerender } = render(<StatisticsView {...props} coverage={coverageState} occupancy={{ waitingForSectors: false, result: noOwnership }} />)
     expect(screen.getByText(/no ownership data/)).toBeInTheDocument()
 
@@ -171,13 +186,86 @@ describe("statistics view", () => {
     expect(retry).toHaveBeenCalledTimes(2)
   })
 
+  it("splits movements and hides series from the legend", async () => {
+    const user = userEvent.setup()
+    render(<View engine={makeEngine()} />)
+    const legend = screen.getByRole("group", { name: "Rate series" })
+    expect(within(legend).getAllByRole("button").map((b) => b.textContent)).toEqual(["EKCH_W_APP2arrivals", "EKCH_E_APP1arrivals", "Total3arrivals"])
+    const west = within(legend).getByRole("button", { name: /EKCH_W_APP/ })
+    await user.click(west)
+    expect(west).toHaveAttribute("aria-pressed", "false")
+
+    const rate = screen.getByTestId("rate-plot")
+    fireEvent.pointerMove(rate, { clientX: xOf(600) })
+    const tooltip = within(screen.getByRole("group", { name: /Operational rate/ })).getByRole("tooltip")
+    expect(tooltip).not.toHaveTextContent("EKCH_W_APP")
+    expect(tooltip).toHaveTextContent(/Total.*\/h/)
+
+    await user.click(screen.getByRole("radio", { name: "Runway" }))
+    expect(within(screen.getByRole("group", { name: "Rate series" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["22L2arrivals", "22R1arrivals", "Total3arrivals"])
+    await user.click(screen.getByRole("radio", { name: "Both" }))
+    expect(screen.getByRole("heading", { name: "Operational rate per hour · movements" })).toBeInTheDocument()
+    expect(within(screen.getByRole("group", { name: "Rate series" })).getByRole("button", { name: /Total/ })).toHaveTextContent("Total4")
+  })
+
+  it("always splits the accumulated chart into arrivals and departures", async () => {
+    const user = userEvent.setup()
+    render(<View engine={makeEngine()} />)
+    expect(screen.getByRole("heading", { name: "Accumulated movements" })).toBeInTheDocument()
+    const legend = screen.getByRole("group", { name: "Accumulated series" })
+    expect(within(legend).getAllByRole("button").map((b) => b.textContent)).toEqual(["Arrivals3movements", "Departures1movements", "Total4movements"])
+    fireEvent.pointerMove(screen.getByTestId("accumulated-plot"), { clientX: xOf(900) })
+    const tooltip = within(screen.getByRole("group", { name: /^Accumulated movements/ })).getByRole("tooltip")
+    expect(tooltip).toHaveTextContent(/Arrivals\s*3/)
+    expect(tooltip).toHaveTextContent(/Departures\s*1/)
+    expect(tooltip).not.toHaveTextContent("EKCH_W_APP")
+
+    // The rate filters leave it alone, and its hidden series survive a new split.
+    await user.click(within(legend).getByRole("button", { name: /Departures/ }))
+    await user.click(screen.getByRole("radio", { name: "Runway" }))
+    await user.click(screen.getByRole("radio", { name: "Departures" }))
+    const after = screen.getByRole("group", { name: "Accumulated series" })
+    expect(within(after).getAllByRole("button").map((b) => b.textContent)).toEqual(["Arrivals3movements", "Departures1movements", "Total4movements"])
+    expect(within(after).getByRole("button", { name: /Departures/ })).toHaveAttribute("aria-pressed", "false")
+    expect(screen.getByRole("heading", { name: "Operational rate per hour · departures" })).toBeInTheDocument()
+  })
+
+  it("shows only the airport's approach sectors in the rate split", () => {
+    const linked: AirportMovement[] = [
+      { trackId: "A", callsign: "A", airport: "EKCH", runway: "22L", kind: "arrival", time: 500, positions: ["EKDK_B_CTR", "EKCH_W_APP", "EKCH_P_APP", "EKCH_TWR"] },
+      { trackId: "B", callsign: "B", airport: "EKCH", runway: "22L", kind: "arrival", time: 700, positions: [] },
+    ]
+    render(<View engine={makeEngine()} movementList={linked} />)
+
+    fireEvent.pointerMove(screen.getByTestId("rate-plot"), { clientX: xOf(600) })
+    const rate = within(screen.getByRole("group", { name: /Operational rate/ })).getByRole("tooltip")
+    expect(rate).toHaveTextContent("EKCH_W_APP")
+    expect(rate).toHaveTextContent("EKCH_P_APP")
+    expect(rate).toHaveTextContent("Total")
+    for (const hidden of ["EKDK_B_CTR", "EKCH_TWR", "Unattributed"]) expect(rate).not.toHaveTextContent(hidden)
+  })
+
+  it("colours the approach sectors apart even when busier centre sectors are left out", () => {
+    const centres = ["A", "B", "C", "D", "E", "F"].map((s) => `EKDK_${s}_CTR`)
+    const list: AirportMovement[] = [
+      ...centres.flatMap((c, i) => Array.from({ length: 3 }, (_, n) => ({ trackId: `${c}${n}`, callsign: `${c}${n}`, airport: "EKCH", runway: "22L", kind: "arrival" as const, time: 100 + i * 10 + n, positions: [c] }))),
+      { trackId: "W", callsign: "W", airport: "EKCH", runway: "22L", kind: "arrival", time: 500, positions: ["EKCH_W_APP"] },
+      { trackId: "O", callsign: "O", airport: "EKCH", runway: "22L", kind: "arrival", time: 600, positions: ["EKCH_O_APP"] },
+    ]
+    render(<View engine={makeEngine()} movementList={list} />)
+    const legend = screen.getByRole("group", { name: "Rate series" })
+    const colour = (name: RegExp) => (within(legend).getByRole("button", { name }).firstElementChild as HTMLElement).style.borderColor
+    expect(within(legend).getAllByRole("button").map((b) => b.textContent?.replace(/\d+arrivals$/, ""))).toEqual(["EKCH_O_APP", "EKCH_W_APP", "Total"])
+    expect(colour(/EKCH_O_APP/)).not.toBe(colour(/EKCH_W_APP/))
+  })
+
   it("pages the positions table, 5 rows by default and 10 or 25 on request", async () => {
     const user = userEvent.setup()
     const many = { ...session, controllerPresence: Array.from({ length: 30 }, (_, i) => ({ callsign: `EKDK_${String(i).padStart(2, "0")}_CTR`, frequencyKHz: 123450, from: 0, to: 900 })) }
     const manyResult = computeOccupancy({ session: many, coverage })
     render(
       <StatisticsView engine={makeEngine()} session={many} occupancy={{ result: manyResult, waitingForSectors: false }} coverage={coverageState}
-        prefs={DEFAULT_STATS_PREFS} onPrefs={() => {}} />,
+        movements={movements} sectorLoading={false} prefs={DEFAULT_STATS_PREFS} onPrefs={() => {}} onOpenLibrary={() => {}} />,
     )
     const total = manyResult.positions.size
     expect(total).toBeGreaterThan(25)
@@ -221,13 +309,23 @@ describe("statistics view", () => {
     const own = within(table).getByRole("row", { name: /EKDK_CTR/ })
     expect(own).toHaveTextContent("you")
     expect(own).toHaveTextContent("00:00–00:15 (15 min)")
-    expect(within(own).getAllByRole("cell").map((c) => c.textContent)).toEqual(["00:00–00:15 (15 min)", "2", "3", "16:00"])
+    expect(within(own).getAllByRole("cell").map((c) => c.textContent)).toEqual(["00:00–00:15 (15 min)", "2", "3", "0", "16:00"])
+    // Movements column: EKCH arrivals each position worked.
+    expect(within(within(table).getByRole("row", { name: /EKCH_W_APP/ })).getAllByRole("cell")[3]).toHaveTextContent("2")
     const west = within(table).getByRole("button", { name: "EKCH_W_APP" })
     await user.click(west)
     expect(west).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByRole("heading", { name: /Occupancy · EKCH_W_APP/ })).toBeInTheDocument()
   })
 
+  it("asks for a sector file when there are no runway movements to count", async () => {
+    const user = userEvent.setup()
+    const onOpenLibrary = vi.fn()
+    render(<View engine={makeEngine()} movementList={null} onOpenLibrary={onOpenLibrary} />)
+    expect(screen.getByText("No sector attached")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Open library" }))
+    expect(onOpenLibrary).toHaveBeenCalled()
+  })
 })
 
 describe("axis scale", () => {

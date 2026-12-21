@@ -200,6 +200,31 @@ describe("occupancy", () => {
     ])
   })
 
+  it("counts an aircraft for the owner of every overlapping volume it is inside", () => {
+    const result = computeOccupancy({
+      session: session([track("SAS1", 11.5, 55.5)], [], { controllerPresence: [] }),
+      coverage: coverage([volume({ owners: ["ek/main"] }), volume({ name: "Overlap", owners: ["es/mm"] })], [station("EKDK_CTR", ["ek/main"]), station("ESMM_CTR", ["es/mm"])]),
+    })
+    expect(result.positions.get("EKDK_CTR")!.bins[0].inOnly).toEqual(["SAS1"])
+    expect(result.positions.get("ESMM_CTR")!.bins[0].inOnly).toEqual(["SAS1"])
+  })
+
+  it("reads the runway in use at each sample, not once per bin", () => {
+    const runway = volume({ runways: [{ icao: "EKCH", runway: "04" }], max: 400 })
+    // A late arrival in the first bin (0-120): runway 22 is in use from 90, so it never was inside the runway 04 volume.
+    const result = computeOccupancy({
+      session: session([track("LATE", 11.5, 55.5, { from: 90 })]),
+      coverage: coverage([runway]),
+      runwaysAt: (time) => new Map([["EKCH", time < 90 ? "04L" : "22L"]]),
+    })
+    expect(result.positions.get("EKDK_CTR")!.bins[0].inOnly).toEqual([])
+  })
+
+  it("weights assumed time by the part of the recording a sample stands for", () => {
+    const result = computeOccupancy({ session: session([track("A", 11, 55, { to: 5 })], [assume("A", "EKDK_CTR")], { endTime: 5 }) })
+    expect(result.positions.get("EKDK_CTR")!.assumedSeconds).toBe(5)
+  })
+
   it("gives the same result when spread over slices", async () => {
     const input = { session: session([track("A", 11.5, 55.5), track("B", 12, 55.5, { from: 300 })], [assume("A", "EKDK_CTR")]), coverage: coverage([volume()]) }
     const progress: number[] = []

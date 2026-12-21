@@ -128,8 +128,11 @@ export function insideRing(ring: readonly [number, number][], lon: number, lat: 
   return inside
 }
 
-/** Station callsign owning the airspace at a point and flight level, or undefined. */
-function airspaceOwner(
+/**
+ * Stations owning the airspace at a point and flight level: the first online owner of every volume containing it, as
+ * the online sectors layer draws them (overlapping volumes each count).
+ */
+function airspaceOwners(
   coverage: Coverage,
   grid: Grid,
   lon: number,
@@ -137,9 +140,10 @@ function airspaceOwner(
   level: number,
   online: ReadonlyMap<string, string>,
   runways: ReadonlyMap<string, string>,
-): string | undefined {
+): Set<string> | undefined {
   const candidates = grid.cells.get(cellKey(lon, lat))
   if (!candidates) return undefined
+  let owners: Set<string> | undefined
   for (const index of candidates) {
     const volume = coverage.volumes[index]
     if (level < volume.min || level > (volume.max ?? Infinity)) continue
@@ -150,9 +154,9 @@ function airspaceOwner(
     if (!owner) continue
     if (!runwayConditionsHold(volume, runways, coverage.defaults)) continue
     if (!insideRing(volume.ring, lon, lat)) continue
-    return online.get(owner)
+    ;(owners ??= new Set()).add(online.get(owner)!)
   }
-  return undefined
+  return owners
 }
 
 function mergeRanges(ranges: { from: number; to: number }[]) {
@@ -217,7 +221,6 @@ export function* occupancySteps({ session, coverage, runwaysAt, airports }: Occu
   for (let bin = 0; bin < count; bin++) {
     const binStart = start + bin * binSeconds
     const binEnd = Math.min(end, binStart + binSeconds)
-    const runways = runwaysAt?.(binStart + binSeconds / 2) ?? noRunways
     /** position -> aircraft callsign -> flags */
     const flags = new Map<string, Map<string, number>>()
     const mark = (pos: string, callsign: string, bits: number) => {
@@ -226,6 +229,9 @@ export function* occupancySteps({ session, coverage, runwaysAt, airports }: Occu
       byAircraft.set(callsign, (byAircraft.get(callsign) ?? 0) | bits)
     }
     for (let t = Math.min(binStart + OCCUPANCY_SAMPLE_SECONDS / 2, (binStart + binEnd) / 2); t < binEnd; t += OCCUPANCY_SAMPLE_SECONDS) {
+      // The runway in use at this sample, and the part of the bin it stands for (less in a short last bin).
+      const runways = runwaysAt?.(t) ?? noRunways
+      const weight = Math.min(t + OCCUPANCY_SAMPLE_SECONDS / 2, binEnd) - Math.max(t - OCCUPANCY_SAMPLE_SECONDS / 2, binStart)
       let online: Map<string, string> | undefined
       if (volumes) {
         online = new Map()
@@ -243,18 +249,18 @@ export function* occupancySteps({ session, coverage, runwaysAt, airports }: Occu
         const callsign = span.track.callsign
         const controller = ownership ? controlAt(session, callsign, t)?.owner : undefined
         const owner = controller && ownerOnline(controller, t) ? controller : undefined
-        let air: string | undefined
+        let air: Set<string> | undefined
         if (volumes && grid && online?.size && point.speed >= MIN_AIRBORNE_KT) {
           const level = (point.pressureAltitude ?? point.altitude) / 100
-          air = airspaceOwner(volumes, grid, point.lon, point.lat, level, online, runways)
+          air = airspaceOwners(volumes, grid, point.lon, point.lat, level, online, runways)
         }
         if (owner) {
-          mark(owner, callsign, owner === air ? ASSUMED | INSIDE | BOTH : ASSUMED)
+          mark(owner, callsign, air?.has(owner) ? ASSUMED | INSIDE | BOTH : ASSUMED)
           const entry = position(owner)
           entry.handled.add(callsign)
-          entry.assumedSeconds += OCCUPANCY_SAMPLE_SECONDS
+          entry.assumedSeconds += weight
         }
-        if (air && air !== owner) mark(air, callsign, INSIDE)
+        for (const station of air ?? []) if (station !== owner) mark(station, callsign, INSIDE)
       }
     }
     for (const [pos, byAircraft] of flags) {

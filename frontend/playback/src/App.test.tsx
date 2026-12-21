@@ -396,6 +396,14 @@ describe("App", () => {
     const again = await screen.findByRole("dialog", { name: "Settings" })
     expect(within(again).getByRole("tab", { name: "Keyboard" })).toHaveAttribute("aria-selected", "true")
     expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull()
+
+    // And back to the list: its opener went with Settings, so closing it returns focus to the toolbar's Settings button.
+    await user.click(within(again).getByRole("button", { name: "Keyboard shortcuts" }))
+    expect(await screen.findByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull()
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull())
+    expect(within(features).getByRole("button", { name: "Settings" })).toHaveFocus()
   })
 
   it("Ctrl-click adds aircraft to the separation selection without changing the card; Esc in the window clears it", async () => {

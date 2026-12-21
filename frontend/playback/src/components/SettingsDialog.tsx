@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useDialogFocusReturn } from "@/hooks/use-focus-return"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { clampGlideDeg, MAX_GLIDE_DEG, MIN_GLIDE_DEG } from "@/lib/glide-path"
 import { clampTransitionAltitude, MAX_TRANSITION_ALTITUDE, MIN_TRANSITION_ALTITUDE } from "@/lib/level"
@@ -235,18 +236,15 @@ export function SettingsDialog({ open, onOpenChange, section, onSectionChange, s
   const ids = useId()
   // The sections are a column beside the content from sm up, and a strip above it on phones.
   const wide = useMediaQuery("(min-width: 640px)")
+  // Opened from a menu or dialog that has closed since: focus goes back to the toolbar's Settings button, not the page.
+  const focusReturn = useDialogFocusReturn("[data-settings-trigger]")
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex max-h-[min(36rem,calc(100dvh-2rem))] flex-col gap-0 p-0 sm:max-w-2xl"
+        // A fixed height from sm up keeps the dialog still while switching sections; it still gives way on short screens.
+        className="flex max-h-[min(36rem,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:h-[min(36rem,calc(100dvh-2rem))] sm:max-w-2xl"
         data-testid="settings-dialog"
-        onCloseAutoFocus={(e) => {
-          // Opened from a menu that has closed since: return focus to the toolbar's Settings button, not to the page.
-          const trigger = document.querySelector<HTMLElement>("[data-settings-trigger]")
-          if (!trigger) return
-          e.preventDefault()
-          trigger.focus()
-        }}
+        {...focusReturn}
       >
         <DialogHeader className="border-b px-5 py-4">
           <DialogTitle>Settings</DialogTitle>
@@ -272,7 +270,7 @@ export function SettingsDialog({ open, onOpenChange, section, onSectionChange, s
               </TabsTrigger>
             ))}
           </TabsList>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:h-[28rem]">
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
             <TabsContent value="playback">
               <Section title="Playback" description="How positions and levels are shown in every view.">
                 <div className="space-y-1.5">

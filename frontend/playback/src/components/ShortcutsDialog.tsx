@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
+import { useDialogFocusReturn } from "@/hooks/use-focus-return"
 
 /** `character`: a single-character shortcut that the "Single-key shortcuts" setting turns off. */
 export const SHORTCUTS: { keys: string[]; label: string; character?: boolean }[] = [
@@ -32,9 +33,11 @@ interface ShortcutsDialogProps {
 }
 
 export function ShortcutsDialog({ open, onOpenChange, onWelcome, characterKeys = true, onOpenSettings }: ShortcutsDialogProps) {
+  // Opened from Settings, whose button is gone once Settings closes: focus goes back to the toolbar's Settings button.
+  const focusReturn = useDialogFocusReturn("[data-settings-trigger]")
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent className="sm:max-w-sm" {...focusReturn}>
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>Shortcuts are paused while you type in a field or a menu is open.</DialogDescription>

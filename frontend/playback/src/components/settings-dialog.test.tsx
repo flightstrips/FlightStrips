@@ -135,13 +135,25 @@ describe("Settings dialog", () => {
     expect(onShowShortcuts).toHaveBeenCalled()
   })
 
-  it("returns focus to the toolbar's Settings button when it was opened from a menu that has gone", async () => {
+  it("returns focus to its opener, or to the toolbar's Settings button when the opener has gone", async () => {
     const user = userEvent.setup()
     function Harness() {
-      const [open, setOpen] = useState(true)
+      const [open, setOpen] = useState(false)
+      const [menu, setMenu] = useState(true)
       return (
         <>
           <button data-settings-trigger>Settings</button>
+          <button onClick={() => setOpen(true)}>Opener</button>
+          {menu && (
+            <button
+              onClick={() => {
+                setMenu(false)
+                setOpen(true)
+              }}
+            >
+              Menu item
+            </button>
+          )}
           <SettingsDialog
             open={open}
             onOpenChange={setOpen}
@@ -155,6 +167,16 @@ describe("Settings dialog", () => {
       )
     }
     render(<Harness />)
+    // Opened from a button that is still there: focus goes back to it.
+    await user.click(screen.getByRole("button", { name: "Opener" }))
+    await screen.findByRole("dialog")
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    // Radix gives focus back after the dialog has unmounted, on a timer.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Opener" })).toHaveFocus())
+    // Opened from a menu item that has gone since: focus goes to the toolbar's Settings button, not the page.
+    await user.click(screen.getByRole("button", { name: "Menu item" }))
+    await screen.findByRole("dialog")
     await user.keyboard("{Escape}")
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(screen.getByRole("button", { name: "Settings" })).toHaveFocus()

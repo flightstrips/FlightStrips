@@ -40,3 +40,23 @@ export function useFocusReturn(rootRef: RefObject<HTMLElement | null>, fallback:
     }
   }, [rootRef])
 }
+
+/**
+ * Modal dialog focus return for a dialog opened without a Dialog.Trigger: Radix would give focus to the trigger, and
+ * with none it lands on the page. Spread the result on DialogContent: focus goes back to the element that had it when
+ * the dialog opened, or to `fallback` when that has gone since (a menu item, or a button in a dialog that closed).
+ */
+export function useDialogFocusReturn(fallback: string) {
+  const opener = useRef<HTMLElement | null>(null)
+  return {
+    // Fires before Radix moves focus into the dialog, so the opener still has it.
+    onOpenAutoFocus: () => {
+      opener.current = captureFocus()
+    },
+    onCloseAutoFocus: (e: Event) => {
+      const prev = opener.current
+      opener.current = null
+      if (restoreFocus(prev, fallback)) e.preventDefault()
+    },
+  }
+}

@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.22.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.21.0...frontend/v2.22.0) (2026-12-21)
+
+
+### Features
+
+* **aman:** browse and manage aircraft outside the timeline ([#1480](https://github.com/flightstrips/FlightStrips/issues/1480)) ([8a9b4de](https://github.com/flightstrips/FlightStrips/commit/8a9b4defc5f741205d0b4936c4be26b563561d45))
+* **aman:** preview and insert a one-slot gap from the aircraft menu ([#1484](https://github.com/flightstrips/FlightStrips/issues/1484)) ([6c5794c](https://github.com/flightstrips/FlightStrips/commit/6c5794c286c9031af160df7497a62c7bf76bbb6a)), refs [#1471](https://github.com/flightstrips/FlightStrips/issues/1471)
+* **aman:** review and manage runway capacity in one dialog ([#1481](https://github.com/flightstrips/FlightStrips/issues/1481)) ([9fef34b](https://github.com/flightstrips/FlightStrips/commit/9fef34b91f4dde7f08334b6af6a55b3093b955e5))
+
+
+### Bug Fixes
+
+* **aman:** retain feasible timing after insertion with basic estimates ([#1486](https://github.com/flightstrips/FlightStrips/issues/1486)) ([a41df28](https://github.com/flightstrips/FlightStrips/commit/a41df2827bd912445b436e4c7c8a40de0d1affab)), refs [#1474](https://github.com/flightstrips/FlightStrips/issues/1474)
+
 ## [2.21.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.20.0...frontend/v2.21.0) (2026-12-21)
 
 

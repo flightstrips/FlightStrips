@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.9.4](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.9.3...plugin/v2.9.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **aman:** show landing gain and loss during EuroScope holds ([#1475](https://github.com/flightstrips/FlightStrips/issues/1475)) ([2dd2004](https://github.com/flightstrips/FlightStrips/commit/2dd200496e5e66f74557977e1a3d2387fcc5549d))
+
 ## [2.9.3](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.9.2...plugin/v2.9.3) (2026-12-18)
 
 

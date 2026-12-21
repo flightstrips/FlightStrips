@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.20.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.19.2...backend/v3.20.0) (2026-12-21)
+
+
+### Features
+
+* **aman:** browse and manage aircraft outside the timeline ([#1480](https://github.com/flightstrips/FlightStrips/issues/1480)) ([8a9b4de](https://github.com/flightstrips/FlightStrips/commit/8a9b4defc5f741205d0b4936c4be26b563561d45))
+* **aman:** preview and insert a one-slot gap from the aircraft menu ([#1484](https://github.com/flightstrips/FlightStrips/issues/1484)) ([6c5794c](https://github.com/flightstrips/FlightStrips/commit/6c5794c286c9031af160df7497a62c7bf76bbb6a)), refs [#1471](https://github.com/flightstrips/FlightStrips/issues/1471)
+* **aman:** review and manage runway capacity in one dialog ([#1481](https://github.com/flightstrips/FlightStrips/issues/1481)) ([9fef34b](https://github.com/flightstrips/FlightStrips/commit/9fef34b91f4dde7f08334b6af6a55b3093b955e5))
+
+
+### Bug Fixes
+
+* **aman:** keep displaced arrivals behind an active runway gap on refresh ([#1483](https://github.com/flightstrips/FlightStrips/issues/1483)) ([7e4e9ea](https://github.com/flightstrips/FlightStrips/commit/7e4e9eaa075c3a24543385afd0b0a9774f464b29)), refs [#1472](https://github.com/flightstrips/FlightStrips/issues/1472)
+* **aman:** resequence arrivals after a strip missed approach ([#1479](https://github.com/flightstrips/FlightStrips/issues/1479)) ([72f2ed9](https://github.com/flightstrips/FlightStrips/commit/72f2ed93f8e1a7edf92cbf91c5c49268293e9a3b))
+* **aman:** retain feasible timing after insertion with basic estimates ([#1486](https://github.com/flightstrips/FlightStrips/issues/1486)) ([a41df28](https://github.com/flightstrips/FlightStrips/commit/a41df2827bd912445b436e4c7c8a40de0d1affab)), refs [#1474](https://github.com/flightstrips/FlightStrips/issues/1474)
+* **aman:** show landing gain and loss during EuroScope holds ([#1475](https://github.com/flightstrips/FlightStrips/issues/1475)) ([2dd2004](https://github.com/flightstrips/FlightStrips/commit/2dd200496e5e66f74557977e1a3d2387fcc5549d))
+
 ## [3.19.2](https://github.com/flightstrips/FlightStrips/compare/backend/v3.19.1...backend/v3.19.2) (2026-12-18)
 
 

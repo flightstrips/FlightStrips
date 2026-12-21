@@ -1,3 +1,5 @@
+import { useRef } from "react"
+import { Layers } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -12,21 +14,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { LEADER_OPTIONS, TRAIL_OPTIONS, type LabelMode, type LeaderSettings, type ViewerSettings } from "@/lib/settings"
-
-const LABEL_OPTIONS: { value: LabelMode; label: string }[] = [
-  { value: "off", label: "Off" },
-  { value: "callsign", label: "Callsign" },
-  { value: "full", label: "Full" },
-]
-
-const leaderText = (l: LeaderSettings) => (l.length === 0 ? "Off" : l.unit === "nm" ? `${l.length} NM` : `${l.length} min`)
-const leaderKey = (l: LeaderSettings) => (l.length === 0 ? "off" : `${l.unit}:${l.length}`)
-const parseLeader = (key: string, current: LeaderSettings): LeaderSettings => {
-  if (key === "off") return { unit: current.unit, length: 0 }
-  const [unit, n] = key.split(":")
-  return { unit: unit === "min" ? "min" : "nm", length: Number(n) }
-}
+import { LABEL_OPTIONS, LEADER_OPTIONS, leaderKey, leaderText, parseLeader, TRAIL_OPTIONS, type LabelMode, type ViewerSettings } from "@/lib/settings"
 
 function Current({ children }: { children: string }) {
   return <span className="tabular ml-auto pl-4 text-xs text-muted-foreground">{children}</span>
@@ -42,10 +30,18 @@ interface MapContextMenuProps {
   movedLabels?: boolean
   /** Puts every dragged aircraft label back at its default position; omitted = no reset item. */
   onResetLabels?: () => void
+  /** Open the Layers menu, which lists everything the map draws. */
+  onOpenLayers?: () => void
 }
 
-/** Right-click menu on the map: trail lines, leader lines, the level-off arc, aircraft labels and where they sit. */
-export function MapContextMenu({ point, onClose, settings, onChange, movedLabels = false, onResetLabels }: MapContextMenuProps) {
+/**
+ * Right-click menu on the map: a shortcut to the traffic options of Layers (trail lines, leader lines, the level-off arc
+ * and aircraft labels), and putting dragged labels back.
+ */
+export function MapContextMenu({ point, onClose, settings, onChange, movedLabels = false, onResetLabels, onOpenLayers }: MapContextMenuProps) {
+  // Layers opens only once this menu has finished closing, so the menu's own focus return cannot pull focus out of the
+  // popover. A safeguard: Radix returns focus to the trigger, which here is a span that cannot take it.
+  const openLayers = useRef(false)
   const trail = TRAIL_OPTIONS.find((o) => o.value === settings.trailSeconds)?.label ?? "Off"
   const label = LABEL_OPTIONS.find((o) => o.value === settings.labels)?.label ?? "Off"
   return (
@@ -53,7 +49,20 @@ export function MapContextMenu({ point, onClose, settings, onChange, movedLabels
       <DropdownMenuTrigger asChild>
         <span aria-hidden="true" className="pointer-events-none absolute size-0" style={{ left: point?.x ?? 0, top: point?.y ?? 0 }} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="bottom" sideOffset={2} className="w-56" aria-label="Map display" data-testid="map-context-menu">
+      <DropdownMenuContent
+        align="start"
+        side="bottom"
+        sideOffset={2}
+        className="w-56"
+        aria-label="Map display"
+        data-testid="map-context-menu"
+        onCloseAutoFocus={(e) => {
+          if (!openLayers.current) return
+          openLayers.current = false
+          e.preventDefault()
+          onOpenLayers?.()
+        }}
+      >
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>
             Trail lines <Current>{trail}</Current>
@@ -117,6 +126,15 @@ export function MapContextMenu({ point, onClose, settings, onChange, movedLabels
           <DropdownMenuItem disabled={!movedLabels} onSelect={onResetLabels}>
             Reset label positions
           </DropdownMenuItem>
+        )}
+
+        {onOpenLayers && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => (openLayers.current = true)}>
+              <Layers /> All layers…
+            </DropdownMenuItem>
+          </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

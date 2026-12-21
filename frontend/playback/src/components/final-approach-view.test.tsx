@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import { FinalApproachEmpty, FinalApproachView } from "@/components/FinalApproachView"
 import { MapControls } from "@/components/MapControls"
-import { FinalRunwayMenu, ViewMenu } from "@/components/ViewMenu"
+import { FinalRunwayMenu, ViewSwitch } from "@/components/ViewMenu"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import type { AircraftState, AircraftTrack } from "@/lib/core-types"
 import { geometryFromApproach, geometryFromThresholds, glideAltitudeFt } from "@/lib/final-approach"
@@ -132,16 +132,25 @@ describe("FinalApproachView", () => {
 })
 
 describe("view and runway menus", () => {
-  it("switches the view from the toolbar button", async () => {
+  it("switches the view with a segmented control, not a menu", async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
-    render(<ViewMenu view="map" onChange={onChange} />)
-    await user.click(screen.getByRole("button", { name: "View: Map" }))
-    expect(screen.getByRole("menuitemradio", { name: "Map" })).toBeChecked()
-    await user.click(screen.getByRole("menuitemradio", { name: "Final approach" }))
+    render(<TooltipProvider><ViewSwitch view="map" onChange={onChange} /></TooltipProvider>)
+    expect(screen.getByRole("radiogroup", { name: "View" })).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: "Map" })).toBeChecked()
+    expect(screen.getByRole("radio", { name: "Final approach" })).not.toBeChecked()
+    expect(screen.getByRole("radio", { name: "Statistics" })).not.toBeChecked()
+    expect(screen.getByRole("radio", { name: "Final approach" })).toHaveTextContent(/^Final$/)
+    expect(screen.getByRole("radio", { name: "Statistics" })).toHaveTextContent(/^Stats$/)
+    expect(screen.queryByRole("button", { expanded: false })).toBeNull()
+    // Clicking the view on screen keeps it: a segmented control always has one view chosen.
+    await user.click(screen.getByRole("radio", { name: "Map" }))
+    expect(onChange).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("radio", { name: "Final approach" }))
     expect(onChange).toHaveBeenCalledWith("final")
     expect(nextView("map")).toBe("final")
-    expect(nextView("final")).toBe("map")
+    expect(nextView("final")).toBe("stats")
+    expect(nextView("stats")).toBe("map")
   })
 
   it("picks a runway or goes back to the runway in use", async () => {
@@ -169,14 +178,15 @@ describe("view and runway menus", () => {
     expect(onChange).toHaveBeenLastCalledWith(null)
   })
 
-  it("keeps the map's own buttons and settings out of the final approach view", async () => {
+  it("keeps the map's own buttons and overlays out of the final approach view", async () => {
     const user = userEvent.setup()
+    const onOpenSettings = vi.fn()
     const controls = (view: "map" | "final", glidePathAssumed = true) => (
       <TooltipProvider>
         <MapControls
           map={{ current: null }}
           settings={DEFAULT_SETTINGS}
-          onSettings={onSettings}
+          onSettings={() => {}}
           canFollow={false}
           following={false}
           onToggleFollow={() => {}}
@@ -185,25 +195,32 @@ describe("view and runway menus", () => {
           onViewChange={() => {}}
           finalRunway={{ airports: [{ airport: "EKXX", options: [{ id: "rwy:18", label: "18", runway: "18" }], arrivals: 1 }], current: { airport: "EKXX", id: "rwy:18", label: "18" }, inUse: undefined, following: true, onChange: () => {} }}
           glidePathAssumed={glidePathAssumed}
+          onOpenSettings={onOpenSettings}
         />
       </TooltipProvider>
     )
-    const onSettings = vi.fn()
     const { rerender } = render(controls("map"))
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Layers" })).toBeInTheDocument()
     expect(screen.queryByTestId("final-runway-menu")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Settings" }))
+    expect(onOpenSettings).toHaveBeenLastCalledWith()
 
     rerender(controls("final"))
     expect(screen.queryByRole("button", { name: "Zoom in" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Runway: EKXX 18" })).toBeInTheDocument()
+    // Layers keeps the traffic trails; the map's overlays and base map stay in the Map view.
     await user.click(screen.getByRole("button", { name: "Layers" }))
+    expect(screen.getByRole("combobox", { name: "Trail lines" })).toBeInTheDocument()
     expect(screen.queryByText("Place names")).toBeNull()
-    const angle = screen.getByLabelText("Glide path angle")
-    await user.clear(angle)
-    await user.type(angle, "3.5{Enter}")
-    expect(onSettings).toHaveBeenCalledWith({ glidePathDeg: 3.5 })
-    // With an approach path from the package there is no angle to choose.
+    await user.keyboard("{Escape}")
+    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument()
+    // The runway menu says the glide path is assumed and opens its setting.
+    await user.click(screen.getByRole("button", { name: "Runway: EKXX 18" }))
+    await user.click(screen.getByRole("menuitem", { name: /Glide path 3\.0° \(assumed\)/ }))
+    expect(onOpenSettings).toHaveBeenLastCalledWith("final")
+    // With an approach path from the package there is no angle to mention.
     rerender(controls("final", false))
-    expect(screen.queryByLabelText("Glide path angle")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Runway: EKXX 18" }))
+    expect(screen.queryByRole("menuitem", { name: /Glide path/ })).toBeNull()
   })
 })

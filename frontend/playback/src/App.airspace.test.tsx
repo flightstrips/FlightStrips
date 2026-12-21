@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/lib/core-types"
@@ -8,11 +8,16 @@ import { makeSession } from "@/test/fixtures"
 import { makeSector, resetSectorApi, sectorApiMock, summaryOfSector } from "@/test/sector-mock"
 import { WELCOME_KEY } from "@/lib/welcome"
 
-const mapProps = vi.hoisted(() => ({ airspace: undefined as AirspaceOverlay | undefined, onlineSectors: undefined as OnlineSectors | undefined }))
+const mapProps = vi.hoisted(() => ({
+  airspace: undefined as AirspaceOverlay | undefined,
+  onlineSectors: undefined as OnlineSectors | undefined,
+  onContextMenu: undefined as ((point: { x: number; y: number }) => void) | undefined,
+}))
 vi.mock("@/components/LazyMap", () => ({
-  LazyMap: (props: { airspace?: AirspaceOverlay; onlineSectors?: OnlineSectors }) => {
+  LazyMap: (props: { airspace?: AirspaceOverlay; onlineSectors?: OnlineSectors; onContextMenu?: (point: { x: number; y: number }) => void }) => {
     mapProps.airspace = props.airspace
     mapProps.onlineSectors = props.onlineSectors
+    mapProps.onContextMenu = props.onContextMenu
     return <div data-testid="map" />
   },
 }))
@@ -91,7 +96,7 @@ describe("airspace outline", () => {
     expect(slider).not.toBeInTheDocument()
   })
 
-  it("outlines the scope position's airspace on the map and hides it when switched off", async () => {
+  it("outlines the scope position's airspace on the map and hides it from Layers, also reached from the right-click menu", async () => {
     const pkg = sector()
     sectorApiMock.listSectors.mockResolvedValue([summaryOfSector(pkg)])
     sectorApiMock.loadSector.mockResolvedValue(pkg)
@@ -105,10 +110,22 @@ describe("airspace outline", () => {
     await waitFor(() => expect(mapProps.airspace?.features).toHaveLength(1))
     expect(mapProps.airspace?.features[0].geometry.coordinates).toHaveLength(5)
 
+    // The outline is a map layer: Layers lists it, the separation scope no longer does.
     await user.click(screen.getByRole("tab", { name: "Events" }))
-    const toggle = screen.getByRole("switch", { name: "Outline airspace on map" })
+    expect(screen.queryByRole("switch", { name: /airspace/i })).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Layers" }))
+    const toggle = screen.getByRole("switch", { name: /^Scope airspace/ })
     expect(toggle).toBeChecked()
     await user.click(toggle)
     await waitFor(() => expect(mapProps.airspace?.features).toHaveLength(0))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByTestId("layers-menu")).toBeNull())
+
+    // The map's right-click menu opens the same Layers popover.
+    act(() => mapProps.onContextMenu?.({ x: 10, y: 10 }))
+    await user.click(await screen.findByRole("menuitem", { name: "All layers…" }))
+    const layers = await screen.findByTestId("layers-menu")
+    expect(within(layers).getByRole("switch", { name: /^Scope airspace/ })).not.toBeChecked()
+    await waitFor(() => expect(layers).toContainElement(document.activeElement as HTMLElement))
   })
 })

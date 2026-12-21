@@ -46,7 +46,7 @@ file ──► importRecording (worker) ──► Session ──► IndexedDB (c
 | Heading symbols, labels, selection, flight plan | `MapView.tsx` layers, `AircraftDetails.tsx` |
 | Callsign search | `TrafficPanel.tsx` + `lib/track-index.ts` (whole session, not just active; jumps to first report if inactive) |
 | Follow / fit traffic | `MapView` handle; follow released when the user drags the map |
-| Configurable trails, recorded vs interpolated | `DisplayMenu.tsx`, persisted in `localStorage` (`lib/settings.ts`) |
+| Configurable trails (Layers, `DisplayMenu.tsx`; shortcut in `MapContextMenu.tsx`), recorded vs interpolated (Settings dialog, `SettingsDialog.tsx`) | persisted in `localStorage` (`lib/settings.ts`) |
 | Continue where you left off (playhead and map view per session, playback speed) | `lib/resume.ts` (localStorage `session-viewer:resume:v1`, the 20 most recent sessions), `hooks/use-resume-saver.ts`, read in `App.openSession`, map side in `MapView` (`sessionCamera`, `getCamera`, `onCameraChange`) |
 | Import progress / cancel / failure / empty | `ImportPanel.tsx`, `hooks/use-importer.ts`. Cancel releases the slot immediately (late results of the aborted run are ignored); `start()` returns false if busy and the caller shows feedback |
 | Library open / delete(confirm) / quota | `LibraryDialog.tsx` (opened from the session switcher in `SessionSidebar`), `MapEmptyState.tsx` (recent 5 + import, no session), `LibraryList.tsx`, `hooks/use-library.ts`, `SessionSidebar.tsx` alert + Retry |
@@ -175,8 +175,8 @@ Rules worth knowing:
   (per airport), sids, stars, hiddenIds, linkFilter; legacy `airport`/`runway` still read), saved with the session
   filter. **Multi-airport, on by default:** with a sector that has procedures, every active airport that has procedures
   is on (runway `in-use`, both kinds, nothing unchecked). `disabledAirports` (not an enabled list) keeps newly active
-  airports on. `enabled` is honoured only with `enabledSet` (set by any user toggle of the master switch / DisplayMenu
-  "Show procedures"), so older stored `enabled: false` (the former default) counts as on; an explicit off persists.
+  airports on. `enabled` is honoured only with `enabledSet` (set by any user toggle of the master switch / the Layers
+  menu's "Procedures" switch under Overlays), so older stored `enabled: false` (the former default) counts as on; an explicit off persists.
   Legacy `airport`/`runway` migrate to `runways[airport]` and disable nothing. Stale airports/runways are ignored or
   fall back to "In use".
 * **Panel layout:** global SIDs/STARs switches and the link switch cover all enabled airports; one collapsible section
@@ -232,7 +232,7 @@ The UI talks to the holds core only through **`src/lib/holds-api.ts`** (re-expor
 | Piece | File |
 | --- | --- |
 | Status + summaries (once per session) + snapshots (once per quarter-second bucket and sector holds); core errors degrade to "no holds" | `hooks/use-holds.ts` |
-| Holds map-toolbar button (popover: layer toggle + fix list with assigned / active now / held now, notices; badge = active aircraft) | `components/HoldsMenuButton.tsx`, `components/HoldsPanel.tsx` |
+| Holds map-toolbar button (popover: fix list with assigned / active now / held now, notices; badge = active aircraft) | `components/HoldsMenuButton.tsx`, `components/HoldsPanel.tsx` |
 | Open windows + z-order (`order`, last = top) | `hooks/use-hold-windows.ts`, `components/HoldWindowsLayer.tsx` |
 | Window (drag via pointer events, clamped to viewport, position per fix in localStorage `session-viewer:hold-windows:v1`, Esc closes, `role="dialog" aria-modal="false"`) | `components/HoldWindow.tsx`, `lib/hold-positions.ts` |
 | Level scale, stacking, blocked bands (pure) | `lib/hold-layout.ts` |
@@ -249,7 +249,7 @@ The UI talks to the holds core only through **`src/lib/holds-api.ts`** (re-expor
   the blocked band rectangle spans current to cleared level; a level aircraft gets a single line instead.
   Conflicts (`HoldAircraft.conflict`) use amber outline/text plus a warning glyph and accessible text, not colour alone.
   Approach-cleared shows `APP`.
-* **Map:** `Show holds` (Display menu, `ViewerSettings.showHolds`, default on) appears only when the attached sector
+* **Map:** `Holds` (Layers → Overlays, `ViewerSettings.showHolds`, default on) appears only when the attached sector
   has hold geometry. Layers are added idempotently on every `style.load` and data is re-pushed each time.
   Held ring = aircraft in the Hold column (not approaching/leaving).
 * **Hold filter state is component state in `App`** (reset per session), not in `SessionPrefs`: that type lives in
@@ -277,14 +277,14 @@ First-run orientation: `components/WelcomeTour.tsx` (intro dialog + spotlight to
 ## Levels and transition altitude
 
 * One rule, `src/lib/level.ts`: `formatLevel(state, {transitionAltitude})` -> "FL360" when the reference altitude (pressure altitude, else true altitude when unknown) is >= the transition altitude (rounded to 100 ft, 3 digits), otherwise the true altitude as "4,000 ft". `formatLevelShort` is the compact form for map labels and hold entries: **"360"** for a flight level, **"A40"** for an altitude (hundreds, A + 2 digits), `---` unknown. `classifyLevel` returns the parts.
-* Setting `ViewerSettings.transitionAltitude` (default 5000, clamped 1000-18000, persisted in `session-viewer:settings:v1`; missing/invalid -> 5000). Numeric field "Transition altitude" in the Display menu, committed on blur/Enter.
+* Setting `ViewerSettings.transitionAltitude` (default 5000, clamped 1000-18000, persisted in `session-viewer:settings:v1`; missing/invalid -> 5000). Numeric field "Transition altitude" in Settings → Playback, committed on blur/Enter.
 * Plumbing: the map takes `transitionAltitude` (label text; `BuildOptions.transitionAltitude` in `lib/geo.ts`); everything else reads it from `LevelSettingsProvider` / `useLevelSettings()` (`src/hooks/use-level-settings.tsx`, provided in `App`): aircraft card ("Level" metric), traffic list rows and search results, hold window entries (own level when no cleared level; cleared levels stay "hundreds of feet" FL labels) and their aria labels. Traffic sort by altitude uses pressure altitude when known.
 * Session info shows "Flight levels: Re-import for flight levels" for sessions without `diagnostics.pressureAltitude`; such sessions fall back to true altitude everywhere.
 * Also removed a duplicated "Load aircraft photos" block in `DisplayMenu` (duplicate element id).
 
 ## Separation tool (UI)
 
-Engine: `src/separation/**` (see SEPARATION_NOTES.md). Entry point: toolbar button (Ruler, `SeparationMenuButton`) with a red badge = automatic pairs infringing right now; popover = Automatic switch, scan summary (N events / progress, "Show events" opens the Events tab), Manual row (N selected / Open / Clear), settings. The events list itself is the sidebar **Events** tab (`SeparationEventsPanel`, list fills the tab, the event last jumped to is highlighted); `[` / `]` step from that event (or from the current time) via `stepEvent` in App.
+Engine: `src/separation/**` (see SEPARATION_NOTES.md). Entry point: toolbar button (UnfoldHorizontal icon, `SeparationMenuButton`) with a red badge = automatic pairs infringing right now; popover = Automatic switch, scan summary (N events / progress, "Show events" opens the Events tab), Manual row (N selected / Open / Clear), and a "Separation settings" button that opens Settings → Separation (margins, aerodrome exclusion, reduced final). The events list itself is the sidebar **Events** tab (`SeparationEventsPanel`, list fills the tab, the event last jumped to is highlighted); `[` / `]` step from that event (or from the current time) via `stepEvent` in App.
 
 * **Settings** (`ViewerSettings.separation`, persisted, sanitised on load): `auto` (default on), `marginNm` 1 / `marginFt` 500 (the "close" margins), `excludeAerodrome` (default **on**) with `aerodromeAglFt` 2000 and `aerodromeRadiusNm` 8. Exclusion: a pair is ignored only when BOTH aircraft are aerodrome traffic (tagged `aerodromeTraffic`; the live check mirrors the scan, including its hysteresis via `LiveSeparation.excludedIds`); an aircraft is aerodrome traffic when it is below `aglFt` above the elevation of its departure or destination aerodrome AND within `radiusNm` of it (`separation/aerodrome.ts`, applied to the scan via `withAerodromeExclusion(statesAt, filter)` and to the live check). Aerodrome position = bundled airport table; elevation = sector runway analysis (`detectMovements().elevations`) else the median ground level of tracks that start/end on the ground there; aerodromes without both are not used.
 * **Airborne**: `createClassifier(SepContextData)` = `createAirborneClassifier` with detected movements (when a sector is attached, `detectMovements` is reused/cached) and a ground elevation from the nearest known aerodrome within 10 NM. `useSeparationContext` builds the (structured-clone-safe) `SepContextData` and returns null until the airport table has loaded, so a scan never starts on half the data.
@@ -294,7 +294,7 @@ Engine: `src/separation/**` (see SEPARATION_NOTES.md). Entry point: toolbar butt
 * **Timeline markers**: `TransportBar` `markers` / `onMarkerClick`: 3 px red ticks in a thin strip under the slider (positions follow the slider's thumb inset), `title` tooltip, click = same as an event click; not focusable (the list is the keyboard path), `aria-hidden`.
 * **Manual**: Ctrl/Cmd/Shift-click an aircraft on the map (`MapView.onToggleSeparation`; box zoom (Shift+drag) is enabled, Shift-click without a drag still toggles; macOS Ctrl-click arrives as `contextmenu` and is handled there, suppressing the browser menu only over an aircraft; a modifier-click on empty map does nothing, it never deselects) or a traffic-list row toggles it in `sepSet` (App state, ordered; separate from `selectedId`, which a plain click still sets, so the card is unchanged). The first modifier-click with an empty set while another aircraft is selected adds that one too (`toggleInSelection`), so click + Ctrl-click gives a pair. Rows in the set get `data-separation="true"` and a ring. The window (`SeparationWindow`, ES chrome, draggable, position remembered like hold windows under key "separation") opens when the set reaches two, lists every pair (callsigns, now NM / ft, required with rule, status text + colour, assumptions as an Info button + tooltip with the same text in its aria-label, "CPA 2.1 NM in 3:40, 800 ft" + "infringement" when the CPA infringes, "Diverging", "Not airborne" for a pair with a non-airborne member), chips with Remove, Clear. Esc in the window clears the set and closes it (stops propagation). The global Esc (`clearSelection`) peels one layer: a non-empty separation set first, then the single selection; hold windows, the tour and dialogs still own Esc when focused. The window does not take focus when it opens automatically; only the menu button's Open/Raise moves focus into it (`focusToken`). The window root carries `data-global-hotkeys`, so `isEditableTarget` lets global shortcuts through when the event target is the window container itself (inputs, buttons, menus and other dialogs inside still block). Touch / no-keyboard: the aircraft card has "Add to separation" / "Remove from separation", the window "Add selected aircraft". Clicking an event replaces the set; the set from before the first event click is kept and "Restore previous selection" (window) puts it back (one step; any manual edit drops it). The set is pruned against the session's tracks when a session opens; members that exist but are not in the current traffic are listed as "CALLSIGN (not in traffic)" chips (not evaluated, kept in the set). X only hides the window (set and map lines stay). Manual pairs ignore the aerodrome exclusion and the traffic filter and are evaluated even with Automatic off.
 * **Shortcuts dialog** lists the modifier-click.
-* Tests: `lib/separation-live.test.ts` (live pairs, map data, filter, exclusion, manual/CPA, store, selection, formatting), `components/separation-ui.test.tsx` (popover list/sort/filter/click/settings, window, timeline markers, list modifier-click), `hooks/use-separation-scan.test.tsx` (worker protocol with a fake Worker + the real worker module via a stubbed `self`), `separation/aerodrome.test.ts`, App test for Ctrl-click + Esc. The map layers themselves need WebGL and are not exercised in jsdom.
+* Tests: `lib/separation-live.test.ts` (live pairs, map data, filter, exclusion, manual/CPA, store, selection, formatting), `components/separation-ui.test.tsx` (popover list/sort/filter/click and the link to Settings, window, timeline markers, list modifier-click), `components/settings-dialog.test.tsx` (separation settings: margins, aerodrome exclusion, reduced final), `hooks/use-separation-scan.test.tsx` (worker protocol with a fake Worker + the real worker module via a stubbed `self`), `separation/aerodrome.test.ts`, App test for Ctrl-click + Esc. The map layers themselves need WebGL and are not exercised in jsdom.
 
 ### Separation UI details (review round)
 
@@ -309,13 +309,24 @@ Engine: `src/separation/**` (see SEPARATION_NOTES.md). Entry point: toolbar butt
 ### Reduced final (separation settings)
 
 `SeparationSettings.final` (`FinalConfig`, sanitised on load: numbers clamped, ICAO keys `[A-Z0-9]{3,4}`, runway designators `NN[LRC]`) holds the global parameters AND the per-airport overrides keyed by ICAO (`airports[icao] = {enabled?: false, runways?: string[]}`). Choice: viewer settings (localStorage), not session prefs, because the runway designators and the on/off preference belong to the controller's setup rather than to one recording; entries for airports that a session does not have are ignored.
-Popover group "Reduced final" (`ReducedFinal` in `SeparationMenuButton`, between the settings and the events list): switch, then "Final minimum" (NM), "Final within" (NM), "Final lateral" (NM), "Final track" (deg), "Final below" (ft AAL), then one row per airport (sector runways AND a known elevation, `finalAirportOptions`) with a switch and a runway multi-select (all selected = nothing stored). No sector: the fields are dimmed and the header shows "Needs sector file". `SeparationUiProps.finalApproach = {available, airports}` (App: `sector.runways` + `sepContext.data.elevations`). Rule label in the events list, the manual window and the aria text: "2.5 NM final 22L / 1000 ft" (`horizontalRuleLabel`). Map labels are unchanged (distance / vertical). App builds one resolver (`buildFinalApproaches` + `createFinalResolver`) for the live store (`LiveContext.final`) and passes `{runways, config}` to `useSeparationScan`.
+Settings group "Reduced final" (`ReducedFinal` in `SettingsDialog`, Separation section, below the aerodrome exclusion): switch, then "Final minimum" (NM), "Final within" (NM), "Final lateral" (NM), "Final track" (deg), "Final below" (ft AAL), then one row per airport (sector runways AND a known elevation, `finalAirportOptions`) with a switch and a runway multi-select (all selected = nothing stored). No sector: the fields are dimmed and the header shows "Needs sector file". `SettingsDialog.finalApproach = {available, airports}` (absent without a recording: no airport list) (App: `sector.runways` + `sepContext.data.elevations`). Rule label in the events list, the manual window and the aria text: "2.5 NM final 22L / 1000 ft" (`horizontalRuleLabel`). Map labels are unchanged (distance / vertical). App builds one resolver (`buildFinalApproaches` + `createFinalResolver`) for the live store (`LiveContext.final`) and passes `{runways, config}` to `useSeparationScan`.
 
 ## Views (map / final approach)
 
-`App` holds `viewMode` (`lib/views.ts`: `"map" | "final"`, not persisted; forced to `"map"` without a session). The view button
-(`ViewMenu`) is the first item of the `MapControls` toolbar; `V` cycles (`useHotkeys.cycleView`). Adding a view = a new id in
-`lib/views.ts`, an icon in `ViewMenu`, and a branch next to the final approach one in `App`'s `<main>`.
+`App` holds `viewMode` (`lib/views.ts`: `"map" | "final" | "stats"`, not persisted; forced to `"map"` without a session). The view switch
+(`ViewSwitch` in `components/ViewMenu.tsx`, a single-choice ToggleGroup) is the first item of the `MapControls` toolbar; `V` cycles
+(`useHotkeys.cycleView`). Adding a view = a new id in `lib/views.ts` (with `VIEW_LABEL` and the shorter `VIEW_SHORT_LABEL`
+the switch shows), an icon in `ViewMenu`, and a branch next to the final approach one in `App`'s `<main>`. A tooltip on a
+ToggleGroup item must hang off an inner element: as `TooltipTrigger asChild` on the item it overwrites the item's
+`data-state`, and the selected segment loses its look.
+
+Toolbar affordances (`MapControls`): buttons that open a menu end in `MenuChevron` (`data-menu-chevron`, tested in
+`map-toolbar.test.tsx`); panel toggles use `aria-pressed`. The outer `MapControls` div is the space the toolbar may take
+(what the map leaves, at least `min(22rem, 50%)`) and lets clicks through to the map; the content-sized inner div takes
+them and is the tour target. `useToolbarFit` (`hooks/use-toolbar-fit.ts`) sets `data-labels` (`all` / `view` / `none`)
+on the row to the first stage whose groups all sit on one line, re-measured by a ResizeObserver on the row and its
+bounds; labels use `PANEL_LABEL_CLASS` / `VIEW_LABEL_CLASS` (`group-data-[labels=…]/toolbar:` variants). Fixed
+breakpoints were tried and failed: the runway menu and badges change the width the row needs.
 
 * **The map stays mounted.** Its wrapper gets `invisible`, `inert` and `isolate` (MapLibre controls and the aircraft tags set
   their own `visibility` / `z-index`, so the view on top must also be opaque). `MapView` takes `paused`: while set, traffic and
@@ -327,7 +338,7 @@ Popover group "Reduced final" (`ReducedFinal` in `SeparationMenuButton`, between
     straight-in approach (end point on its runway) comes from the thresholds, because the typed courses are rounded or
     magnetic in real packages; an offset approach keeps its own. **Thresholds only** (no approach path for the runway):
     centreline between the two thresholds, a glide path at `ViewerSettings.glidePathDeg` (default 3.0, 2-7,
-    `lib/glide-path.ts`; the field appears in Layers only in this case and the view says "assumed") through 50 ft over the
+    `lib/glide-path.ts`; the field is in Settings → Final approach; in this case the view says "assumed" and the runway menu has a "Glide path … (assumed)" item that opens it) through 50 ft over the
     threshold, elevation from `detectMovements().elevations` (else the separation context's; unknown = 0 ft with a warning),
     direction by course (east-ish flies right). The sector widths drawn are nominal in both cases (glide path +/- 0.24 x
     angle, localizer 210 m wide at the threshold from an antenna 300 m beyond the far end).
@@ -353,6 +364,37 @@ Popover group "Reduced final" (`ReducedFinal` in `SeparationMenuButton`, between
   * The selected-aircraft card floats top-left on desktop, so the plot is inset by its width while an aircraft is selected
     (the plot rescales). Below 1024 px the card covers the lower part of the view, as it does the map.
   * Not covered by tests: real layout sizes (jsdom has none; the view falls back to 960 x 560).
+
+## Statistics (view, airport movements, occupancy window)
+
+* **Occupancy** (`stats/occupancy.ts`, pure, tests next to it): `occupancySteps` yields after each bin and
+  `computeOccupancyAsync` runs it in slices of about 12 ms on the main thread (no worker; a 3-hour, 1,300-aircraft
+  recording takes about 4 s with the VATGlasses download). Each bin is sampled every 30 s. An aircraft counts for a
+  position when `controlAt` says the position tracked it, or when it is inside a VATGlasses volume the position owns at
+  that time and level: the first online owner of the volume (VATGlasses priority), runway conditions from the runway
+  in use (`runwayConditionsHold`, region default when the recording has none). Aircraft under 50 kt are never inside
+  airspace. ATIS positions are left out.
+* **Positions:** `positionFirs` groups the picker per FIR. A CTR/FSS callsign prefix is a FIR; any other station
+  belongs to the FIR whose online centre sectors contain its airport (`data/airports.json`) or its own sectors, else
+  to the only FIR seen in its ICAO country, else to the country. `defaultPosition` is the recording's own callsign
+  (the one that tracked longest when there are several), else the busiest position.
+* **Hooks** (`hooks/use-statistics.ts`): `useOccupancy` waits for the VATGlasses coverage when the recording has
+  controller presence, calculates once per input set and keeps the last result of the same session while a live
+  recording recalculates. `useCoverage` (`hooks/use-online-sectors.ts`) loads the coverage once and shares it with the
+  online sectors map layer; it loads while either needs it.
+* **Movements** (`stats/movements.ts`): runway touchdowns and lift-offs from `detectMovements` (needs a sector
+  package). A movement is credited to every radar position linked to the airport that tracked it before touchdown or
+  after lift-off: the airport's own positions (callsign prefix = airport) and the centres of its FIR
+  (`useAirportMovements` places both with `positionFirs`; without coverage, a centre in the airport's ICAO country).
+  Other airports' approaches and other FIRs' centres are not credited. The rate is a normal kernel (sigma 10 min,
+  cut at ±20 min, normalised to the cut kernel) in movements per hour; split by position the rate chart keeps only
+  the airport's `_APP` / `_DEP` sectors (`isApproachSector`).
+* **UI** (`components/stats/`): `TimeChart` (scale, pointer and keyboard inspection, click to seek, drag to select a
+  range, tooltip), `charts.tsx` (occupancy bars, accumulated and rate lines, legends), `StatisticsView`,
+  `PositionSelect`, `AnimatedNumber` and `OccupancyWindow`. The view's choices (`StatsPrefs`) live in App state for the
+  open recording and are not saved. The window's head row is its drag handle; it ignores pointer events that bubble
+  from its position list (a portal). Window position is saved with the hold window positions (key `occupancy`).
+* **Not covered by tests:** real chart sizes (jsdom has no layout; tests fix `clientWidth` at 800).
 
 ## Desktop edition (frontend)
 

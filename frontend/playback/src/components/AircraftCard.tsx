@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { ExternalLink, Plane, Ruler, X } from "lucide-react"
+import { ExternalLink, Plane, UnfoldHorizontal, X } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -286,7 +286,7 @@ export function AircraftCard({ track, state, time, movements, sector, loadMedia,
         ) : null}
         {onToggleSeparation && (
           <Button size="sm" variant="outline" className="w-full" onClick={onToggleSeparation} data-testid="card-separation-toggle">
-            <Ruler /> {inSeparation ? "Remove from separation" : "Add to separation"}
+            <UnfoldHorizontal /> {inSeparation ? "Remove from separation" : "Add to separation"}
           </Button>
         )}
       </div>

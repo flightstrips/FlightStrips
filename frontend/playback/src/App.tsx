@@ -15,6 +15,7 @@ import type { MapHandle, MapIssue } from "@/components/MapView"
 import { SessionInfoDialog } from "@/components/SessionInfoDialog"
 import { SessionSidebar, type SidebarTab } from "@/components/SessionSidebar"
 import { ShortcutsDialog } from "@/components/ShortcutsDialog"
+import { SettingsDialog, type SettingsSection } from "@/components/SettingsDialog"
 import { DropOverlay } from "@/components/DropOverlay"
 import { LibraryDialog } from "@/components/LibraryDialog"
 import { MapEmptyState } from "@/components/MapEmptyState"
@@ -57,7 +58,10 @@ import { RecordingIndicator } from "@/desktop/RecordingIndicator"
 import { captureCacheId, withAlignment, type CapturePlayback } from "@/desktop/capture-playback"
 import type { RadarAlignment } from "@/desktop/types"
 import { useCaptureAudioView } from "@/desktop/use-capture-audio-view"
-import { useOnlineSectors } from "@/hooks/use-online-sectors"
+import { useCoverage, useOnlineSectors } from "@/hooks/use-online-sectors"
+import { useAirportMovements, useOccupancy } from "@/hooks/use-statistics"
+import { DEFAULT_STATS_PREFS, StatisticsView, type StatsPrefs } from "@/components/stats/StatisticsView"
+import { OccupancyWindow } from "@/components/stats/OccupancyWindow"
 import { useCaptureLibrary } from "@/desktop/use-capture-library"
 import { useDesktopBridge } from "@/desktop/use-desktop-bridge"
 import { useRecorder } from "@/desktop/use-recorder"
@@ -185,6 +189,13 @@ export default function App() {
   /** Manual separation selection (ordered) and whether its window is shown. */
   const [sepSet, setSepSet] = useState<string[]>([])
   const [sepWindowOpen, setSepWindowOpen] = useState(false)
+  /** Floating occupancy window over the map, and a counter that moves focus into it when opened from the toolbar. */
+  const [occupancyOpen, setOccupancyOpen] = useState(false)
+  const [occupancyFocus, setOccupancyFocus] = useState(0)
+  /** Bumped when the occupancy window opens the statistics view: focus moves into the view. */
+  const [statsFocus, setStatsFocus] = useState(0)
+  /** Statistics view choices; they belong to the recording that is open. */
+  const [statsState, setStatsState] = useState<{ id?: string; prefs: StatsPrefs }>({ prefs: DEFAULT_STATS_PREFS })
   const sepSetRef = useRef<string[]>([])
   sepSetRef.current = sepSet
   const selectedIdRef = useRef<string | null>(null)
@@ -203,6 +214,13 @@ export default function App() {
   }, [])
   const [infoOpen, setInfoOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [layersOpen, setLayersOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("playback")
+  const openSettings = useCallback((section?: SettingsSection) => {
+    if (section) setSettingsSection(section)
+    setSettingsOpen(true)
+  }, [])
   const [mapIssue, setMapIssue] = useState<MapIssue | null>(null)
   const [welcome, setWelcome] = useState<WelcomePhase>("closed")
   /** The welcome splash asked ImportPanel to open the recording picker once it is mounted. */
@@ -311,6 +329,7 @@ export default function App() {
     setFollowId(null)
     setSepSet([])
     setSepWindowOpen(false)
+    setOccupancyOpen(false)
     setSavedId(null)
     setSaveState({ status: "none" })
     setRuler(null)
@@ -448,7 +467,22 @@ export default function App() {
   const sepContext = useSeparationContext(analysisSession, sector, detectedMovements, sepInputsReady)
   const airspace = sector?.airspace
   const controllerPresence = session?.controllerPresence
-  const onlineSectors = useOnlineSectors(settings.onlineSectors ? controllerPresence : undefined, time, settings.sectorLevel, sectorState)
+  const sessionKey = session?.id
+  const statsPrefs = statsState.id === sessionKey ? statsState.prefs : DEFAULT_STATS_PREFS
+  const patchStats = useCallback((patch: Partial<StatsPrefs>) => {
+    setStatsState((current) => ({ id: sessionKey, prefs: { ...(current.id === sessionKey ? current.prefs : DEFAULT_STATS_PREFS), ...patch } }))
+  }, [sessionKey])
+  const statisticsWanted = !!session && (viewMode === "stats" || occupancyOpen)
+  // The window unmounts in the statistics view; coming back must not pull focus into it again.
+  // Likewise a later visit to the statistics view (V, the view menu) leaves focus where it is.
+  useEffect(() => {
+    if (viewMode === "stats") setOccupancyFocus(0)
+    else setStatsFocus(0)
+  }, [viewMode])
+  const coverage = useCoverage(controllerPresence, settings.onlineSectors || statisticsWanted)
+  const onlineSectors = useOnlineSectors(coverage, settings.onlineSectors, time, settings.sectorLevel, sectorState)
+  const occupancy = useOccupancy(analysisSession, coverage, sectorState, statisticsWanted)
+  const airportMovements = useAirportMovements(analysisSession, detectedMovements, coverage.coverage)
   const detectedPosition = useMemo(() => recordedPositionFor(airspace, session), [airspace, session])
   // Older versions saved an explicit undefined for Whole session; preserve that choice too.
   const positionId = !Object.hasOwn(prefs, "separationScope") ? detectedPosition
@@ -470,6 +504,10 @@ export default function App() {
     [sepAirspace, airspaceKey],
   )
   const setShowAirspace = useCallback((on: boolean) => setSettings((s) => ({ ...s, showAirspace: on })), [])
+  const airspaceMenu = useMemo(
+    () => (sepAirspace ? { enabled: showAirspace, onEnabledChange: setShowAirspace, label: airspace?.positions.find((p) => p.id === sepAirspace.positionId)?.label } : undefined),
+    [sepAirspace, showAirspace, setShowAirspace, airspace],
+  )
   // Reduced separation on final: needs the sector's runways (thresholds) and aerodrome elevations.
   const sepFinalRunways = sector?.runways
   const sepFinals = useMemo(
@@ -481,6 +519,10 @@ export default function App() {
     [sepFinals, sepContext],
   )
   const sepFinalAirports = useMemo(() => (sepFinalRunways ? finalAirportOptions(sepFinalRunways, sepContext?.data.elevations) : []), [sepFinalRunways, sepContext])
+  const sepFinalApproach = useMemo(
+    () => ({ available: !!sepFinalRunways && sepFinalRunways.length > 0, airports: sepFinalAirports }),
+    [sepFinalRunways, sepFinalAirports],
+  )
   // The context follows a live session only every LIVE_ANALYSIS_MS; aircraft added since get references to the
   // aerodromes it already knows, so the live check excludes them as aerodrome traffic straight away.
   const sepRefs = useMemo(() => extendAerodromeRefs(sepContext?.data.refs ?? {}, session?.tracks ?? []), [sepContext, session])
@@ -634,14 +676,11 @@ export default function App() {
       settings: sepSettings,
       onSettings: patchSeparation,
       infringements: sepLive.infringements,
-      finalApproach: { available: !!sepFinalRunways && sepFinalRunways.length > 0, airports: sepFinalAirports },
       scan: sepScan,
       airspace: {
         positions: airspace?.positions,
         positionId: sepAirspace?.positionId,
         onChange: setSepPosition,
-        showOnMap: showAirspace,
-        onShowOnMapChange: setShowAirspace,
         unavailable: !sepInputsReady ? undefined : !sector
           ? "Attach a sector package to filter by controller position."
           : !airspace ? "Reimport the sector files to load airspace boundaries."
@@ -660,8 +699,9 @@ export default function App() {
       onClearSet: clearSeparation,
       onShowEvents: showEventsTab,
       activeEventId,
+      onOpenSettings: () => openSettings("separation"),
     }),
-    [sepSettings, patchSeparation, sepLive.infringements, sepFinalRunways, sepFinalAirports, sepScan, airspace, sepAirspace, setSepPosition, showAirspace, setShowAirspace, sector, sepInputsReady, controllerPresence, showSepEvent, sepSet.length, sepWindowOpen, clearSeparation, showEventsTab, activeEventId],
+    [sepSettings, patchSeparation, sepLive.infringements, openSettings, sepScan, airspace, sepAirspace, setSepPosition, sector, sepInputsReady, controllerPresence, showSepEvent, sepSet.length, sepWindowOpen, clearSeparation, showEventsTab, activeEventId],
   )
 
   // --- views ---------------------------------------------------------------------------
@@ -731,6 +771,7 @@ export default function App() {
       setFollowId(null)
       setSepSet([])
       setSepWindowOpen(false)
+      setOccupancyOpen(false)
       setActiveEventId(null)
       setFinalChoice(null)
       setQuery("")
@@ -1205,6 +1246,21 @@ export default function App() {
             onContextMenu={(point) => setMapMenuAt({ ...point, movedLabels: !!mapRef.current?.hasMovedLabels() })}
           />
           </div>
+          {view === "stats" && session && (
+            <StatisticsView
+              key={session.id}
+              engine={engine}
+              session={analysisSession ?? session}
+              occupancy={occupancy}
+              coverage={coverage}
+              movements={airportMovements}
+              sectorLoading={sectorState.sectorLoading || !sepInputsReady}
+              prefs={statsPrefs}
+              onPrefs={patchStats}
+              onOpenLibrary={() => setLibraryOpen(true)}
+              focusToken={statsFocus}
+            />
+          )}
           {view === "final" &&
             (finalGeometry ? (
               <FinalApproachView
@@ -1238,6 +1294,7 @@ export default function App() {
             onChange={patchSettings}
             movedLabels={!!mapMenuAt?.movedLabels}
             onResetLabels={() => mapRef.current?.resetLabelPositions()}
+            onOpenLayers={() => setLayersOpen(true)}
           />
 
           <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3">
@@ -1260,7 +1317,7 @@ export default function App() {
                     </TooltipContent>
                   </Tooltip>
                 )}
-                {isDesktop &&
+                {isDesktop && view !== "stats" &&
                   detailsCard("pointer-events-auto w-[22rem] max-h-[calc(100dvh-9rem)] overflow-y-auto", false)}
                 {bridge && session && (
                   <Button className="pointer-events-auto border-line-strong" variant="outline" onClick={() => setRecordOpen(true)} data-testid="record-button">
@@ -1291,6 +1348,9 @@ export default function App() {
                 onFit={fitTraffic}
                 procedureMenu={procedureMenu}
                 holdsMenu={holdsMenu}
+                airspaceMenu={airspaceMenu}
+                layersOpen={layersOpen}
+                onLayersOpenChange={setLayersOpen}
                 holdsUi={session ? holdsUi : undefined}
                 separationUi={session ? separationUi : undefined}
                 view={view}
@@ -1298,12 +1358,20 @@ export default function App() {
                 finalRunway={finalRunwayMenu}
                 glidePathAssumed={finalGeometry?.source === "thresholds"}
                 stripBoard={session ? { visible: stripBoardVisible, toggle: () => setStripBoardVisible((value) => !value) } : undefined}
+                occupancy={session && view !== "stats" ? {
+                  open: occupancyOpen,
+                  toggle: () => {
+                    if (!occupancyOpen) setOccupancyFocus((n) => n + 1)
+                    setOccupancyOpen(!occupancyOpen)
+                  },
+                } : undefined}
+                onOpenSettings={openSettings}
               />
             </div>
 
             <div className="flex flex-col items-center gap-2">
               {view === "map" && ruler && <RulerPanel ruler={ruler} states={liveStates} navPoints={sector?.navPoints} onChange={setRuler} />}
-              {!isDesktop && detailsCard("pointer-events-auto w-full max-w-md", true)}
+              {!isDesktop && view !== "stats" && detailsCard("pointer-events-auto w-full max-w-md", true)}
             </div>
           </div>
 
@@ -1385,6 +1453,23 @@ export default function App() {
           absent={sepAbsent}
         />
       )}
+      {occupancyOpen && session && view !== "stats" && (
+        <OccupancyWindow
+          engine={engine}
+          session={analysisSession ?? session}
+          occupancy={occupancy}
+          position={statsPrefs.position}
+          onPositionChange={(position) => patchStats({ position })}
+          onClose={() => setOccupancyOpen(false)}
+          onOpenStatistics={() => {
+            // The window and its toolbar button go away: the view takes focus when it mounts.
+            setOccupancyOpen(false)
+            setStatsFocus((n) => n + 1)
+            setViewMode("stats")
+          }}
+          focusToken={occupancyFocus}
+        />
+      )}
       <LibraryDialog
         open={libraryOpen}
         onOpenChange={setLibraryOpen}
@@ -1436,7 +1521,25 @@ export default function App() {
         onOpenChange={setHelpOpen}
         onWelcome={reopenWelcome}
         characterKeys={settings.characterShortcuts}
-        onCharacterKeysChange={(on) => patchSettings({ characterShortcuts: on })}
+        onOpenSettings={() => {
+          setHelpOpen(false)
+          openSettings("keyboard")
+        }}
+      />
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        section={settingsSection}
+        onSectionChange={setSettingsSection}
+        settings={settings}
+        onChange={patchSettings}
+        onSeparationChange={patchSeparation}
+        finalApproach={session ? sepFinalApproach : undefined}
+        glidePathAssumed={view === "final" && finalGeometry?.source === "thresholds"}
+        onShowShortcuts={() => {
+          setSettingsOpen(false)
+          setHelpOpen(true)
+        }}
       />
       <WelcomeTour
         phase={welcome}

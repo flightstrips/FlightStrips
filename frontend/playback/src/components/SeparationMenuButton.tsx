@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react"
-import { ListOrdered, Ruler } from "lucide-react"
+import { ListOrdered, Settings, UnfoldHorizontal } from "lucide-react"
+import { MenuChevron } from "@/components/MenuChevron"
+import { PANEL_LABEL_CLASS } from "@/hooks/use-toolbar-fit"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -21,7 +22,6 @@ import {
   type LevelBand,
 } from "@/lib/separation-format"
 import type { SeparationSettings } from "@/lib/settings"
-import type { FinalAirportOption, FinalConfig } from "@/separation/finals"
 import { cn } from "@/lib/utils"
 import type { SepEvent } from "@/separation/types"
 import type { AirspacePosition } from "@/sector/types"
@@ -31,16 +31,11 @@ export interface SeparationUiProps {
   onSettings: (patch: Partial<SeparationSettings>) => void
   /** Automatic pairs infringing right now. */
   infringements: number
-  /** Reduced separation on final: sector present (runways known) and the airports it can apply to (runways + traffic). */
-  finalApproach?: { available: boolean; airports: FinalAirportOption[] }
   scan: ScanState
   airspace?: {
     positions?: readonly AirspacePosition[]
     positionId?: string
     onChange: (positionId: string | undefined) => void
-    /** Outline the selected position's lateral airspace on the map. */
-    showOnMap?: boolean
-    onShowOnMapChange?: (on: boolean) => void
     unavailable?: string
   }
   onEventClick: (event: SepEvent) => void
@@ -53,131 +48,8 @@ export interface SeparationUiProps {
   onShowEvents?: () => void
   /** The event last jumped to, highlighted in the list. */
   activeEventId?: string | null
-}
-
-/** Numeric input that commits (clamped) on blur / Enter. */
-function NumberField({
-  id,
-  label,
-  value,
-  min,
-  max,
-  step,
-  unit,
-  onCommit,
-}: {
-  id: string
-  label: string
-  value: number
-  min: number
-  max: number
-  step: number
-  unit: string
-  onCommit: (v: number) => void
-}) {
-  const [text, setText] = useState(String(value))
-  useEffect(() => setText(String(value)), [value])
-  const commit = () => {
-    const n = Number(text)
-    const next = text.trim() === "" || !Number.isFinite(n) ? value : Math.min(max, Math.max(min, n))
-    setText(String(next))
-    if (next !== value) onCommit(next)
-  }
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <Label htmlFor={id} className="text-xs font-normal">
-        {label}
-      </Label>
-      <div className="flex items-center gap-1.5">
-        <Input
-          id={id}
-          type="number"
-          inputMode="decimal"
-          min={min}
-          max={max}
-          step={step}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => e.key === "Enter" && commit()}
-          className="tabular h-7 w-20 text-right font-mono text-xs"
-        />
-        <span className="w-6 text-xs text-muted-foreground">{unit}</span>
-      </div>
-    </div>
-  )
-}
-
-/** "Reduced final" settings: global parameters and per-airport on/off + runway subset. */
-function ReducedFinal({ settings, onSettings, info }: { settings: SeparationSettings; onSettings: (p: Partial<SeparationSettings>) => void; info: NonNullable<SeparationUiProps["finalApproach"]> }) {
-  const f = settings.final
-  const patch = (p: Partial<FinalConfig>) => onSettings({ final: { ...f, ...p } })
-  const setAirport = (icao: string, o: { enabled?: boolean; runways?: string[] }) => {
-    const next = { ...f.airports }
-    const merged = { ...next[icao], ...o }
-    if (merged.enabled !== false) delete merged.enabled
-    if (merged.runways === undefined) delete merged.runways
-    if (Object.keys(merged).length === 0) delete next[icao]
-    else next[icao] = merged
-    patch({ airports: next })
-  }
-  return (
-    <fieldset className="space-y-1.5 border-t pt-2" data-testid="sep-final">
-      <legend className="sr-only">Reduced separation on final</legend>
-      <div className="flex items-center justify-between gap-2">
-        <Label htmlFor="sep-final-on">Reduced final</Label>
-        <div className="flex items-center gap-2">
-          {!info.available && <span className="text-xs text-muted-foreground">Needs sector file</span>}
-          <Switch id="sep-final-on" checked={f.enabled} onCheckedChange={(v) => patch({ enabled: v })} />
-        </div>
-      </div>
-      <div className={cn("space-y-1.5", (!f.enabled || !info.available) && "opacity-50")}>
-        <NumberField id="sep-final-min" label="Final minimum" value={f.minimumNm} min={0.5} max={5} step={0.5} unit="NM" onCommit={(v) => patch({ minimumNm: v })} />
-        <NumberField id="sep-final-within" label="Final within" value={f.withinNm} min={1} max={30} step={1} unit="NM" onCommit={(v) => patch({ withinNm: v })} />
-        <NumberField id="sep-final-lateral" label="Final lateral" value={f.lateralNm} min={0.1} max={5} step={0.1} unit="NM" onCommit={(v) => patch({ lateralNm: v })} />
-        <NumberField id="sep-final-track" label="Final track" value={f.trackToleranceDeg} min={1} max={90} step={1} unit="°" onCommit={(v) => patch({ trackToleranceDeg: v })} />
-        <NumberField id="sep-final-height" label="Final below" value={f.maxHeightFt} min={500} max={10000} step={500} unit="ft AAL" onCommit={(v) => patch({ maxHeightFt: v })} />
-        {info.available && f.enabled && (
-          <ul className="max-h-40 space-y-1.5 overflow-x-hidden overflow-y-auto pt-1" aria-label="Reduced final airports">
-            {info.airports.length === 0 && <li className="text-xs text-muted-foreground">No airports with runways and traffic.</li>}
-            {info.airports.map((a) => {
-              const o = f.airports[a.airport]
-              const on = o?.enabled !== false
-              const selected = o?.runways ?? a.runways
-              return (
-                <li key={a.airport} className="flex items-start justify-between gap-2">
-                  <div className="flex shrink-0 items-center gap-2 pt-1">
-                    <Switch
-                      size="sm"
-                      aria-label={`Reduced final ${a.airport}`}
-                      checked={on}
-                      onCheckedChange={(v) => setAirport(a.airport, { enabled: v })}
-                    />
-                    <span className="font-mono text-xs">{a.airport}</span>
-                  </div>
-                  <ToggleGroup
-                    type="multiple"
-                    size="sm"
-                    disabled={!on}
-                    aria-label={`Runways ${a.airport}`}
-                    value={selected}
-                    onValueChange={(v) => setAirport(a.airport, { runways: v.length === a.runways.length ? undefined : v })}
-                    className="h-auto min-w-0 flex-1 flex-wrap justify-end gap-1 rounded-none bg-transparent p-0 data-[size=sm]:h-auto"
-                  >
-                    {a.runways.map((r) => (
-                      <ToggleGroupItem key={r} value={r} className="h-6 rounded-full border px-2 font-mono text-xs data-[size=sm]:px-2 data-[size=sm]:text-xs data-[state=on]:border-transparent data-[state=on]:bg-brand-soft data-[state=on]:text-brand-ink data-[state=on]:shadow-none">
-                        {r}
-                      </ToggleGroupItem>
-                    ))}
-                  </ToggleGroup>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </div>
-    </fieldset>
-  )
+  /** Open the separation section of Settings (margins, aerodrome traffic, reduced final). */
+  onOpenSettings?: () => void
 }
 
 function eventDescription(e: SepEvent): string {
@@ -354,12 +226,6 @@ function SeparationScope({ airspace }: { airspace: NonNullable<SeparationUiProps
           </SelectContent>
         </Select>
       </div>
-      {airspace.positionId && airspace.onShowOnMapChange && (
-        <div className="flex items-center justify-between gap-2">
-          <Label htmlFor={`${id}-map`} className="text-xs font-normal text-muted-foreground">Outline airspace on map</Label>
-          <Switch id={`${id}-map`} size="sm" checked={airspace.showOnMap ?? false} onCheckedChange={airspace.onShowOnMapChange} />
-        </div>
-      )}
       {airspace.unavailable && <p id={`${id}-hint`} className="text-xs text-muted-foreground">{airspace.unavailable}</p>}
     </div>
   )
@@ -405,13 +271,14 @@ export function SeparationMenuButton({ ui }: { ui: SeparationUiProps }) {
           aria-label={badge > 0 ? `Separation, ${badge} ${badge === 1 ? "infringement" : "infringements"}` : "Separation"}
           data-tour="separation"
         >
-          <Ruler />
-          <span className="hidden sm:inline">Separation</span>
+          <UnfoldHorizontal />
+          <span className={PANEL_LABEL_CLASS}>Separation</span>
           {badge > 0 && (
-            <span aria-hidden="true" data-testid="sep-badge" className="tabular -mr-1 rounded-full bg-danger-soft px-1.5 text-[11.5px] leading-[18px] font-medium text-destructive">
+            <span aria-hidden="true" data-testid="sep-badge" className="tabular rounded-full bg-danger-soft px-1.5 text-[11.5px] leading-[18px] font-medium text-destructive">
               {badge}
             </span>
           )}
+          <MenuChevron />
         </Button>
       </PopoverTrigger>
       <PopoverContent side="bottom" align="end" className="max-h-[75dvh] w-96 space-y-3 overflow-x-hidden overflow-y-auto">
@@ -459,21 +326,22 @@ export function SeparationMenuButton({ ui }: { ui: SeparationUiProps }) {
           </div>
         </div>
 
-        <fieldset className="space-y-1.5 border-t pt-2">
-          <legend className="sr-only">Separation settings</legend>
-          <NumberField id="sep-margin-nm" label="Close margin" value={s.marginNm} min={0} max={10} step={0.5} unit="NM" onCommit={(v) => onSettings({ marginNm: v })} />
-          <NumberField id="sep-margin-ft" label="Close margin" value={s.marginFt} min={0} max={2000} step={100} unit="ft" onCommit={(v) => onSettings({ marginFt: v })} />
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <Label htmlFor="sep-exclude">Exclude aerodrome traffic</Label>
-            <Switch id="sep-exclude" checked={s.excludeAerodrome} onCheckedChange={(v) => onSettings({ excludeAerodrome: v })} />
+        {ui.onOpenSettings && (
+          <div className="-mx-3 -mb-3 flex items-center justify-between gap-2 border-t px-3 py-2">
+            <span className="text-xs text-muted-foreground">Margins, aerodrome traffic and reduced final</span>
+            <Button
+              size="xs"
+              variant="outline"
+              aria-label="Separation settings"
+              onClick={() => {
+                setOpen(false)
+                ui.onOpenSettings?.()
+              }}
+            >
+              <Settings /> Settings
+            </Button>
           </div>
-          <div className={cn("space-y-1.5", !s.excludeAerodrome && "opacity-50")}>
-            <NumberField id="sep-agl" label="Below" value={s.aerodromeAglFt} min={0} max={10000} step={100} unit="ft AGL" onCommit={(v) => onSettings({ aerodromeAglFt: v })} />
-            <NumberField id="sep-radius" label="Within" value={s.aerodromeRadiusNm} min={0} max={30} step={1} unit="NM" onCommit={(v) => onSettings({ aerodromeRadiusNm: v })} />
-          </div>
-        </fieldset>
-
-        {ui.finalApproach && <ReducedFinal settings={s} onSettings={onSettings} info={ui.finalApproach} />}
+        )}
       </PopoverContent>
     </Popover>
   )

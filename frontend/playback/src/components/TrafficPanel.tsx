@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useRef, type Ref } from "react"
-import { Ruler, Search, X } from "lucide-react"
+import { Search, UnfoldHorizontal, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Input } from "@/components/ui/input"
@@ -107,7 +107,7 @@ const Row = memo(function Row({ id, callsign, detail, right, active, selected, d
                 inSeparation && "text-brand opacity-100",
               )}
             >
-              <Ruler />
+              <UnfoldHorizontal />
             </Button>
           </TooltipTrigger>
           <TooltipContent side="left">

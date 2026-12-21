@@ -1,10 +1,9 @@
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
-import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
+import { useDialogFocusReturn } from "@/hooks/use-focus-return"
 
-/** `character`: a single-character shortcut that the "Single-key shortcuts" switch turns off. */
+/** `character`: a single-character shortcut that the "Single-key shortcuts" setting turns off. */
 export const SHORTCUTS: { keys: string[]; label: string; character?: boolean }[] = [
   { keys: ["Space"], label: "Play / pause" },
   { keys: ["←", "→"], label: "Back / forward 10 s" },
@@ -14,7 +13,7 @@ export const SHORTCUTS: { keys: string[]; label: string; character?: boolean }[]
   { keys: ["F"], label: "Follow selected aircraft", character: true },
   { keys: ["T"], label: "Fit traffic in view", character: true },
   { keys: ["B"], label: "Show / hide the sidebar", character: true },
-  { keys: ["V"], label: "Switch view (map / final approach)", character: true },
+  { keys: ["V"], label: "Switch view (map / final approach / statistics)", character: true },
   { keys: ["/"], label: "Search callsign", character: true },
   { keys: ["Esc"], label: "Deselect aircraft" },
   { keys: ["Ctrl", "click"], label: "Add / remove aircraft in the separation selection (also Shift, Cmd)" },
@@ -28,15 +27,18 @@ interface ShortcutsDialogProps {
   onOpenChange: (open: boolean) => void
   /** Reopen the welcome tour. Hidden when not provided. */
   onWelcome?: () => void
-  /** Single-character shortcuts on. The switch is hidden when no change handler is provided. */
+  /** Single-character shortcuts on: the list leaves them out when off. */
   characterKeys?: boolean
-  onCharacterKeysChange?: (on: boolean) => void
+  /** Open the keyboard section of Settings, where single-key shortcuts are turned on and off. */
+  onOpenSettings?: () => void
 }
 
-export function ShortcutsDialog({ open, onOpenChange, onWelcome, characterKeys = true, onCharacterKeysChange }: ShortcutsDialogProps) {
+export function ShortcutsDialog({ open, onOpenChange, onWelcome, characterKeys = true, onOpenSettings }: ShortcutsDialogProps) {
+  // Opened from Settings, whose button is gone once Settings closes: focus goes back to the toolbar's Settings button.
+  const focusReturn = useDialogFocusReturn(open, "[data-settings-trigger]")
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent className="sm:max-w-sm" {...focusReturn}>
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>Shortcuts are paused while you type in a field or a menu is open.</DialogDescription>
@@ -53,20 +55,14 @@ export function ShortcutsDialog({ open, onOpenChange, onWelcome, characterKeys =
             </div>
           ))}
         </dl>
-        {onCharacterKeysChange && (
+        {onOpenSettings && (
           <div className="flex items-center justify-between gap-4 border-t pt-3">
-            <div className="space-y-0.5">
-              <Label htmlFor="character-shortcuts">Single-key shortcuts</Label>
-              <p id="character-shortcuts-hint" className="text-xs text-muted-foreground">
-                Turn off if you use speech input. Space, arrows and Esc keep working.
-              </p>
-            </div>
-            <Switch
-              id="character-shortcuts"
-              aria-describedby="character-shortcuts-hint"
-              checked={characterKeys}
-              onCheckedChange={onCharacterKeysChange}
-            />
+            <p className="text-xs text-muted-foreground">
+              {characterKeys ? "Single-key shortcuts can be turned off in Settings, for example for speech input." : "Single-key shortcuts are off."}
+            </p>
+            <Button variant="outline" size="sm" className="shrink-0" onClick={onOpenSettings}>
+              Keyboard settings
+            </Button>
           </div>
         )}
         {onWelcome && (

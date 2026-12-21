@@ -31,7 +31,7 @@ interface Region {
   airports?: Record<string, { runways?: string[] }>
 }
 
-interface Volume {
+export interface Volume {
   name: string
   owners: string[]
   min: number
@@ -149,6 +149,23 @@ export async function loadCoverage(presence: ControllerPresence[], signal: Abort
   return { volumes, staffing: staffing.filter(station => station.positions.length), defaults, incomplete: regions.some(result => result.status === "rejected") }
 }
 
+/**
+ * True when every runway condition of `volume` matches the runway in use (`runways`, else the region's default runway).
+ * Each default that had to be assumed is added to `assumptions` as "ICAO runway".
+ */
+export function runwayConditionsHold(volume: Volume, runways: ReadonlyMap<string, string>, defaults: ReadonlyMap<string, string>, assumptions?: Set<string>): boolean {
+  return volume.runways.every(({ icao, runway }) => {
+    const selected = runways.get(icao) ?? defaults.get(icao)
+    if (!runways.has(icao)) assumptions?.add(`${icao} ${selected ?? "unknown"}`)
+    return !!selected && [runway].flat().some(choice => selected === choice || selected.replace(/[LCR]$/, "") === choice)
+  })
+}
+
+/** Airports whose runway in use decides which volumes apply. */
+export function coverageAirports(coverage: Coverage): string[] {
+  return [...new Set(coverage.volumes.flatMap(volume => volume.runways.map(rule => rule.icao)))]
+}
+
 const colors = ["#4696df", "#37af98", "#b383dc", "#d8a044", "#db829d", "#54afcb", "#89b657"]
 
 export function sectorsAt(coverage: Coverage, level: number, active: number[], runways: Map<string, string>) {
@@ -164,12 +181,7 @@ export function sectorsAt(coverage: Coverage, level: number, active: number[], r
     if (level < volume.min || level > (volume.max ?? Infinity)) continue
     const owner = volume.owners.find(id => online.has(id))
     if (!owner) continue
-    const valid = volume.runways.every(({ icao, runway }) => {
-      const selected = runways.get(icao) ?? coverage.defaults.get(icao)
-      if (!runways.has(icao)) assumptions.add(`${icao} ${selected ?? "unknown"}`)
-      return selected && [runway].flat().some(choice => selected === choice || selected.replace(/[LCR]$/, "") === choice)
-    })
-    if (!valid) continue
+    if (!runwayConditionsHold(volume, runways, coverage.defaults, assumptions)) continue
     const { callsign, frequencyKHz } = online.get(owner)!
     const hash = [...callsign].reduce((value, char) => (value * 31 + char.charCodeAt(0)) >>> 0, 0)
     const label = `${callsign}  ${(frequencyKHz / 1000).toFixed(3)}`

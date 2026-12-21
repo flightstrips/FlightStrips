@@ -73,7 +73,6 @@ const renderEvents = (props: SeparationUiProps) =>
     </TooltipProvider>,
   )
 
-const within_ = (group: HTMLElement, name: string) => Array.from(group.querySelectorAll("button")).find((b) => b.textContent === name)!
 const rowIds = () => screen.getAllByTestId(/^sep-event-(?!count)/).map((r) => r.getAttribute("data-testid")!.replace("sep-event-", ""))
 
 describe("Separation popover", () => {
@@ -165,55 +164,20 @@ describe("Separation popover", () => {
     expect(screen.queryByTestId("sep-event-count")).toBeNull()
   })
 
-  it("edits the settings (automatic, aerodrome exclusion and its limits)", async () => {
+  it("switches automatic mode and links to the separation settings", async () => {
     const user = userEvent.setup()
-    const props = ui()
+    const props = ui({ onOpenSettings: vi.fn() })
     renderMenu(props)
     await user.click(screen.getByRole("button", { name: "Separation" }))
     await user.click(screen.getByRole("switch", { name: "Automatic" }))
     expect(props.onSettings).toHaveBeenCalledWith({ auto: false })
-    expect(screen.getByRole("switch", { name: "Exclude aerodrome traffic" })).toBeChecked()
-    await user.click(screen.getByRole("switch", { name: "Exclude aerodrome traffic" }))
-    expect(props.onSettings).toHaveBeenCalledWith({ excludeAerodrome: false })
-    const radius = screen.getByLabelText("Within")
-    expect(radius).toHaveValue(8)
-    await user.clear(radius)
-    await user.type(radius, "5{Enter}")
-    expect(props.onSettings).toHaveBeenCalledWith({ aerodromeRadiusNm: 5 })
-    expect(screen.getByLabelText("Below")).toHaveValue(2000)
-  })
-
-  it("reduced final: needs a sector file, otherwise parameters and per-airport choices", async () => {
-    const user = userEvent.setup()
-    const none = ui({ finalApproach: { available: false, airports: [] } })
-    const first = renderMenu(none)
-    await user.click(screen.getByRole("button", { name: "Separation" }))
-    expect(screen.getByText("Needs sector file")).toBeInTheDocument()
-    first.unmount()
-
-    const props = ui({ finalApproach: { available: true, airports: [{ airport: "EKXX", runways: ["04L", "04R", "22L", "22R"] }] } })
-    renderMenu(props)
-    await user.click(screen.getByRole("button", { name: "Separation" }))
-    expect(screen.queryByText("Needs sector file")).toBeNull()
-    expect(screen.getByRole("switch", { name: "Reduced final" })).toBeChecked()
-    expect(screen.getByLabelText("Final minimum")).toHaveValue(2.5)
-    expect(screen.getByLabelText("Final within")).toHaveValue(10)
-    expect(screen.getByLabelText("Final lateral")).toHaveValue(1)
-    expect(screen.getByLabelText("Final track")).toHaveValue(20)
-    expect(screen.getByLabelText("Final below")).toHaveValue(4000)
-    await user.click(screen.getByRole("switch", { name: "Reduced final" }))
-    expect(props.onSettings).toHaveBeenLastCalledWith({ final: { ...DEFAULT_SEPARATION.final, enabled: false } })
-    const within = screen.getByLabelText("Final within")
-    await user.clear(within)
-    await user.type(within, "8{Enter}")
-    expect(props.onSettings).toHaveBeenLastCalledWith({ final: { ...DEFAULT_SEPARATION.final, withinNm: 8 } })
-    await user.click(screen.getByRole("switch", { name: "Reduced final EKXX" }))
-    expect(props.onSettings).toHaveBeenLastCalledWith({ final: { ...DEFAULT_SEPARATION.final, airports: { EKXX: { enabled: false } } } })
-    // all runways selected by default; deselecting one stores the subset
-    const group = screen.getByLabelText("Runways EKXX")
-    expect(within_(group, "22L")).toHaveAttribute("aria-pressed", "true")
-    await user.click(within_(group, "22R"))
-    expect(props.onSettings).toHaveBeenLastCalledWith({ final: { ...DEFAULT_SEPARATION.final, airports: { EKXX: { runways: ["04L", "04R", "22L"] } } } })
+    // The rules are set once and kept: they live in Settings, not in this popover.
+    expect(screen.queryByRole("switch", { name: "Exclude aerodrome traffic" })).toBeNull()
+    expect(screen.queryByLabelText("Close margin")).toBeNull()
+    expect(screen.queryByRole("switch", { name: "Reduced final" })).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Separation settings" }))
+    expect(props.onOpenSettings).toHaveBeenCalled()
+    expect(screen.queryByRole("switch", { name: "Automatic" })).toBeNull()
   })
 
   it("shows the reduced final rule in the events list", async () => {

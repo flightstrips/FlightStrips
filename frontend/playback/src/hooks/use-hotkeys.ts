@@ -35,7 +35,7 @@ export interface HotkeyHandlers {
   stepEvent?: (direction: 1 | -1) => void
   /** `B`: show / hide the sidebar. */
   toggleSidebar?: () => void
-  /** `V`: next view (map, final approach). */
+  /** `V`: next view (map, final approach, statistics). */
   cycleView?: () => void
 }
 

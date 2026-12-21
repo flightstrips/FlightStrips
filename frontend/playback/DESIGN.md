@@ -75,7 +75,7 @@ switches, sliders and segmented controls are full pills.
 
 ### Floating windows
 
-Hold and separation windows are hairline cards: `rounded-2xl border border-line-strong bg-card`, a head row with the
+Hold, separation and occupancy windows are hairline cards: `rounded-2xl border border-line-strong bg-card`, a head row with the
 title and a close button over a hairline, no title-bar fill and no corner handles. The head row is the drag handle.
 Everything that floats on the scope (windows, the map toolbar, the aircraft card when the sidebar is collapsed) uses
 `--line-strong` and no shadow: the surface and the dark scope are nearly the same lightness, and the stronger
@@ -95,7 +95,7 @@ goes inside this class; anything that is a control stays outside it. Map layer c
 
 ```
 ┌────────────┬──────────────────────────────────────────────┐
-│ name ⇕  ⟨B │                 [Holds] [Separation] [Layers] │
+│ name ⇕  ⟨B │(Map|Final)│[▤][Holds▾][Separation▾]│[Layers▾]⚙│
 │ Traffic    │                                          [+]  │
 │ Events     │              MAP (fills everything)      [−]  │
 │ Config     │                                          [⤢]  │
@@ -113,13 +113,28 @@ goes inside this class; anything that is a control stays outside it. Map layer c
   the list gets shorter while an aircraft is selected. The sidebar collapses (header button or `B`) for a full-width
   map; then a "Show sidebar" button sits top-left and the aircraft card floats there.
 * **No session:** one centred panel on the map (recent recordings + import); nothing else floats over the map.
-* **Map toolbar (top right):** features that open panels get words (*Holds*, *Separation*, *Layers*; icon-only on
-  phones); map actions stay as an icon column below (zoom, fit, follow).
-* **View button (first in the map toolbar, only with a session open):** a dropdown that says what fills the main area:
-  *Map* (default) or *Final approach*; `V` cycles. It is not remembered between visits. The map stays mounted underneath,
+* **Map toolbar (top right):** four kinds of control, each with one look, in three groups split by a hairline: the
+  view (segmented control, plus the runway menu in the final view) | panels (*Strip board*, *Holds*, *Separation*,
+  *Occupancy*) | display (*Layers*, the gear). A panel toggle such as *Strip board* or *Occupancy* shows a pressed
+  (`soft`) state and has no chevron; a button that opens a menu or popover ends in a chevron; the gear opens the
+  Settings dialog. *Separation* has its own icon (`UnfoldHorizontal`, also on the aircraft card and traffic rows); the
+  ruler belongs to the distance ruler in the icon column. Labels give way to icons as soon as the row would wrap,
+  measured, so the runway menu, count badges and a docked strip board all count: the panel labels go first, then the
+  view and *Layers* labels with the hairlines; the buttons wrap only after that. Map actions stay as an icon column
+  below (zoom, fit, follow, ruler). The menus hold only what is used while
+  reviewing; preferences that are set once (position source, transition altitude, separation rules, glide path angle,
+  photos, single-key shortcuts) live in the **Settings** dialog behind the gear button at the end of the toolbar.
+  *Layers* is the one place for everything the map draws: traffic (trail lines, leader lines, labels, level-off arc),
+  overlays (holds, procedures, online sectors, the separation scope's airspace; each only when the session can draw
+  it) and the base map. The map's right-click menu is a shortcut to the traffic options and opens *Layers*. The
+  Statistics view draws no traffic, so it has no *Layers*.
+* **View switch (first in the map toolbar, only with a session open):** a segmented control that says what fills the
+  main area: *Map* (default), *Final* (approach) or *Stats* (statistics); `V` cycles, and each segment's tooltip names
+  the view and the key. It is not remembered between visits. The map stays mounted underneath,
   so its position and zoom are unchanged on return. In the final approach view a runway button follows it (*In use* or a
-  runway end of an airport with traffic), the zoom / fit / follow column is gone, and *Layers* drops the map-only settings
-  and adds the glide path angle.
+  runway end of an airport with traffic), the zoom / fit / follow column is gone, and *Layers* keeps only the trail
+  lines. When the runway has no approach path in the package, the runway menu says the glide path is assumed and
+  opens its angle in Settings.
 * **Timeline:** an overview row above the slider: aircraft-count density (busiest 10 minutes outlined, click to jump)
   with the separation-event ticks on top.
 * **< 1024 px:** the sidebar becomes a left Sheet opened by one button on the map (only with a session open); selected-aircraft details float
@@ -178,6 +193,34 @@ speed and the assigned speed when there is one. Between the panels, a dimension 
 ahead with the distance between them: neutral, amber when close, red when the separation tool would call it an
 infringement (same rules and reduced-final settings; the required minimum is in the tooltip). Selected = green with a
 ring and a dashed guide through both panels; trails use the map's trail length. No legend: the notation is the map's.
+
+## Statistics view
+
+One scrolling page in the main area, in this order:
+
+* **Header:** *Statistics*, the position picker (positions grouped per FIR, the recording's own FIR first, the
+  recording's position marked *you*) and, while a range is selected, its times with *Clear range*.
+* **Occupancy** (bars, like the TopSky occupancy window): aircraft per bin (2 minutes, longer for long recordings, at
+  most 240 bins) for the chosen position, stacked *assumed, in sector* (`--stat-assumed`), *in sector, not assumed*
+  (`--stat-inside`) and *assumed, outside sector* (`--stat-outside`). Hatched where the position was offline.
+* **Summary:** at playback time, then the whole recording or the selected range. Numbers count up when they change.
+* **Airport movements:** the airport picker, then *Show* (arrivals, departures, both) and *Split by* (none, position,
+  runway) on one line. Two cards: *Accumulated movements* always shows arrivals, departures and the total;
+  *Operational rate per hour* follows *Show* and *Split by*, and split by position it shows only the airport's own
+  approach and departure sectors. Each chart has its own legend; a legend entry hides or shows its line.
+* **Positions in this recording:** a table, 5 rows by default (5 / 10 / 25) with pages. A row shows that position's
+  occupancy.
+
+Cards carry a title and nothing else. Warnings (no ownership data, no VATGlasses match, regions that failed to load)
+are the only extra text and are amber. Every chart has the same interaction: hover or the arrow keys inspect a bin or
+minute (the tooltip changes side past 62 % of the width, an `aria-live` line reads the values), a click moves the
+playhead, a drag of at least a minute selects a range for every chart and the summary, Escape ends the inspection.
+The playhead is the green `--live` line. Bars rise from the baseline one after another and lines draw from left to
+right; reduced motion turns both off. Line series use blue and orange first (`--blue`, `--orange`), then
+`--stat-3` to `--stat-6`; the total is `--ink`.
+
+The **occupancy window** (*Occupancy* in the map toolbar) is the same chart for 3 hours around the playhead, with the
+aircraft count now and the position picker; it shares the chosen position with the view.
 
 ## Type and density
 

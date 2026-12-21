@@ -29,6 +29,11 @@ desktop, usually with the recording already on disk, and want an answer quickly,
 * Reuse the actual FlightStrips board and recorded configuration for passive historical replay, with deterministic
   forward/backward seeking and isolated recorded airports. Playback never operates a live session.
 * Explicit server upload of external controllers' radar logs, with a chosen UTC date. Radar-only logs do not invent strip history.
+* Statistics view for a session: occupancy per controller position (aircraft it assumed and aircraft inside its
+  VATGlasses sectors), with peaks and totals for the whole recording or a selected time range.
+* Airport throughput in the statistics view: accumulated arrivals and departures and an operational rate per hour
+  (weighted ±20 min), split by handling position or runway. Needs an attached sector package for the runways.
+* A floating occupancy window over the map that follows the playhead.
 
 ## Principles
 
@@ -43,8 +48,8 @@ desktop, usually with the recording already on disk, and want an answer quickly,
 
 ## Non-goals
 
-Live VATSIM/network data, multi-user sharing, editing recordings, charts and
-analytics dashboards, sector/airspace overlays, exporting video.
+Live VATSIM/network data, multi-user sharing, editing recordings, general analytics dashboards beyond the session
+statistics, sector/airspace overlays, exporting video.
 
 ## Success looks like
 

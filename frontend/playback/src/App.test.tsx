@@ -665,12 +665,26 @@ describe("App", () => {
     await user.keyboard("v")
     expect(await screen.findByTestId("statistics-view")).toBeInTheDocument()
     expect(screen.queryByTestId("final-approach-empty")).toBeNull()
+    // The occupancy window button belongs to the map and final approach views.
+    expect(screen.queryByTestId("occupancy-button")).toBeNull()
     expect(screen.getByTestId("map-layer")).toHaveClass("invisible")
     await user.click(document.body)
     await user.keyboard("v")
     await waitFor(() => expect(screen.queryByTestId("statistics-view")).toBeNull())
     expect(screen.getByTestId("map-layer")).not.toHaveClass("invisible")
+    expect(screen.getByTestId("occupancy-button")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument()
+
+    // The occupancy window opens the statistics view and hands focus to its position picker, or to the view
+    // while the picker waits for the result; never to another control further down.
+    await user.click(screen.getByTestId("occupancy-button"))
+    await user.click(within(screen.getByRole("dialog", { name: "Occupancy" })).getByRole("button", { name: "Open in Statistics view" }))
+    const stats = await screen.findByTestId("statistics-view")
+    const picker = within(stats).getByRole("combobox", { name: "Position" })
+    // This recording has no controller positions, so the picker stays disabled and the view takes focus.
+    expect(picker).toBeDisabled()
+    await waitFor(() => expect(stats).toHaveFocus())
+    expect(screen.queryByRole("dialog", { name: "Occupancy" })).toBeNull()
   })
 
   it("asks for persistent storage once, after the first successful save", async () => {

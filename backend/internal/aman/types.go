@@ -1021,7 +1021,7 @@ const RunwayGroupSelectionSourceFMPCommand RunwayGroupSelectionSource = "fmp_com
 type RunwayGroupRatePoint struct {
 	EffectiveAt     time.Time
 	ArrivalsPerHour uint32
-	// ReplanFromRate is the previous rate when the reduced rate is already
+	// ReplanFromRate is the previous rate when the new rate is already
 	// saved but its slot replan has yet to commit.
 	ReplanFromRate uint32 `json:",omitempty"`
 	// Keep the former rate only for unchanged pairs through the last

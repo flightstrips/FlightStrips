@@ -5,9 +5,71 @@ import (
 	"time"
 
 	"FlightStrips/internal/aman"
+	"FlightStrips/internal/aman/sequence"
 	frontendEvents "FlightStrips/pkg/events/frontend"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRateIncreaseWhileManualOrderIsBlocked(t *testing.T) {
+	now := time.Date(2026, 12, 21, 18, 0, 0, 0, time.UTC)
+	const group = "north"
+	firstAt, approachAt := now.Add(6*time.Minute), now.Add(9*time.Minute)
+	first := dispositionFlight("FIRST", group, now.Add(20*time.Minute), firstAt, 1)
+	first.State, first.UpdatedAt = aman.StateUnstable, now
+	first.ManualPosition = &aman.ManualSequencePosition{BeforeCallsign: "FIXED"}
+	fixed := dispositionTMAFlight("FIXED", group, approachAt, approachAt, 2, "M", aman.FreezeTMA, now)
+	for _, f := range []aman.AMANFlight{first, fixed} {
+		f.Prediction.GeneratedAt, f.Prediction.InputObservedAt = now, now
+	}
+	repository := dispositionRepository(now, group, first, fixed)
+	repository.state.RunwayGroups[0].Gaps = nil
+	repository.state.RunwayGroups[0].SameSTARSpacing = nil
+	service := &Service{}
+	_, err := sequence.Generate(service.sequenceInput(repository.state))
+	require.ErrorContains(t, err, "could not allocate flight")
+
+	publisher := &recordingPublisher{}
+	actions := runwayGapActions(t, repository, publisher, now)
+	auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+	result, err := actions.SetRate(t.Context(), auth, aman.SetRateCommand{
+		Metadata:      aman.CommandMetadata{CommandID: "raise", ExpectedRevision: 5},
+		RunwayGroupID: group, ArrivalsPerHour: 30, EffectiveAt: now,
+	})
+	require.NoError(t, err)
+	require.True(t, result.Changed)
+	require.Len(t, publisher.states, 1)
+	restored := cloneGapState(t, repository.state)
+	// A subscribed client and a reconnect both get the rate with the old assignments.
+	for _, state := range []aman.AirportState{publisher.states[0], restored} {
+		require.Equal(t, []aman.RunwayGroupRatePoint{{EffectiveAt: now, ArrivalsPerHour: 30, ReplanFromRate: 20}}, state.RunwayGroups[0].RateSchedule)
+		require.Equal(t, first.ManualPosition, state.Flights[0].ManualPosition)
+		require.Equal(t, fixed.FrozenSlot, state.Flights[1].FrozenSlot)
+		event, err := frontendEvents.NewAMANStateEvent(state, aman.EffectiveAuthoritative, aman.TechnicalHealth{
+			DesiredMode: state.Mode, EffectiveMode: aman.EffectiveAuthoritative,
+		})
+		require.NoError(t, err)
+		require.EqualValues(t, 30, *event.Data.RunwayGroups[0].ActiveRatePerHour)
+		require.Equal(t, "2026-12-21T18:06:00.000Z", event.Data.Flights[0].Slot.Time)
+		require.Equal(t, "2026-12-21T18:09:00.000Z", event.Data.Flights[1].Slot.Time)
+	}
+	require.Empty(t, service.retryDeferredRateReplans(&restored, now))
+	require.EqualValues(t, 20, restored.RunwayGroups[0].RateSchedule[0].ReplanFromRate)
+
+	// The estimate recovers. Normal reconciliation can now keep the order.
+	other := legacyERNOVHolder("OTHER", "south", now.Add(12*time.Minute), now, 1)
+	south := dispositionRepository(now, "south", other).state.RunwayGroups[0]
+	restored.RunwayGroups = append(restored.RunwayGroups, south)
+	restored.Flights = append(restored.Flights, other)
+	prediction := restored.Flights[0].Prediction
+	prediction.RawTETA, prediction.OperationalTETA = firstAt, firstAt
+	require.Len(t, service.retryDeferredRateReplans(&restored, now), 1)
+	require.Zero(t, restored.RunwayGroups[0].RateSchedule[0].ReplanFromRate)
+	require.EqualValues(t, 30, restored.RunwayGroups[0].ActiveRatePerHour)
+	require.True(t, restored.Flights[0].Slot.Time.Before(approachAt))
+	require.Equal(t, approachAt, restored.Flights[1].Slot.Time)
+	require.Equal(t, other, restored.Flights[2])
+	require.Empty(t, service.retryDeferredRateReplans(&restored, now))
+}
 
 func legacyERNOVHolder(id string, group aman.RunwayGroupID, at, now time.Time, order int) aman.AMANFlight {
 	f := dispositionHeldTMAFlight(id, group, at, now.Add(-time.Minute), now, order, aman.FreezeTMA)

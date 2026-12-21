@@ -813,6 +813,15 @@ func orderFlightsByPrecedence(flights []preparedFlight, includeAutomaticSTAR boo
 	return ordered, nil
 }
 
+type allocationError struct {
+	group  aman.RunwayGroupID
+	flight aman.Callsign
+}
+
+func (e allocationError) Error() string {
+	return fmt.Sprintf("runway group %q could not allocate flight %q", e.group, e.flight)
+}
+
 func findCandidate(policy preparedPolicy, entries []allocatedEntry, flight preparedFlight) (time.Time, error) {
 	if !flight.reorderTarget.IsZero() {
 		// Start at the requested position without changing the prediction
@@ -865,7 +874,7 @@ func findCandidate(policy preparedPolicy, entries []allocatedEntry, flight prepa
 			break
 		}
 	}
-	return time.Time{}, fmt.Errorf("runway group %q could not allocate flight %q", policy.RunwayGroupID, flight.Callsign)
+	return time.Time{}, allocationError{policy.RunwayGroupID, flight.Callsign}
 }
 
 // placement returns whether candidate is valid plus safe bounds for the next

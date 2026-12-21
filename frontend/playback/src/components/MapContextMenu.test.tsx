@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import { useState } from "react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
+import { DisplayMenu } from "@/components/DisplayMenu"
 import { DEFAULT_SETTINGS } from "@/lib/settings"
 import { MapContextMenu } from "./MapContextMenu"
 
@@ -85,6 +86,45 @@ describe("map right-click menu", () => {
     await user.click(await screen.findByRole("menuitem", { name: "All layers…" }))
     await waitFor(() => expect(screen.queryByTestId("map-context-menu")).toBeNull())
     expect(onOpenLayers).toHaveBeenCalledTimes(1)
+  })
+
+  it("opens the Layers popover from the menu with focus inside it, and Esc gives focus back to the Layers button", async () => {
+    const user = userEvent.setup()
+    // Wired as in App: the menu remounts under a new key on close and opens the controlled Layers popover.
+    function Harness() {
+      const [point, setPoint] = useState<{ x: number; y: number } | null>(null)
+      const [layersOpen, setLayersOpen] = useState(false)
+      return (
+        <>
+          <button onClick={() => setPoint({ x: 10, y: 10 })}>Open map menu</button>
+          <MapContextMenu
+            key={point ? `${point.x},${point.y}` : "closed"}
+            point={point}
+            onClose={() => setPoint(null)}
+            settings={settings}
+            onChange={() => {}}
+            onOpenLayers={() => setLayersOpen(true)}
+          />
+          <DisplayMenu settings={settings} onChange={() => {}} open={layersOpen} onOpenChange={setLayersOpen} />
+        </>
+      )
+    }
+    render(<Harness />)
+    for (const via of ["mouse", "keyboard"] as const) {
+      await user.click(screen.getByRole("button", { name: "Open map menu" }))
+      const item = await screen.findByRole("menuitem", { name: "All layers…" })
+      if (via === "mouse") await user.click(item)
+      else {
+        item.focus()
+        await user.keyboard("{Enter}")
+      }
+      const layers = await screen.findByTestId("layers-menu")
+      await waitFor(() => expect(layers).toContainElement(document.activeElement as HTMLElement))
+      expect(screen.queryByTestId("map-context-menu")).toBeNull()
+      await user.keyboard("{Escape}")
+      await waitFor(() => expect(screen.queryByTestId("layers-menu")).toBeNull())
+      expect(screen.getByRole("button", { name: "Layers" })).toHaveFocus()
+    }
   })
 
   it("leaves out the Layers item without a handler", async () => {

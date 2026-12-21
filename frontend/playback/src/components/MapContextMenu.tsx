@@ -1,6 +1,5 @@
 import { useRef } from "react"
 import { Layers } from "lucide-react"
-import { LABEL_OPTIONS, leaderKey, leaderText, parseLeader } from "@/components/DisplayMenu"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -15,7 +14,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { LEADER_OPTIONS, TRAIL_OPTIONS, type LabelMode, type ViewerSettings } from "@/lib/settings"
+import { LABEL_OPTIONS, LEADER_OPTIONS, leaderKey, leaderText, parseLeader, TRAIL_OPTIONS, type LabelMode, type ViewerSettings } from "@/lib/settings"
 
 function Current({ children }: { children: string }) {
   return <span className="tabular ml-auto pl-4 text-xs text-muted-foreground">{children}</span>

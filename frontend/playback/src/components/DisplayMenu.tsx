@@ -6,7 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { LEADER_OPTIONS, TRAIL_OPTIONS, type LabelMode, type LeaderSettings, type ViewerSettings } from "@/lib/settings"
+import { LABEL_OPTIONS, LEADER_OPTIONS, leaderKey, leaderText, parseLeader, TRAIL_OPTIONS, type LabelMode, type ViewerSettings } from "@/lib/settings"
 import type { ViewMode } from "@/lib/views"
 
 /** A map layer that is only offered when the session can draw it. */
@@ -25,20 +25,6 @@ export type HoldsMenu = LayerToggle
 export interface AirspaceMenu extends LayerToggle {
   /** The scope position, e.g. "EKCH_APP". */
   label?: string
-}
-
-export const LABEL_OPTIONS: { value: LabelMode; label: string }[] = [
-  { value: "off", label: "Off" },
-  { value: "callsign", label: "Callsign" },
-  { value: "full", label: "Full" },
-]
-
-export const leaderText = (l: LeaderSettings) => (l.length === 0 ? "Off" : l.unit === "nm" ? `${l.length} NM` : `${l.length} min`)
-export const leaderKey = (l: LeaderSettings) => (l.length === 0 ? "off" : `${l.unit}:${l.length}`)
-export const parseLeader = (key: string, current: LeaderSettings): LeaderSettings => {
-  if (key === "off") return { unit: current.unit, length: 0 }
-  const [unit, n] = key.split(":")
-  return { unit: unit === "min" ? "min" : "nm", length: Number(n) }
 }
 
 interface DisplayMenuProps {
@@ -70,7 +56,7 @@ function SwitchRow({ id, label, detail, checked, onChange, hint }: { id: string;
         <Label htmlFor={id} className="min-w-0">
           {label}
           {detail && " "}
-          {detail && <span className="truncate font-mono text-xs font-normal text-muted-foreground">{detail}</span>}
+          {detail && <span className="min-w-0 truncate font-mono text-xs font-normal text-muted-foreground">{detail}</span>}
         </Label>
         <Switch id={id} checked={checked} onCheckedChange={onChange} />
       </div>
@@ -151,7 +137,7 @@ export function DisplayMenu({ settings, onChange, procedures, holds, airspace, v
                 </Select>
               </SelectRow>
               <div className="flex items-center justify-between gap-2">
-                <Label id="layer-labels">Labels</Label>
+                <Label id="layer-labels">Aircraft labels</Label>
                 <ToggleGroup
                   type="single"
                   size="sm"

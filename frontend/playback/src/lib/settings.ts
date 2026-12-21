@@ -174,6 +174,21 @@ export const LEADER_OPTIONS: Record<LeaderUnit, readonly number[]> = {
   min: [0.5, 1, 2, 3, 5],
 }
 
+/** The leader and label choices as both map menus (Layers and the right-click menu) word them. */
+export const LABEL_OPTIONS: { value: LabelMode; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "callsign", label: "Callsign" },
+  { value: "full", label: "Full" },
+]
+
+export const leaderText = (l: LeaderSettings) => (l.length === 0 ? "Off" : l.unit === "nm" ? `${l.length} NM` : `${l.length} min`)
+export const leaderKey = (l: LeaderSettings) => (l.length === 0 ? "off" : `${l.unit}:${l.length}`)
+export const parseLeader = (key: string, current: LeaderSettings): LeaderSettings => {
+  if (key === "off") return { unit: current.unit, length: 0 }
+  const [unit, n] = key.split(":")
+  return { unit: unit === "min" ? "min" : "nm", length: Number(n) }
+}
+
 export function sanitizeLeader(p: Partial<LeaderSettings> | undefined | null): LeaderSettings {
   const unit: LeaderUnit = p?.unit === "min" ? "min" : "nm"
   const length = typeof p?.length === "number" && (p.length === 0 || LEADER_OPTIONS[unit].includes(p.length)) ? p.length : 0

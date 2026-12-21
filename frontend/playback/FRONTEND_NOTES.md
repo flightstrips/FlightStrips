@@ -175,8 +175,8 @@ Rules worth knowing:
   (per airport), sids, stars, hiddenIds, linkFilter; legacy `airport`/`runway` still read), saved with the session
   filter. **Multi-airport, on by default:** with a sector that has procedures, every active airport that has procedures
   is on (runway `in-use`, both kinds, nothing unchecked). `disabledAirports` (not an enabled list) keeps newly active
-  airports on. `enabled` is honoured only with `enabledSet` (set by any user toggle of the master switch / DisplayMenu
-  "Show procedures"), so older stored `enabled: false` (the former default) counts as on; an explicit off persists.
+  airports on. `enabled` is honoured only with `enabledSet` (set by any user toggle of the master switch / the Layers
+  menu's "Procedures" switch under Overlays), so older stored `enabled: false` (the former default) counts as on; an explicit off persists.
   Legacy `airport`/`runway` migrate to `runways[airport]` and disable nothing. Stale airports/runways are ignored or
   fall back to "In use".
 * **Panel layout:** global SIDs/STARs switches and the link switch cover all enabled airports; one collapsible section

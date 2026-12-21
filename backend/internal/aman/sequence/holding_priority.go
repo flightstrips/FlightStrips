@@ -19,45 +19,40 @@ func holdingPriority(flight *preparedFlight) int {
 // keeping the runway opportunities fixed and preserving holding order.
 func prioritizeHeldAircraft(policy preparedPolicy, entries []allocatedEntry) []allocatedEntry {
 	var trial, others []allocatedEntry
-	// Work backwards so ordinary traffic can yield to the whole queue before
-	// reconciling the order between clearances and established holders.
-	for i := len(entries) - 2; i >= 0; i-- {
-		incoming := &entries[i].flight
-		if !holdingExchangeEligible(incoming) || !holdingExchangeEligible(&entries[i+1].flight) ||
-			holdingPriority(&entries[i+1].flight) <= holdingPriority(incoming) {
+	// Work backwards so ordinary traffic can yield to all the established
+	// holders before a clearance needs to move behind them as a group.
+	for next := len(entries) - 1; next > 0; next-- {
+		advanced := &entries[next].flight
+		if holdingPriority(advanced) == 0 || !holdingExchangeEligible(advanced) {
 			continue
 		}
-		end := i + 1
-		if incoming.ArrivalQueueTime != nil {
-			// A cleared inbound must follow every established holder. Moving
-			// just one would leave it ahead of the next, failing release order.
-			for end+1 < len(entries) && entries[end+1].flight.ActiveHoldingSince != nil && holdingExchangeEligible(&entries[end+1].flight) {
-				end++
-			}
-		}
-		// A busy runway can require many trials. Reuse the two scratch slices
-		// without allocating either for a sequence already in priority order.
-		if trial == nil {
-			trial = make([]allocatedEntry, len(entries))
-			others = make([]allocatedEntry, 0, len(entries)-1)
-		}
-		if exchangeHoldingSlots(policy, entries, trial, others, i, i+1, end) {
-			// The displaced arrival may still have priority traffic behind it.
-			i = min(end+1, len(entries)-1)
-			continue
-		}
-		// An adjacent swap can put two arrivals on the same STAR together.
-		// Try earlier reachable slots across lower-priority traffic, leaving
-		// the intervening arrivals in place regardless of STAR mix.
-		advanced := &entries[i+1].flight
-		for earlier := i - 1; earlier >= 0; earlier-- {
-			other := &entries[earlier].flight
-			if !holdingExchangeEligible(other) || holdingPriority(other) >= holdingPriority(advanced) ||
-				entries[earlier].time.Before(*advanced.PromotionNotBefore) {
+		// Try the nearest slot first. An interleaved arrival can stay in
+		// place if an adjacent exchange would breach STAR or wake spacing.
+		for first := next - 1; first >= 0; first-- {
+			incoming := &entries[first].flight
+			if !holdingExchangeEligible(incoming) || entries[first].time.Before(*advanced.PromotionNotBefore) ||
+				incoming.ActiveHoldingSince != nil || HoldingPrecedes(incoming.Flight, advanced.Flight) {
 				break
 			}
-			if exchangeHoldingSlots(policy, entries, trial, others, earlier, i+1, i+1) {
-				i = min(i+2, len(entries)-1)
+			// Independent clearances may reach different slots. Never delay
+			// one for another, but look past it for ordinary traffic.
+			if holdingPriority(incoming) >= holdingPriority(advanced) {
+				continue
+			}
+			last := next
+			if incoming.ArrivalQueueTime != nil {
+				// A displaced clearance must follow the whole group of holders.
+				for last+1 < len(entries) && entries[last+1].flight.ActiveHoldingSince != nil && holdingExchangeEligible(&entries[last+1].flight) {
+					last++
+				}
+			}
+			if trial == nil {
+				trial = make([]allocatedEntry, len(entries))
+				others = make([]allocatedEntry, 0, len(entries)-1)
+			}
+			if exchangeHoldingSlots(policy, entries, trial, others, first, next, last) {
+				// Revisit the promoted flight and any displaced arrivals.
+				next = min(last+2, len(entries))
 				break
 			}
 		}

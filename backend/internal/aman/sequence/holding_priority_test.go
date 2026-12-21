@@ -113,6 +113,28 @@ func TestHoldingExchangeWithInterleavedSTARSpacing(t *testing.T) {
 		})
 	}
 
+	t.Run("two approaching clearances", func(t *testing.T) {
+		mixed := input
+		mixed.Flights = slices.Clone(input.Flights)
+		for i := 1; i < len(mixed.Flights); i++ {
+			f := &mixed.Flights[i]
+			entry := start.Add(time.Duration(i) * time.Minute)
+			f.ActiveHoldingSince, f.HoldingSlotProtected, f.ArrivalQueueTime = nil, true, &entry
+			f.HoldingQueueID, f.HoldingQueueTime = f.STARFamily, &entry
+		}
+		mixed.Flights[1].PromotionNotBefore = &mixed.Flights[1].CurrentSlot.Time
+		result, err := sequence.Generate(mixed)
+		require.NoError(t, err)
+		require.False(t, result.HasConflicts())
+		require.Equal(t, []aman.Callsign{"HELD", "OTHER", "ORDINARY"}, entryIDs(result))
+
+		mixed.Flights[2].HoldingQueueID = mixed.Flights[1].HoldingQueueID
+		result, err = sequence.Generate(mixed)
+		require.NoError(t, err)
+		require.False(t, result.HasConflicts())
+		require.Equal(t, []aman.Callsign{"ORDINARY", "OTHER", "HELD"}, entryIDs(result))
+	})
+
 	t.Run("change STAR mix", func(t *testing.T) {
 		policy.SameSTARSpacing.ActivationRatePerHour = 12
 		mixed := sequence.Input{Policies: []sequence.Policy{policy}, Flights: slices.Clone(input.Flights)}

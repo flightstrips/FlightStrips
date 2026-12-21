@@ -538,7 +538,7 @@ func TestHoldingRepairPreservesLowerReleaseDuringLevelSettlement(t *testing.T) {
 		require.Equal(t, 2, trial.Flights[0].HoldingStackReleaseOrder.Rank)
 	})
 	t.Run("entry order without altitude policy", func(t *testing.T) {
-		other := *service
+		other := &Service{deps: service.deps}
 		other.deps.Terminal.STARFamilyPolicies = nil
 		trial := cloneGapState(t, state)
 		other.resequence(&trial, now.Add(time.Second))

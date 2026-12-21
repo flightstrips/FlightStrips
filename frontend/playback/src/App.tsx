@@ -1431,8 +1431,13 @@ export default function App() {
           onOpenStatistics={() => {
             setOccupancyOpen(false)
             setViewMode("stats")
-            // The window and its toolbar button are gone: focus goes to the view's position picker.
-            requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="statistics-view"] [role="combobox"]')?.focus())
+            // The window and its toolbar button are gone: focus goes to the view's position picker, or the view itself
+            // while the picker waits for the occupancy result.
+            requestAnimationFrame(() => {
+              const view = document.querySelector<HTMLElement>('[data-testid="statistics-view"]')
+              const picker = view?.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Position"]')
+              ;(picker && !picker.disabled ? picker : view)?.focus({ preventScroll: true })
+            })
           }}
           focusToken={occupancyFocus}
         />

@@ -263,7 +263,7 @@ export function StatisticsView({ engine, session, occupancy, coverage, movements
   )
 
   return (
-    <div className="absolute inset-0 overflow-y-auto bg-background" data-testid="statistics-view">
+    <div className="absolute inset-0 overflow-y-auto bg-background outline-none" data-testid="statistics-view" tabIndex={-1}>
       <div className="mx-auto flex max-w-[1500px] flex-col gap-3.5 px-4 pt-[6.5rem] pb-6 sm:px-5 sm:pt-14 lg:pr-5">
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="flex items-center gap-2 text-[15px] font-[550]"><ChartColumn className="size-4 text-muted-foreground" aria-hidden="true" />Statistics</h1>

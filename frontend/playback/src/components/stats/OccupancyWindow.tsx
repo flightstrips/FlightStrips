@@ -20,7 +20,7 @@ const POSITION_KEY = "occupancy"
 /** The chart shows this much either side of the playback time. */
 const HALF_SPAN_SECONDS = 90 * 60
 
-/** Top right over the map, below the separation window's default, clear of the sidebar. */
+/** Top right over the map, clear of the sidebar; floating windows stack there like the hold windows. */
 function defaultPos(): WindowPos {
   const vw = typeof window === "undefined" ? 1280 : window.innerWidth
   return { x: Math.max(8, vw - OCCUPANCY_WINDOW_WIDTH - 72), y: 120 }

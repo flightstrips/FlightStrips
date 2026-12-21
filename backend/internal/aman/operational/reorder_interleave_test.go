@@ -11,7 +11,7 @@ import (
 )
 
 func TestReorderInterleavesAfterHeavy(t *testing.T) {
-	for _, action := range []string{"move", "swap", "insert"} {
+	for _, action := range []string{"move", "swap", "insert", "draft"} {
 		t.Run(action, func(t *testing.T) {
 			now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 			svc, state, observation := fallbackFixture(t, now)
@@ -70,6 +70,22 @@ func TestReorderInterleavesAfterHeavy(t *testing.T) {
 			auth := closureAuth(now)
 			meta := aman.CommandMetadata{CommandID: action, ExpectedRevision: state.Revision}
 			switch action {
+			case "draft":
+				draft := aman.MoveFlightCommand{Metadata: meta, Callsign: "HEAVY", RunwayGroupID: group.ID, BeforeCallsign: &state.Flights[0].Callsign,
+					AdditionalMoves: []aman.FlightMove{{Callsign: "MISSING", BeforeCallsign: &state.Flights[0].Callsign}}}
+				_, err = actions.MoveFlight(t.Context(), auth, draft)
+				require.Error(t, err)
+				require.Empty(t, publisher.states)
+				require.Empty(t, repo.commits)
+				require.Equal(t, 1, repo.state.Flights[0].Slot.Sequence)
+				draft.AdditionalMoves[0].Callsign = "OTHER"
+				repo.state.Flights[2].DataStatus = aman.DataStale
+				_, err = actions.MoveFlight(t.Context(), auth, draft)
+				require.ErrorContains(t, err, "OTHER needs a current")
+				require.Empty(t, publisher.states)
+				require.Empty(t, repo.commits)
+				repo.state.Flights[2].DataStatus = aman.DataFresh
+				_, err = actions.MoveFlight(t.Context(), auth, draft)
 			case "swap":
 				_, err = actions.SwapFlights(t.Context(), auth, aman.SwapFlightsCommand{Metadata: meta, Callsign: "HEAVY", OtherCallsign: "TAIL"})
 			case "move":
@@ -85,14 +101,20 @@ func TestReorderInterleavesAfterHeavy(t *testing.T) {
 			for i := 1; i <= 2; i++ {
 				svc.resequence(&refreshed, now.Add(time.Duration(i)*time.Second))
 			}
-			for _, updated := range []aman.AirportState{publisher.states[0], restored, refreshed} {
+			for pass, updated := range []aman.AirportState{publisher.states[0], restored, refreshed} {
+				offsets := []time.Duration{0, 120, 210}
+				if action == "draft" && pass < 2 {
+					// Explicit placement reuses the existing opportunities. The
+					// next automatic refresh can tighten spacing in the same order.
+					offsets = []time.Duration{0, 180, 270}
+				}
 				event, err := frontend.NewAMANStateEvent(updated, aman.EffectiveAuthoritative, aman.TechnicalHealth{DesiredMode: updated.Mode, EffectiveMode: aman.EffectiveAuthoritative})
 				require.NoError(t, err)
 				require.Len(t, event.Data.Flights, 3)
 				for i, id := range []string{"HEAVY", "OTHER", "TAIL"} {
 					f := stateFlight(t, updated, id)
 					require.Equal(t, i+1, f.Slot.Sequence, id)
-					require.Equal(t, start.Add([]time.Duration{0, 120, 210}[i]*time.Second), f.Slot.Time, id)
+					require.Equal(t, start.Add(offsets[i]*time.Second), f.Slot.Time, id)
 					require.Equal(t, f.Slot.Time, f.FrozenSlot.Time)
 				}
 				for _, f := range event.Data.Flights {

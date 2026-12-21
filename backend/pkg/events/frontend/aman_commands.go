@@ -60,8 +60,15 @@ type AMANInsertFlightAfterMessage struct {
 
 type AMANMoveFlightRequest struct {
 	AMANCommandMeta
+	Callsign        string             `json:"callsign"`
+	RunwayGroupID   string             `json:"runway_group_id"`
+	BeforeCallsign  *string            `json:"before_callsign,omitempty"`
+	AfterCallsign   *string            `json:"after_callsign,omitempty"`
+	AdditionalMoves []AMANRelativeMove `json:"additional_moves,omitempty"`
+}
+
+type AMANRelativeMove struct {
 	Callsign       string  `json:"callsign"`
-	RunwayGroupID  string  `json:"runway_group_id"`
 	BeforeCallsign *string `json:"before_callsign,omitempty"`
 	AfterCallsign  *string `json:"after_callsign,omitempty"`
 }

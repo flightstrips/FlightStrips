@@ -72,6 +72,47 @@ describe("timeline move preview", () => {
     boardStore.amanPendingCommands = {};
   });
 
+  it("allows repeated moves and undo back to the original order without sending", () => {
+    const data = pair();
+    const first = data.flights[0];
+    data.flights.push({...first, callsign: "SAS789", order: 5, slot: {...first.slot!, sequence: 5}});
+    render(<AMANBoardView {...props} state={data} />);
+    earlier();
+    const order = () => Array.from(document.querySelectorAll("[data-draft-aircraft]"), row => row.textContent);
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", {name}));
+    click("Move SAS789 earlier");
+    click("Move SAS789 earlier");
+    expect(order()).toEqual(["SAS789", "SAS456", "SAS123"]);
+    click("Undo");
+    expect(order()).toEqual(["SAS456", "SAS789", "SAS123"]);
+    click("Undo");
+    click("Undo");
+    expect(order()).toEqual(["SAS123", "SAS456", "SAS789"]);
+    expect(screen.getByText("Undo")).toBeDisabled();
+    expect(screen.getByText("Publish")).toBeDisabled();
+    click("Move SAS123 later");
+    click("Move SAS123 earlier");
+    expect(screen.getByText("Publish")).toBeDisabled();
+    click("Cancel");
+    expect(boardStore.sendAMANCommand).not.toHaveBeenCalled();
+  });
+
+  it("invalidates the entire draft if a later target becomes protected", () => {
+    const data = pair();
+    const first = data.flights[0];
+    data.flights.push({...first, callsign: "SAS789", order: 5, slot: {...first.slot!, sequence: 5}});
+    const {rerender} = render(<AMANBoardView {...props} state={data} />);
+    earlier();
+    fireEvent.click(screen.getByRole("button", {name: "Move SAS789 earlier"}));
+    expect(screen.getByText("Publish")).toBeEnabled();
+    const next = structuredClone(data);
+    next.flights[2].freeze_reason = "manual";
+    rerender(<AMANBoardView {...props} state={next} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Sequence or access changed");
+    expect(screen.queryByText("Publish")).toBeNull();
+    expect(boardStore.sendAMANCommand).not.toHaveBeenCalled();
+  });
+
   it("warns that a dependency failure can leave a move committed", () => {
     const data = pair();
     const {rerender} = render(<AMANBoardView {...props} state={data} />);

@@ -425,6 +425,52 @@ func TestManualMoveAnchorsAndCommandValidation(t *testing.T) {
 	requireDomainClass(t, err, aman.ErrorInvalidArgument)
 }
 
+func TestMoveDraftUsesEarlierEditsAndValidatesEveryTarget(t *testing.T) {
+	start := testTime()
+	input := withCommittedSlots(t, sequence.Input{Revision: 11, Policies: []sequence.Policy{simplePolicy("A", start, 60)}, Flights: []sequence.Flight{
+		flight("A", "A", start, "M"), flight("B", "A", start.Add(time.Minute), "M"), flight("C", "A", start.Add(2*time.Minute), "M"),
+	}})
+	a, b := aman.Callsign("A"), aman.Callsign("B")
+	command := sequence.MoveFlightCommand{
+		Metadata: aman.CommandMetadata{CommandID: "draft", ExpectedRevision: 11}, Callsign: "C", RunwayGroupID: "A", BeforeCallsign: &a,
+		AdditionalMoves: []aman.FlightMove{{Callsign: "B", BeforeCallsign: &a}},
+	}
+	decision, err := sequence.ApplyMove(input, command)
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"C", "B", "A"}, entryIDs(decision.Candidate))
+	require.Equal(t, b, policyFlight(t, decision.Input, "C").ManualPosition.BeforeCallsign)
+	require.Equal(t, a, policyFlight(t, decision.Input, "B").ManualPosition.BeforeCallsign)
+	command.AdditionalMoves[0].AfterCallsign = &a
+	_, err = sequence.ApplyMove(input, command)
+	requireDomainClass(t, err, aman.ErrorInvalidArgument)
+	command.AdditionalMoves[0].AfterCallsign = nil
+	input.Flights[1].FreezeReason = aman.FreezeManual
+	input.Flights[1].CapturedSlot = input.Flights[1].CurrentSlot
+	_, err = sequence.ApplyMove(input, command)
+	requireDomainClass(t, err, aman.ErrorInvalidTransition)
+	require.Nil(t, input.Flights[2].ManualPosition)
+}
+
+func TestMoveDraftRetainsOnlyEffectiveTargets(t *testing.T) {
+	start := testTime()
+	input := withCommittedSlots(t, sequence.Input{Revision: 11, Policies: []sequence.Policy{simplePolicy("A", start, 60)}, Flights: []sequence.Flight{
+		flight("A", "A", start, "M"), flight("B", "A", start.Add(time.Minute), "M"),
+		flight("C", "A", start.Add(2*time.Minute), "M"), flight("D", "A", start.Add(3*time.Minute), "M"),
+	}})
+	b, c := aman.Callsign("B"), aman.Callsign("C")
+	plan, err := sequence.PlanMove(input, sequence.MoveFlightCommand{
+		Metadata: aman.CommandMetadata{CommandID: "draft", ExpectedRevision: 11}, Callsign: "A", RunwayGroupID: "A", AfterCallsign: &b,
+		AdditionalMoves: []aman.FlightMove{{Callsign: "A", BeforeCallsign: &b}, {Callsign: "B", BeforeCallsign: &c}, {Callsign: "D", BeforeCallsign: &c}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"D"}, plan.Targets, "only D may invalidate a holding rebuild")
+	decision, err := plan.Apply(input)
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"A", "B", "D", "C"}, entryIDs(decision.Candidate))
+	require.Nil(t, policyFlight(t, decision.Input, "A").ManualPosition)
+	require.Nil(t, policyFlight(t, decision.Input, "B").ManualPosition)
+}
+
 func TestManualMoveRejectsImpossibleWTCAndFrozenTarget(t *testing.T) {
 	start := testTime()
 	policy := wtcPolicy("A", start, 60)

@@ -25,7 +25,7 @@ func (s *Service) SwapFlights(auth aman.CommandContext, command aman.SwapFlights
 		}
 		// A release can fall due while the command waits for the airport lock.
 		at := maxTime(auth.ReceivedAt, s.holdingPlanTime(change.State))
-		if err := s.validateSwapReleases(state, change.State, at); err != nil {
+		if err := s.validateReorderReleases(state, change.State, at, "swap"); err != nil {
 			return sequence.CommandChange{}, err
 		}
 		return change, nil
@@ -35,7 +35,7 @@ func (s *Service) SwapFlights(auth aman.CommandContext, command aman.SwapFlights
 // Slot allocation uses nominal transit. Check the actual release order after
 // approach planning restores irrevocable admissions. Only newly crossed pairs
 // in the same holding queue are constrained, regardless of feeder transit.
-func (s *Service) validateSwapReleases(before, after aman.AirportState, at time.Time) error {
+func (s *Service) validateReorderReleases(before, after aman.AirportState, at time.Time, action string) error {
 	inQueue := func(i int) bool {
 		f := &after.Flights[i]
 		return before.Flights[i].Slot != nil && f.Slot != nil && f.SequenceDisposition.Participates() &&
@@ -60,7 +60,7 @@ func (s *Service) validateSwapReleases(before, after aman.AirportState, at time.
 				continue
 			}
 			return &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: fmt.Sprintf(
-				"swap cannot put %s ahead of the committed holding release for %s", leader.Callsign, follower.Callsign)}
+				"%s cannot put %s ahead of the committed holding release for %s", action, leader.Callsign, follower.Callsign)}
 		}
 	}
 	return nil

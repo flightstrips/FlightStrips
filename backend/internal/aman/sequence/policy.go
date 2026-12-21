@@ -19,27 +19,140 @@ type Decision struct {
 }
 
 func ApplyMove(input Input, command MoveFlightCommand) (Decision, error) {
+	plan, err := PlanMove(input, command)
+	if err != nil {
+		return Decision{}, err
+	}
+	return plan.Apply(input)
+}
+
+// Resolve edits before releasing any holding rebuilds. A move undone in
+// the same draft must not clear a reservation or create a manual position.
+type MovePlan struct {
+	command       MoveFlightCommand
+	order         []aman.Callsign
+	firstAffected int
+	Targets       []aman.Callsign
+}
+
+func PlanMove(input Input, command MoveFlightCommand) (MovePlan, error) {
 	if err := command.Validate(input.Revision); err != nil {
+		return MovePlan{}, err
+	}
+	moves := aman.MoveFlightCommand(command).Moves()
+	batch := len(moves) > 1
+	order, err := moveOrder(input, command.RunwayGroupID, batch)
+	if err != nil {
+		return MovePlan{}, err
+	}
+	original := slices.Clone(order)
+	type pair struct{ before, after aman.Callsign }
+	crossings := make(map[pair]aman.Callsign)
+	// Each anchor refers to the result of earlier edits. Only the final order
+	// is a proposed sequence, so calculate slots and spacing exactly once.
+	for _, move := range moves {
+		anchorID := move.BeforeCallsign
+		if anchorID == nil {
+			anchorID = move.AfterCallsign
+		}
+		_, target, err := activeFlight(input, move.Callsign)
+		if err != nil {
+			return MovePlan{}, err
+		}
+		_, anchor, err := activeFlight(input, *anchorID)
+		if err != nil {
+			return MovePlan{}, err
+		}
+		if target.RunwayGroupID != command.RunwayGroupID || anchor.RunwayGroupID != command.RunwayGroupID {
+			return MovePlan{}, invalidArgument("move flight and anchor must belong to the requested runway group")
+		}
+		if target.FreezeReason != aman.FreezeNone && !target.canRespaceSuperstable() {
+			return MovePlan{}, invalidTransition("move requires the flight freeze to be released first")
+		}
+		from := slices.Index(order, move.Callsign)
+		if from < 0 || !slices.Contains(order, *anchorID) || batch && (target.CurrentSlot == nil || anchor.CurrentSlot == nil) {
+			return MovePlan{}, notFound("move flight or anchor has no active slot")
+		}
+		order = slices.Delete(order, from, from+1)
+		insertAt := slices.Index(order, *anchorID)
+		if move.AfterCallsign != nil {
+			insertAt++
+		}
+		if batch {
+			// Reverse crossings cancel even if the other aircraft moved back.
+			for _, peer := range order[min(from, insertAt):max(from, insertAt)] {
+				before, after := move.Callsign, peer
+				if insertAt > from {
+					before, after = peer, move.Callsign
+				}
+				if _, undo := crossings[pair{after, before}]; undo {
+					delete(crossings, pair{after, before})
+				} else {
+					crossings[pair{before, after}] = move.Callsign
+				}
+			}
+		}
+		order = slices.Insert(order, insertAt, move.Callsign)
+	}
+	firstAffected := 0
+	for firstAffected < len(order) && original[firstAffected] == order[firstAffected] {
+		firstAffected++
+	}
+	if firstAffected == len(order) {
+		if batch {
+			return MovePlan{}, invalidTransition("draft does not change the runway order")
+		}
+		firstAffected = slices.Index(order, command.Callsign)
+	}
+	plan := MovePlan{command: command, order: order, firstAffected: firstAffected}
+	if batch {
+		selected := make(map[aman.Callsign]bool)
+		for _, id := range crossings {
+			selected[id] = true
+		}
+		for _, id := range order {
+			if selected[id] {
+				plan.Targets = append(plan.Targets, id)
+			}
+		}
+	} else {
+		plan.Targets = []aman.Callsign{command.Callsign}
+	}
+	return plan, nil
+}
+
+func (plan MovePlan) Apply(input Input) (Decision, error) {
+	command, order := plan.command, plan.order
+	if err := validateMetadata(command.Metadata, input.Revision); err != nil {
 		return Decision{}, err
 	}
 	working := cloneInput(input)
-	_, target, err := activeFlight(working, command.Callsign)
+	candidate, err := generateReorder(&working, input, order, plan.firstAffected)
 	if err != nil {
-		return Decision{}, err
+		return Decision{}, invalidTransition("move cannot satisfy rate and WTC policy: " + err.Error())
 	}
-	anchorID := command.BeforeCallsign
-	if anchorID == nil {
-		anchorID = command.AfterCallsign
+	if !candidate.CanCommit() {
+		return Decision{}, invalidTransition("move would conflict with a protected slot")
 	}
-	_, anchor, err := activeFlight(working, *anchorID)
-	if err != nil {
-		return Decision{}, err
+	wantOrder := groupOrder(candidate, command.RunwayGroupID)
+	if len(command.AdditionalMoves) > 0 {
+		if !slices.Equal(order, wantOrder) {
+			return Decision{}, invalidTransition("cannot retain the drafted runway order with protected slots and spacing constraints")
+		}
+	} else {
+		targetAt := slices.Index(wantOrder, command.Callsign)
+		if command.BeforeCallsign != nil && targetAt+1 != slices.Index(wantOrder, *command.BeforeCallsign) ||
+			command.AfterCallsign != nil && targetAt-1 != slices.Index(wantOrder, *command.AfterCallsign) {
+			return Decision{}, invalidTransition("move cannot satisfy the requested anchor under rate and WTC policy")
+		}
 	}
-	if target.RunwayGroupID != command.RunwayGroupID || anchor.RunwayGroupID != command.RunwayGroupID {
-		return Decision{}, invalidArgument("move flight and anchor must belong to the requested runway group")
-	}
-	if target.FreezeReason != aman.FreezeNone && !target.canRespaceSuperstable() {
-		return Decision{}, invalidTransition("move requires the flight freeze to be released first")
+	retainManualPositions(&working, input, wantOrder, plan.Targets...)
+	return Decision{Input: working, Candidate: candidate, Changed: !inputsEqualOrder(input, working) || len(candidate.Movements) > 0}, nil
+}
+
+func moveOrder(working Input, group aman.RunwayGroupID, batch bool) ([]aman.Callsign, error) {
+	if batch {
+		return swapOrder(working, group)
 	}
 	// Resolve the controller's anchor before ordinary arrivals yield their
 	// slots to holds. Otherwise an unrelated automatic exchange can become
@@ -54,37 +167,9 @@ func ApplyMove(input Input, command MoveFlightCommand) (Decision, error) {
 	}
 	current, err := Generate(baseline)
 	if err != nil {
-		return Decision{}, err
+		return nil, err
 	}
-	order := groupOrder(current, command.RunwayGroupID)
-	from, anchorAt := slices.Index(order, command.Callsign), slices.Index(order, *anchorID)
-	if from < 0 || anchorAt < 0 {
-		return Decision{}, notFound("move flight or anchor has no active slot")
-	}
-	order = slices.Delete(order, from, from+1)
-	anchorAt = slices.Index(order, *anchorID)
-	insertAt := anchorAt
-	if command.AfterCallsign != nil {
-		insertAt++
-	}
-	order = slices.Insert(order, insertAt, command.Callsign)
-	firstAffected := min(from, insertAt)
-
-	candidate, err := generateReorder(&working, input, order, firstAffected)
-	if err != nil {
-		return Decision{}, invalidTransition("move cannot satisfy rate and WTC policy: " + err.Error())
-	}
-	if !candidate.CanCommit() {
-		return Decision{}, invalidTransition("move would conflict with a protected slot")
-	}
-	wantOrder := groupOrder(candidate, command.RunwayGroupID)
-	targetAt, finalAnchorAt := slices.Index(wantOrder, command.Callsign), slices.Index(wantOrder, *anchorID)
-	validAnchor := command.BeforeCallsign != nil && targetAt+1 == finalAnchorAt || command.AfterCallsign != nil && finalAnchorAt+1 == targetAt
-	if !validAnchor {
-		return Decision{}, invalidTransition("move cannot satisfy the requested anchor under rate and WTC policy")
-	}
-	retainManualPositions(&working, input, wantOrder, command.Callsign)
-	return Decision{Input: working, Candidate: candidate, Changed: !inputsEqualOrder(input, working) || len(candidate.Movements) > 0}, nil
+	return groupOrder(current, group), nil
 }
 
 // Reuse the runway opportunities in the affected part of the sequence.

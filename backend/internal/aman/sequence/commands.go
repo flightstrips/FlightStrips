@@ -8,16 +8,8 @@ import (
 	"FlightStrips/internal/aman"
 )
 
-// MoveFlightCommand moves one unfrozen flight immediately before or after one
-// anchor. The transport layer derives metadata; policy validates it against
-// the supplied point-in-time input.
-type MoveFlightCommand struct {
-	Metadata       aman.CommandMetadata
-	Callsign       aman.Callsign
-	RunwayGroupID  aman.RunwayGroupID
-	BeforeCallsign *aman.Callsign
-	AfterCallsign  *aman.Callsign
-}
+// All moves in a draft share one runway and expected revision.
+type MoveFlightCommand aman.MoveFlightCommand
 
 type ApplyManualFreezeCommand struct {
 	Metadata aman.CommandMetadata
@@ -55,20 +47,7 @@ func (c MoveFlightCommand) Validate(revision aman.SequenceRevision) error {
 	if err := validateMetadata(c.Metadata, revision); err != nil {
 		return err
 	}
-	if !validID(string(c.Callsign)) || !validID(string(c.RunwayGroupID)) {
-		return invalidArgument("move flight and runway group are required")
-	}
-	if (c.BeforeCallsign == nil) == (c.AfterCallsign == nil) {
-		return invalidArgument("move requires exactly one before or after anchor")
-	}
-	anchor := c.BeforeCallsign
-	if anchor == nil {
-		anchor = c.AfterCallsign
-	}
-	if !validID(string(*anchor)) || *anchor == c.Callsign {
-		return invalidArgument("move anchor must identify another flight")
-	}
-	return nil
+	return aman.MoveFlightCommand(c).Validate()
 }
 
 func (c ApplyManualFreezeCommand) Validate(revision aman.SequenceRevision) error {

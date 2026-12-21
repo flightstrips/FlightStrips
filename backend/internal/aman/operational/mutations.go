@@ -67,14 +67,66 @@ func (s *Service) MoveFlight(auth aman.CommandContext, command aman.MoveFlightCo
 			return sequence.CommandChange{}, domainNotFound(command.Callsign)
 		}
 		state.Flights = append([]aman.AMANFlight(nil), state.Flights...)
+		if len(command.AdditionalMoves) > 0 {
+			if err := validateMoveDraft(state, command); err != nil {
+				return sequence.CommandChange{}, err
+			}
+			plan, err := sequence.PlanMove(s.reorderInput(state, auth), sequence.MoveFlightCommand(command))
+			if err != nil {
+				return sequence.CommandChange{}, err
+			}
+			for _, id := range plan.Targets {
+				invalidateHoldingRebuild(&state, id)
+			}
+			decision, err := plan.Apply(s.reorderInput(state, auth))
+			if err != nil {
+				return sequence.CommandChange{}, err
+			}
+			// A draft specifies the combined order. Do not interleave another
+			// arrival after checking it against the controller's preview.
+			change, err := s.movedSequenceChange(s.applyDecision(state, decision), decision, nil, "move_flight", command.Callsign, map[string]any{
+				"moves": command.Moves(), "actor": auth.Actor, "role": auth.Role,
+			})
+			if err != nil {
+				return sequence.CommandChange{}, err
+			}
+			at := maxTime(auth.ReceivedAt, s.holdingPlanTime(change.State))
+			if err := s.validateReorderReleases(state, change.State, at, "move"); err != nil {
+				return sequence.CommandChange{}, err
+			}
+			return change, nil
+		}
 		invalidateHoldingRebuild(&state, command.Callsign)
-		decision, err := sequence.ApplyMove(s.reorderInput(state, auth), sequence.MoveFlightCommand{Metadata: command.Metadata, Callsign: command.Callsign, RunwayGroupID: command.RunwayGroupID, BeforeCallsign: command.BeforeCallsign, AfterCallsign: command.AfterCallsign})
+		decision, err := sequence.ApplyMove(s.reorderInput(state, auth), sequence.MoveFlightCommand(command))
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
 		s.interleaveAfterReorder(state, &decision, command.Callsign, auth)
 		return s.movedSequenceChange(s.applyDecision(state, decision), decision, nil, "move_flight", command.Callsign, nil)
 	}, nil
+}
+
+func validateMoveDraft(state aman.AirportState, command aman.MoveFlightCommand) error {
+	if !slices.Contains(state.ActiveRunwayGroups, command.RunwayGroupID) {
+		return &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "draft runway is no longer active"}
+	}
+	for _, move := range command.Moves() {
+		for _, id := range []*aman.Callsign{&move.Callsign, move.BeforeCallsign, move.AfterCallsign} {
+			if id == nil {
+				continue
+			}
+			index := flightIndex(state.Flights, *id)
+			if index < 0 {
+				return domainNotFound(*id)
+			}
+			f := state.Flights[index]
+			if !sequenceEligible(f) || f.Expedited || f.Slot == nil || f.Slot.RunwayGroupID != command.RunwayGroupID ||
+				f.DataStatus != aman.DataFresh || retainedTimingUnavailable(f) || f.PredictionFilter != nil && f.PredictionFilter.Unreliable {
+				return &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: fmt.Sprintf("%s needs a current, reliable slot on the draft runway", *id)}
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) PlaceFlightAtTime(auth aman.CommandContext, command aman.PlaceFlightAtTimeCommand) (sequence.CommandMutation, error) {

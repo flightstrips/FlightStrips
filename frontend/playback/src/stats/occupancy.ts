@@ -17,6 +17,8 @@ export const OCCUPANCY_SAMPLE_SECONDS = 30
 export const MIN_AIRBORNE_KT = 50
 const MIN_BIN_SECONDS = 120
 const MAX_BINS = 240
+/** Ownership still counts this long around the owner's presence (reports come about once a minute). */
+const OWNER_GRACE_SECONDS = 60
 
 /** Callsigns per category in one bin. Every aircraft is in at most one list. */
 export interface OccupancyBin {
@@ -78,6 +80,8 @@ export function occupancyBinSeconds(duration: number): number {
 
 /** Positions that never control traffic. */
 export const isInformationPosition = (callsign: string) => /_ATIS$/i.test(callsign)
+/** A controller station callsign (PREFIX_..._SUFFIX); pilots and observers are not. */
+export const isControllerCallsign = (callsign: string) => callsign.includes("_") && !/_OBS$/i.test(callsign)
 
 const ASSUMED = 1
 const INSIDE = 2
@@ -187,6 +191,18 @@ export function* occupancySteps({ session, coverage, runwaysAt, airports }: Occu
   }
   spans.sort((a, b) => a.start - b.start)
 
+  const presence = new Map<string, { from: number; to: number }[]>()
+  for (const entry of session.controllerPresence ?? []) {
+    const list = presence.get(entry.callsign) ?? []
+    list.push({ from: entry.from, to: entry.to })
+    presence.set(entry.callsign, list)
+  }
+  /** EuroScope releases a controller's aircraft when it logs off; a callsign without presence data keeps its tracks. */
+  const ownerOnline = (owner: string, t: number) => {
+    const ranges = presence.get(owner)
+    return !ranges || ranges.some((range) => range.from - OWNER_GRACE_SECONDS <= t && t < range.to + OWNER_GRACE_SECONDS)
+  }
+
   type Acc = { bins: OccupancyBin[]; handled: Set<string>; assumedSeconds: number }
   const acc = new Map<string, Acc>()
   const position = (callsign: string): Acc => {
@@ -209,7 +225,7 @@ export function* occupancySteps({ session, coverage, runwaysAt, airports }: Occu
       if (!byAircraft) flags.set(pos, (byAircraft = new Map()))
       byAircraft.set(callsign, (byAircraft.get(callsign) ?? 0) | bits)
     }
-    for (let t = binStart + OCCUPANCY_SAMPLE_SECONDS / 2; t < binEnd; t += OCCUPANCY_SAMPLE_SECONDS) {
+    for (let t = Math.min(binStart + OCCUPANCY_SAMPLE_SECONDS / 2, (binStart + binEnd) / 2); t < binEnd; t += OCCUPANCY_SAMPLE_SECONDS) {
       let online: Map<string, string> | undefined
       if (volumes) {
         online = new Map()
@@ -225,7 +241,8 @@ export function* occupancySteps({ session, coverage, runwaysAt, airports }: Occu
         if (index < 0 || t - points[index].time > DEFAULT_STALE_SECONDS) continue
         const point = points[index]
         const callsign = span.track.callsign
-        const owner = ownership ? controlAt(session, callsign, t)?.owner : undefined
+        const controller = ownership ? controlAt(session, callsign, t)?.owner : undefined
+        const owner = controller && ownerOnline(controller, t) ? controller : undefined
         let air: string | undefined
         if (volumes && grid && online?.size && point.speed >= MIN_AIRBORNE_KT) {
           const level = (point.pressureAltitude ?? point.altitude) / 100
@@ -234,7 +251,7 @@ export function* occupancySteps({ session, coverage, runwaysAt, airports }: Occu
         if (owner) {
           mark(owner, callsign, owner === air ? ASSUMED | INSIDE | BOTH : ASSUMED)
           const entry = position(owner)
-          entry.handled.add(span.track.id)
+          entry.handled.add(callsign)
           entry.assumedSeconds += OCCUPANCY_SAMPLE_SECONDS
         }
         if (air && air !== owner) mark(air, callsign, INSIDE)
@@ -251,16 +268,13 @@ export function* occupancySteps({ session, coverage, runwaysAt, airports }: Occu
     yield (bin + 1) / count
   }
 
-  const presence = new Map<string, { from: number; to: number }[]>()
-  for (const entry of session.controllerPresence ?? []) {
-    const list = presence.get(entry.callsign) ?? []
-    list.push({ from: entry.from, to: entry.to })
-    presence.set(entry.callsign, list)
-  }
   for (const callsign of presence.keys()) position(callsign)
-  for (const callsign of session.recorderCallsigns ?? []) position(callsign)
+  // The recording's own controller position, also before it tracked anything; observers and pilots are no positions.
+  for (const callsign of session.recorderCallsigns ?? []) if (isControllerCallsign(callsign)) position(callsign)
   const firs = positionFirs([...acc.keys()], volumes, airports)
-  const matched = new Set(volumes?.staffing.map(station => station.callsign))
+  // A station counts as matched only when it owns at least one volume, not just a VATGlasses position.
+  const owned = new Set(volumes?.volumes.flatMap((volume) => volume.owners))
+  const matched = new Set(volumes?.staffing.filter((station) => station.positions.some((id) => owned.has(id))).map((station) => station.callsign))
 
   const positions = new Map<string, PositionOccupancy>()
   for (const [callsign, entry] of acc) {

@@ -106,9 +106,61 @@ describe("occupancy", () => {
     const result = computeOccupancy({
       session: session([track("A", 11, 55)], [assume("A", "EKDK_CTR", 600)], { recorderCallsigns: ["EKDK_OBS", "EKDK_CTR", "EKCH_DEL"], controllerPresence: [] }),
     })
-    expect(result.positions.has("EKDK_OBS")).toBe(true)
+    // An observer is no position; a controller position that tracked nothing still is.
+    expect(result.positions.has("EKDK_OBS")).toBe(false)
     expect(result.positions.has("EKCH_DEL")).toBe(true)
     expect(defaultPosition(result, ["EKDK_OBS", "EKDK_CTR", "EKCH_DEL"])).toBe("EKDK_CTR")
+  })
+
+  it("falls back to the busiest position for an observer or pilot recording", () => {
+    for (const recorder of ["EKDK_OBS", "SAS123"]) {
+      const result = computeOccupancy({
+        session: session([track("A", 11, 55), track("B", 11, 55)], [assume("A", "EKCH_APP"), assume("B", "EKCH_APP")], { recorderCallsigns: [recorder], controllerPresence: [] }),
+      })
+      expect(result.positions.has(recorder)).toBe(false)
+      expect(defaultPosition(result, [recorder])).toBe("EKCH_APP")
+    }
+  })
+
+  it("stops counting assumed aircraft while their controller is offline", () => {
+    const result = computeOccupancy({
+      session: session([track("A", 11, 55)], [assume("A", "ESMM_CTR")], {
+        controllerPresence: [
+          { callsign: "EKDK_CTR", frequencyKHz: 1, from: 0, to: 1200 },
+          { callsign: "ESMM_CTR", frequencyKHz: 2, from: 0, to: 300 },
+          { callsign: "ESMM_CTR", frequencyKHz: 2, from: 900, to: 1200 },
+        ],
+      }),
+    })
+    const esmm = result.positions.get("ESMM_CTR")!
+    expect(esmm.bins[0].assumedOut).toEqual(["A"])
+    // Offline from 300 (plus a minute of grace) to 900 (less a minute).
+    expect(esmm.bins.slice(3, 7).map(binCount)).toEqual([0, 0, 0, 0])
+    expect(esmm.bins[8].assumedOut).toEqual(["A"])
+    expect(esmm.handled).toBe(1)
+  })
+
+  it("does not match a staffed station that owns no VATGlasses volume", () => {
+    const result = computeOccupancy({
+      session: session([track("A", 11.5, 55.5)], [], { controllerPresence: [{ callsign: "EKCH_DEL", frequencyKHz: 1, from: 0, to: 1200 }] }),
+      coverage: coverage([volume()], [station("EKCH_DEL", ["ek/del"])]),
+    })
+    expect(result.airspace).toBe(false)
+    expect(result.positions.get("EKCH_DEL")!.airspace).toBe(false)
+  })
+
+  it("samples a short last bin and counts a reconnected aircraft once", () => {
+    const result = computeOccupancy({
+      session: session(
+        [track("A1", 11, 55, { to: 400, callsign: "SAS1" }), track("A2", 11, 55, { from: 600, to: 1205, callsign: "SAS1" })],
+        [assume("SAS1", "EKDK_CTR")],
+        { endTime: 1205 },
+      ),
+    })
+    const own = result.positions.get("EKDK_CTR")!
+    expect(result.binCount).toBe(11)
+    expect(own.bins[10].assumedOut).toEqual(["SAS1"])
+    expect(own.handled).toBe(1)
   })
 
   it("groups positions per FIR from the en-route sectors around them", () => {

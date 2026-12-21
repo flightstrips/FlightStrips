@@ -97,6 +97,7 @@ func (s sessionArrivalRunwaySource) ActiveArrivalRunway(ctx context.Context, air
 }
 
 type amanTransport struct {
+	swapHistory       sequence.SwapHistory
 	scope             func(context.Context, string) error
 	repository        aman.AirportStateReader
 	geometry          navdata.GeometrySnapshotReader
@@ -174,6 +175,9 @@ func (p *amanTransport) newStateEvent(ctx context.Context, state aman.AirportSta
 
 func (p *amanTransport) newStateEventWithGeometry(state aman.AirportState, health aman.TechnicalHealth, geometry func() (navdata.ActiveGeometrySnapshot, error)) (frontendEvents.AMANStateEvent, error) {
 	event, err := frontendEvents.NewAMANStateEvent(state, health.EffectiveMode, health)
+	if err == nil {
+		p.swapHistory.Remember(state)
+	}
 	event.Data.HoldingEATWritebackAvailable = p.holdingEATEnabled
 	event.Data.HoldingEATWritebackEnabled = p.holdingEATEnabled && (state.HoldingEATWritebackEnabled == nil || *state.HoldingEATWritebackEnabled)
 	if err != nil || p.geometry == nil {
@@ -507,7 +511,8 @@ func assembleOperationalAMANWithDefinition(config aman.RuntimeConfig, source *na
 	}
 	transport.health = service
 	coordinator, err := sequence.NewCoordinator(sequence.CoordinatorDependencies{
-		States: amanRepository, Outcomes: amanRepository, Committer: amanRepository, Publisher: transport, Now: now,
+		SwapHistory: &transport.swapHistory,
+		States:      amanRepository, Outcomes: amanRepository, Committer: amanRepository, Publisher: transport, Now: now,
 	})
 	if err != nil {
 		return operationalAMANAssembly{}, fmt.Errorf("initialize AMAN sequence coordinator: %w", err)

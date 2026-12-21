@@ -46,7 +46,7 @@ file ──► importRecording (worker) ──► Session ──► IndexedDB (c
 | Heading symbols, labels, selection, flight plan | `MapView.tsx` layers, `AircraftDetails.tsx` |
 | Callsign search | `TrafficPanel.tsx` + `lib/track-index.ts` (whole session, not just active; jumps to first report if inactive) |
 | Follow / fit traffic | `MapView` handle; follow released when the user drags the map |
-| Configurable trails (`MapContextMenu.tsx`), recorded vs interpolated (Settings dialog, `SettingsDialog.tsx`) | persisted in `localStorage` (`lib/settings.ts`) |
+| Configurable trails (Layers, `DisplayMenu.tsx`; shortcut in `MapContextMenu.tsx`), recorded vs interpolated (Settings dialog, `SettingsDialog.tsx`) | persisted in `localStorage` (`lib/settings.ts`) |
 | Continue where you left off (playhead and map view per session, playback speed) | `lib/resume.ts` (localStorage `session-viewer:resume:v1`, the 20 most recent sessions), `hooks/use-resume-saver.ts`, read in `App.openSession`, map side in `MapView` (`sessionCamera`, `getCamera`, `onCameraChange`) |
 | Import progress / cancel / failure / empty | `ImportPanel.tsx`, `hooks/use-importer.ts`. Cancel releases the slot immediately (late results of the aborted run are ignored); `start()` returns false if busy and the caller shows feedback |
 | Library open / delete(confirm) / quota | `LibraryDialog.tsx` (opened from the session switcher in `SessionSidebar`), `MapEmptyState.tsx` (recent 5 + import, no session), `LibraryList.tsx`, `hooks/use-library.ts`, `SessionSidebar.tsx` alert + Retry |
@@ -175,8 +175,8 @@ Rules worth knowing:
   (per airport), sids, stars, hiddenIds, linkFilter; legacy `airport`/`runway` still read), saved with the session
   filter. **Multi-airport, on by default:** with a sector that has procedures, every active airport that has procedures
   is on (runway `in-use`, both kinds, nothing unchecked). `disabledAirports` (not an enabled list) keeps newly active
-  airports on. `enabled` is honoured only with `enabledSet` (set by any user toggle of the master switch / DisplayMenu
-  "Show procedures"), so older stored `enabled: false` (the former default) counts as on; an explicit off persists.
+  airports on. `enabled` is honoured only with `enabledSet` (set by any user toggle of the master switch / the Layers
+  menu's "Procedures" switch under Overlays), so older stored `enabled: false` (the former default) counts as on; an explicit off persists.
   Legacy `airport`/`runway` migrate to `runways[airport]` and disable nothing. Stale airports/runways are ignored or
   fall back to "In use".
 * **Panel layout:** global SIDs/STARs switches and the link switch cover all enabled airports; one collapsible section
@@ -232,7 +232,7 @@ The UI talks to the holds core only through **`src/lib/holds-api.ts`** (re-expor
 | Piece | File |
 | --- | --- |
 | Status + summaries (once per session) + snapshots (once per quarter-second bucket and sector holds); core errors degrade to "no holds" | `hooks/use-holds.ts` |
-| Holds map-toolbar button (popover: layer toggle + fix list with assigned / active now / held now, notices; badge = active aircraft) | `components/HoldsMenuButton.tsx`, `components/HoldsPanel.tsx` |
+| Holds map-toolbar button (popover: fix list with assigned / active now / held now, notices; badge = active aircraft) | `components/HoldsMenuButton.tsx`, `components/HoldsPanel.tsx` |
 | Open windows + z-order (`order`, last = top) | `hooks/use-hold-windows.ts`, `components/HoldWindowsLayer.tsx` |
 | Window (drag via pointer events, clamped to viewport, position per fix in localStorage `session-viewer:hold-windows:v1`, Esc closes, `role="dialog" aria-modal="false"`) | `components/HoldWindow.tsx`, `lib/hold-positions.ts` |
 | Level scale, stacking, blocked bands (pure) | `lib/hold-layout.ts` |
@@ -249,7 +249,7 @@ The UI talks to the holds core only through **`src/lib/holds-api.ts`** (re-expor
   the blocked band rectangle spans current to cleared level; a level aircraft gets a single line instead.
   Conflicts (`HoldAircraft.conflict`) use amber outline/text plus a warning glyph and accessible text, not colour alone.
   Approach-cleared shows `APP`.
-* **Map:** `Show holds` (Display menu, `ViewerSettings.showHolds`, default on) appears only when the attached sector
+* **Map:** `Holds` (Layers → Overlays, `ViewerSettings.showHolds`, default on) appears only when the attached sector
   has hold geometry. Layers are added idempotently on every `style.load` and data is re-pushed each time.
   Held ring = aircraft in the Hold column (not approaching/leaving).
 * **Hold filter state is component state in `App`** (reset per session), not in `SessionPrefs`: that type lives in

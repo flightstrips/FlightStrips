@@ -5,7 +5,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { Slider } from "@/components/ui/slider"
 import { levelLabel, MAX_SECTOR_LEVEL } from "@/lib/vatglasses"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { DisplayMenu, type HoldsMenu, type ProcedureMenu } from "@/components/DisplayMenu"
+import { DisplayMenu, type AirspaceMenu, type HoldsMenu, type ProcedureMenu } from "@/components/DisplayMenu"
 import type { MapHandle } from "@/components/MapView"
 import { HoldsMenuButton, type HoldsUiProps } from "@/components/HoldsMenuButton"
 import { SeparationMenuButton, type SeparationUiProps } from "@/components/SeparationMenuButton"
@@ -27,6 +27,11 @@ interface MapControlsProps {
   onFit: () => void
   procedureMenu?: ProcedureMenu
   holdsMenu?: HoldsMenu
+  /** The separation scope position's airspace outline; absent while no scope position is chosen. */
+  airspaceMenu?: AirspaceMenu
+  /** Controlled open state of Layers (the map's right-click menu opens it). */
+  layersOpen?: boolean
+  onLayersOpenChange?: (open: boolean) => void
   holdsUi?: HoldsUiProps
   separationUi?: SeparationUiProps
   /** What fills the main area. The zoom, fit and follow buttons belong to the map and are hidden in the other views. */
@@ -56,7 +61,7 @@ function Tip({ label, shortcut, side = "left", children }: { label: string; shor
   )
 }
 
-export function MapControls({ map, measuring, onToggleRuler, settings, onSettings, onlineSectors, canFollow, following, onToggleFollow, onFit, procedureMenu, holdsMenu, holdsUi, separationUi, view = "map", onViewChange, finalRunway, glidePathAssumed, stripBoard, occupancy, onOpenSettings }: MapControlsProps) {
+export function MapControls({ map, measuring, onToggleRuler, settings, onSettings, onlineSectors, canFollow, following, onToggleFollow, onFit, procedureMenu, holdsMenu, airspaceMenu, layersOpen, onLayersOpenChange, holdsUi, separationUi, view = "map", onViewChange, finalRunway, glidePathAssumed, stripBoard, occupancy, onOpenSettings }: MapControlsProps) {
   return (
     <div className="pointer-events-auto flex flex-col items-end gap-2 [--border:var(--line-strong)]" data-tour="map-controls">
       {/* Features open panels, so they get words; map actions stay as icons below. */}
@@ -69,15 +74,26 @@ export function MapControls({ map, measuring, onToggleRuler, settings, onSetting
             glidePath={glidePathAssumed && onOpenSettings ? { deg: settings.glidePathDeg, onEdit: () => onOpenSettings("final") } : undefined}
           />
         )}
-        {holdsUi && <HoldsMenuButton ui={holdsUi} layer={holdsMenu} />}
+        {holdsUi && <HoldsMenuButton ui={holdsUi} />}
         {separationUi && <SeparationMenuButton ui={separationUi} />}
         {occupancy && (
           <Button variant={occupancy.open ? "soft" : "outline"} aria-pressed={occupancy.open} aria-label="Occupancy window" onClick={occupancy.toggle} data-testid="occupancy-button">
             <ChartColumnStacked /><span className="hidden sm:inline">Occupancy</span>
           </Button>
         )}
-        {/* Layers lists what the map draws, so the other views leave it out. */}
-        {view === "map" && <DisplayMenu settings={settings} onChange={onSettings} procedures={procedureMenu} />}
+        {/* Layers lists what is drawn: the Statistics view draws no traffic, so it leaves Layers out. */}
+        {view !== "stats" && (
+          <DisplayMenu
+            settings={settings}
+            onChange={onSettings}
+            procedures={procedureMenu}
+            holds={holdsMenu}
+            airspace={airspaceMenu}
+            view={view}
+            open={layersOpen}
+            onOpenChange={onLayersOpenChange}
+          />
+        )}
         {onOpenSettings && (
           <Tip label="Settings" side="bottom">
             <Button variant="outline" size="icon" aria-label="Settings" data-settings-trigger onClick={() => onOpenSettings()}>

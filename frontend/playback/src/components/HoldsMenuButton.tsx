@@ -1,10 +1,7 @@
 import { Repeat } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Switch } from "@/components/ui/switch"
 import { HoldsPanel } from "@/components/HoldsPanel"
-import type { HoldsMenu } from "@/components/DisplayMenu"
 import type { HoldsModel } from "@/hooks/use-holds"
 
 export interface HoldsUiProps {
@@ -15,12 +12,10 @@ export interface HoldsUiProps {
 
 interface Props {
   ui: HoldsUiProps
-  /** Map layer toggle; absent when the attached sector has no hold geometry. */
-  layer?: HoldsMenu
 }
 
-/** Map-toolbar button: hold fixes of the session (click opens a hold window) and the racetrack layer toggle. */
-export function HoldsMenuButton({ ui, layer }: Props) {
+/** Map-toolbar button: hold fixes of the session (click opens a hold window). The racetracks on the map are a layer in Layers. */
+export function HoldsMenuButton({ ui }: Props) {
   const active = ui.holds.status === "ready" ? ui.holds.snapshots.reduce((n, s) => n + s.aircraft.length, 0) : 0
   return (
     <Popover>
@@ -36,12 +31,6 @@ export function HoldsMenuButton({ ui, layer }: Props) {
         </Button>
       </PopoverTrigger>
       <PopoverContent side="bottom" align="end" className="max-h-[70dvh] w-80 space-y-3 overflow-y-auto">
-        {layer && (
-          <div className="flex items-center justify-between gap-2">
-            <Label htmlFor="show-holds">Show holds on map</Label>
-            <Switch id="show-holds" checked={layer.enabled} onCheckedChange={layer.onEnabledChange} />
-          </div>
-        )}
         <HoldsPanel holds={ui.holds} openFixes={ui.openFixes} onOpen={ui.onOpen} />
       </PopoverContent>
     </Popover>

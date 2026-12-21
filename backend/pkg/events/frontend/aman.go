@@ -220,6 +220,7 @@ type AMANFlight struct {
 	BasicEstimate         bool    `json:"basic_estimate,omitempty"`
 	PredictionReason      *string `json:"prediction_reason,omitempty"`
 	ControllerSTARFamily  *string `json:"controller_star_family,omitempty"`
+	AssignedSTAR          *string `json:"assigned_star,omitempty"`
 	Callsign              string  `json:"callsign"`
 	AircraftType          *string `json:"aircraft_type,omitempty"`
 	WakeCategory          *string `json:"wake_category,omitempty"`
@@ -718,6 +719,7 @@ func mapAMANFlight(generatedAt time.Time, flight aman.AMANFlight) (AMANFlight, e
 	}
 	observation := flight.LatestObservation
 	if observation != nil {
+		result.AssignedSTAR = cloneString(observation.AssignedSTAR)
 		result.AircraftType = cloneString(observation.AircraftType)
 		result.WakeCategory = cloneString(observation.WakeCategory)
 		result.ClearedAltitude = cloneInt(observation.ClearedAltitude)

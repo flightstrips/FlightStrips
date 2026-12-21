@@ -270,6 +270,8 @@ export interface AMANFlight {
   star_selection_required?: boolean;
   prediction_reason?: string;
   controller_star_family?: string;
+  /** Full EuroScope assignment. Older publishers only expose the family. */
+  assigned_star?: string;
   callsign: string;
   /** Optional for compatibility with older AMAN state publishers. */
   aircraft_type?: string;
@@ -566,6 +568,11 @@ export type AMANMutationBlockReason =
   | "not_authoritative"
   | "not_ready";
 
+export const amanMutationBlockLabels: Record<AMANMutationBlockReason, string> = {
+  no_state: "waiting for AMAN state", disconnected: "disconnected", observer: "observer session",
+  unauthorized: "FMP authority is required", not_authoritative: "AMAN is not authoritative", not_ready: "AMAN is technically degraded",
+};
+
 export interface AMANMutationGateInput {
   state: AMANState | null;
   connection_state: AMANConnectionState;
@@ -697,6 +704,7 @@ function isFlight(value: unknown): value is AMANFlight {
     && (value.basic_estimate === undefined || typeof value.basic_estimate === "boolean")
     && (value.prediction_reason === undefined || isString(value.prediction_reason))
     && (value.controller_star_family === undefined || isIdentity(value.controller_star_family))
+    && (value.assigned_star === undefined || isIdentity(value.assigned_star))
     && isOptionalNullableIdentity(value.star_family) && isOptionalNullableIdentity(value.feeder_fix) && isNullableIdentity(value.holding_fix)
     && hasValidFeederETA(value)
     && (value.holding_started_at === undefined || isTimestamp(value.holding_started_at))

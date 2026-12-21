@@ -511,21 +511,31 @@ describe("moving aircraft labels", () => {
     window.dispatchEvent(pointer("pointermove", 320, 185))
     window.dispatchEvent(pointer("pointerup", 320, 185))
 
-    // "a" becomes "a2"; "b" keeps its id and its place even though "c" (gone) would map onto nothing.
-    view.tags.carryLabelPositions((id) => (id === "a" ? "a2" : id === "b" ? "b" : null))
+    // "a" becomes "a2"; "b" keeps its id and its place.
+    view.tags.carryLabelPositions((id) => (id === "a" ? "a2" : id))
     view.tags.setPoints(buildPointCollection([{ ...at(14), trackId: "a2" }, b], null).features)
     view.render()
     expect(style(view.tag("a2"))).toEqual(["177px", "92px"])
     expect(style(view.tag("b"))).toEqual(["317px", "182px"])
 
-    // Two ids landing on one track: the one that kept its id keeps its position.
+    // Two ids landing on one track: the one that kept its id keeps its position, and a2's is gone with its id.
     view.tags.carryLabelPositions((id) => (id === "a2" ? "b" : id))
     view.render()
     expect(style(view.tag("b"))).toEqual(["317px", "182px"])
-    view.tags.setPoints(buildPointCollection([b], null).features)
-    view.tags.resetLabelPositions()
+    expect(style(view.tag("a2"))).toEqual(["217px", "92px"])
+    expect(view.tags.hasMovedLabels()).toBe(true)
+
+    // Gone from the session: the position goes too.
     view.tags.carryLabelPositions(() => null)
     expect(view.tags.hasMovedLabels()).toBe(false)
+
+    // Renumbered while being dragged: the drag ends and its release is not a selection.
+    view.render()
+    view.tag("b").dispatchEvent(pointer("pointerdown", 320, 145))
+    window.dispatchEvent(pointer("pointermove", 360, 185))
+    view.tags.carryLabelPositions((id) => (id === "b" ? "b2" : id))
+    expect(view.tags.isDragging()).toBe(false)
+    expect(view.tags.consumeDragClick()).toBe(true)
     view.tags.remove()
   })
 })

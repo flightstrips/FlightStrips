@@ -267,7 +267,11 @@ export class AircraftTags {
    * that keeps its id keeps its position; an aircraft that is gone loses it.
    */
   carryLabelPositions(carry: (id: string) => string | null) {
-    if (this.drag && carry(this.drag.id) !== this.drag.id) this.endDrag()
+    if (this.drag && carry(this.drag.id) !== this.drag.id) {
+      // As when the aircraft leaves mid-drag: the release that would have ended it must not select or deselect.
+      this.dragClick = this.drag.moving
+      this.endDrag()
+    }
     if (!this.offsets.size) return
     const entries = [...this.offsets].map(([id, offset]) => ({ id, to: carry(id), offset }))
     this.offsets.clear()
@@ -326,7 +330,6 @@ export class AircraftTags {
     if (drag.wasMoved) this.offsets.set(drag.id, drag.from)
     else this.offsets.delete(drag.id)
     this.endDrag()
-    this.invalidate()
   }
 
   /**

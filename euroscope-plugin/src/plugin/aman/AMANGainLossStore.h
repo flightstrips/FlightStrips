@@ -15,6 +15,7 @@ namespace FlightStrips::aman {
         std::string flightId;
         std::string callsign;
         std::optional<long long> seconds;
+        std::optional<long long> landingSeconds;
         std::optional<std::string> referencePoint;
         std::optional<std::string> targetTime;
         std::optional<std::string> predictedTime;

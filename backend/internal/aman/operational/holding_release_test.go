@@ -12,6 +12,7 @@ import (
 	"FlightStrips/internal/aman/predictor"
 	"FlightStrips/internal/aman/terminal"
 	"FlightStrips/internal/aman/trajectory"
+	"FlightStrips/pkg/events/euroscope"
 	"github.com/stretchr/testify/require"
 )
 
@@ -353,6 +354,12 @@ func TestReconciliationOrdersStackBeforeReservingNewEAT(t *testing.T) {
 }
 
 func TestReconcileConfirmedHoldingKeepsReleaseAcrossInboundAndOutboundPositions(t *testing.T) {
+	t.Run("performance", func(t *testing.T) { checkHoldingPositions(t, "M", "A320") })
+	t.Run("light RETA", func(t *testing.T) { checkHoldingPositions(t, "L", "C172") })
+}
+
+func checkHoldingPositions(t *testing.T, wake, aircraft string) {
+	t.Helper()
 	service, state, now := recomputeFlightFixture(t)
 	geometry := service.deps.Geometry.(terminalIdentityGeometry)
 	hold := navdata.HoldingID("TESPI-HOLD")
@@ -362,7 +369,7 @@ func TestReconcileConfirmedHoldingKeepsReleaseAcrossInboundAndOutboundPositions(
 	service.deps.Terminal.Paths[0].SelectedHolding = hold
 	flight := state.Flights[0]
 	flight.Slot.Time = now.Add(30 * time.Minute)
-	wake, aircraft, cfl := "M", "A320", int32(10000)
+	cfl := int32(10000)
 	var accepted *aman.HoldingPlan
 	var previousRaw time.Time
 	for i, latitude := range []float64{55.099, 55.101, 55.4, 55.098} {
@@ -386,6 +393,16 @@ func TestReconcileConfirmedHoldingKeepsReleaseAcrossInboundAndOutboundPositions(
 		}
 		require.NotNil(t, flight.HoldingReleaseBasis)
 		require.NotNil(t, flight.Prediction.HoldingPlan)
+		if wake == "L" {
+			require.Equal(t, aman.PredictionBasisRETA, flight.Prediction.Basis)
+			require.Nil(t, flight.Prediction.Calculation)
+			require.NotEmpty(t, flight.Prediction.RouteEstimate)
+		}
+		tags, err := euroscope.NewAMANGainLossEvent(state)
+		require.NoError(t, err)
+		require.NotNil(t, tags.Values[0].LandingGainLossSeconds)
+		require.EqualValues(t, flight.Prediction.RawTETA.Sub(flight.Slot.Time).Round(time.Second)/time.Second,
+			*tags.Values[0].LandingGainLossSeconds, "each leg uses its current prediction even while EAT stays fixed")
 		if i == 1 {
 			accepted = flight.Prediction.HoldingPlan
 			require.NotNil(t, accepted.FeederEAT)

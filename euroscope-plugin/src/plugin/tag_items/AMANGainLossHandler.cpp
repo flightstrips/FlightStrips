@@ -69,7 +69,6 @@ namespace FlightStrips::TagItems {
             allowedCallsigns_, membership.has_value(), snapshot, callsign, destination, currentAirport,
             holding, flightPlan.IsValid() && flightPlan.GetTrackingControllerIsMe(),
             currentControllerCallsign_ ? currentControllerCallsign_() : std::string{},
-            std::chrono::system_clock::now(),
             flightPlan.IsValid() ? flightPlan.GetSectorEntryMinutes() : -1);
         sItemString[0] = '\0';
         if (presentation.text.empty()) return;
@@ -94,7 +93,6 @@ namespace FlightStrips::TagItems {
                                       const std::string& currentAirport,
                                       const bool holding, const bool trackedByMe,
                                       const std::string& currentControllerCallsign,
-                                      const std::chrono::system_clock::time_point now,
                                       const int sectorEntryMinutes) -> AMANGainLossPresentation {
         const auto controllerCallsign = Normalize(currentControllerCallsign);
         const auto normalizedAirport = Normalize(currentAirport);
@@ -109,30 +107,23 @@ namespace FlightStrips::TagItems {
         // and -1 when the aircraft will never enter. Only concerned aircraft
         // gain visibility before assumption; FMP retains its overview.
         if (!trackedByMe && sectorEntryMinutes < 0 && !isFmp) return {"", ActiveTagColor};
-        const auto unavailable = AMANGainLossPresentation{"----", RetainedTagColor};
+        const auto unavailable = holding ? AMANGainLossPresentation{"", ActiveTagColor}
+                                         : AMANGainLossPresentation{"----", RetainedTagColor};
         if (!snapshot || !snapshot->authoritative ||
             (!snapshot->airport.empty() && Normalize(snapshot->airport) != normalizedAirport)) {
-            return holding ? AMANGainLossPresentation{"", ActiveTagColor} : unavailable;
-        }
-        const auto value = snapshot->byCallsign.find(Normalize(callsign));
-        if (value != snapshot->byCallsign.end() && value->second.insideTMA) return {"", ActiveTagColor};
-        if (holding) {
-            if (value == snapshot->byCallsign.end() || !value->second.holdingEatUnixSeconds) return {"", ActiveTagColor};
-            const auto nowSeconds = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
-            // Compare the actual EAT before rounding the displayed minutes.
-            // The absolute UTC timestamp also keeps this working across midnight
-            // and between backend replacements.
-            const auto seconds = nowSeconds - *value->second.holdingEatUnixSeconds;
-            if (seconds < -4 * 60) return {"", ActiveTagColor};
-            return {Format(seconds), connected && value->second.dataStatus == "fresh"
-                ? GuidanceColor(seconds) : RetainedTagColor};
-        }
-        if (value == snapshot->byCallsign.end() || !value->second.seconds) {
             return unavailable;
         }
+        const auto value = snapshot->byCallsign.find(Normalize(callsign));
+        if (value == snapshot->byCallsign.end()) return unavailable;
+        const auto& guidance = value->second;
+        if (guidance.insideTMA) return {"", ActiveTagColor};
+        // Older backends only publish ordinary guidance. Apply the hold
+        // threshold in seconds before rounding the displayed minutes.
+        const auto seconds = holding && guidance.landingSeconds ? guidance.landingSeconds : guidance.seconds;
+        if (!seconds || (holding && *seconds < -4 * 60)) return unavailable;
         // Retention alone does not change the colour; only interrupted or
         // stale data does. Current retained predictions use normal guidance.
-        return {Format(*value->second.seconds), connected && value->second.dataStatus == "fresh"
-            ? GuidanceColor(*value->second.seconds) : RetainedTagColor};
+        return {Format(*seconds), connected && guidance.dataStatus == "fresh"
+            ? GuidanceColor(*seconds) : RetainedTagColor};
     }
 }

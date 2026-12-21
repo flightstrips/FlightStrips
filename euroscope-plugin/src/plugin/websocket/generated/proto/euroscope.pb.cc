@@ -1620,6 +1620,7 @@ inline constexpr AMANGainLossValue::Impl_::Impl_(
         gain_loss_seconds_{::int64_t{0}},
         holding_eat_unix_seconds_{::int64_t{0}},
         approach_release_forecast_unix_seconds_{::int64_t{0}},
+        landing_gain_loss_seconds_{::int64_t{0}},
         feeder_fix_passed_{false},
         inside_tma_{false} {}
 
@@ -24925,7 +24926,7 @@ PROTOBUF_NOINLINE void AMANGainLossValue::Clear() {
       _impl_.feeder_fix_eta_source_.ClearNonDefaultToEmpty();
     }
   }
-  if (cached_has_bits & 0x00001f00u) {
+  if (cached_has_bits & 0x00003f00u) {
     ::memset(&_impl_.gain_loss_seconds_, 0, static_cast<::size_t>(
         reinterpret_cast<char*>(&_impl_.inside_tma_) -
         reinterpret_cast<char*>(&_impl_.gain_loss_seconds_)) + sizeof(_impl_.inside_tma_));
@@ -24942,15 +24943,15 @@ const char* AMANGainLossValue::_InternalParse(
 
 
 PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1
-const ::_pbi::TcParseTable<4, 16, 0, 203, 2> AMANGainLossValue::_table_ = {
+const ::_pbi::TcParseTable<5, 17, 0, 203, 2> AMANGainLossValue::_table_ = {
   {
     PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_._has_bits_),
     0, // no _extensions_
-    16, 120,  // max_field_number, fast_idx_mask
+    17, 248,  // max_field_number, fast_idx_mask
     offsetof(decltype(_table_), field_lookup_table),
-    4294901760,  // skipmap
+    4294836224,  // skipmap
     offsetof(decltype(_table_), field_entries),
-    16,  // num_field_entries
+    17,  // num_field_entries
     0,  // num_aux_entries
     offsetof(decltype(_table_), field_names),  // no aux_entries
     &_AMANGainLossValue_default_instance_._instance,
@@ -24959,9 +24960,7 @@ const ::_pbi::TcParseTable<4, 16, 0, 203, 2> AMANGainLossValue::_table_ = {
     ::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::AMANGainLossValue>(),  // to_prefetch
     #endif  // PROTOBUF_PREFETCH_PARSE_TABLE
   }, {{
-    // optional int64 approach_release_forecast_unix_seconds = 16;
-    {::_pbi::TcParser::FastV64S2,
-     {384, 10, 0, PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.approach_release_forecast_unix_seconds_)}},
+    {::_pbi::TcParser::MiniParse, {}},
     // string flight_id = 1;
     {::_pbi::TcParser::FastUS1,
      {10, 63, 0, PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.flight_id_)}},
@@ -25000,13 +24999,33 @@ const ::_pbi::TcParseTable<4, 16, 0, 203, 2> AMANGainLossValue::_table_ = {
      {98, 7, 0, PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.feeder_fix_eta_source_)}},
     // optional bool feeder_fix_passed = 13;
     {::_pbi::TcParser::FastV8S1,
-     {104, 11, 0, PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.feeder_fix_passed_)}},
+     {104, 12, 0, PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.feeder_fix_passed_)}},
     // optional bool inside_tma = 14;
     {::_pbi::TcParser::FastV8S1,
-     {112, 12, 0, PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.inside_tma_)}},
+     {112, 13, 0, PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.inside_tma_)}},
     // optional int64 holding_eat_unix_seconds = 15;
     {::_pbi::TcParser::FastV64S1,
      {120, 9, 0, PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.holding_eat_unix_seconds_)}},
+    // optional int64 approach_release_forecast_unix_seconds = 16;
+    {::_pbi::TcParser::FastV64S2,
+     {384, 10, 0, PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.approach_release_forecast_unix_seconds_)}},
+    // optional int64 landing_gain_loss_seconds = 17;
+    {::_pbi::TcParser::FastV64S2,
+     {392, 11, 0, PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.landing_gain_loss_seconds_)}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
+    {::_pbi::TcParser::MiniParse, {}},
   }}, {{
     65535, 65535
   }}, {{
@@ -25047,16 +25066,19 @@ const ::_pbi::TcParseTable<4, 16, 0, 203, 2> AMANGainLossValue::_table_ = {
     {PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.feeder_fix_eta_source_), _Internal::kHasBitsOffset + 7, 0,
     (0 | ::_fl::kFcOptional | ::_fl::kUtf8String | ::_fl::kRepAString)},
     // optional bool feeder_fix_passed = 13;
-    {PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.feeder_fix_passed_), _Internal::kHasBitsOffset + 11, 0,
+    {PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.feeder_fix_passed_), _Internal::kHasBitsOffset + 12, 0,
     (0 | ::_fl::kFcOptional | ::_fl::kBool)},
     // optional bool inside_tma = 14;
-    {PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.inside_tma_), _Internal::kHasBitsOffset + 12, 0,
+    {PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.inside_tma_), _Internal::kHasBitsOffset + 13, 0,
     (0 | ::_fl::kFcOptional | ::_fl::kBool)},
     // optional int64 holding_eat_unix_seconds = 15;
     {PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.holding_eat_unix_seconds_), _Internal::kHasBitsOffset + 9, 0,
     (0 | ::_fl::kFcOptional | ::_fl::kInt64)},
     // optional int64 approach_release_forecast_unix_seconds = 16;
     {PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.approach_release_forecast_unix_seconds_), _Internal::kHasBitsOffset + 10, 0,
+    (0 | ::_fl::kFcOptional | ::_fl::kInt64)},
+    // optional int64 landing_gain_loss_seconds = 17;
+    {PROTOBUF_FIELD_OFFSET(AMANGainLossValue, _impl_.landing_gain_loss_seconds_), _Internal::kHasBitsOffset + 11, 0,
     (0 | ::_fl::kFcOptional | ::_fl::kInt64)},
   }},
   // no aux_entries
@@ -25181,14 +25203,14 @@ const ::_pbi::TcParseTable<4, 16, 0, 203, 2> AMANGainLossValue::_table_ = {
   }
 
   // optional bool feeder_fix_passed = 13;
-  if (cached_has_bits & 0x00000800u) {
+  if (cached_has_bits & 0x00001000u) {
     target = stream->EnsureSpace(target);
     target = ::_pbi::WireFormatLite::WriteBoolToArray(
         13, this->_internal_feeder_fix_passed(), target);
   }
 
   // optional bool inside_tma = 14;
-  if (cached_has_bits & 0x00001000u) {
+  if (cached_has_bits & 0x00002000u) {
     target = stream->EnsureSpace(target);
     target = ::_pbi::WireFormatLite::WriteBoolToArray(
         14, this->_internal_inside_tma(), target);
@@ -25206,6 +25228,13 @@ const ::_pbi::TcParseTable<4, 16, 0, 203, 2> AMANGainLossValue::_table_ = {
     target = stream->EnsureSpace(target);
     target = ::_pbi::WireFormatLite::WriteInt64ToArray(
         16, this->_internal_approach_release_forecast_unix_seconds(), target);
+  }
+
+  // optional int64 landing_gain_loss_seconds = 17;
+  if (cached_has_bits & 0x00000800u) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteInt64ToArray(
+        17, this->_internal_landing_gain_loss_seconds(), target);
   }
 
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
@@ -25296,7 +25325,7 @@ const ::_pbi::TcParseTable<4, 16, 0, 203, 2> AMANGainLossValue::_table_ = {
     }
 
   }
-  if (cached_has_bits & 0x00001f00u) {
+  if (cached_has_bits & 0x00003f00u) {
     // optional int64 gain_loss_seconds = 3;
     if (cached_has_bits & 0x00000100u) {
       total_size += ::_pbi::WireFormatLite::Int64SizePlusOne(
@@ -25315,13 +25344,19 @@ const ::_pbi::TcParseTable<4, 16, 0, 203, 2> AMANGainLossValue::_table_ = {
                                       this->_internal_approach_release_forecast_unix_seconds());
     }
 
-    // optional bool feeder_fix_passed = 13;
+    // optional int64 landing_gain_loss_seconds = 17;
     if (cached_has_bits & 0x00000800u) {
+      total_size += 2 + ::_pbi::WireFormatLite::Int64Size(
+                                      this->_internal_landing_gain_loss_seconds());
+    }
+
+    // optional bool feeder_fix_passed = 13;
+    if (cached_has_bits & 0x00001000u) {
       total_size += 2;
     }
 
     // optional bool inside_tma = 14;
-    if (cached_has_bits & 0x00001000u) {
+    if (cached_has_bits & 0x00002000u) {
       total_size += 2;
     }
 
@@ -25384,7 +25419,7 @@ void AMANGainLossValue::MergeFrom(const AMANGainLossValue& from) {
       _this->_internal_set_feeder_fix_eta_source(from._internal_feeder_fix_eta_source());
     }
   }
-  if (cached_has_bits & 0x00001f00u) {
+  if (cached_has_bits & 0x00003f00u) {
     if (cached_has_bits & 0x00000100u) {
       _this->_impl_.gain_loss_seconds_ = from._impl_.gain_loss_seconds_;
     }
@@ -25395,9 +25430,12 @@ void AMANGainLossValue::MergeFrom(const AMANGainLossValue& from) {
       _this->_impl_.approach_release_forecast_unix_seconds_ = from._impl_.approach_release_forecast_unix_seconds_;
     }
     if (cached_has_bits & 0x00000800u) {
-      _this->_impl_.feeder_fix_passed_ = from._impl_.feeder_fix_passed_;
+      _this->_impl_.landing_gain_loss_seconds_ = from._impl_.landing_gain_loss_seconds_;
     }
     if (cached_has_bits & 0x00001000u) {
+      _this->_impl_.feeder_fix_passed_ = from._impl_.feeder_fix_passed_;
+    }
+    if (cached_has_bits & 0x00002000u) {
       _this->_impl_.inside_tma_ = from._impl_.inside_tma_;
     }
   }

@@ -54,53 +54,51 @@ TEST(AMANGainLossHandlerTest, RendersNothingUnlessFlightIsArrivalForCurrentAirpo
     EXPECT_TRUE(Resolve(true, Snapshot(), "SAS123", "EKCH", "", false, true, "EKDK_CTR").text.empty());
 }
 
-TEST(AMANGainLossHandlerTest, ForecastMetadataKeepsGainLossAndHoldingCountdownUnprefixed) {
+TEST(AMANGainLossHandlerTest, HoldingVisibilityUsesLandingLossBeforeRounding) {
     auto snapshot = Snapshot(true, "fresh", -180);
     auto& value = snapshot->byCallsign["SAS123"];
     value.approachReleaseForecastUnixSeconds = 1794355140;
-    EXPECT_EQ(Resolve(true, snapshot, "SAS123", "EKCH", "EKCH", false, true, "EKDK_CTR").text, "L03");
     value.holdingEatUnixSeconds = 1794355380;
-    const auto now = std::chrono::system_clock::time_point{std::chrono::seconds{1794355140}};
-    EXPECT_EQ(Resolve(true, snapshot, "SAS123", "EKCH", "EKCH", true, true, "EKDK_CTR", now).text, "L04");
-    value.approachReleaseForecastUnixSeconds.reset();
-    EXPECT_EQ(Resolve(true, snapshot, "SAS123", "EKCH", "EKCH", false, true, "EKDK_CTR").text, "L03");
-}
-
-TEST(AMANGainLossHandlerTest, RendersNothingWhileFlightHasAnActiveTopSkyHold) {
-    EXPECT_TRUE(Resolve(true, Snapshot(), "SAS123", "EKCH", "EKCH", true, true, "EKDK_CTR").text.empty());
-}
-
-TEST(AMANGainLossHandlerTest, ShowsHoldingCountdownFromExactlyFourMinutesBeforeEat) {
-    const auto now = std::chrono::system_clock::time_point{std::chrono::seconds{1794355140}};
-    auto snapshot = Snapshot(true, "fresh", -1800); // Landing guidance is not the holding countdown.
-    for (const auto& [untilEat, expected] : std::vector<std::pair<long long, std::string>>{
-             {300, ""}, {241, ""}, {240, "L04"}, {239, "L04"}, {180, "L03"},
-             {60, "L01"}, {0, "G00"}, {-60, "G01"}}) {
-        snapshot->byCallsign["SAS123"].holdingEatUnixSeconds = 1794355140 + untilEat;
-        EXPECT_EQ(Resolve(
-            true, snapshot, "SAS123", "EKCH", "EKCH", true, true, "EKDK_CTR", now).text, expected)
-            << untilEat;
+    for (const auto& [seconds, expected] : std::vector<std::pair<long long, std::string>>{
+             {-360, ""}, {-241, ""}, {-240, "L04"}, {-239, "L04"}, {-180, "L03"},
+             {-60, "L01"}, {0, "G00"}, {60, "G01"}, {-360, ""}}) {
+        value.landingSeconds = seconds;
+        EXPECT_EQ(Resolve(true, snapshot, "SAS123", "EKCH", "EKCH", true, true, "EKDK_CTR").text, expected)
+            << seconds;
+        EXPECT_EQ(Resolve(true, snapshot, "SAS123", "EKCH", "EKCH", false, true, "EKDK_CTR").text, "L03");
     }
 }
 
-TEST(AMANGainLossHandlerTest, HoldingCountdownAdvancesAcrossMidnightWithoutANewSnapshot) {
-    auto snapshot = Snapshot(true, "fresh", std::nullopt);
-    snapshot->byCallsign["SAS123"].holdingEatUnixSeconds = 1794355380; // 2026-11-11 00:03 UTC.
-    const auto beforeMidnight = std::chrono::system_clock::time_point{std::chrono::seconds{1794355140}};
-    EXPECT_EQ(Resolve(
-        true, snapshot, "SAS123", "EKCH", "EKCH", true, true, "EKDK_CTR", beforeMidnight).text, "L04");
-    EXPECT_EQ(Resolve(
-        true, snapshot, "SAS123", "EKCH", "EKCH", true, true, "EKDK_CTR", beforeMidnight + std::chrono::minutes{3}).text, "L01");
+TEST(AMANGainLossHandlerTest, HoldingGuidanceIsIndependentOfEatAndForecast) {
+    auto snapshot = Snapshot(true, "fresh", -360);
+    auto& value = snapshot->byCallsign["SAS123"];
+    value.landingSeconds = -240;
+    const auto display = [&]() {
+        return Resolve(true, snapshot, "SAS123", "EKCH", "EKCH", true, true, "EKDK_CTR").text;
+    };
+    EXPECT_EQ(display(), "L04");
+    EXPECT_EQ(Resolve(true, snapshot, "SAS123", "EKCH", "EKCH", false, true, "EKDK_CTR").text, "L06");
+    value.approachReleaseForecastUnixSeconds = 1794355140;
+    value.holdingEatUnixSeconds = 1794355380;
+    EXPECT_EQ(display(), "L04");
+    value.holdingEatUnixSeconds = 1794351780;
+    EXPECT_EQ(display(), "L04");
+    value.landingSeconds.reset();
+    EXPECT_TRUE(display().empty());
+    value.seconds = -120;
+    EXPECT_EQ(display(), "L02");
+    value.seconds.reset();
+    EXPECT_TRUE(display().empty());
+    EXPECT_TRUE(Resolve(true, snapshot, "MISSING", "EKCH", "EKCH", true, true, "EKDK_CTR").text.empty());
 }
 
-TEST(AMANGainLossHandlerTest, HoldingCountdownPreservesVisibilityAndDataStatusRules) {
-    const auto now = std::chrono::system_clock::time_point{std::chrono::seconds{1794355140}};
+TEST(AMANGainLossHandlerTest, HoldingGuidancePreservesVisibilityAndDataStatusRules) {
     for (const std::string status : {"fresh", "stale", "disconnected"}) {
         for (const bool connected : {true, false}) {
             auto snapshot = Snapshot(true, status);
-            snapshot->byCallsign["SAS123"].holdingEatUnixSeconds = 1794355380;
+            snapshot->byCallsign["SAS123"].landingSeconds = -240;
             const auto resolve = [&](const std::string& controller, bool tracked = true, const std::string& destination = "EKCH") {
-                return Resolve(connected, snapshot, "SAS123", destination, "EKCH", true, tracked, controller, now);
+                return Resolve(connected, snapshot, "SAS123", destination, "EKCH", true, tracked, controller);
             };
             for (const std::string controller : {"EKDK_CTR", "EKDK_FMP", "ESMM_APP", "ESMM_CTR"}) {
                 EXPECT_EQ(resolve(controller).text, "L04");
@@ -213,7 +211,7 @@ TEST(AMANGainLossHandlerTest, DisplaysUnassumedGuidanceOnlyForAircraftEnteringOu
         for (const auto& [entryMinutes, expected] : std::vector<std::pair<int, std::string>>{
                  {-1, ""}, {0, "G02"}, {1, "G02"}, {30, "G02"}}) {
             EXPECT_EQ(Resolve(
-                true, Snapshot(), "SAS123", "EKCH", "EKCH", false, false, controller, std::chrono::system_clock::now(), entryMinutes).text,
+                true, Snapshot(), "SAS123", "EKCH", "EKCH", false, false, controller, entryMinutes).text,
                 expected) << controller << " entryMinutes=" << entryMinutes;
         }
     }
@@ -222,7 +220,7 @@ TEST(AMANGainLossHandlerTest, DisplaysUnassumedGuidanceOnlyForAircraftEnteringOu
 TEST(AMANGainLossHandlerTest, HidesUnconcernedPlaceholders) {
     for (const std::string controller : {"EKDK_UC_CTR", "EKDK_UV_CTR", "ESMM_APP", "ESMM_CTR"}) {
         EXPECT_TRUE(Resolve(
-            false, nullptr, "SAS123", "EKCH", "EKCH", false, false, controller, std::chrono::system_clock::now(), -1).text.empty())
+            false, nullptr, "SAS123", "EKCH", "EKCH", false, false, controller, -1).text.empty())
             << controller;
     }
 }
@@ -232,12 +230,12 @@ TEST(AMANGainLossHandlerTest, PreservesConcernedGuidancePresentation) {
         for (const bool connected : {false, true}) {
             const auto presentation = Resolve(
                 connected, Snapshot(true, "fresh", -240), "SAS123", "EKCH", "EKCH",
-                false, false, "EKDK_UC_CTR", std::chrono::system_clock::now(), entryMinutes);
+                false, false, "EKDK_UC_CTR", entryMinutes);
             EXPECT_EQ(presentation.text, "L04");
             EXPECT_EQ(presentation.color, connected ? RGB(156, 0, 0) : RGB(160, 160, 160));
         }
         const auto unavailable = Resolve(
-            true, nullptr, "SAS123", "EKCH", "EKCH", false, false, "EKDK_UV_CTR", std::chrono::system_clock::now(), entryMinutes);
+            true, nullptr, "SAS123", "EKCH", "EKCH", false, false, "EKDK_UV_CTR", entryMinutes);
         EXPECT_EQ(unavailable.text, "----");
         EXPECT_EQ(unavailable.color, RGB(160, 160, 160));
     }
@@ -246,13 +244,13 @@ TEST(AMANGainLossHandlerTest, PreservesConcernedGuidancePresentation) {
 TEST(AMANGainLossHandlerTest, PreservesConcernedArrivalHoldAndTmaFilters) {
     for (const int entryMinutes : {0, 15}) {
         EXPECT_TRUE(Resolve(
-            true, Snapshot(), "SAS123", "ESSA", "EKCH", false, false, "EKDK_UC_CTR", std::chrono::system_clock::now(), entryMinutes).text.empty());
+            true, Snapshot(), "SAS123", "ESSA", "EKCH", false, false, "EKDK_UC_CTR", entryMinutes).text.empty());
         EXPECT_TRUE(Resolve(
-            true, Snapshot(), "SAS123", "EKCH", "EKCH", true, false, "EKDK_UC_CTR", std::chrono::system_clock::now(), entryMinutes).text.empty());
+            true, Snapshot(true, "fresh", -360), "SAS123", "EKCH", "EKCH", true, false, "EKDK_UC_CTR", entryMinutes).text.empty());
         auto snapshot = Snapshot();
         snapshot->byCallsign["SAS123"].insideTMA = true;
         EXPECT_TRUE(Resolve(
-            true, snapshot, "SAS123", "EKCH", "EKCH", false, false, "EKDK_UC_CTR", std::chrono::system_clock::now(), entryMinutes).text.empty());
+            true, snapshot, "SAS123", "EKCH", "EKCH", false, false, "EKDK_UC_CTR", entryMinutes).text.empty());
     }
 }
 
@@ -269,10 +267,10 @@ TEST(AMANGainLossHandlerTest, HidesGuidanceAndPlaceholdersForOtherControllers) {
         for (const bool trackedByMe : {false, true}) {
             for (const int entryMinutes : {-1, 0, 15}) {
                 EXPECT_TRUE(Resolve(
-                    true, Snapshot(), "SAS123", "EKCH", "EKCH", false, trackedByMe, controller, std::chrono::system_clock::now(), entryMinutes).text.empty())
+                    true, Snapshot(), "SAS123", "EKCH", "EKCH", false, trackedByMe, controller, entryMinutes).text.empty())
                     << controller;
                 EXPECT_TRUE(Resolve(
-                    false, nullptr, "SAS123", "EKCH", "EKCH", false, trackedByMe, controller, std::chrono::system_clock::now(), entryMinutes).text.empty())
+                    false, nullptr, "SAS123", "EKCH", "EKCH", false, trackedByMe, controller, entryMinutes).text.empty())
                     << controller;
             }
         }
@@ -352,7 +350,7 @@ TEST(AMANGainLossHandlerTest, PreservesFmpArrivalHoldAndTmaFilters) {
     EXPECT_TRUE(Resolve(
         true, Snapshot(), "SAS123", "ESSA", "EKCH", false, false, "EKDK_FMP").text.empty());
     EXPECT_TRUE(Resolve(
-        true, Snapshot(), "SAS123", "EKCH", "EKCH", true, false, "EKDK_FMP").text.empty());
+        true, Snapshot(true, "fresh", -360), "SAS123", "EKCH", "EKCH", true, false, "EKDK_FMP").text.empty());
     auto snapshot = Snapshot();
     snapshot->byCallsign["SAS123"].insideTMA = true;
     EXPECT_TRUE(Resolve(

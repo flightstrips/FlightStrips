@@ -35,7 +35,7 @@ namespace {
     }
 }
 
-TEST(AMANGainLossStoreTest, AnotherAirportCannotDisplaceGainLossOrHoldingCountdown) {
+TEST(AMANGainLossStoreTest, AnotherAirportCannotDisplaceOrdinaryOrHoldingGuidance) {
     AMANGainLossStore store;
     auto ekch = Event(42);
     auto ekbi = Event(1);
@@ -46,11 +46,11 @@ TEST(AMANGainLossStoreTest, AnotherAirportCannotDisplaceGainLossOrHoldingCountdo
     ekbi.mutable_aman_gain_loss()->set_airport("EKBI");
     ekbi.mutable_aman_gain_loss()->mutable_values(0)->set_gain_loss_seconds(-180);
     ekch.mutable_aman_gain_loss()->mutable_values(0)->set_holding_eat_unix_seconds(1794355380);
-    const auto now = std::chrono::system_clock::time_point{std::chrono::seconds{1794355140}};
+    ekch.mutable_aman_gain_loss()->mutable_values(0)->set_landing_gain_loss_seconds(-240);
     const auto display = [&](const std::string& airport, bool holding = false) {
         return FlightStrips::TagItems::AMANGainLossHandler::Resolve(
             {{airport, {"EKDK_*"}}}, true, store.Snapshot(airport, "member-" + airport), "SAS123", airport, airport,
-            holding, true, "EKDK_CTR", now).text;
+            holding, true, "EKDK_CTR").text;
     };
 
     store.OnMessages({Bytes(ekch)});
@@ -58,6 +58,7 @@ TEST(AMANGainLossStoreTest, AnotherAirportCannotDisplaceGainLossOrHoldingCountdo
     ASSERT_EQ(display("EKCH", true), "L04");
     store.OnMessages({Bytes(ekbi)});
     EXPECT_EQ(display("EKBI"), "L03");
+    EXPECT_EQ(display("EKBI", true), "L03"); // Older backend without landing-specific guidance.
     EXPECT_EQ(display("EKCH"), "G02");
     EXPECT_EQ(display("EKCH", true), "L04");
     EXPECT_FALSE(store.Snapshot("EKCH", "")->authoritative);
@@ -68,6 +69,53 @@ TEST(AMANGainLossStoreTest, AnotherAirportCannotDisplaceGainLossOrHoldingCountdo
     store.OnMessages({Bytes(ekch)});
     EXPECT_EQ(store.Snapshot("EKCH")->byCallsign.at("SAS123").dataStatus, "stale");
     EXPECT_EQ(store.Snapshot("EKBI")->byCallsign.at("SAS123").dataStatus, "fresh");
+}
+
+TEST(AMANGainLossStoreTest, HoldingTagFollowsPositionUpdatesAcrossClientsAndReconnect) {
+    AMANGainLossStore first, second;
+    auto event = Event(42);
+    auto* value = event.mutable_aman_gain_loss()->mutable_values(0);
+    value->set_holding_eat_unix_seconds(1794355380);
+    const auto tag = [](const AMANGainLossStore& store) {
+        return FlightStrips::TagItems::AMANGainLossHandler::Resolve(
+            {{"EKCH", {"EKDK_*"}}}, true, store.Snapshot(), "SAS123", "EKCH", "EKCH", true, true, "EKDK_CTR");
+    };
+
+    // Position changes can leave both the sequence revision and EAT unchanged.
+    for (const auto& [seconds, expected] : std::vector<std::pair<long long, std::string>>{
+             {-360, ""}, {-240, "L04"}, {-180, "L03"}}) {
+        value->set_landing_gain_loss_seconds(seconds);
+        for (auto* store : {&first, &second}) {
+            store->OnMessages({Bytes(event)});
+            EXPECT_EQ(tag(*store).text, expected);
+        }
+    }
+    second.Online();
+    EXPECT_EQ(tag(second).color, RGB(160, 160, 160));
+    second.OnMessages({Bytes(event)});
+    EXPECT_EQ(tag(second).text, "L03");
+    EXPECT_EQ(tag(second).color, tag(first).color);
+}
+
+TEST(AMANGainLossStoreTest, LightAircraftLandingGuidanceOnlyAppearsDuringTopSkyHold) {
+    AMANGainLossStore store;
+    auto event = Event(42, "OYABC");
+    auto* value = event.mutable_aman_gain_loss()->mutable_values(0);
+    value->clear_gain_loss_seconds();
+    value->clear_reference_point();
+    value->clear_target_time();
+    value->clear_predicted_time();
+    value->set_landing_gain_loss_seconds(-180);
+    store.OnMessages({Bytes(event)});
+    const auto display = [&](bool holding) {
+        return FlightStrips::TagItems::AMANGainLossHandler::Resolve(
+            {{"EKCH", {"EKDK_*"}}}, true, store.Snapshot(), "OYABC", "EKCH", "EKCH", holding, true, "EKDK_CTR").text;
+    };
+    EXPECT_EQ(display(true), "L03");
+    EXPECT_EQ(display(false), "----");
+    value->clear_landing_gain_loss_seconds();
+    store.OnMessages({Bytes(event)});
+    EXPECT_TRUE(display(true).empty());
 }
 
 TEST(AMANGainLossStoreTest, ReconnectRetainsEachAirportUntilReplacedOrSessionChanges) {

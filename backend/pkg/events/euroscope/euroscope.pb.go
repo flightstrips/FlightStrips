@@ -5818,8 +5818,11 @@ type AMANGainLossValue struct {
 	HoldingEatUnixSeconds *int64 `protobuf:"varint,15,opt,name=holding_eat_unix_seconds,json=holdingEatUnixSeconds,proto3,oneof" json:"holding_eat_unix_seconds,omitempty"`
 	// Forecast only: affects pre-approach guidance without committing an EAT.
 	ApproachReleaseForecastUnixSeconds *int64 `protobuf:"varint,16,opt,name=approach_release_forecast_unix_seconds,json=approachReleaseForecastUnixSeconds,proto3,oneof" json:"approach_release_forecast_unix_seconds,omitempty"`
-	unknownFields                      protoimpl.UnknownFields
-	sizeCache                          protoimpl.SizeCache
+	// Latest physical runway prediction against the assigned landing slot,
+	// before approach absorption. Used while a local TopSky hold is active.
+	LandingGainLossSeconds *int64 `protobuf:"varint,17,opt,name=landing_gain_loss_seconds,json=landingGainLossSeconds,proto3,oneof" json:"landing_gain_loss_seconds,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *AMANGainLossValue) Reset() {
@@ -5960,6 +5963,13 @@ func (x *AMANGainLossValue) GetHoldingEatUnixSeconds() int64 {
 func (x *AMANGainLossValue) GetApproachReleaseForecastUnixSeconds() int64 {
 	if x != nil && x.ApproachReleaseForecastUnixSeconds != nil {
 		return *x.ApproachReleaseForecastUnixSeconds
+	}
+	return 0
+}
+
+func (x *AMANGainLossValue) GetLandingGainLossSeconds() int64 {
+	if x != nil && x.LandingGainLossSeconds != nil {
+		return *x.LandingGainLossSeconds
 	}
 	return 0
 }
@@ -7314,7 +7324,7 @@ const file_proto_euroscope_proto_rawDesc = "" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1a\n" +
 	"\bcallsign\x18\x02 \x01(\tR\bcallsign\x12\x16\n" +
 	"\x06queued\x18\x03 \x01(\bR\x06queued\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\"\xf3\a\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"\xd1\b\n" +
 	"\x11AMANGainLossValue\x12\x1b\n" +
 	"\tflight_id\x18\x01 \x01(\tR\bflightId\x12\x1a\n" +
 	"\bcallsign\x18\x02 \x01(\tR\bcallsign\x12/\n" +
@@ -7339,7 +7349,8 @@ const file_proto_euroscope_proto_rawDesc = "" +
 	"inside_tma\x18\x0e \x01(\bH\n" +
 	"R\tinsideTma\x88\x01\x01\x12<\n" +
 	"\x18holding_eat_unix_seconds\x18\x0f \x01(\x03H\vR\x15holdingEatUnixSeconds\x88\x01\x01\x12W\n" +
-	"&approach_release_forecast_unix_seconds\x18\x10 \x01(\x03H\fR\"approachReleaseForecastUnixSeconds\x88\x01\x01B\x14\n" +
+	"&approach_release_forecast_unix_seconds\x18\x10 \x01(\x03H\fR\"approachReleaseForecastUnixSeconds\x88\x01\x01\x12>\n" +
+	"\x19landing_gain_loss_seconds\x18\x11 \x01(\x03H\rR\x16landingGainLossSeconds\x88\x01\x01B\x14\n" +
 	"\x12_gain_loss_secondsB\x12\n" +
 	"\x10_reference_pointB\x0e\n" +
 	"\f_target_timeB\x11\n" +
@@ -7352,7 +7363,8 @@ const file_proto_euroscope_proto_rawDesc = "" +
 	"\x12_feeder_fix_passedB\r\n" +
 	"\v_inside_tmaB\x1b\n" +
 	"\x19_holding_eat_unix_secondsB)\n" +
-	"'_approach_release_forecast_unix_seconds\"\xf2\x01\n" +
+	"'_approach_release_forecast_unix_secondsB\x1c\n" +
+	"\x1a_landing_gain_loss_seconds\"\xf2\x01\n" +
 	"\x11AMANGainLossEvent\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\x12\x18\n" +
 	"\aairport\x18\x02 \x01(\tR\aairport\x12\x1a\n" +

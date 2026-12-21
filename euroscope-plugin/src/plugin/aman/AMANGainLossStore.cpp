@@ -156,6 +156,7 @@ namespace FlightStrips::aman {
                 hasPresentation != item.has_predicted_time()) {
                 throw std::invalid_argument("partial AMAN presentation value");
             }
+            if (item.has_landing_gain_loss_seconds()) value.landingSeconds = item.landing_gain_loss_seconds();
             if (hasPresentation) {
                 value.seconds = item.gain_loss_seconds();
                 value.referencePoint = RequiredTrimmedString(item.reference_point(), "reference_point");

@@ -4,6 +4,7 @@ import (
 	"FlightStrips/internal/aman"
 	"fmt"
 	"strings"
+	"time"
 )
 
 func NewAMANGainLossEvent(state aman.AirportState) (AMANGainLossEvent, error) {
@@ -42,6 +43,7 @@ func NewAMANGainLossEvent(state aman.AirportState) (AMANGainLossEvent, error) {
 			Callsign: callsign, DataStatus: string(flight.DataStatus),
 			StarFamily: cloneString(flight.SelectedSTARFamily), FeederFix: cloneString(flight.SelectedFeederFix), HoldingFix: cloneString(flight.SelectedHolding),
 		}
+		event.Values = append(event.Values, value)
 		if flight.TMAEntry != nil {
 			insideTMA := flight.TMAEntry.LastContainment == aman.TMAInside
 			value.InsideTma = &insideTMA
@@ -61,10 +63,34 @@ func NewAMANGainLossEvent(state aman.AirportState) (AMANGainLossEvent, error) {
 			source, passed := string(flight.FeederETA.Source), flight.FeederETA.Passed
 			value.FeederFixEtaSource, value.FeederFixPassed = &source, &passed
 		}
-		if predicted, available := aman.GainLossPrediction(flight); available && flight.Prediction.Calculation != nil && len(flight.Prediction.Calculation.Legs) > 0 {
-			referencePoint := strings.TrimSpace(flight.Prediction.Calculation.Legs[len(flight.Prediction.Calculation.Legs)-1].To)
+		var legs []aman.PredictionLeg
+		if p := flight.Prediction; p != nil {
+			// Local TopSky holds use the current route prediction and full
+			// runway slot, including RETA routes without a performance model.
+			legs = p.RouteEstimate
+			if p.Calculation != nil {
+				legs = p.Calculation.Legs
+			}
+		}
+		if predicted, available := aman.GainLossPrediction(flight); available && len(legs) > 0 {
+			referencePoint := strings.TrimSpace(legs[len(legs)-1].To)
 			if referencePoint == "" {
 				return AMANGainLossEvent{}, fmt.Errorf("map AMAN gain/loss flight %q: terminal reference point is empty", flight.Callsign)
+			}
+			landingSeconds, err := aman.GainLossGuidance(flight.Prediction.RawTETA, flight.Slot.Time)
+			if err != nil {
+				return AMANGainLossEvent{}, fmt.Errorf("map AMAN landing gain/loss flight %q: %w", flight.Callsign, err)
+			}
+			// Whole-second rounding must not bring a hold inside the four-minute
+			// window early. Keep the usual rounding everywhere else.
+			const holdWindow = 4 * time.Minute
+			if landingSeconds == -int64(holdWindow/time.Second) && flight.Slot.Time.Sub(flight.Prediction.RawTETA) > holdWindow {
+				landingSeconds--
+			}
+			value.LandingGainLossSeconds = &landingSeconds
+			if flight.Prediction.Calculation == nil {
+				// RETA-only flights have no ordinary EuroScope presentation.
+				continue
 			}
 			// Keep the physical runway reference, but publish the effective
 			// guidance target after planned downstream approach absorption.
@@ -90,7 +116,6 @@ func NewAMANGainLossEvent(state aman.AirportState) (AMANGainLossEvent, error) {
 				value.ApproachReleaseForecastUnixSeconds = &forecast
 			}
 		}
-		event.Values = append(event.Values, value)
 	}
 	return event, nil
 }

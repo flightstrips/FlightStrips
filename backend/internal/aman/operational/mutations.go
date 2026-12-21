@@ -84,6 +84,8 @@ func (s *Service) MoveFlight(auth aman.CommandContext, command aman.MoveFlightCo
 			}
 			// A draft specifies the combined order. Do not interleave another
 			// arrival after checking it against the controller's preview.
+			plannedAt := s.prepareReorderTiming(state, &decision, auth)
+			decision.RecoverReorderDelays(command.Callsign, plannedAt)
 			change, err := s.movedSequenceChange(s.applyDecision(state, decision), decision, nil, "move_flight", command.Callsign, map[string]any{
 				"moves": command.Moves(), "actor": auth.Actor, "role": auth.Role,
 			})

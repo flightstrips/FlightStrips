@@ -146,3 +146,97 @@ func TestReorderInterleaveIgnoresRetainedConflictOnOtherRunway(t *testing.T) {
 	require.Equal(t, before[3:], entryTimes(d.Candidate)[3:])
 	require.Equal(t, result.Warnings, d.Candidate.Warnings)
 }
+
+func TestRecoverReorderDelaysRespectsReleaseAndSlotBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want time.Duration
+	}{
+		{"same STAR", 180}, {"wake", 120}, {"prior slot", 220}, {"readiness", 230}, {"hold transit", 241},
+		{"closure", 250}, {"gap", 260}, {"accepted", 300}, {"rebuild", 300}, {"unavailable", 300},
+		{"fixed earlier release", 240}, {"later landing releases first", 240},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, at := reorderedHeavyPair(t, "MONAK")
+			start := d.Input.Flights[0].CurrentSlot.Time
+			p := &d.Input.Policies[0]
+			f := &d.Input.Flights[1]
+			f.ActiveHoldingSince, f.HoldingTransit = &at, 5*time.Minute
+			f.HoldingQueueID, f.HoldingQueueTime = "STACK", &at
+			f.CurrentSlot.Time = start.Add(90 * time.Second)
+			d.Candidate.Entries[1].Time = start.Add(300 * time.Second)
+			switch tc.name {
+			case "wake":
+				f.STARFamily, f.SelectedSTARFamily = "TESPI", "TESPI"
+			case "prior slot":
+				f.CurrentSlot.Time = start.Add(220 * time.Second)
+			case "readiness":
+				bound := start.Add(230 * time.Second)
+				f.PromotionNotBefore = &bound
+			case "hold transit":
+				f.HoldingTransit = 14 * time.Minute
+			case "closure":
+				end := start.Add(250 * time.Second)
+				p.Closures = []aman.RunwayClosure{{ID: "closed", Start: start.Add(179 * time.Second), End: &end}}
+			case "gap":
+				p.Gaps = []sequence.Gap{{Start: start.Add(160 * time.Second), End: start.Add(260 * time.Second)}}
+			case "accepted":
+				f.HoldingReleaseAt = &at
+			case "rebuild":
+				rank := 1
+				f.ReleaseRank = &rank
+			case "unavailable":
+				f.UsePhysicalTimeForGaps = false
+			case "fixed earlier release", "later landing releases first":
+				peer := &d.Input.Flights[2]
+				peer.HoldingQueueID, peer.HoldingQueueTime = "STACK", &at
+				peer.HoldingTransit = 10 * time.Minute
+				if tc.name == "fixed earlier release" {
+					peer.HoldingTransit = 11 * time.Minute
+					fixed := start.Add(-90 * time.Second)
+					peer.HoldingReleaseAt = &fixed
+				}
+			}
+			d.Candidate.Entries[2].Time = start.Add(510 * time.Second)
+			d.RecoverReorderDelays("LEAD", at)
+			require.Equal(t, []aman.Callsign{"LEAD", "TAIL", "FILL"}, entryIDs(d.Candidate))
+			require.Equal(t, []time.Time{start, start.Add(tc.want * time.Second), start.Add(510 * time.Second)}, entryTimes(d.Candidate))
+		})
+	}
+}
+
+func TestRecoverReorderDelaysKeepsThePredecessorAcrossRateChanges(t *testing.T) {
+	d, at := reorderedHeavyPair(t, "TESPI")
+	start := d.Input.Flights[0].CurrentSlot.Time
+	p := &d.Input.Policies[0]
+	p.Rates = append(p.Rates, sequence.RatePoint{EffectiveAt: start.Add(150 * time.Second), ArrivalsPerHour: 36})
+	holder := &d.Input.Flights[2]
+	holder.ActiveHoldingSince, holder.HoldingTransit = &at, 5*time.Minute
+	holder.CurrentSlot.Time = start.Add(90 * time.Second)
+	d.Candidate.Entries[1].Time = start.Add(300 * time.Second)
+	d.Candidate.Entries[2].Time = start.Add(500 * time.Second)
+
+	d.RecoverReorderDelays("TAIL", at)
+	require.Equal(t, []aman.Callsign{"LEAD", "TAIL", "FILL"}, entryIDs(d.Candidate))
+	require.Equal(t, []time.Time{start, start.Add(300 * time.Second), start.Add(400 * time.Second)}, entryTimes(d.Candidate))
+}
+
+func TestRecoverReorderDelaysPreservesHoldingGapExceptions(t *testing.T) {
+	d, at := reorderedHeavyPair(t, "TESPI", "MONAK")
+	start := d.Input.Flights[0].CurrentSlot.Time
+	for i, offset := range []time.Duration{0, 300, 390, 510} {
+		d.Candidate.Entries[i].Time = start.Add(offset * time.Second)
+		if i == 0 {
+			continue
+		}
+		f := &d.Input.Flights[i]
+		entered := at.Add(-[]time.Duration{0, 3, 1, 2}[i] * time.Minute)
+		f.HoldingQueueID, f.HoldingQueueTime = f.Callsign, &entered
+		f.ActiveHoldingSince, f.ArrivalQueueTime, f.HoldingTransit = &entered, &entered, 5*time.Minute
+	}
+	// FILL may precede the older NEXT because NEXT needs 180 seconds
+	// behind TAIL. Moving TAIL up alone would invalidate that exception.
+	before := entryTimes(d.Candidate)
+	d.RecoverReorderDelays("LEAD", at)
+	require.Equal(t, before, entryTimes(d.Candidate))
+}

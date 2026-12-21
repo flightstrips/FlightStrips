@@ -740,11 +740,10 @@ func ApplyGoAround(input Input, policy GoAroundPolicy, command ApplyGoAroundComm
 			continue
 		}
 		index := flightIndex(working.Flights, entry.Callsign)
-		flight := working.Flights[index]
-		// Stable and holding reservations retain the cascade through their
-		// committed slots. A synthetic manual order would unnecessarily disable
-		// later vacancy promotions. Keep existing controller orders explicit.
-		if entry.Callsign != target.Callsign && flight.ManualOrder == nil && (flight.State == aman.StateStable || flight.HoldingSlotProtected) {
+		// Only the re-entry and existing explicit orders need a new rank.
+		// Ranking other arrivals can trap a delayed flight ahead of a
+		// newly stable slot and prevent allocation for the whole runway.
+		if entry.Callsign != target.Callsign && working.Flights[index].ManualOrder == nil {
 			continue
 		}
 		working.Flights[index].ManualOrder = intPointer(entry.Sequence)

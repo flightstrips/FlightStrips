@@ -915,6 +915,20 @@ func placementWithStableOrder(policy preparedPolicy, entries []allocatedEntry, f
 				later = bound
 			}
 		}
+		// Unranked reservations can separate two ranked arrivals. Enforce
+		// their relative order here, leaving spacing to the actual neighbours.
+		if orderAfter(flight.ManualOrder, entry.flight.ManualOrder) && !candidate.Before(entry.time) {
+			valid = false
+			if bound := entry.time.Add(-time.Nanosecond); bound.Before(earlier) {
+				earlier = bound
+			}
+		}
+		if orderBefore(flight.ManualOrder, entry.flight.ManualOrder) && !candidate.After(entry.time) {
+			valid = false
+			if bound := entry.time.Add(time.Nanosecond); bound.After(later) {
+				later = bound
+			}
+		}
 		if !candidate.Before(entry.time) && positionPrecedes(flight, entry.flight) {
 			valid = false
 			if bound := entry.time.Add(-requiredGap(policy, flight, entry.flight, entry.time)); bound.Before(earlier) {
@@ -930,8 +944,7 @@ func placementWithStableOrder(policy preparedPolicy, entries []allocatedEntry, f
 	}
 	if index > 0 {
 		leading := entries[index-1]
-		if orderAfter(flight.ManualOrder, leading.flight.ManualOrder) ||
-			(preserveStableOrder && !sameRankedHoldingStack(flight.Flight, leading.flight.Flight) && orderAfter(flight.stableOrder, leading.flight.stableOrder)) {
+		if preserveStableOrder && !sameRankedHoldingStack(flight.Flight, leading.flight.Flight) && orderAfter(flight.stableOrder, leading.flight.stableOrder) {
 			valid = false
 			boundEarlier := leading.time.Add(-requiredGap(policy, flight, leading.flight, leading.time))
 			if boundEarlier.Before(earlier) {
@@ -953,8 +966,7 @@ func placementWithStableOrder(policy preparedPolicy, entries []allocatedEntry, f
 	}
 	if index < len(entries) {
 		trailing := entries[index]
-		if orderBefore(flight.ManualOrder, trailing.flight.ManualOrder) ||
-			(preserveStableOrder && !sameRankedHoldingStack(flight.Flight, trailing.flight.Flight) && orderBefore(flight.stableOrder, trailing.flight.stableOrder)) {
+		if preserveStableOrder && !sameRankedHoldingStack(flight.Flight, trailing.flight.Flight) && orderBefore(flight.stableOrder, trailing.flight.stableOrder) {
 			valid = false
 			boundLater := trailing.time.Add(requiredGap(policy, trailing.flight, flight, trailing.time))
 			if boundLater.After(later) {

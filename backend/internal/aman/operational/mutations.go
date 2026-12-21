@@ -502,6 +502,31 @@ func (s *Service) SetHoldingEATWriteback(auth aman.CommandContext, command aman.
 	}, nil
 }
 
+func (s *Service) SetWakeSpacing(auth aman.CommandContext, command aman.SetWakeSpacingCommand) (sequence.CommandMutation, error) {
+	if !auth.HasFMPAuthority() {
+		return nil, &aman.DomainError{Class: aman.ErrorUnauthorized, Message: "wake spacing requires FMP authority"}
+	}
+	return func(state aman.AirportState) (sequence.CommandChange, error) {
+		previous := state.WakeSpacing()
+		next := previous.WithChanges(command.Changes)
+		audit := map[string]any{"changes": command.Changes, "actor": auth.Actor}
+		if previous == next {
+			return commandChange(state, false, "set_wake_spacing", "", audit)
+		}
+
+		state.RunwayGroups = slices.Clone(state.RunwayGroups)
+		state.SetWakeSpacing(next)
+		state.Flights = slices.Clone(state.Flights)
+		changes := s.resequence(&state, auth.ReceivedAt)
+		if err := sequence.ValidateWakeSpacingChange(s.sequenceInput(state), previous); err != nil {
+			return sequence.CommandChange{}, err
+		}
+		change, err := s.finalCommandChange(state, true, "set_wake_spacing", "", audit)
+		change.Audit = append(change.Audit, vacancyPromotionAuditEntries(changes)...)
+		return change, err
+	}, nil
+}
+
 func (s *Service) SetRate(auth aman.CommandContext, command aman.SetRateCommand) (sequence.CommandMutation, error) {
 	return func(state aman.AirportState) (sequence.CommandChange, error) {
 		state.Flights = slices.Clone(state.Flights)

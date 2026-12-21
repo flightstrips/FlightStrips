@@ -809,6 +809,7 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 	if !runwayGroupsMatchTerminal(next.RunwayGroups, s.deps.Terminal.RunwayGroups) {
 		initial := s.initialState(airport, now)
 		next.RunwayGroups = initial.RunwayGroups
+		next.SetWakeSpacing(current.WakeSpacing())
 		next.ActiveRunwayGroups = initial.ActiveRunwayGroups
 		resetFlightsForRunwayConfiguration(&next)
 	}
@@ -2845,7 +2846,7 @@ func sequenceInputWithAircraft(state aman.AirportState, config terminal.Configur
 			ContinuousSpacing:        true,
 			AllowCrossFeederOvertake: config.ApproachRelease != nil && config.ApproachRelease.Enabled,
 			RunwayGroupID:            group.ID, Rates: rates, Gaps: sequenceGaps(group.Gaps, group.CapacityReservations), Closures: append([]aman.RunwayClosure(nil), group.Closures...),
-			EarlyTolerance: 30 * time.Second, SeparationRules: amanCPHSeparations(), UnknownSeparation: 3 * time.Minute,
+			EarlyTolerance: 30 * time.Second, SeparationRules: sequence.SeparationRules(state.WakeSpacing()), UnknownSeparation: 3 * time.Minute,
 		}
 		if spacing := group.SameSTARSpacing; spacing != nil {
 			policy.SameSTARSpacing = sequence.SameSTARSpacing{Enabled: spacing.Enabled, ActivationRatePerHour: spacing.ActivationRatePerHour, MinimumEmptySlots: spacing.MinimumEmptySlots}
@@ -3310,10 +3311,6 @@ func (s *Service) selectSessionRunwayGroup(ctx context.Context, airport string, 
 		return groups[index].ID, changed, nil
 	}
 	return "", false, fmt.Errorf("active arrival runway %q maps to unavailable AMAN group %q", runway, *selection.RunwayGroup)
-}
-
-func amanCPHSeparations() []sequence.SeparationRule {
-	return sequence.CPHSeparationRules()
 }
 
 func (s *Service) refreshGroundArrivalPlans(state *aman.AirportState, now time.Time) {

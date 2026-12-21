@@ -2,11 +2,11 @@
 package release
 
 import (
-	"FlightStrips/internal/aman"
-	"FlightStrips/internal/aman/sequence"
 	"slices"
 	"sort"
 	"time"
+
+	"FlightStrips/internal/aman"
 )
 
 const PolicyVersion = "aman-approach-release-v1"
@@ -26,6 +26,7 @@ type StreamSpacing struct {
 // Traffic contains accepted facts only. Unknown traffic remains capacity
 // consuming; the planner never invents a departure from an elapsed target.
 type Traffic struct {
+	WakeSpacing *aman.WakeSpacing
 	// Preserve offer order when fresh readiness or capacity postpones a leader.
 	ReservationOrderAt                                        time.Time
 	Spacing                                                   []StreamSpacing
@@ -470,13 +471,12 @@ func previewOccupancy(at time.Time, self aman.Callsign, traffic []Traffic, reser
 	return count
 }
 
-func wakeSpacing(leading, trailing string) time.Duration {
-	for _, rule := range sequence.CPHSeparationRules() {
-		if string(rule.Leading) == leading && string(rule.Trailing) == trailing {
-			return rule.Minimum
-		}
+func (flight Traffic) wakeSpacing(leading string) time.Duration {
+	spacing := flight.WakeSpacing
+	if spacing == nil {
+		return aman.DefaultWakeSpacing().Minimum(leading, flight.WakeCategory)
 	}
-	return 3 * time.Minute
+	return spacing.Minimum(leading, flight.WakeCategory)
 }
 
 // Search each rate period rather than retaining a spacing value from a later
@@ -536,7 +536,7 @@ func streamReleaseBoundary(at time.Time, flight Traffic, traffic []Traffic, rese
 		} else {
 			continue
 		}
-		spacing := max(pairMinimum, wakeSpacing(other.WakeCategory, flight.WakeCategory))
+		spacing := max(pairMinimum, flight.wakeSpacing(other.WakeCategory))
 		if busy {
 			spacing = max(spacing, extra)
 		}

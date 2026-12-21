@@ -33,6 +33,7 @@ func TestAMANHandlersMapEveryTypedCommandWithServerDerivedContext(t *testing.T) 
 		{"resume", frontendEvents.AMANResumeFlightType, `{"type":"aman.resume_flight","version":1,"data":{"command_id":"command-1","expected_revision":7,"callsign":"flight-1"}}`, "resume"},
 		{"remove", frontendEvents.AMANRemoveFlightType, `{"type":"aman.remove_flight","version":1,"data":{"command_id":"command-1","expected_revision":7,"callsign":"flight-1"}}`, "remove"},
 		{"holding EAT writeback", frontendEvents.AMANSetHoldingEATWritebackType, `{"type":"aman.set_holding_eat_writeback","version":1,"data":{"command_id":"command-1","expected_revision":7,"enabled":false}}`, "holding_eat_writeback"},
+		{"wake_spacing", frontendEvents.AMANSetWakeSpacingType, `{"type":"aman.set_wake_spacing","version":1,"data":{"command_id":"command-1","expected_revision":7,"changes":[{"leader":"H","follower":"M","seconds":135}]}}`, "wake_spacing"},
 		{"rate", frontendEvents.AMANSetRateType, `{"type":"aman.set_rate","version":1,"data":{"command_id":"command-1","expected_revision":7,"runway_group_id":"A","arrivals_per_hour":30,"effective_at":"2026-07-22T12:05:00Z"}}`, "rate"},
 		{"runway selection", frontendEvents.AMANSelectRunwayGroupType, `{"type":"aman.select_runway_group","version":1,"data":{"command_id":"command-1","expected_revision":7,"runway_group_id":"A","effective_at":"2026-07-22T12:05:00Z"}}`, "runway_selection"},
 		{"active runway set", frontendEvents.AMANSetActiveRunwayGroupsType, `{"type":"aman.set_active_runway_groups","version":1,"data":{"command_id":"command-1","expected_revision":7,"runway_group_ids":["A","B"]}}`, "set_active_runway_groups"},
@@ -432,6 +433,10 @@ func (s *recordingAMANCommandService) RemoveFlight(_ context.Context, auth aman.
 func (s *recordingAMANCommandService) SetHoldingEATWriteback(_ context.Context, auth aman.CommandContext, command aman.SetHoldingEATWritebackCommand) (aman.CommandExecution, error) {
 	return s.record("holding_eat_writeback", auth, command.Metadata)
 }
+func (s *recordingAMANCommandService) SetWakeSpacing(_ context.Context, auth aman.CommandContext, command aman.SetWakeSpacingCommand) (aman.CommandExecution, error) {
+	return s.record("wake_spacing", auth, command.Metadata)
+}
+
 func (s *recordingAMANCommandService) SetRate(_ context.Context, auth aman.CommandContext, command aman.SetRateCommand) (aman.CommandExecution, error) {
 	return s.record("rate", auth, command.Metadata)
 }

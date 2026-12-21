@@ -287,6 +287,7 @@ type CommandService interface {
 	ResumeFlight(context.Context, CommandContext, ResumeFlightCommand) (CommandExecution, error)
 	RemoveFlight(context.Context, CommandContext, RemoveFlightCommand) (CommandExecution, error)
 	SetHoldingEATWriteback(context.Context, CommandContext, SetHoldingEATWritebackCommand) (CommandExecution, error)
+	SetWakeSpacing(context.Context, CommandContext, SetWakeSpacingCommand) (CommandExecution, error)
 	SetRate(context.Context, CommandContext, SetRateCommand) (CommandExecution, error)
 	SelectRunwayGroup(context.Context, CommandContext, SelectRunwayGroupCommand) (CommandExecution, error)
 	SetActiveRunwayGroups(context.Context, CommandContext, SetActiveRunwayGroupsCommand) (CommandExecution, error)

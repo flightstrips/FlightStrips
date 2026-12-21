@@ -117,11 +117,15 @@ goes inside this class; anything that is a control stays outside it. Map layer c
   icon-only on phones); map actions stay as an icon column below (zoom, fit, follow). The menus hold only what is used
   while reviewing; preferences that are set once (position source, transition altitude, separation rules, glide path
   angle, photos, single-key shortcuts) live in the **Settings** dialog behind the gear button at the end of the toolbar.
+  *Layers* is the one place for everything the map draws: traffic (trail lines, leader lines, labels, level-off arc),
+  overlays (holds, procedures, online sectors, the separation scope's airspace; each only when the session can draw
+  it) and the base map. The map's right-click menu is a shortcut to the traffic options and opens *Layers*. The
+  Statistics view draws no traffic, so it has no *Layers*.
 * **View button (first in the map toolbar, only with a session open):** a dropdown that says what fills the main area:
   *Map* (default), *Final approach* or *Statistics*; `V` cycles. It is not remembered between visits. The map stays mounted underneath,
   so its position and zoom are unchanged on return. In the final approach view a runway button follows it (*In use* or a
-  runway end of an airport with traffic), the zoom / fit / follow column is gone, and so is *Layers*, which lists what
-  the map draws. When the runway has no approach path in the package, the runway menu says the glide path is assumed and
+  runway end of an airport with traffic), the zoom / fit / follow column is gone, and *Layers* keeps only the trail
+  lines. When the runway has no approach path in the package, the runway menu says the glide path is assumed and
   opens its angle in Settings.
 * **Timeline:** an overview row above the slider: aircraft-count density (busiest 10 minutes outlined, click to jump)
   with the separation-event ticks on top.

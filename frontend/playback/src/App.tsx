@@ -214,6 +214,7 @@ export default function App() {
   const [infoOpen, setInfoOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [layersOpen, setLayersOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("playback")
   const openSettings = useCallback((section?: SettingsSection) => {
     if (section) setSettingsSection(section)
@@ -502,6 +503,10 @@ export default function App() {
     [sepAirspace, airspaceKey],
   )
   const setShowAirspace = useCallback((on: boolean) => setSettings((s) => ({ ...s, showAirspace: on })), [])
+  const airspaceMenu = useMemo(
+    () => (sepAirspace ? { enabled: showAirspace, onEnabledChange: setShowAirspace, label: airspace?.positions.find((p) => p.id === sepAirspace.positionId)?.label } : undefined),
+    [sepAirspace, showAirspace, setShowAirspace, airspace],
+  )
   // Reduced separation on final: needs the sector's runways (thresholds) and aerodrome elevations.
   const sepFinalRunways = sector?.runways
   const sepFinals = useMemo(
@@ -675,8 +680,6 @@ export default function App() {
         positions: airspace?.positions,
         positionId: sepAirspace?.positionId,
         onChange: setSepPosition,
-        showOnMap: showAirspace,
-        onShowOnMapChange: setShowAirspace,
         unavailable: !sepInputsReady ? undefined : !sector
           ? "Attach a sector package to filter by controller position."
           : !airspace ? "Reimport the sector files to load airspace boundaries."
@@ -697,7 +700,7 @@ export default function App() {
       activeEventId,
       onOpenSettings: () => openSettings("separation"),
     }),
-    [sepSettings, patchSeparation, sepLive.infringements, openSettings, sepScan, airspace, sepAirspace, setSepPosition, showAirspace, setShowAirspace, sector, sepInputsReady, controllerPresence, showSepEvent, sepSet.length, sepWindowOpen, clearSeparation, showEventsTab, activeEventId],
+    [sepSettings, patchSeparation, sepLive.infringements, openSettings, sepScan, airspace, sepAirspace, setSepPosition, sector, sepInputsReady, controllerPresence, showSepEvent, sepSet.length, sepWindowOpen, clearSeparation, showEventsTab, activeEventId],
   )
 
   // --- views ---------------------------------------------------------------------------
@@ -1282,7 +1285,14 @@ export default function App() {
                 onOpenLibrary={() => setLibraryOpen(true)}
               />
             ))}
-          <MapContextMenu key={mapMenuAt ? `${mapMenuAt.x},${mapMenuAt.y}` : "closed"} point={mapMenuAt} onClose={() => setMapMenuAt(null)} settings={settings} onChange={patchSettings} />
+          <MapContextMenu
+            key={mapMenuAt ? `${mapMenuAt.x},${mapMenuAt.y}` : "closed"}
+            point={mapMenuAt}
+            onClose={() => setMapMenuAt(null)}
+            settings={settings}
+            onChange={patchSettings}
+            onOpenLayers={() => setLayersOpen(true)}
+          />
 
           <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3">
             <div className="flex items-start justify-between gap-3">
@@ -1335,6 +1345,9 @@ export default function App() {
                 onFit={fitTraffic}
                 procedureMenu={procedureMenu}
                 holdsMenu={holdsMenu}
+                airspaceMenu={airspaceMenu}
+                layersOpen={layersOpen}
+                onLayersOpenChange={setLayersOpen}
                 holdsUi={session ? holdsUi : undefined}
                 separationUi={session ? separationUi : undefined}
                 view={view}

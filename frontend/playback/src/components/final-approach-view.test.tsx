@@ -171,7 +171,7 @@ describe("view and runway menus", () => {
     expect(onChange).toHaveBeenLastCalledWith(null)
   })
 
-  it("keeps the map's own buttons and layers out of the final approach view", async () => {
+  it("keeps the map's own buttons and overlays out of the final approach view", async () => {
     const user = userEvent.setup()
     const onOpenSettings = vi.fn()
     const controls = (view: "map" | "final", glidePathAssumed = true) => (
@@ -201,8 +201,11 @@ describe("view and runway menus", () => {
 
     rerender(controls("final"))
     expect(screen.queryByRole("button", { name: "Zoom in" })).toBeNull()
-    // Layers lists what the map draws, so the final approach view leaves it out.
-    expect(screen.queryByRole("button", { name: "Layers" })).toBeNull()
+    // Layers keeps the traffic trails; the map's overlays and base map stay in the Map view.
+    await user.click(screen.getByRole("button", { name: "Layers" }))
+    expect(screen.getByRole("combobox", { name: "Trail lines" })).toBeInTheDocument()
+    expect(screen.queryByText("Place names")).toBeNull()
+    await user.keyboard("{Escape}")
     expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument()
     // The runway menu says the glide path is assumed and opens its setting.
     await user.click(screen.getByRole("button", { name: "Runway: EKXX 18" }))

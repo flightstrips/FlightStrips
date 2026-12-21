@@ -105,8 +105,11 @@ describe("airspace outline", () => {
     await waitFor(() => expect(mapProps.airspace?.features).toHaveLength(1))
     expect(mapProps.airspace?.features[0].geometry.coordinates).toHaveLength(5)
 
+    // The outline is a map layer: Layers lists it, the separation scope no longer does.
     await user.click(screen.getByRole("tab", { name: "Events" }))
-    const toggle = screen.getByRole("switch", { name: "Outline airspace on map" })
+    expect(screen.queryByRole("switch", { name: /airspace/i })).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Layers" }))
+    const toggle = screen.getByRole("switch", { name: /^Scope airspace/ })
     expect(toggle).toBeChecked()
     await user.click(toggle)
     await waitFor(() => expect(mapProps.airspace?.features).toHaveLength(0))

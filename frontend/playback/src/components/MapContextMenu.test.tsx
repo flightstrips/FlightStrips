@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
+import { useState } from "react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import { DEFAULT_SETTINGS } from "@/lib/settings"
@@ -61,5 +62,34 @@ describe("map right-click menu", () => {
   it("is closed without a point", () => {
     render(<MapContextMenu point={null} onClose={() => {}} settings={settings} onChange={() => {}} />)
     expect(screen.queryByTestId("map-context-menu")).toBeNull()
+  })
+
+  it("opens Layers once the menu has closed", async () => {
+    const user = userEvent.setup()
+    const onOpenLayers = vi.fn()
+    // Like App: closing clears the point and remounts the menu under a new key.
+    function Harness() {
+      const [point, setPoint] = useState<{ x: number; y: number } | null>({ x: 10, y: 10 })
+      return (
+        <MapContextMenu
+          key={point ? `${point.x},${point.y}` : "closed"}
+          point={point}
+          onClose={() => setPoint(null)}
+          settings={settings}
+          onChange={() => {}}
+          onOpenLayers={onOpenLayers}
+        />
+      )
+    }
+    render(<Harness />)
+    await user.click(await screen.findByRole("menuitem", { name: "All layers…" }))
+    await waitFor(() => expect(screen.queryByTestId("map-context-menu")).toBeNull())
+    expect(onOpenLayers).toHaveBeenCalledTimes(1)
+  })
+
+  it("leaves out the Layers item without a handler", async () => {
+    render(<MapContextMenu point={{ x: 0, y: 0 }} onClose={() => {}} settings={settings} onChange={() => {}} />)
+    await screen.findByTestId("map-context-menu")
+    expect(screen.queryByRole("menuitem", { name: "All layers…" })).toBeNull()
   })
 })

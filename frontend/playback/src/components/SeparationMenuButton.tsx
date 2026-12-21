@@ -34,9 +34,6 @@ export interface SeparationUiProps {
     positions?: readonly AirspacePosition[]
     positionId?: string
     onChange: (positionId: string | undefined) => void
-    /** Outline the selected position's lateral airspace on the map. */
-    showOnMap?: boolean
-    onShowOnMapChange?: (on: boolean) => void
     unavailable?: string
   }
   onEventClick: (event: SepEvent) => void
@@ -227,12 +224,6 @@ function SeparationScope({ airspace }: { airspace: NonNullable<SeparationUiProps
           </SelectContent>
         </Select>
       </div>
-      {airspace.positionId && airspace.onShowOnMapChange && (
-        <div className="flex items-center justify-between gap-2">
-          <Label htmlFor={`${id}-map`} className="text-xs font-normal text-muted-foreground">Outline airspace on map</Label>
-          <Switch id={`${id}-map`} size="sm" checked={airspace.showOnMap ?? false} onCheckedChange={airspace.onShowOnMapChange} />
-        </div>
-      )}
       {airspace.unavailable && <p id={`${id}-hint`} className="text-xs text-muted-foreground">{airspace.unavailable}</p>}
     </div>
   )

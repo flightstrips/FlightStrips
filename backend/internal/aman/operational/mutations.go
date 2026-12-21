@@ -1220,10 +1220,16 @@ func (s *Service) ReportGoAround(auth aman.CommandContext, command aman.ReportGo
 			return sequence.CommandChange{}, domainNotFound(command.Callsign)
 		}
 		flight := state.Flights[index]
-		activeEpisode := flight.GoAroundDetection != nil && flight.GoAroundDetection.AwaitingReset
-		confirmedEpisode := flight.GoAroundConfirmation != nil && flight.GoAroundConfirmation.Status == aman.GoAroundConfirmationConfirmed
-		if activeEpisode && (confirmedEpisode || flight.State == aman.StateGoAround) {
-			return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "go-around episode is already confirmed"}
+		if detection := flight.GoAroundDetection; detection != nil && detection.AwaitingReset {
+			// A manual report has no prompt and can outlast StateGoAround.
+			// A new detector prompt takes precedence over an older command ID.
+			confirmed := detection.LastControllerCommandID != "" || flight.State == aman.StateGoAround
+			if prompt := flight.GoAroundConfirmation; prompt != nil {
+				confirmed = prompt.Status == aman.GoAroundConfirmationConfirmed
+			}
+			if confirmed {
+				return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "go-around episode is already confirmed"}
+			}
 		}
 		detectedAt := command.DetectedAt
 		if pending := flight.GoAroundConfirmation; pending != nil && pending.Status == aman.GoAroundConfirmationPending {

@@ -1041,6 +1041,12 @@ func handleMissedApproach(ctx context.Context, client *Client, message Message) 
 	}
 
 	client.hub.SendGoAround(identity.session, req.Callsign)
+	if err := client.hub.reportStripGoAround(ctx, client, identity, req.Callsign); err != nil {
+		// The strip move and transfer have already succeeded.
+		slog.WarnContext(ctx, "missed approach: AMAN go-around report failed",
+			slog.Int("session", int(identity.session)), slog.String("airport", identity.airport),
+			slog.String("callsign", req.Callsign), slog.Any("error", err))
+	}
 	return nil
 }
 

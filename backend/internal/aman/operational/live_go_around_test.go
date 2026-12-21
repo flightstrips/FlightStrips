@@ -124,6 +124,93 @@ func TestGoAroundPendingDecisionRejectsWithoutMutationAndConfirmsExactlyOnce(t *
 	require.Equal(t, aman.StateGoAround, secondEpisode.State.Flights[0].State)
 }
 
+func TestStripReportAfterManualGoAroundAndSurveillance(t *testing.T) {
+	service, state, now := recomputeFlightFixture(t)
+	auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+	command := aman.ReportGoAroundCommand{
+		Metadata: aman.CommandMetadata{CommandID: "manual", ExpectedRevision: state.Revision},
+		Callsign: state.Flights[0].Callsign, DetectedAt: now,
+	}
+	report, err := service.ReportGoAround(auth, command)
+	require.NoError(t, err)
+	first, err := report(state)
+	require.NoError(t, err)
+	flight := first.State.Flights[0]
+	require.Nil(t, flight.GoAroundConfirmation)
+	at := now.Add(15 * time.Second)
+	observation := *flight.LatestObservation
+	position := *observation.Surveillance
+	position.ObservedAt = &at
+	observation.Surveillance, observation.ReconciledAt = &position, at
+	refreshed, err := service.reconcileFlight(t.Context(), first.State, flight, observation, at)
+	require.NoError(t, err)
+	require.Equal(t, aman.StateUnstable, refreshed.State)
+	require.True(t, refreshed.GoAroundDetection.AwaitingReset)
+	first.State.Flights[0] = refreshed
+
+	auth.Actor, auth.Role, auth.ReceivedAt = "7654321", "EKCH_A_TWR", at
+	command.Metadata.CommandID, command.DetectedAt = "strip-go-around:1", at
+	stripReport, err := service.ReportGoAround(auth, command)
+	require.NoError(t, err)
+	_, err = stripReport(first.State)
+	require.ErrorContains(t, err, "already confirmed")
+}
+
+func TestTowerGoAroundReportPublishesOneResequencedArrival(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	detected := now.Add(-15 * time.Second)
+	target := detected.Add(DefaultGoAroundDelay)
+	const group = "ARRIVAL-22"
+	arrival := dispositionTMAFlight("SAS123", group, now, now, 1, "M", aman.FreezeTMA, now)
+	arrival.State = aman.StateStable
+	// A new detection can retain the command ID from an earlier approach.
+	arrival.GoAroundDetection = &aman.GoAroundDetectionState{
+		PolicyVersion: liveGoAroundPolicyVersion + "/test-v1", AwaitingReset: true, LastControllerCommandID: "previous-report",
+	}
+	arrival.GoAroundConfirmation = pendingConfirmation(detected)
+	between := now.Add(5 * time.Minute)
+	next := dispositionTMAFlight("SAS456", group, between, between, 2, "M", aman.FreezeTMA, now)
+	conflict := dispositionTMAFlight("SAS789", group, target, target, 3, "M", aman.FreezeTMA, now)
+	repository := dispositionRepository(now, group, arrival, next, conflict)
+	repository.state.RunwayGroups[0].Gaps = nil
+	repository.state.RunwayGroups[0].SameSTARSpacing = nil
+	publisher := &recordingPublisher{}
+	coordinator, err := sequence.NewCoordinator(sequence.CoordinatorDependencies{
+		States: repository, Outcomes: repository, Committer: repository, Publisher: publisher, Now: func() time.Time { return now },
+	})
+	require.NoError(t, err)
+	actions, err := sequence.NewActionService(coordinator, liveGoAroundTestService(t, now))
+	require.NoError(t, err)
+	auth := aman.CommandContext{SessionID: 17, Airport: "EKCH", Actor: "1234567", Role: "EKCH_A_TWR", ReceivedAt: now}
+	command := aman.ReportGoAroundCommand{
+		Metadata: aman.CommandMetadata{CommandID: "strip-go-around:1", ExpectedRevision: repository.state.Revision},
+		Callsign: arrival.Callsign, DetectedAt: now,
+	}
+	result, err := actions.ReportGoAround(t.Context(), auth, command)
+	require.NoError(t, err)
+	require.True(t, result.Changed)
+	require.Len(t, publisher.states, 1)
+	published := publisher.states[0]
+	restored, err := coordinator.CurrentState(aman.WithSession(t.Context(), auth.SessionID), auth.Airport)
+	require.NoError(t, err)
+	require.Equal(t, published, restored)
+	updated := published.Flights[0]
+	require.Equal(t, aman.StateGoAround, updated.State)
+	require.Equal(t, aman.GoAroundConfirmationConfirmed, updated.GoAroundConfirmation.Status)
+	require.Equal(t, target, updated.Prediction.OperationalTETA)
+	require.Equal(t, target, updated.Slot.Time)
+	require.Equal(t, 2, updated.Slot.Sequence)
+	require.Equal(t, between, published.Flights[1].Slot.Time)
+	require.Equal(t, 1, published.Flights[1].Slot.Sequence)
+	require.True(t, published.Flights[2].Slot.Time.After(target))
+
+	command.Metadata = aman.CommandMetadata{CommandID: "second-report", ExpectedRevision: result.CurrentRevision}
+	_, err = actions.ReportGoAround(t.Context(), auth, command)
+	require.ErrorContains(t, err, "already confirmed")
+	require.Len(t, repository.commits, 1)
+	require.Len(t, publisher.states, 1)
+}
+
 func TestConfirmGoAroundClearsRouteEstimateUntilNextProjection(t *testing.T) {
 	service, state, now := recomputeFlightFixture(t)
 	flight := &state.Flights[0]

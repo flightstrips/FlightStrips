@@ -132,6 +132,7 @@
                 }
               ],
               "id": "ARRIVAL-22",
+              "scheduled_rates": [],
               "selected": true,
               "selection_schedule": []
             }

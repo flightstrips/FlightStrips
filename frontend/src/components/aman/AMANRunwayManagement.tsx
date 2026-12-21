@@ -2,7 +2,6 @@ import {useState} from "react";
 import {PlaneLanding} from "lucide-react";
 import {amanMutationBlockLabels, getActiveAMANRunwayGroups, type AMANFlight, type AMANRunwayGroup} from "@/api/aman";
 import {AMANManagementDialog, type ManagementProps} from "./AMANManagementDialog";
-import {useManagementCommand} from "./useManagementCommand";
 import {
   previewInterval,
   propose,
@@ -140,7 +139,17 @@ export function AMANRunwayManagement(props: Props) {
   const [activeTab, setActiveTab] = useState(context.tab);
   const [id, setID] = useState(context.runway ?? active[0]?.id ?? state.runway_groups[0]?.id);
   const group = state.runway_groups.find((g) => g.id === id);
-  const submission = useManagementCommand(group?.id, props.onCommand);
+  // An unconfirmed rate can outlive a second request. Keep its ID for a
+  // delayed rejection, even if the controller switches runways.
+  const [submitted, setSubmitted] = useState<Record<string, (string | null)[]>>({});
+  const send: ManagementProps["onCommand"] = (intent) => {
+    const command = props.onCommand(intent);
+    setSubmitted((previous) => ({
+      ...previous,
+      [id]: [...(previous[id] ?? []).filter((key) => key && props.pending[key]), command],
+    }));
+    return command;
+  };
   return (
     <AMANManagementDialog title="Runway management" icon={<PlaneLanding size={19} />} state={state} onClose={onClose}>
       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 px-4 py-2">
@@ -163,7 +172,15 @@ export function AMANRunwayManagement(props: Props) {
         )}
       </div>
       {group ? (
-        <RunwayEditor key={group.id} {...props} {...submission} context={{...context, tab: activeTab}} group={group} onTab={setActiveTab} />
+        <RunwayEditor
+          key={group.id}
+          {...props}
+          onCommand={send}
+          submitted={submitted[id] ?? []}
+          context={{...context, tab: activeTab}}
+          group={group}
+          onTab={setActiveTab}
+        />
       ) : (
         <p className="p-4">Runway unavailable.</p>
       )}
@@ -179,9 +196,9 @@ function RunwayEditor({
   onCommand,
   pending,
   rejections,
-  command: submitted,
+  submitted,
   onTab,
-}: Props & {command?: string | null; group: AMANRunwayGroup; onTab: (tab: RunwayTab) => void}) {
+}: Props & {submitted: (string | null)[]; group: AMANRunwayGroup; onTab: (tab: RunwayTab) => void}) {
   const day = state.generated_at.slice(0, 10);
   const initialAnchor = state.flights.find((f) => f.callsign === context.callsign && f.slot?.runway_group_id === group.id);
   const [draft, setDraft] = useState(() => draftFor(group, context, state.generated_at, initialAnchor));
@@ -192,7 +209,17 @@ function RunwayEditor({
   const flights = state.flights
     .filter((f) => f.slot?.runway_group_id === group.id)
     .sort((a, b) => Date.parse(a.slot!.time) - Date.parse(b.slot!.time));
-  const anchors = flights.filter((f) => Date.parse(f.slot!.time) >= Date.parse(state.generated_at));
+  // Closure and Extra Flight resolve the next opportunity on the server.
+  // Aircraft GAPs instead construct a literal interval around the slot.
+  const anchors = flights.filter(
+    (f) =>
+      f.lifecycle_state !== "landed" &&
+      f.lifecycle_state !== "removed" &&
+      f.sequence_disposition !== "desequenced" &&
+      f.slot?.revision === state.revision &&
+      f.runway_group_id === group.id &&
+      (tab !== "GAP" || Date.parse(f.slot!.time) >= Date.parse(state.generated_at)),
+  );
   const anchor = anchors.find((f) => f.callsign === draft.anchor);
   const proposal = propose(draft, group, anchor);
   const reasonNeeded = tab !== "Arrival rate" && !(tab === "GAP" && mode === "Aircraft");
@@ -219,9 +246,17 @@ function RunwayEditor({
     items,
   ]);
   const changed = review !== null && review !== signature;
-  const busy = Object.values(pending).some(
+  const runwayPending = Object.values(pending).filter((p) => p.runway_group_id === group.id);
+  // Older publishers omit future rates. Repeating an existing rate then
+  // produces neither a revision nor a rejection. Only gate the exact retry.
+  const unconfirmed = runwayPending.filter((p) => p.type === "aman.set_rate" && group.scheduled_rates === undefined);
+  const repeat =
+    intent &&
+    intent.type === "aman.set_rate" &&
+    unconfirmed.some((p) => p.arrivals_per_hour === intent.arrivals_per_hour && p.effective_at === intent.effective_at);
+  const busy = runwayPending.some(
     (p) =>
-      p.runway_group_id === group.id &&
+      !unconfirmed.includes(p) &&
       [
         "aman.create_gap",
         "aman.remove_gap",
@@ -233,7 +268,7 @@ function RunwayEditor({
       ].includes(p.type),
   );
   const disabled = !!block || busy;
-  const issue = submitted === null ? "Command could not be sent." : submitted && rejections[submitted]?.message;
+  const issues = submitted.map((key) => (key === null ? "Command could not be sent." : rejections[key]?.message)).filter(Boolean);
 
   function reset(next: RunwayTab) {
     onTab(next);
@@ -242,7 +277,7 @@ function RunwayEditor({
     setDraft(draftFor(group, {...context, tab: next}, state.generated_at, initialAnchor));
   }
   function submit() {
-    if (!intent || disabled || changed) return;
+    if (!intent || disabled || repeat || changed) return;
     if (!review && !remove) {
       setReview(signature);
       return;
@@ -420,19 +455,24 @@ function RunwayEditor({
         <div className="mr-auto text-xs">
           {block && <p role="status">Read-only · {amanMutationBlockLabels[block]}</p>}
           {busy && <p role="status">Waiting for the confirmed schedule…</p>}
-          {issue && (
+          {unconfirmed.map((rate) => (
+            <p role="status" key={rate.command_id}>
+              Rate unconfirmed · {rate.arrivals_per_hour} arrivals/h {rate.effective_at && clock(rate.effective_at, day)} UTC
+            </p>
+          ))}
+          {issues.length > 0 && (
             <p role="alert" className="text-red-800">
-              {issue}
+              {issues.join(" · ")}
             </p>
           )}
-          {!block && !busy && !issue && !draft.reason.trim() && (remove ? remove.tab !== "GAP" : reasonNeeded) && (
+          {!block && !busy && !issues.length && !draft.reason.trim() && (remove ? remove.tab !== "GAP" : reasonNeeded) && (
             <span>Enter a reason to continue.</span>
           )}
         </div>
         <button className="action" onClick={() => (review ? setReview(null) : reset(tab))}>
           {review ? "Back" : remove ? "Cancel" : "Reset"}
         </button>
-        <button className="action primary" disabled={!intent || disabled || changed} onClick={submit}>
+        <button className="action primary" disabled={!intent || disabled || !!repeat || changed} onClick={submit}>
           {remove ? "Confirm removal" : review ? action : "Review " + tab}
         </button>
       </div>

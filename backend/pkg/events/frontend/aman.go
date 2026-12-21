@@ -347,7 +347,7 @@ type AMANScheduledRate struct {
 }
 
 type AMANRunwayGroup struct {
-	ScheduledRates       []AMANScheduledRate              `json:"scheduled_rates,omitempty"`
+	ScheduledRates       []AMANScheduledRate              `json:"scheduled_rates,omitzero"`
 	ID                   string                           `json:"id"`
 	Selected             bool                             `json:"selected"`
 	SelectionSchedule    []string                         `json:"selection_schedule"`
@@ -500,6 +500,8 @@ func NewAMANStateEvent(state aman.AirportState, effectiveMode aman.EffectiveRoll
 	}
 	for i, group := range state.RunwayGroups {
 		mapped := AMANRunwayGroup{
+			// Publish [] for a known empty schedule. Older publishers omit the field.
+			ScheduledRates: []AMANScheduledRate{},
 			ID: string(group.ID), Selected: group.Selected, SelectionSchedule: make([]string, len(group.SelectionSchedule)),
 			SelectionConflict: group.SelectionConflict, SequenceWarnings: make([]AMANRunwayGroupSequenceWarning, len(group.SequenceWarnings)), Gaps: make([]AMANRunwayGap, 0, len(group.Gaps)), Closures: make([]AMANRunwayClosure, 0, len(group.Closures)), CapacityReservations: make([]AMANCapacityReservation, 0, len(group.CapacityReservations)),
 		}

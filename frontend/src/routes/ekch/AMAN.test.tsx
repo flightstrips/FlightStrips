@@ -525,7 +525,8 @@ describe("AMAN route authorization", () => {
 
   it.each([["Insert Closure","Closure"],["Extra Flight","Extra Flight"]])("carries the target to %s without sending a command", (menu,tab) => {
     storeState.amanState = {
-      ...authoritativeState([{callsign:"SAS123", slot:{time:"2026-07-22T21:00:00.000Z",runway_group_id:"ARRIVAL-22L"}}]),
+      ...authoritativeState([{callsign:"SAS123", lifecycle_state:"stable", runway_group_id:"ARRIVAL-22L",
+        slot:{revision:1,time:"2026-07-22T20:43:50.000Z",runway_group_id:"ARRIVAL-22L"}}]),
       runway_groups:[{id:"ARRIVAL-04L"},{id:"ARRIVAL-22L"}],
     };
     render(<AMAN />);

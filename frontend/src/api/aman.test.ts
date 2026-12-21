@@ -112,6 +112,9 @@ describe("AMAN V1 full replacement contract", () => {
 
   it("accepts scheduled rates only with valid UTC times and positive rates", () => {
     const event = replacement(8);
+    expect(event.data.runway_groups[0].scheduled_rates).toEqual([]);
+    delete event.data.runway_groups[0].scheduled_rates;
+    expect(isAMANStateEvent(event)).toBe(true);
     const point = {effective_at: event.data.generated_at, arrivals_per_hour: 24};
     event.data.runway_groups[0].scheduled_rates = [point];
     expect(isAMANStateEvent(event)).toBe(true);

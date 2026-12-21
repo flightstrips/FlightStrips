@@ -7,10 +7,13 @@ const stamp = (min: number) => "2026-07-22T10:" + min + ":00.000Z";
 const flight = (callsign: string, minute: number) =>
   ({
     callsign,
+    runway_group_id: "22L",
+    lifecycle_state: "unstable",
     freeze_reason: "manual",
-    slot: {time: stamp(minute), runway_group_id: "22L"},
+    slot: {time: stamp(minute), runway_group_id: "22L", revision: 1},
   }) as AMANFlight;
 const state = {
+  revision: 1,
   generated_at: stamp(10),
   airport: "EKCH",
   flights: [flight("SAS101", 20), flight("KLM123", 25)],
@@ -141,6 +144,69 @@ it("sends a slot count instead of committing a client-computed end", () => {
     slot_count: 3,
     label: "Departures",
   });
+});
+
+it.each(["Closure", "Extra Flight"] as const)("keeps the assigned %s anchor across its slot time", (tab) => {
+  const {props, rerender} = setup({tab, callsign: "SAS101", runway: "22L"});
+  fill("Operational reason", "Spacing");
+  click("Review " + tab);
+  const later = {...state, generated_at: "2026-07-22T10:20:10.000Z"};
+  rerender(<AMANRunwayManagement {...props} state={later} />);
+  const submit = screen.getByRole("button", {name: tab === "Closure" ? "Insert closure" : "Reserve slot"});
+  expect(submit).toBeEnabled();
+  fireEvent.click(submit);
+  expect(props.onCommand).toHaveBeenCalledWith(expect.objectContaining({after_callsign: "SAS101", runway_group_id: "22L"}));
+  rerender(<AMANRunwayManagement {...props} state={{...later, flights: [state.flights[1]]}} />);
+  expect(screen.getByLabelText("After aircraft")).toHaveValue("");
+  expect(screen.getByRole("button", {name: "Review " + tab})).toBeDisabled();
+});
+
+it("keeps other actions available when an older publisher cannot confirm a repeated future rate", () => {
+  const {props, rerender} = setup({tab: "Arrival rate"});
+  const legacy = {...state, runway_groups: [{...state.runway_groups[0], scheduled_rates: undefined}]};
+  rerender(<AMANRunwayManagement {...props} state={legacy} />);
+  fill("Effective from (UTC)", stamp(47).slice(0, 16));
+  fill("Arrivals per hour", "23");
+  click("Review Arrival rate");
+  click("Set rate");
+  const command = {
+    command_id: "command",
+    expected_revision: 1,
+    type: "aman.set_rate" as const,
+    runway_group_id: "22L",
+    effective_at: stamp(47),
+    arrivals_per_hour: 23,
+  };
+  rerender(<AMANRunwayManagement {...props} state={legacy} pending={{command}} />);
+  expect(screen.getByText(/Rate unconfirmed/)).toBeVisible();
+  fill("Effective from (UTC)", stamp(47).slice(0, 16));
+  fill("Arrivals per hour", "23");
+  expect(screen.getByRole("button", {name: "Review Arrival rate"})).toBeDisabled();
+  fill("Arrivals per hour", "24");
+  expect(screen.getByRole("button", {name: "Review Arrival rate"})).toBeEnabled();
+  expect(screen.getByRole("button", {name: "Remove Closure Inspection"})).toBeEnabled();
+  click("GAP");
+  fill("Operational reason", "Spacing");
+  click("Review GAP");
+  expect(screen.getByRole("button", {name: "Insert GAP"})).toBeEnabled();
+  rerender(<AMANRunwayManagement {...props} state={legacy} pending={{command}} block="observer" />);
+  expect(screen.getByRole("button", {name: "Insert GAP"})).toBeDisabled();
+  rerender(<AMANRunwayManagement {...props} state={legacy} pending={{command}} />);
+  props.onCommand.mockReturnValueOnce("gap");
+  click("Insert GAP");
+  const rejection = {command_id: "command", code: "stale", message: "Rate rejected", current_revision: 1, retryable: true};
+  rerender(<AMANRunwayManagement {...props} state={legacy} rejections={{command: rejection}} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("Rate rejected");
+  expect(screen.queryByText(/Rate unconfirmed/)).toBeNull();
+});
+
+it("keeps the normal pending gate for a published empty schedule", () => {
+  const {props, rerender} = setup();
+  const live = {...state, runway_groups: [{...state.runway_groups[0], scheduled_rates: []}]};
+  const command = {type: "aman.set_rate" as const, command_id: "rate", expected_revision: 1, runway_group_id: "22L"};
+  rerender(<AMANRunwayManagement {...props} state={live} pending={{rate: command}} />);
+  expect(screen.getByRole("button", {name: "Remove Closure Inspection"})).toBeDisabled();
+  expect(screen.getByText(/Waiting for the confirmed schedule/)).toBeVisible();
 });
 
 it("uses the supplied anchor for closure and extra capacity without inventing a flight", () => {

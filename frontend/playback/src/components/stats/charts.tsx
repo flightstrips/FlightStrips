@@ -254,11 +254,11 @@ export function AccumulatedChart({ series, start, end, animationKey, ...shared }
 export function RateChart({ series, start, end, animationKey, range, ...shared }: SharedChartProps & { series: readonly ChartSeries[]; start: number; end: number; animationKey: string }) {
   const sampleStep = Math.max(60, Math.round((end - start) / 600))
   const curves = useMemo(() => series.map((s) => rateCurve(s.times, start, end, sampleStep)), [series, start, end, sampleStep])
-  // Hidden series leave the scale to the ones shown.
-  const peak = Math.max(4, ...curves.flatMap((curve, index) => (series[index].hidden ? [] : curve)))
-  const { max, step } = niceScale(peak)
   const total = series.find((s) => s.total)
   const average = range && total ? countInRange(total.times, range[0], range[1]) / ((range[1] - range[0]) / 3600) : undefined
+  // Hidden series leave the scale to the ones shown; a short range's average can top the smoothed curves.
+  const peak = Math.max(4, ...curves.flatMap((curve, index) => (series[index].hidden ? [] : curve)), average !== undefined && !total?.hidden ? average : 0)
+  const { max, step } = niceScale(peak)
   return (
     <TimeChart
       {...shared}

@@ -113,7 +113,10 @@ describe("statistics view", () => {
     expect(engine.time).toBeCloseTo(600, 0)
     expect(screen.getAllByText("00:05–00:15").length).toBeGreaterThan(0)
     // The rate chart draws the range average as a labelled line.
-    expect(within(screen.getByRole("group", { name: /^Operational rate per hour/ })).getByText("12.0")).toBeInTheDocument()
+    const label = within(screen.getByRole("group", { name: /^Operational rate per hour/ })).getByText("12.0")
+    // The axis grows to fit the average: the line sits at its value, not clamped to the top of the plot (y = 14).
+    const averageLine = label.previousElementSibling!
+    expect(Number(averageLine.getAttribute("y1"))).toBeGreaterThan(14)
     fireEvent.click(screen.getByRole("button", { name: "Clear range" }))
     expect(screen.queryByRole("button", { name: "Clear range" })).toBeNull()
   })

@@ -550,7 +550,7 @@ describe("AMAN route authorization", () => {
     fireEvent.click(screen.getByRole("button", {name: "Open actions"}));
     fireEvent.click(screen.getByRole("button", {name: "Insert Gap"}));
     expect(screen.getByRole("dialog", {name: "Insert GAP SAS123"})).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", {name: "OK"}));
+    fireEvent.click(screen.getByRole("button", {name: "Insert gap"}));
 
     expect(storeState.sendAMANCommand).toHaveBeenCalledWith({
       type: "aman.create_gap",

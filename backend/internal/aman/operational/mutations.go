@@ -700,6 +700,11 @@ func (s *Service) displaceFlightsFromRunwayGap(state *aman.AirportState, groupID
 	affected := make(map[aman.Callsign]struct{})
 	cascade := make(map[aman.Callsign]gapDisplacement)
 	for _, flight := range state.Flights {
+		// Desequenced arrivals (including expedited flights) retain their
+		// last slot for display but no longer consume runway capacity.
+		if !flight.SequenceDisposition.Participates() || flight.State == aman.StatePlanned || flight.State == aman.StateLanded || flight.State == aman.StateRemoved {
+			continue
+		}
 		if flight.SelectedRunwayGroup == nil || *flight.SelectedRunwayGroup != groupID || flight.Slot == nil || flight.Slot.Time.Before(gap.Start) {
 			continue
 		}

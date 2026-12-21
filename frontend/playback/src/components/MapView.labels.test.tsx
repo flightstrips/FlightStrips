@@ -17,6 +17,7 @@ const tags = vi.hoisted(() => ({
   consumeDragClick: vi.fn(() => false),
   hasMovedLabels: vi.fn(() => false),
   resetLabelPositions: vi.fn(),
+  carryLabelPositions: vi.fn(),
 }))
 
 vi.mock("@/lib/aircraft-tags", () => ({
@@ -29,6 +30,7 @@ vi.mock("@/lib/aircraft-tags", () => ({
     consumeDragClick = tags.consumeDragClick
     hasMovedLabels = tags.hasMovedLabels
     resetLabelPositions = tags.resetLabelPositions
+    carryLabelPositions = tags.carryLabelPositions
   },
 }))
 
@@ -75,6 +77,9 @@ it("ignores the click that ends a label drag, selects on a plain label click and
   expect(ref.current!.hasMovedLabels()).toBe(true)
   ref.current!.resetLabelPositions()
   expect(tags.resetLabelPositions).toHaveBeenCalledOnce()
+  const carry = (id: string) => `${id}-next`
+  ref.current!.carryLabelPositions(carry)
+  expect(tags.carryLabelPositions).toHaveBeenCalledWith(carry)
 
   // A growing live recording keeps moved labels; opening another session clears them.
   view.rerender(<MapView ref={ref} {...props} sessionOpen={1} sessionBounds={[[10, 50], [12, 52]]} />)

@@ -479,4 +479,53 @@ describe("moving aircraft labels", () => {
     expect(view.tags.consumeDragClick()).toBe(true)
     view.tags.remove()
   })
+
+  it("lays the labels out again when a drag ends, so the selected label comes back while paused", () => {
+    const view = setup()
+    view.tags.configure("full", false)
+    view.tags.setPoints(buildPointCollection([at(14), { ...at(16), trackId: "b", callsign: "SAS123" }], "b").features)
+    view.render()
+    expect(view.tag("b")).toHaveAttribute("data-visible")
+    // Drag a's label onto b's extended label (346,78): while held, the dragged label wins.
+    view.tag("a").dispatchEvent(pointer("pointerdown", 220, 95))
+    window.dispatchEvent(pointer("pointermove", 350, 90))
+    view.render()
+    expect(view.tag("a")).toHaveAttribute("data-visible")
+    expect(view.tag("b")).not.toHaveAttribute("data-visible")
+    // Released with nothing else changing: the selected label wins again on the next frame.
+    window.dispatchEvent(pointer("pointerup", 350, 90))
+    view.render()
+    expect(view.tag("b")).toHaveAttribute("data-visible")
+    expect(view.tag("a")).not.toHaveAttribute("data-visible")
+    view.tags.remove()
+  })
+
+  it("carries moved labels to new track ids when a live recording renumbers its tracks", () => {
+    const view = setup()
+    view.tags.configure("callsign", false)
+    const b = { ...at(16, 56), trackId: "b", callsign: "SAS123" }
+    view.tags.setPoints(buildPointCollection([at(14), b], null).features)
+    view.render()
+    drag(view, [220, 95], [180, 95])
+    view.tag("b").dispatchEvent(pointer("pointerdown", 320, 145))
+    window.dispatchEvent(pointer("pointermove", 320, 185))
+    window.dispatchEvent(pointer("pointerup", 320, 185))
+
+    // "a" becomes "a2"; "b" keeps its id and its place even though "c" (gone) would map onto nothing.
+    view.tags.carryLabelPositions((id) => (id === "a" ? "a2" : id === "b" ? "b" : null))
+    view.tags.setPoints(buildPointCollection([{ ...at(14), trackId: "a2" }, b], null).features)
+    view.render()
+    expect(style(view.tag("a2"))).toEqual(["177px", "92px"])
+    expect(style(view.tag("b"))).toEqual(["317px", "182px"])
+
+    // Two ids landing on one track: the one that kept its id keeps its position.
+    view.tags.carryLabelPositions((id) => (id === "a2" ? "b" : id))
+    view.render()
+    expect(style(view.tag("b"))).toEqual(["317px", "182px"])
+    view.tags.setPoints(buildPointCollection([b], null).features)
+    view.tags.resetLabelPositions()
+    view.tags.carryLabelPositions(() => null)
+    expect(view.tags.hasMovedLabels()).toBe(false)
+    view.tags.remove()
+  })
 })

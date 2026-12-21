@@ -262,6 +262,21 @@ export class AircraftTags {
     return this.offsets.size > 0
   }
 
+  /**
+   * Moves the labels' positions to new track ids when a live recording rebuilds its tracks (`carryTrackIds`). A track
+   * that keeps its id keeps its position; an aircraft that is gone loses it.
+   */
+  carryLabelPositions(carry: (id: string) => string | null) {
+    if (this.drag && carry(this.drag.id) !== this.drag.id) this.endDrag()
+    if (!this.offsets.size) return
+    const entries = [...this.offsets].map(([id, offset]) => ({ id, to: carry(id), offset }))
+    this.offsets.clear()
+    // Unchanged ids first: where a renumbered track lands on an id that already had a position, the existing one stays.
+    for (const { to, offset } of entries.filter(({ id, to }) => to === id)) this.offsets.set(to!, offset)
+    for (const { to, offset } of entries) if (to && !this.offsets.has(to)) this.offsets.set(to, offset)
+    this.invalidate()
+  }
+
   /** Puts every moved label back at its default position. */
   resetLabelPositions() {
     this.endDrag()
@@ -369,6 +384,8 @@ export class AircraftTags {
     window.removeEventListener("blur", this.cancelDrag)
     if (drag.panEnabled) this.map.dragPan.enable()
     this.tags.get(drag.id)?.element.removeAttribute("data-dragging")
+    // The dragged label no longer wins collisions: lay the labels out again, even while nothing else changes (paused).
+    this.invalidate()
   }
 
   private invalidate = () => {

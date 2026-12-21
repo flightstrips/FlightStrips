@@ -54,6 +54,8 @@ export interface MapHandle {
   hasMovedLabels: () => boolean
   /** Puts every dragged aircraft label back at its default position. */
   resetLabelPositions: () => void
+  /** Moves dragged label positions to new track ids (a live recording rebuilt its tracks); null drops a position. */
+  carryLabelPositions: (carry: (id: string) => string | null) => void
 }
 
 /** Flight plan route of the selected aircraft, resolved to positions; drawn from its present position onwards. */
@@ -401,6 +403,7 @@ export function MapView({
     },
     hasMovedLabels: () => tagsRef.current?.hasMovedLabels() ?? false,
     resetLabelPositions: () => tagsRef.current?.resetLabelPositions(),
+    carryLabelPositions: (carry) => tagsRef.current?.carryLabelPositions(carry),
   }))
 
   // --- map lifecycle ----------------------------------------------------------

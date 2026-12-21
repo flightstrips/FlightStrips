@@ -801,10 +801,12 @@ export default function App() {
     setLivePaused(!ended && status === "interrupted")
     // The strip board opens by itself when the first board history arrives, as it would have on open.
     if (!currentSession.current?.stripEvents?.length && next.stripEvents?.length) setStripBoardVisible(true)
-    // A late report can rebuild the tracks with other ids: keep the same aircraft selected, followed and paired.
+    // A late report can rebuild the tracks with other ids: keep the same aircraft selected, followed and paired, and its
+    // dragged label where it was.
     const previous = currentSession.current
     if (previous) {
       const carry = carryTrackIds(previous, next)
+      mapRef.current?.carryLabelPositions(carry)
       setSelectedId((id) => (id ? carry(id) : id))
       setFollowId((id) => (id ? carry(id) : id))
       setSepSet((ids) => {

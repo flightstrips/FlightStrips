@@ -58,19 +58,30 @@ func (d *Decision) finishReorder(target aman.Callsign, at time.Time, interleave 
 	policy := policies[group]
 	entries := allocatedQueueEntries(queue)
 	changed := false
-	for i := 0; interleave && i+2 < len(entries); i++ {
-		lead, tail := entries[i], entries[i+1]
-		if !lead.time.After(at) || sameSTARGap(policy, lead.flight, tail.flight, tail.time) == 0 || !canInterleave(tail.flight) {
-			continue
-		}
-		if trial := interleavePair(policy, entries, i, at); trial != nil {
-			entries = trial
-			changed = true
-			d.Candidate.Operations = append(d.Candidate.Operations, Operation{Callsign: entries[i+1].flight.Callsign, Kind: "gap_fill"})
-			if entries[i+2].time.After(tail.time) {
-				d.Candidate.Operations = append(d.Candidate.Operations, Operation{Callsign: tail.flight.Callsign, Kind: "protected_slot_respace"})
+	// Complete ordinary interleaving first. Taking a holder earlier in the
+	// runway sequence must not displace a later fill or delay its follower.
+	reserved := make(map[aman.Callsign]bool)
+	for _, fixedTimes := range []bool{false, true} {
+		for i := 0; interleave && i+2 < len(entries); i++ {
+			lead, tail := entries[i], entries[i+1]
+			if !lead.time.After(at) || sameSTARGap(policy, lead.flight, tail.flight, tail.time) == 0 {
+				continue
 			}
-			i++
+			if !canTimeInterleave(tail.flight) || !fixedTimes && tail.flight.ManualOrder != nil {
+				continue
+			}
+			if trial := interleavePair(policy, entries, i, at, fixedTimes, reserved); trial != nil {
+				entries = trial
+				changed = true
+				for _, e := range entries[i : i+3] {
+					reserved[e.flight.Callsign] = true
+				}
+				d.Candidate.Operations = append(d.Candidate.Operations, Operation{Callsign: entries[i+1].flight.Callsign, Kind: "gap_fill"})
+				if entries[i+2].time.After(tail.time) {
+					d.Candidate.Operations = append(d.Candidate.Operations, Operation{Callsign: tail.flight.Callsign, Kind: "protected_slot_respace"})
+				}
+				i++
+			}
 		}
 	}
 	if d.recoverHoldingDelays(policy, entries, indices, at) {
@@ -117,7 +128,7 @@ func (d *Decision) recoverHoldingDelays(policy preparedPolicy, entries []allocat
 		f := entry.flight
 		prior := d.Input.Flights[indices[f.Callsign]].CurrentSlot
 		if prior == nil || !entry.time.After(prior.Time) || f.ActiveHoldingSince == nil ||
-			f.HoldingTransit <= 0 || f.HoldingReleaseAt != nil || !canInterleave(f) {
+			f.HoldingTransit <= 0 || f.HoldingReleaseAt != nil || f.ManualOrder != nil || !canTimeInterleave(f) {
 			continue
 		}
 		lower := prior.Time
@@ -161,7 +172,7 @@ func (d *Decision) recoverHoldingDelays(policy preparedPolicy, entries []allocat
 		}
 		trial := slices.Clone(entries)
 		trial[i] = entry
-		if !preservesHoldingPlacements(policy, entries, trial, nil) {
+		if !preservesHoldingPlacements(policy, entries, trial, true) {
 			continue
 		}
 		entries[i] = entry
@@ -170,8 +181,8 @@ func (d *Decision) recoverHoldingDelays(policy preparedPolicy, entries []allocat
 	return changed
 }
 
-func canInterleave(f preparedFlight) bool {
-	return f.ManualOrder == nil && f.canUsePhysicalTimeForReorder() && (f.FreezeReason == aman.FreezeNone || f.canRespaceSuperstable())
+func canTimeInterleave(f preparedFlight) bool {
+	return f.canUsePhysicalTimeForReorder() && (f.FreezeReason == aman.FreezeNone || f.canRespaceSuperstable())
 }
 
 // A committed time may include scheduled gain. Check physical readiness
@@ -202,13 +213,26 @@ func interleaveTime(policy preparedPolicy, lead allocatedEntry, f preparedFlight
 
 // Move only one other stream's first eligible arrival and its new follower.
 // Prefer a fit with no delay. Never cascade into subsequent reservations.
-func interleavePair(policy preparedPolicy, entries []allocatedEntry, gap int, at time.Time) []allocatedEntry {
+func interleavePair(policy preparedPolicy, entries []allocatedEntry, gap int, at time.Time, fixedTimes bool, reserved map[aman.Callsign]bool) []allocatedEntry {
 	tail := entries[gap+1]
 	var best []allocatedEntry
 	for _, index := range gapFillCandidateOrder(entries, gap+2) {
 		filler := entries[index]
-		if !canInterleave(filler.flight) || linkedToNeighbour(entries, index) {
+		if filler.flight.ManualOrder != nil || !canTimeInterleave(filler.flight) || linkedToNeighbour(entries, index) {
 			continue
+		}
+		if fixedTimes {
+			if filler.flight.ActiveHoldingSince == nil || reserved[filler.flight.Callsign] {
+				continue
+			}
+			if !slices.ContainsFunc(entries[gap+1:index], func(e allocatedEntry) bool {
+				return e.flight.ManualOrder != nil || e.flight.ManualPosition != nil
+			}) {
+				continue
+			}
+			// Only the filler can pass a rank. The tail and all other
+			// placements still use the ordinary holding and order checks.
+			policy.reorderFiller = filler.flight.Callsign
 		}
 		lower, ok := gapFillLowerBound(policy, entries, gap, index, at)
 		if !ok {
@@ -221,6 +245,9 @@ func interleavePair(policy preparedPolicy, entries []allocatedEntry, gap int, at
 		filler.time = when
 		follow, ok := interleaveTime(policy, filler, tail.flight, at, tail.time)
 		if !ok || follow.Sub(tail.time) > maxInterleaveDelay || best != nil && !follow.Before(best[gap+2].time) {
+			continue
+		}
+		if fixedTimes && !follow.Equal(tail.time) {
 			continue
 		}
 		if index > gap+2 && !follow.Before(entries[gap+2].time) {
@@ -241,6 +268,25 @@ func interleavePair(policy preparedPolicy, entries []allocatedEntry, gap int, at
 	return best
 }
 
+// An older holder retains priority if it could take this gap. It cannot
+// leave a controller link or jump its own stream to do so.
+func blockedFromInterleave(entries []allocatedEntry, older allocatedEntry, candidate time.Time) bool {
+	if older.flight.ManualOrder != nil {
+		return true
+	}
+	for i, e := range entries {
+		if e.flight.Callsign == older.flight.Callsign {
+			return i > 0 && linkedToNeighbour(entries, i)
+		}
+		if candidate.Before(e.time) && (e.flight.STARFamily == older.flight.STARFamily ||
+			older.flight.HoldingQueueID != "" && e.flight.HoldingQueueID == older.flight.HoldingQueueID ||
+			positionPrecedes(e.flight, older.flight)) {
+			return true
+		}
+	}
+	return false
+}
+
 // Keep an explicitly linked pair from different streams together. Within
 // one STAR the order is binding but a different stream may still interleave.
 func linkedToNeighbour(entries []allocatedEntry, i int) bool {
@@ -253,26 +299,46 @@ func linkedToNeighbour(entries []allocatedEntry, i int) bool {
 }
 
 func validInterleave(policy preparedPolicy, before, trial []allocatedEntry, gap int) bool {
+	fixedTimes := policy.reorderFiller != ""
 	for _, i := range []int{gap + 1, gap + 2} {
 		entry := trial[i]
+		// The fixed follower keeps its controller-assigned position relative
+		// to everyone except the filler. Its new spacing is checked with the
+		// filler and its holding priority against the original plan below.
+		if fixedTimes && i == gap+2 {
+			if entry.flight.SlotNotBefore != nil && entry.time.Before(*entry.flight.SlotNotBefore) {
+				return false
+			}
+			continue
+		}
 		others := slices.Delete(slices.Clone(trial), i, i+1)
 		if ok, _, _ := placementWithStableOrder(policy, others, entry.flight, entry.time, false); !ok {
 			return false
 		}
 	}
-	return preservesHoldingPlacements(policy, before, trial, []int{gap + 1, gap + 2})
+	if fixedTimes {
+		return preservesHoldingPlacements(policy, before, trial, true, gap+1)
+	}
+	return preservesHoldingPlacements(policy, before, trial, false, gap+1, gap+2)
 }
 
 // Changing a slot can make a previously unreachable gap available to an
 // older holder. Check for new holding conflicts even at unchanged slots.
-func preservesHoldingPlacements(policy preparedPolicy, before, trial []allocatedEntry, checked []int) bool {
+// Fixed-time fills and delay recovery must also preserve existing bounds.
+func preservesHoldingPlacements(policy preparedPolicy, before, trial []allocatedEntry, preserveBounds bool, checked ...int) bool {
 	for i := range trial {
 		e := &trial[i]
-		if slices.Contains(checked, i) || !e.time.Before(holdingPlacementNotBefore(policy, trial, &e.flight, e.time, i)) {
+		if slices.Contains(checked, i) {
+			continue
+		}
+		bound := holdingPlacementNotBefore(policy, trial, &e.flight, e.time, i)
+		if !e.time.Before(bound) {
 			continue
 		}
 		old := slices.IndexFunc(before, func(x allocatedEntry) bool { return x.flight.Callsign == e.flight.Callsign })
-		if !before[old].time.Before(holdingPlacementNotBefore(policy, before, &e.flight, before[old].time, old)) {
+		previous := before[old]
+		prior := holdingPlacementNotBefore(policy, before, &previous.flight, previous.time, old)
+		if !previous.time.Before(prior) || preserveBounds && bound.After(prior) {
 			return false
 		}
 	}

@@ -265,6 +265,98 @@ func TestAutomaticHoldingOrderRepairSurvivesCaptureAndRestart(t *testing.T) {
 	}
 }
 
+func TestAutomaticRepairKeepsImminentReleaseAfterChangingInsertAnchor(t *testing.T) {
+	service, state, now := approachFixture(t)
+	// The first two reservations fill the buffer, so admission has no
+	// spare capacity to advance the release during this update.
+	policy := service.deps.Terminal.ApproachRelease
+	policy.TargetBuffer, policy.TaperStart = 2, 1
+	require.NoError(t, policy.Validate())
+	start := now.Add(25 * time.Minute)
+	state.RunwayGroups[0].RateEffectiveAt = &start
+	state.RunwayGroups[0].SameSTARSpacing = &aman.SameSTARSpacingPolicy{Enabled: true, ActivationRatePerHour: 40, MinimumEmptySlots: 1}
+	for i := range state.Flights {
+		f := &state.Flights[i]
+		f.Slot.Time = start.Add(time.Duration(i) * 3 * time.Minute)
+	}
+	older, later := &state.Flights[2], &state.Flights[3]
+	later.SelectedSTARFamily, later.SelectedHolding, later.SelectedFeederFix = older.SelectedSTARFamily, older.SelectedHolding, older.SelectedFeederFix
+	later.HoldingClearance.Hold, later.HoldingStack.HoldingID = older.HoldingClearance.Hold, older.HoldingStack.HoldingID
+	later.HoldingReleaseBasis.HoldingID, later.HoldingReleaseBasis.Fix = older.HoldingReleaseBasis.HoldingID, older.HoldingReleaseBasis.Fix
+	later.HoldingStack.FirstObservedAt = older.HoldingStack.FirstObservedAt.Add(time.Minute)
+	later.HoldingReleaseBasis.HoldingEntryTime = later.HoldingStack.FirstObservedAt
+
+	// Insert both holders after the same anchor, crossing the older one.
+	// A subsequent insertion changes the anchor but keeps the crossing.
+	insert := func(id aman.Callsign, anchor int) {
+		t.Helper()
+		decision, err := sequence.InsertAfter(service.sequenceInput(state), id, state.Flights[anchor].Callsign, now)
+		require.NoError(t, err)
+		state = service.applyDecision(state, decision)
+	}
+	insert(older.Callsign, 1)
+	insert(later.Callsign, 1)
+	insert(later.Callsign, 0)
+	later = &state.Flights[3]
+	require.NotNil(t, later.ManualPosition)
+	require.Contains(t, later.ManualPosition.HoldingPeers, older.Callsign)
+	require.Equal(t, state.Flights[0].Callsign, later.ManualPosition.AfterCallsign)
+	require.Equal(t, older.Callsign, later.ManualPosition.BeforeCallsign)
+	require.Less(t, later.Slot.Sequence, state.Flights[2].Slot.Sequence)
+	require.Nil(t, later.ManualOrder)
+	later.FreezeReason, later.FrozenSlot = aman.FreezeSuperstable, later.Slot
+	later.FrozenAt, later.FrozenOperationalTETA = &now, &later.Prediction.OperationalTETA
+	require.NotNil(t, later.Prediction.HoldingPlan)
+	release := later.Prediction.HoldingPlan.ApproachReleaseTime
+	at := release.Add(-1760 * time.Millisecond)
+	service.prepareApproachCommitments(&state, at)
+	require.NotNil(t, later.ApproachRelease)
+	require.Equal(t, release, later.ApproachRelease.ReleaseAt)
+
+	for _, mode := range []string{"unrelated insert", "unrelated ranks", "automatic", "holding peer only", "missing crossing"} {
+		t.Run(mode, func(t *testing.T) {
+			trial := cloneGapState(t, state)
+			first, second := &trial.Flights[4], &trial.Flights[5]
+			switch mode {
+			case "unrelated insert":
+				second.ManualPosition = &aman.ManualSequencePosition{AfterCallsign: first.Callsign, Inserted: true}
+			case "unrelated ranks", "holding peer only", "missing crossing":
+				first.ManualOrder, second.ManualOrder = &first.Slot.Sequence, &second.Slot.Sequence
+			}
+			switch mode {
+			case "holding peer only":
+				trial.Flights[3].ManualPosition.BeforeCallsign = ""
+			case "missing crossing":
+				trial.Flights[3].ManualPosition = nil
+			}
+			for i := range trial.Flights {
+				trial.Flights[i].LatestObservation.Surveillance.ObservedAt = &at
+			}
+			_, allocated := service.resequenceCurrent(&trial, at, nil, "")
+			require.True(t, allocated)
+			service.refreshHoldingAdmissions(&trial, at)
+			got := trial.Flights[3]
+			require.NotNil(t, got.ApproachRelease)
+			require.NotNil(t, got.Prediction.HoldingPlan)
+			olderRelease := heldStackReleaseAt(trial.Flights[2])
+			require.False(t, olderRelease.IsZero())
+			require.Less(t, first.Slot.Sequence, second.Slot.Sequence)
+			warnings, err := sequence.CommittedSpacingWarnings(service.sequenceInput(trial))
+			require.NoError(t, err)
+			require.Empty(t, warnings)
+			if mode == "missing crossing" {
+				require.True(t, got.ApproachRelease.ReleaseAt.After(olderRelease))
+				return
+			}
+			require.Equal(t, later.Slot.Time, got.Slot.Time)
+			require.Equal(t, release, got.ApproachRelease.ReleaseAt)
+			require.True(t, release.Before(olderRelease))
+			require.Equal(t, release, got.Prediction.HoldingPlan.ApproachReleaseTime)
+			require.Nil(t, got.Prediction.HoldingPlanBlockedBy)
+		})
+	}
+}
+
 func TestHoldingOrderConflictKeepsManualEAT(t *testing.T) {
 	service, state, now := holdingOrderRepairFixture(aman.FreezeManual)
 	service.resequence(&state, now)

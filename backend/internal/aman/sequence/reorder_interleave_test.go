@@ -126,6 +126,114 @@ func TestReorderInterleaveDoesNotSplitCrossSTARInsertion(t *testing.T) {
 	require.Equal(t, []aman.Callsign{"LEAD", "TAIL", "FILL", "NEXT"}, entryIDs(d.Candidate))
 }
 
+func TestReorderInterleaveAcrossOrderedHolders(t *testing.T) {
+	for _, name := range []string{"ranked", "linked", "ranked tail", "explicit predecessor", "same queue", "protected", "release order", "late", "delay required", "inbound", "available older holder"} {
+		t.Run(name, func(t *testing.T) {
+			d, at := reorderedHeavyPair(t, "TIDVU", "ERNOV", "TESPI")
+			before := entryTimes(d.Candidate)
+			before[1] = before[0].Add(284 * time.Second)
+			for i := 2; i < len(before); i++ {
+				before[i] = before[i-1].Add(180 * time.Second)
+			}
+			tail, first, second, filler := &d.Input.Flights[1], &d.Input.Flights[2], &d.Input.Flights[3], &d.Input.Flights[4]
+			rank := 3
+			first.ManualOrder = &rank
+			for i, f := range []*sequence.Flight{first, second, filler} {
+				since := at.Add(time.Duration(i-5) * time.Minute)
+				f.ActiveHoldingSince, f.ArrivalQueueTime, f.HoldingQueueTime = &since, &since, &since
+				f.HoldingQueueID, f.HoldingTransit = f.STARFamily, 8*time.Minute
+			}
+			second.HoldingQueueID = first.HoldingQueueID
+			switch name {
+			case "ranked":
+				// The controller already placed the tail ahead of older
+				// holders. Filling the gap must not worsen its release bound.
+				since := at.Add(-time.Minute)
+				tail.ActiveHoldingSince, tail.ArrivalQueueTime, tail.HoldingQueueTime = &since, &since, &since
+				tail.HoldingQueueID, tail.HoldingTransit = tail.STARFamily, 8*time.Minute
+			case "linked":
+				first.ManualOrder = nil
+				first.ManualPosition = &aman.ManualSequencePosition{AfterCallsign: tail.Callsign, Inserted: true}
+			case "ranked tail":
+				tailRank := 2
+				tail.ManualOrder = &tailRank
+			case "explicit predecessor":
+				first.ManualPosition = &aman.ManualSequencePosition{BeforeCallsign: filler.Callsign}
+			case "same queue":
+				filler.HoldingQueueID = first.HoldingQueueID
+			case "protected":
+				first.FreezeReason, first.CapturedSlot = aman.FreezeManual, first.CurrentSlot
+			case "release order":
+				first.ReleaseRank = &rank
+			case "late":
+				filler.HoldingTransit = 15 * time.Minute
+			case "delay required":
+				before[1] = before[0].Add(180 * time.Second)
+			case "inbound":
+				filler.ActiveHoldingSince = nil
+			case "available older holder":
+				first.ManualOrder = nil
+			}
+			for i, when := range before {
+				d.Input.Flights[i].CurrentSlot.Time = when
+				d.Candidate.Entries[i].Time = when
+			}
+			order, position := first.ManualOrder, first.ManualPosition
+			d.InterleaveAfterReorder("TAIL", at)
+			switch name {
+			case "ranked", "linked", "ranked tail":
+				require.Equal(t, []aman.Callsign{"LEAD", "LAST", "TAIL", "FILL", "NEXT"}, entryIDs(d.Candidate))
+				require.Equal(t, []time.Time{before[0], before[0].Add(120 * time.Second), before[1], before[2], before[3]}, entryTimes(d.Candidate))
+				require.Equal(t, []sequence.Operation{{Callsign: "LAST", Kind: "gap_fill"}}, d.Candidate.Operations)
+				require.Equal(t, order, d.Input.Flights[2].ManualOrder)
+				require.Equal(t, position, d.Input.Flights[2].ManualPosition)
+				committed := commitManualCandidate(d.Input, d.Candidate)
+				replay, _, err := sequence.GenerateWithVacancyPromotions(committed, nil, at)
+				require.NoError(t, err)
+				require.False(t, replay.HasConflicts())
+				require.Equal(t, entryIDs(d.Candidate), entryIDs(replay))
+				// Routine vacancy promotions may compact other slots.
+				for i, entry := range replay.Entries {
+					require.False(t, entry.Time.After(d.Candidate.Entries[i].Time))
+				}
+				require.Equal(t, d.Candidate.Entries[1].Time, replay.Entries[1].Time)
+				again, _, err := sequence.GenerateWithVacancyPromotions(commitManualCandidate(committed, replay), nil, at)
+				require.NoError(t, err)
+				require.False(t, again.HasConflicts())
+				require.Equal(t, entryIDs(replay), entryIDs(again))
+				require.Equal(t, entryTimes(replay), entryTimes(again))
+			case "available older holder":
+				require.Equal(t, first.Callsign, d.Candidate.Entries[1].Callsign)
+			default:
+				require.Equal(t, []aman.Callsign{"LEAD", "TAIL", "FILL", "NEXT", "LAST"}, entryIDs(d.Candidate))
+				require.Equal(t, before, entryTimes(d.Candidate))
+			}
+		})
+	}
+}
+
+func TestReorderInterleaveKeepsEarlierFillAndItsSpacing(t *testing.T) {
+	d, at := reorderedHeavyPair(t, "TIDVU", "TIDVU", "TESPI")
+	start := d.Candidate.Entries[0].Time
+	for i, seconds := range []int{0, 284, 464, 644, 824} {
+		when := start.Add(time.Duration(seconds) * time.Second)
+		d.Input.Flights[i].CurrentSlot.Time = when
+		d.Candidate.Entries[i].Time = when
+	}
+	rank := 2
+	d.Input.Flights[1].ManualOrder = &rank
+	d.Input.Flights[2].WakeCategory = "H"
+	d.Input.Flights[4].ActiveHoldingSince = &at
+	d.InterleaveAfterReorder("TAIL", at)
+	require.Equal(t, []aman.Callsign{"LEAD", "TAIL", "FILL", "LAST", "NEXT"}, entryIDs(d.Candidate))
+	require.Equal(t, start.Add(584*time.Second), d.Candidate.Entries[3].Time)
+	require.Equal(t, start.Add(674*time.Second), d.Candidate.Entries[4].Time)
+	require.Equal(t, []sequence.Operation{
+		{Callsign: "LAST", Kind: "gap_fill"},
+		{Callsign: "NEXT", Kind: "protected_slot_respace"},
+	}, d.Candidate.Operations)
+}
+
 func TestReorderInterleaveIgnoresRetainedConflictOnOtherRunway(t *testing.T) {
 	d, at := reorderedHeavyPair(t, "TESPI")
 	d.Input.Policies = append(d.Input.Policies, simplePolicy("B", at, 40))
@@ -239,4 +347,29 @@ func TestRecoverReorderDelaysPreservesHoldingGapExceptions(t *testing.T) {
 	before := entryTimes(d.Candidate)
 	d.RecoverReorderDelays("LEAD", at)
 	require.Equal(t, before, entryTimes(d.Candidate))
+}
+
+func TestRecoverReorderDelaysUsesRemainingSpaceAfterManualGapFill(t *testing.T) {
+	for _, draft := range []bool{false, true} {
+		d, at := reorderedHeavyPair(t, "TIDVU", "TESPI")
+		start := d.Candidate.Entries[0].Time
+		tail, ordered, filler := &d.Input.Flights[1], &d.Input.Flights[2], &d.Input.Flights[3]
+		rank := 3
+		ordered.ManualOrder = &rank
+		tail.ActiveHoldingSince, tail.HoldingTransit = &at, 5*time.Minute
+		filler.ActiveHoldingSince, filler.HoldingTransit = &at, 5*time.Minute
+		// An inherited gap has room for a filler if considered before recovery.
+		d.Candidate.Entries[1].Time = start.Add(284 * time.Second)
+		if draft {
+			d.RecoverReorderDelays("LEAD", at)
+			require.Equal(t, []aman.Callsign{"LEAD", "TAIL", "FILL", "NEXT"}, entryIDs(d.Candidate))
+			require.Equal(t, tail.CurrentSlot.Time, d.Candidate.Entries[1].Time)
+			require.Empty(t, d.Candidate.Operations)
+		} else {
+			d.InterleaveAfterReorder("LEAD", at)
+			require.Equal(t, []aman.Callsign{"LEAD", "NEXT", "TAIL", "FILL"}, entryIDs(d.Candidate))
+			require.Equal(t, []time.Time{start, start.Add(120 * time.Second), start.Add(210 * time.Second), ordered.CurrentSlot.Time}, entryTimes(d.Candidate))
+			require.Equal(t, []sequence.Operation{{Callsign: "NEXT", Kind: "gap_fill"}}, d.Candidate.Operations)
+		}
+	}
 }

@@ -29,6 +29,19 @@ function replacement(revision: number, callsign = "SAS123"): AMANStateEvent {
 }
 
 describe("AMAN V1 full replacement contract", () => {
+  it("allows legacy states but rejects incomplete or invalid wake spacing", () => {
+    const event = replacement(8);
+    const spacing = event.data.wake_spacing!;
+    expect(spacing.seconds[2][1]).toBe(120);
+    spacing.seconds[2][1] = -1;
+    expect(isAMANStateEvent(event)).toBe(false);
+    spacing.seconds[2].pop();
+    spacing.seconds[2][1] = 120;
+    expect(isAMANStateEvent(event)).toBe(false);
+    delete event.data.wake_spacing;
+    expect(isAMANStateEvent(event)).toBe(true);
+  });
+
   it("allows older publishers without a slot protection reason", () => {
     const event = replacement(8);
     delete event.data.flights[0].slot_protection_reason;

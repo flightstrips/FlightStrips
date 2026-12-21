@@ -398,7 +398,7 @@ func TestLightFollowerKeepsThreeMinuteSeparation(t *testing.T) {
 	// Fix the controller order to test a light follower's directional spacing.
 	leaderOrder, followerOrder := 1, 2
 	result, err := sequence.Generate(sequence.Input{
-		Policies: []sequence.Policy{{RunwayGroupID: group, Rates: []sequence.RatePoint{{EffectiveAt: start, ArrivalsPerHour: 60}}, EarlyTolerance: 30 * time.Second, SeparationRules: amanCPHSeparations(), UnknownSeparation: 3 * time.Minute}},
+		Policies: []sequence.Policy{{RunwayGroupID: group, Rates: []sequence.RatePoint{{EffectiveAt: start, ArrivalsPerHour: 60}}, EarlyTolerance: 30 * time.Second, SeparationRules: sequence.CPHSeparationRules(), UnknownSeparation: 3 * time.Minute}},
 		Flights:  []sequence.Flight{{Callsign: "LEADER", RunwayGroupID: group, State: aman.StateUnstable, OperationalTETA: start, WakeCategory: "M", FreezeReason: aman.FreezeNone, ManualOrder: &leaderOrder}, {Callsign: "LIGHT", RunwayGroupID: group, State: aman.StateUnstable, OperationalTETA: start, WakeCategory: "L", FreezeReason: aman.FreezeNone, ManualOrder: &followerOrder}},
 	})
 	require.NoError(t, err)

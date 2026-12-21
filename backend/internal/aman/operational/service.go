@@ -24,6 +24,7 @@ import (
 	"FlightStrips/internal/aman/navdata"
 	"FlightStrips/internal/aman/prediction"
 	"FlightStrips/internal/aman/predictor"
+	"FlightStrips/internal/aman/release"
 	"FlightStrips/internal/aman/sequence"
 	"FlightStrips/internal/aman/terminal"
 	"FlightStrips/internal/aman/trajectory"
@@ -809,6 +810,7 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 	if !runwayGroupsMatchTerminal(next.RunwayGroups, s.deps.Terminal.RunwayGroups) {
 		initial := s.initialState(airport, now)
 		next.RunwayGroups = initial.RunwayGroups
+		next.SetWakeSpacing(current.WakeSpacing())
 		next.ActiveRunwayGroups = initial.ActiveRunwayGroups
 		resetFlightsForRunwayConfiguration(&next)
 	}
@@ -2123,12 +2125,13 @@ func applyResolvedTerminalIdentity(flight *aman.AMANFlight, path navdata.Termina
 }
 
 type sequenceChanges struct {
-	Promotions        []sequence.VacancyPromotion
-	Operations        []sequence.Operation
-	STAROrder         []sequence.STAROrderSnapshot
-	Spacing           []sequence.SpacingSnapshot
-	PreviousSpacing   []sequence.SpacingSnapshot
-	ExposedTMASpacing []sequence.Warning
+	ReleaseWakeConflicts []release.WakeConflict
+	Promotions           []sequence.VacancyPromotion
+	Operations           []sequence.Operation
+	STAROrder            []sequence.STAROrderSnapshot
+	Spacing              []sequence.SpacingSnapshot
+	PreviousSpacing      []sequence.SpacingSnapshot
+	ExposedTMASpacing    []sequence.Warning
 }
 
 func (s *Service) resequence(state *aman.AirportState, now time.Time) sequenceChanges {
@@ -2146,7 +2149,7 @@ func (s *Service) resequenceWithAcceptedReleases(state *aman.AirportState, now t
 	changes, _ := s.resequenceCurrent(state, now, nil, group)
 	s.applySettledHoldingStackOrders(state, now, group, &changes)
 	// Only the accepted slot and stack order can create new reservations.
-	s.refreshHoldingAdmissions(state, now)
+	changes.ReleaseWakeConflicts = s.refreshHoldingAdmissions(state, now)
 	s.refreshGroundArrivalPlans(state, now)
 	for i := range state.Flights {
 		aman.CaptureInitialTiming(&state.Flights[i])
@@ -2618,13 +2621,15 @@ func (s *Service) refreshHoldingPlanTimings(state *aman.AirportState) {
 	s.checkHoldingPlanOrder(state, false)
 }
 
-func (s *Service) refreshHoldingAdmissions(state *aman.AirportState, at time.Time) {
+func (s *Service) refreshHoldingAdmissions(state *aman.AirportState, at time.Time) []release.WakeConflict {
 	if !at.IsZero() {
-		s.refreshApproachReleases(state, at)
+		conflicts := s.refreshApproachReleases(state, at)
 		// Report conflicts against the accepted release times too. Release
 		// order is advisory for publication: it must never erase an EAT.
 		s.checkHoldingPlanOrder(state, true)
+		return conflicts
 	}
+	return nil
 }
 
 func (s *Service) checkHoldingPlanOrder(state *aman.AirportState, rebuiltOnly bool) {
@@ -2845,7 +2850,7 @@ func sequenceInputWithAircraft(state aman.AirportState, config terminal.Configur
 			ContinuousSpacing:        true,
 			AllowCrossFeederOvertake: config.ApproachRelease != nil && config.ApproachRelease.Enabled,
 			RunwayGroupID:            group.ID, Rates: rates, Gaps: sequenceGaps(group.Gaps, group.CapacityReservations), Closures: append([]aman.RunwayClosure(nil), group.Closures...),
-			EarlyTolerance: 30 * time.Second, SeparationRules: amanCPHSeparations(), UnknownSeparation: 3 * time.Minute,
+			EarlyTolerance: 30 * time.Second, SeparationRules: sequence.SeparationRules(state.WakeSpacing()), UnknownSeparation: 3 * time.Minute,
 		}
 		if spacing := group.SameSTARSpacing; spacing != nil {
 			policy.SameSTARSpacing = sequence.SameSTARSpacing{Enabled: spacing.Enabled, ActivationRatePerHour: spacing.ActivationRatePerHour, MinimumEmptySlots: spacing.MinimumEmptySlots}
@@ -3310,10 +3315,6 @@ func (s *Service) selectSessionRunwayGroup(ctx context.Context, airport string, 
 		return groups[index].ID, changed, nil
 	}
 	return "", false, fmt.Errorf("active arrival runway %q maps to unavailable AMAN group %q", runway, *selection.RunwayGroup)
-}
-
-func amanCPHSeparations() []sequence.SeparationRule {
-	return sequence.CPHSeparationRules()
 }
 
 func (s *Service) refreshGroundArrivalPlans(state *aman.AirportState, now time.Time) {

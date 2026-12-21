@@ -418,6 +418,9 @@ function watchSequence(client: Page) {
   return () => state;
 }
 
+const sequence = (state?: AMANState) => state?.flights.filter(f => f.slot).sort((a, b) => a.slot!.sequence - b.slot!.sequence)
+  .map(f => ({callsign: f.callsign, time: f.slot!.time, release: f.approach_release_time}));
+
 test("one-slot gap moves the arrival and reaches a second controller on reconnect and removal", async ({page, request, session}, testInfo) => {
   const current = watchSequence(page);
   await identity(page, backend);
@@ -431,8 +434,6 @@ test("one-slot gap moves the arrival and reaches a second controller on reconnec
   await page.getByRole("button", {name: "RWY", exact: true}).click();
   await expect(target(page, "SAS101")).toBeVisible();
   await settledRevision(request, () => current()?.revision);
-  const sequence = (state?: AMANState) => state?.flights.filter(f => f.slot).sort((a, b) => a.slot!.sequence - b.slot!.sequence)
-    .map(f => ({callsign: f.callsign, time: f.slot!.time, release: f.approach_release_time}));
   const before = sequence(current())!;
   const anchor = before.find(f => f.callsign === "SAS101")!;
   await expect.poll(() => sequence(observed())).toEqual(before);
@@ -469,6 +470,56 @@ test("one-slot gap moves the arrival and reaches a second controller on reconnec
   await expect(marker(page)).toHaveCount(0);
   await expect(marker(observer)).toHaveCount(0);
   await expect.poll(() => sequence(observed())).toEqual(sequence(current()));
+});
+
+test("WTC spacing reaches observers and survives reconnect", async ({page, request, session}, testInfo) => {
+  const current = watchSequence(page);
+  await identity(page, backend);
+  await openAMAN(page);
+  await expect.poll(() => current()?.technical_health.ready).toBe(true);
+  expect((await request.post(backend + "/e2e/observer")).ok()).toBe(true);
+  const observer = await session("__TEST_FRONTEND_TOKEN__");
+  const observed = watchSequence(observer);
+  const matrix = async (client: Page) => {
+    await client.getByRole("tab", {name: "Settings"}).click();
+    await client.getByRole("button", {name: "WTC spacing"}).click();
+    return client.getByRole("dialog", {name: "WTC spacing"});
+  };
+  await openAMAN(observer);
+  const viewer = await matrix(observer);
+  const editor = await matrix(page);
+  const pair = "M leading M (seconds)";
+  await expect(viewer.getByLabel(pair)).toBeDisabled();
+  await expect(editor.getByLabel(pair)).toHaveValue("0");
+  await editor.getByLabel(pair).fill("240");
+  await settledRevision(request, () => current()?.revision);
+  const before = sequence(current());
+  await testInfo.attach("WTC edit", {body: await editor.screenshot(), contentType: "image/png"});
+  await editor.getByRole("button", {name: "Apply spacing"}).click();
+  await expect(viewer.getByLabel(pair)).toHaveValue("240");
+  // The editor already displays the draft. Wait for its own server frame
+  // before reading slots, even when the observer receives the update first.
+  await expect.poll(() => current()?.wake_spacing?.seconds[1][1]).toBe(240);
+  await expect(editor.getByLabel(pair)).toHaveValue("240");
+  const after = sequence(current())!;
+  expect(after).toHaveLength(3);
+  for (let i = 1; i < after.length; i++) {
+    expect(Date.parse(after[i].time) - Date.parse(after[i - 1].time)).toBeGreaterThanOrEqual(240_000);
+  }
+  expect(after).not.toEqual(before);
+  await expect.poll(() => sequence(observed())).toEqual(after);
+  await openAMAN(observer);
+  const restored = await matrix(observer);
+  await expect(restored.getByLabel(pair)).toHaveValue("240");
+  await expect.poll(() => sequence(observed())).toEqual(after);
+  await testInfo.attach("WTC read-only", {body: await restored.screenshot(), contentType: "image/png"});
+  await editor.getByRole("button", {name: "Restore defaults"}).click();
+  await settledRevision(request, () => current()?.revision);
+  await editor.getByRole("button", {name: "Apply spacing"}).click();
+  await expect(restored.getByLabel(pair)).toHaveValue("0");
+  await expect.poll(() => current()?.wake_spacing?.seconds[1][1]).toBe(0);
+  await expect.poll(() => sequence(current())).toEqual(before);
+  await expect.poll(() => sequence(observed())).toEqual(before);
 });
 
 test("timeline move stays private until publish and survives reconnect", async ({page, request, session}, testInfo) => {

@@ -43,7 +43,15 @@ type AMANStateEvent struct {
 func (e AMANStateEvent) Marshal() ([]byte, error) { return marshall(e) }
 func (AMANStateEvent) GetType() EventType         { return AMANStateType }
 
+type AMANWakeSpacing struct {
+	Categories string           `json:"categories"`
+	Seconds    aman.WakeSpacing `json:"seconds"`
+	Defaults   aman.WakeSpacing `json:"defaults"`
+	MaxSeconds int              `json:"max_seconds"`
+}
+
 type AMANState struct {
+	WakeSpacing                  AMANWakeSpacing                 `json:"wake_spacing"`
 	InsertionSTARFamilies        map[aman.RunwayGroupID][]string `json:"insertion_star_families,omitempty"`
 	SessionID                    int32                           `json:"session_id,omitempty"`
 	Airport                      string                          `json:"airport"`
@@ -454,6 +462,7 @@ func NewAMANStateEvent(state aman.AirportState, effectiveMode aman.EffectiveRoll
 	data := AMANState{
 		InsertionSTARFamilies: state.InsertionSTARFamilies,
 		SessionID:             state.SessionID, Airport: state.Airport, Revision: uint64(state.Revision), GeneratedAt: generatedAt,
+		WakeSpacing:   AMANWakeSpacing{Categories: aman.WakeCategories, Seconds: state.WakeSpacing(), Defaults: aman.DefaultWakeSpacing(), MaxSeconds: aman.MaxWakeSeconds},
 		PolicyVersion: state.PolicyVersion, EffectiveMode: string(effectiveMode), Authoritative: state.Authoritative,
 		Flights: make([]AMANFlight, 0, len(state.Flights)), RunwayGroups: make([]AMANRunwayGroup, len(state.RunwayGroups)),
 		TechnicalHealth: technicalHealth,

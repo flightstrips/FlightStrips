@@ -2,6 +2,7 @@
   "type": "aman.state",
   "version": 1,
   "data": {
+    "wake_spacing": {"categories": "LMHJ", "seconds": [[180, 0, 0, 0], [180, 0, 0, 0], [180, 120, 120, 120], [180, 180, 180, 180]], "defaults": [[180, 0, 0, 0], [180, 0, 0, 0], [180, 120, 120, 120], [180, 180, 180, 180]], "max_seconds": 600},
     "airport": "EKCH",
     "revision": 7,
     "generated_at": "2026-07-22T10:00:00.000Z",

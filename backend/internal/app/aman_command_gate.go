@@ -124,6 +124,13 @@ func (g *amanCommandGate) SetHoldingEATWriteback(ctx context.Context, auth aman.
 	return g.commands.SetHoldingEATWriteback(ctx, auth, command)
 }
 
+func (g *amanCommandGate) SetWakeSpacing(ctx context.Context, auth aman.CommandContext, command aman.SetWakeSpacingCommand) (aman.CommandExecution, error) {
+	if err := g.authorize(aman.WithSession(ctx, auth.SessionID), auth.Airport); err != nil {
+		return aman.CommandExecution{}, err
+	}
+	return g.commands.SetWakeSpacing(ctx, auth, command)
+}
+
 func (g *amanCommandGate) SetRate(ctx context.Context, auth aman.CommandContext, command aman.SetRateCommand) (aman.CommandExecution, error) {
 	if err := g.authorize(aman.WithSession(ctx, auth.SessionID), auth.Airport); err != nil {
 		return aman.CommandExecution{}, err

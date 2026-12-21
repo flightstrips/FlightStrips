@@ -34,6 +34,7 @@ func registerAMANCommandHandlers(handlers *shared.MessageHandlers[events.EventTy
 	handlers.Add(events.AMANResumeFlightType, handleAMANResumeFlight)
 	handlers.Add(events.AMANRemoveFlightType, handleAMANRemoveFlight)
 	handlers.Add(events.AMANSetHoldingEATWritebackType, handleAMANSetHoldingEATWriteback)
+	handlers.Add(events.AMANSetWakeSpacingType, handleAMANSetWakeSpacing)
 	handlers.Add(events.AMANSetRateType, handleAMANSetRate)
 	handlers.Add(events.AMANSelectRunwayGroupType, handleAMANSelectRunwayGroup)
 	handlers.Add(events.AMANSetActiveRunwayGroupsType, handleAMANSetActiveRunwayGroups)
@@ -366,6 +367,20 @@ func handleAMANSetHoldingEATWriteback(ctx context.Context, client *Client, messa
 	command := aman.SetHoldingEATWritebackCommand{Metadata: commandMetadata(wire.Data.AMANCommandMeta), Enabled: *wire.Data.Enabled}
 	return runAMANCommand(ctx, client, command.Metadata.CommandID, func(auth aman.CommandContext) (aman.CommandExecution, error) {
 		return client.hub.amanCommandService.SetHoldingEATWriteback(ctx, auth, command)
+	})
+}
+
+func handleAMANSetWakeSpacing(ctx context.Context, client *Client, message Message) error {
+	var wire events.AMANSetWakeSpacingMessage
+	if err := decodeAMANMessage(message, events.AMANSetWakeSpacingType, &wire); err != nil {
+		return rejectDecodedAMAN(ctx, client, commandIDFromMessage(message), err)
+	}
+	command := aman.SetWakeSpacingCommand{Metadata: commandMetadata(wire.Data.AMANCommandMeta)}
+	for _, change := range wire.Data.Changes {
+		command.Changes = append(command.Changes, aman.WakeSpacingChange(change))
+	}
+	return runAMANCommand(ctx, client, command.Metadata.CommandID, func(auth aman.CommandContext) (aman.CommandExecution, error) {
+		return client.hub.amanCommandService.SetWakeSpacing(ctx, auth, command)
 	})
 }
 

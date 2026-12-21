@@ -13,6 +13,7 @@ const (
 	AMANResumeFlightType              EventType = "aman.resume_flight"
 	AMANRemoveFlightType              EventType = "aman.remove_flight"
 	AMANSetHoldingEATWritebackType    EventType = "aman.set_holding_eat_writeback"
+	AMANSetWakeSpacingType            EventType = "aman.set_wake_spacing"
 	AMANSetRateType                   EventType = "aman.set_rate"
 	AMANSelectRunwayGroupType         EventType = "aman.select_runway_group"
 	AMANSetActiveRunwayGroupsType     EventType = "aman.set_active_runway_groups"
@@ -249,6 +250,21 @@ type AMANChangeRunwayMessage struct {
 	Type    EventType               `json:"type"`
 	Version int                     `json:"version"`
 	Data    AMANChangeRunwayRequest `json:"data"`
+}
+
+type AMANWakeSpacingChange struct {
+	Leader   string `json:"leader"`
+	Follower string `json:"follower"`
+	Seconds  *int   `json:"seconds"`
+}
+
+type AMANSetWakeSpacingMessage struct {
+	Type    EventType `json:"type"`
+	Version int       `json:"version"`
+	Data    struct {
+		AMANCommandMeta
+		Changes []AMANWakeSpacingChange `json:"changes"`
+	} `json:"data"`
 }
 
 type AMANSetRateMessage struct {

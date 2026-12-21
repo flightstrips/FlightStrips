@@ -20,7 +20,15 @@ export interface AMANStateEvent {
   data: AMANState;
 }
 
+export interface AMANWakeSpacing {
+  categories: string;
+  seconds: number[][];
+  defaults: number[][];
+  max_seconds: number;
+}
+
 export interface AMANState {
+  wake_spacing?: AMANWakeSpacing;
   insertion_star_families?: Record<string, string[]>;
   holding_eat_writeback_enabled?: boolean;
   holding_eat_writeback_available?: boolean;
@@ -478,6 +486,7 @@ export type AMANCommandType =
   | "aman.resume_flight"
   | "aman.remove_flight"
   | "aman.set_holding_eat_writeback"
+  | "aman.set_wake_spacing"
   | "aman.set_rate"
   | "aman.select_runway_group"
   | "aman.set_active_runway_groups"
@@ -516,6 +525,7 @@ export type AMANCommandIntent =
   | {type: "aman.move_flight"; callsign: string; runway_group_id: string; after_callsign: string}
   | {type: "aman.lock_flight" | "aman.unlock_flight" | "aman.expedite_flight" | "aman.desequence_flight" | "aman.resume_flight" | "aman.remove_flight" | "aman.accept_teta" | "aman.keep_fpl_eta" | "aman.reset_teta_override"; callsign: string}
   | {type: "aman.set_holding_eat_writeback"; enabled: boolean}
+  | {type: "aman.set_wake_spacing"; changes: {leader: string; follower: string; seconds: number}[]}
   | {type: "aman.set_rate"; runway_group_id: string; arrivals_per_hour: number; effective_at: string}
   | {type: "aman.select_runway_group"; runway_group_id: string; effective_at: string}
   | {type: "aman.set_active_runway_groups"; runway_group_ids: string[]}
@@ -956,12 +966,21 @@ export function isAMANForcedFMPResultEvent(value: unknown): value is AMANForcedF
     && isObject(value.data) && typeof value.data.command_id === "string" && value.data.command_id !== "";
 }
 
+function isWakeSpacing(value: unknown): value is AMANWakeSpacing {
+  if (!isObject(value) || value.categories !== "LMHJ" || !isNonNegativeInteger(value.max_seconds)) return false;
+  const size = value.categories.length;
+  return [value.seconds, value.defaults].every(matrix => Array.isArray(matrix) && matrix.length === size
+    && matrix.every(row => Array.isArray(row) && row.length === size
+      && row.every(seconds => isNonNegativeInteger(seconds) && seconds <= Number(value.max_seconds))));
+}
+
 export function isAMANStateEvent(value: unknown): value is AMANStateEvent {
   if (!isObject(value) || value.type !== "aman.state" || value.version !== AMAN_WIRE_VERSION || !isObject(value.data)) return false;
   const data = value.data;
   return isString(data.airport) && data.airport.length === 4 && isNonNegativeInteger(data.revision)
     && (data.session_id === undefined || (isNonNegativeInteger(data.session_id) && data.session_id > 0))
     && isTimestamp(data.generated_at) && isString(data.policy_version) && isString(data.effective_mode)
+    && (data.wake_spacing === undefined || isWakeSpacing(data.wake_spacing))
     && (data.holding_eat_writeback_enabled === undefined || typeof data.holding_eat_writeback_enabled === "boolean")
     && (data.holding_eat_writeback_available === undefined || typeof data.holding_eat_writeback_available === "boolean")
     && effectiveModes.has(data.effective_mode as AMANEffectiveMode) && typeof data.authoritative === "boolean"

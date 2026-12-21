@@ -13,6 +13,7 @@ import {AMAN_ALL_VIEW, availableAMANViews, controllerAMANViews, readAMANViewPref
 import {defaultACCFamilies} from "@/lib/aman-default-families";
 import {useWebSocketStore} from "@/store/store-hooks";
 import {AMANAircraftTarget, type AMANAircraftTargetField} from "./AMANAircraftTarget";
+import {useTimelineMove} from "./useTimelineMove";
 import {AMANAircraftTargetPreferenceControls} from "./AMANAircraftTargetPreferences";
 import {AMANSettingsHeader} from "./AMANSettingsHeader";
 import {fieldsForAMANAircraftTargetSide, useAMANAircraftTargetPreferences} from "./amanAircraftTargetPreferenceModel";
@@ -206,6 +207,7 @@ export function AMANBoardView({
   const unreliableCallsigns = useMemo(() => unreliablePredictionCallsigns(state?.flights, state?.warnings), [state]);
   const timelineFlights = (state?.flights ?? []).filter((flight) => !unreliableCallsigns.has(flight.callsign));
   const [view, setView] = useState<"holds" | "runway" | "acc">("holds");
+  const move = useTimelineMove(state, connectionState, view === "acc", unreliableCallsigns);
   const [selectedStarFamilies, setSelectedStarFamilies] = useState<string[]>([]);
   useEffect(() => {
     onViewStateChange?.({view, starFamilies: selectedStarFamilies});
@@ -258,6 +260,7 @@ export function AMANBoardView({
   const isDimmedFamily = (family: string | null | undefined) => selectedStarFamilies.length > 0 && (family == null || !selectedStarFamilies.includes(family));
   const renderTarget = (flight: AMANFlight, compact = false) => (
     <AMANAircraftTarget
+      moveProps={move.targetProps(flight)}
       compact={compact}
       flight={flight}
       guidance={{
@@ -286,6 +289,7 @@ export function AMANBoardView({
     const emphasized = accView === AMAN_ALL_VIEW || flight.star_family === accView;
     return (
       <AMANAircraftTarget
+        moveProps={move.targetProps(flight)}
         compact
         delayFirst
         emphasis={emphasized ? "primary" : "subdued"}
@@ -472,6 +476,7 @@ export function AMANBoardView({
         onViewChange={axis.setView}
         viewportHeight={Math.max(0, railHeight - 4)}
       />
+      {move.preview}
       <Dialog onOpenChange={setTargetPreferencesOpen} open={targetPreferencesOpen}>
         <DialogContent className="w-[min(493px,calc(100vw-2rem))] max-w-none gap-0 rounded-md border-2 border-[#dcdcdc] bg-[#5174b8] p-0 text-white [&>button]:hidden">
           <DialogTitle className="border-b-2 border-[#dcdcdc] px-5 py-3 text-center font-display text-lg font-bold uppercase">Target Information</DialogTitle>

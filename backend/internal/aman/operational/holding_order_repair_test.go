@@ -423,3 +423,151 @@ func holdingOrderRepairFixture(freeze aman.FreezeReason) (*Service, aman.Airport
 		RunwayGroups: []aman.RunwayGroupPolicy{{ID: group, ActiveRatePerHour: 20, RateEffectiveAt: &now}}}
 	return service, state, now
 }
+
+func TestHoldingRepairAdvancesLeaderBeforeDelayingInbounds(t *testing.T) {
+	for _, reversed := range []bool{false, true} {
+		service, state, now := holdingPriorityExchangeFixture()
+		first, leader := &state.Flights[0], &state.Flights[1]
+		first.SelectedHolding, first.SelectedFeeder = leader.SelectedHolding, leader.SelectedFeeder
+		first.HoldingClearance.Hold = "ROSBI"
+		first.Slot.Time = now.Add(26 * time.Minute)
+		leader.Slot.Sequence = 4
+		second := cloneGapState(t, state).Flights[0]
+		second.Callsign = "SECOND"
+		second.Slot.Time, second.Slot.Sequence = now.Add(32*time.Minute), 2
+		second.Prediction.HoldingFixETA = timePointer(now.Add(12 * time.Minute))
+		second.Prediction.RawTETA = now.Add(22 * time.Minute)
+		fixed := gapCommandFlight("FIXED", leader.Slot.RunwayGroupID, now.Add(38*time.Minute), 3, aman.StateStable, aman.FreezeManual)
+		// The earlier vacancy must fit both the opening time and same-STAR spacing.
+		state.RunwayGroups[0].RateEffectiveAt = timePointer(now.Add(20 * time.Minute))
+		state.RunwayGroups[0].SameSTARSpacing = &aman.SameSTARSpacingPolicy{Enabled: true, ActivationRatePerHour: 20, MinimumEmptySlots: 1}
+		state.Flights = append(state.Flights, second, fixed)
+		// An independent hold has no opening before its first inbound.
+		// Its failed trial must not invalidate the other runway's repair.
+		blocked := cloneGapState(t, state)
+		group := aman.RunwayGroupID("ARRIVAL-04R")
+		blocked.RunwayGroups[0].ID = group
+		blocked.RunwayGroups[0].RateEffectiveAt = timePointer(now.Add(26 * time.Minute))
+		state.RunwayGroups = append(state.RunwayGroups, blocked.RunwayGroups[0])
+		for _, f := range blocked.Flights {
+			f.Callsign = "B" + f.Callsign
+			f.SelectedRunwayGroup, f.Slot.RunwayGroupID = &group, group
+			if f.FrozenSlot != nil {
+				f.FrozenSlot.RunwayGroupID = group
+			}
+			if f.HoldingClearance != nil {
+				f.HoldingClearance.Hold, f.SelectedHolding = "BLOCK", stringPointer("BLOCK-HOLD")
+			}
+			if f.HoldingStack != nil {
+				f.HoldingStack.HoldingID = "BLOCK-HOLD"
+			}
+			state.Flights = append(state.Flights, f)
+		}
+		if reversed {
+			slices.Reverse(state.Flights)
+		}
+		for range 2 {
+			service.resequence(&state, now)
+			for id, minute := range map[aman.Callsign]int{"SAS891": 20, "AUA460": 26, "SECOND": 32, "FIXED": 38} {
+				f := stateFlight(t, state, id)
+				require.Equal(t, now.Add(time.Duration(minute)*time.Minute), f.Slot.Time, id)
+				require.Nil(t, f.Prediction.HoldingPlanBlockedBy)
+			}
+			require.Equal(t, now.Add(41*time.Minute), stateFlight(t, state, "BSAS891").Slot.Time)
+			warnings, err := sequence.CommittedSpacingWarnings(service.sequenceInput(state))
+			require.NoError(t, err)
+			require.Empty(t, warnings)
+			state = cloneGapState(t, state)
+		}
+	}
+}
+
+func TestHoldingRepairPreservesLowerReleaseDuringLevelSettlement(t *testing.T) {
+	service, state, now := rebuildApproachStackFixture(t)
+	service.deps.Terminal.ApproachRelease = nil
+	enableHoldingStackSequence(service)
+	upper, lower := &state.Flights[0], &state.Flights[1]
+	upper.Slot, lower.Slot = lower.Slot, upper.Slot
+	for i := range state.Flights {
+		f := &state.Flights[i]
+		f.ApproachRelease = nil
+		f.HoldingStack.FirstObservedAt = *f.HoldingEpisode.StartedAt
+		f.HoldingReleaseBasis.HoldingEntryTime = f.HoldingStack.FirstObservedAt
+	}
+	clearance := *lower.HoldingClearance
+	level := int32(8000)
+	clearance.ClearedAltitude = &level
+	lower.ReplaceHoldingClearanceAt(&clearance, now)
+	require.NotNil(t, lower.PendingHoldingLevel)
+	upper.Slot.Sequence, upper.Slot.Time = 4, now.Add(29*time.Minute)
+	state.RunwayGroups[0].RateEffectiveAt = timePointer(now.Add(20 * time.Minute))
+	state.Flights = append(state.Flights,
+		gapCommandFlight("FIXED1", upper.Slot.RunwayGroupID, now.Add(23*time.Minute), 2, aman.StateStable, aman.FreezeManual),
+		gapCommandFlight("FIXED2", upper.Slot.RunwayGroupID, now.Add(26*time.Minute), 3, aman.StateStable, aman.FreezeManual),
+	)
+	t.Run("incomplete stack after settlement", func(t *testing.T) {
+		trial := cloneGapState(t, state)
+		third := cloneGapState(t, state).Flights[0]
+		third.Callsign, third.HoldingEpisode.ID = "THIRD", "THIRD"
+		third.HoldingStack.FirstObservedAt = now.Add(-time.Minute)
+		third.HoldingEpisode.StartedAt = &third.HoldingStack.FirstObservedAt
+		third.HoldingReleaseBasis.HoldingEntryTime = third.HoldingStack.FirstObservedAt
+		third.HoldingClearance.ClearedAltitude = nil
+		third.Slot.Time, third.Slot.Sequence = now.Add(38*time.Minute), 5
+		trial.Flights = append(trial.Flights, third)
+		service.resequence(&trial, now.Add(61*time.Second))
+		require.True(t, trial.Flights[1].Slot.Time.After(trial.Flights[0].Slot.Time))
+		require.Nil(t, trial.Flights[1].Prediction.HoldingPlanBlockedBy)
+	})
+	t.Run("manual leader with different transit", func(t *testing.T) {
+		trial := cloneGapState(t, state)
+		a, b := &trial.Flights[0], &trial.Flights[1]
+		a.Slot, b.Slot = b.Slot, a.Slot
+		a.ManualPosition = &aman.ManualSequencePosition{BeforeCallsign: b.Callsign}
+		b.HoldingReleaseBasis.PostHoldingTransit = 15 * time.Minute
+		service.resequence(&trial, now.Add(time.Second))
+		require.True(t, heldStackReleaseAt(*b).After(heldStackReleaseAt(*a)))
+	})
+	t.Run("pending member already ranked", func(t *testing.T) {
+		trial := cloneGapState(t, state)
+		trial.Flights[1].HoldingStackReleaseOrder = &aman.HoldingStackReleaseOrder{EpisodeID: lower.HoldingEpisode.ID, Rank: 1}
+		service.resequence(&trial, now.Add(61*time.Second))
+		require.Equal(t, lower.Slot.Time, trial.Flights[1].Slot.Time)
+		require.Equal(t, upper.Slot.Time, trial.Flights[0].Slot.Time)
+		require.Nil(t, trial.Flights[1].PendingHoldingLevel)
+		require.Equal(t, 2, trial.Flights[0].HoldingStackReleaseOrder.Rank)
+	})
+	t.Run("entry order without altitude policy", func(t *testing.T) {
+		other := &Service{deps: service.deps}
+		other.deps.Terminal.STARFamilyPolicies = nil
+		trial := cloneGapState(t, state)
+		other.resequence(&trial, now.Add(time.Second))
+		require.True(t, trial.Flights[1].Slot.Time.After(trial.Flights[0].Slot.Time))
+	})
+	t.Run("confirmed ranks still apply", func(t *testing.T) {
+		trial := cloneGapState(t, state)
+		for i := range trial.Flights[:2] {
+			f := &trial.Flights[i]
+			f.HoldingStackReleaseOrder = &aman.HoldingStackReleaseOrder{EpisodeID: f.HoldingEpisode.ID, Rank: i + 1}
+		}
+		service.resequence(&trial, now.Add(time.Second))
+		require.True(t, trial.Flights[1].Slot.Time.After(trial.Flights[0].Slot.Time))
+	})
+	for _, offset := range []time.Duration{time.Second, 59 * time.Second, time.Minute, 2 * time.Minute} {
+		state = cloneGapState(t, state)
+		service.resequence(&state, now.Add(offset))
+		upper, lower = &state.Flights[0], &state.Flights[1]
+		require.Equal(t, now.Add(20*time.Minute), lower.Slot.Time)
+		require.Equal(t, now.Add(29*time.Minute), upper.Slot.Time)
+		if offset < time.Minute {
+			require.NotNil(t, lower.PendingHoldingLevel)
+			require.Nil(t, lower.HoldingStackReleaseOrder)
+			require.Equal(t, &upper.Callsign, lower.Prediction.HoldingPlanBlockedBy)
+		} else {
+			require.Nil(t, lower.PendingHoldingLevel)
+			require.Nil(t, lower.Prediction.HoldingPlanBlockedBy)
+			require.Equal(t, 1, lower.HoldingStackReleaseOrder.Rank)
+			require.Equal(t, 2, upper.HoldingStackReleaseOrder.Rank)
+		}
+	}
+}

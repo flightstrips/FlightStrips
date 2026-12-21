@@ -74,7 +74,7 @@ func (s *Service) settledHoldingStackOrders(state aman.AirportState, now time.Ti
 		if family != families[episode.HoldingID] || !fixed && (level == nil || *level <= 0) || holdingStackID(flight) != episode.HoldingID ||
 			!sequenceEligible(flight) || flight.Slot == nil || releaseAt.IsZero() ||
 			holdingTransit(flight) <= 0 || retainedTimingUnavailable(flight) ||
-			!fixed && flight.PendingHoldingLevel != nil && now.Before(flight.PendingHoldingLevel.ChangedAt.Add(holdingLevelSettleDelay)) ||
+			!fixed && holdingLevelSettling(flight, now) ||
 			holdingQueueTime(flight, state.Airport) == nil {
 			delete(families, episode.HoldingID)
 			continue
@@ -167,6 +167,10 @@ func orderHoldingStackMembers(stack []holdingStackMember, flights []aman.AMANFli
 }
 
 func (s *Service) applySettledHoldingStackOrders(state *aman.AirportState, now time.Time, preserveTMAGroup aman.RunwayGroupID, changes *sequenceChanges) {
+	s.applyHoldingStackOrders(state, now, preserveTMAGroup, changes, false)
+}
+
+func (s *Service) applyHoldingStackOrders(state *aman.AirportState, now time.Time, preserveTMAGroup aman.RunwayGroupID, changes *sequenceChanges, existingOnly bool) {
 	var protectedTMA map[aman.Callsign]bool
 	if preserveTMAGroup != "" {
 		protectedTMA = make(map[aman.Callsign]bool)
@@ -183,6 +187,17 @@ func (s *Service) applySettledHoldingStackOrders(state *aman.AirportState, now t
 	}
 	applied := false
 	for _, stack := range s.settledHoldingStackOrders(*state, now, fixedFlight) {
+		if existingOnly {
+			var pending, unranked bool
+			for _, m := range stack {
+				f := state.Flights[m.index]
+				pending = pending || !m.fixed && f.PendingHoldingLevel != nil
+				unranked = unranked || aman.ActiveHoldingStackReleaseOrder(f) == nil
+			}
+			if !pending || !unranked {
+				continue
+			}
+		}
 		if slices.ContainsFunc(stack, func(member holdingStackMember) bool {
 			return !member.fixed && fixedFlight(state.Flights[member.index])
 		}) {
@@ -207,7 +222,7 @@ func (s *Service) applySettledHoldingStackOrders(state *aman.AirportState, now t
 		}
 		s.refreshHoldingPlanTimings(&ranked)
 		trial, matched := ranked, valid(ranked)
-		if !matched && len(scope.movable) == 0 {
+		if !matched && (existingOnly || len(scope.movable) == 0) {
 			continue
 		}
 		if !matched {

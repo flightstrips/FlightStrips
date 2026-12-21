@@ -2146,7 +2146,17 @@ func (s *Service) resequencePreservingTMA(state *aman.AirportState, now time.Tim
 
 // The caller captures published releases before refreshing predictions or slot timings.
 func (s *Service) resequenceWithAcceptedReleases(state *aman.AirportState, now time.Time, group aman.RunwayGroupID) sequenceChanges {
+	// At settlement, recognize an already bottom-up schedule before entry
+	// order can displace it. A stack that cannot validate its existing slots
+	// gets normal repair and the usual full stack pass afterwards.
+	var settled sequenceChanges
+	if slices.ContainsFunc(state.Flights, func(f aman.AMANFlight) bool {
+		return f.PendingHoldingLevel != nil && !holdingLevelSettling(f, now)
+	}) {
+		s.applyHoldingStackOrders(state, now, group, &settled, true)
+	}
 	changes, _ := s.resequenceCurrent(state, now, nil, group)
+	changes.Operations = append(settled.Operations, changes.Operations...)
 	s.applySettledHoldingStackOrders(state, now, group, &changes)
 	// Only the accepted slot and stack order can create new reservations.
 	changes.ReleaseWakeConflicts = s.refreshHoldingAdmissions(state, now)
@@ -2267,11 +2277,6 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 				}
 				return result, promotions, err
 			}
-			if scope == nil && pass == 0 {
-				beforeRepair = *input
-				beforeRepair.Flights = slices.Clone(input.Flights)
-				baseline, baselinePromotions, baselineRepaired = result, promotions, maps.Clone(repaired)
-			}
 			if scope == nil && pass > 0 && len(result.DistantHoldingRepairs) > 0 {
 				// Retry independent repairs from the original slots. A rejected
 				// release must not set the lower bound for its followers.
@@ -2283,7 +2288,30 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 				maps.Copy(repaired, baselineRepaired)
 				result, promotions = baseline, baselinePromotions
 			}
-			if !enforceHoldingOrder(input, result, *state, now, repaired, scope, deferred) {
+			conflicts := holdingOrderConflicts(*input, result, *state, now, scope, deferred)
+			if scope == nil && pass == 0 {
+				trials := holdingLeaderTrials(*input, conflicts, now)
+				for _, hold := range slices.Sorted(maps.Keys(trials)) {
+					trial := trials[hold].input(*input)
+					candidate, moves, err := sequence.GenerateWithVacancyPromotions(trial, offers, now)
+					if err != nil || !candidate.CanCommit() || !trials[hold].valid(*input, result, candidate) {
+						continue
+					}
+					remaining := holdingOrderConflicts(trial, candidate, *state, now, nil, nil)
+					if slices.ContainsFunc(remaining, func(c holdingOrderConflict) bool {
+						_, leading := trials[hold][c.leader]
+						_, following := trials[hold][c.follower]
+						return leading || following
+					}) {
+						continue
+					}
+					*input, result, promotions, conflicts = trial, candidate, moves, remaining
+				}
+				beforeRepair = *input
+				beforeRepair.Flights = slices.Clone(input.Flights)
+				baseline, baselinePromotions, baselineRepaired = result, promotions, maps.Clone(repaired)
+			}
+			if !enforceHoldingOrder(input, conflicts, repaired) {
 				return result, promotions, nil
 			}
 		}
@@ -2401,10 +2429,31 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 // holding target conflicts with its queue. Stable and automatic captures may
 // need delaying too; keeping them fixed used to leave persistent EAT conflicts.
 // Manual targets, unavailable timing and due admissions remain commitments.
-func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state aman.AirportState, now time.Time, repaired map[aman.Callsign]bool, scope *holdingStackScope, deferred map[aman.Callsign]bool) bool {
-	precedence, err := sequence.ManualPositionPrecedence(*input)
+func enforceHoldingOrder(input *sequence.Input, conflicts []holdingOrderConflict, repaired map[aman.Callsign]bool) bool {
+	changed := false
+	for _, conflict := range conflicts {
+		later := &input.Flights[conflict.follower]
+		later.ProtectCurrentSlot = false
+		if later.SlotNotBefore == nil || conflict.minimum.After(*later.SlotNotBefore) {
+			later.FreezeReason, later.FrozenAt, later.FrozenOperationalTETA, later.CapturedSlot = aman.FreezeNone, nil, nil, nil
+			later.SlotNotBefore = &conflict.minimum
+			later.RepairHoldingOrder = true
+			repaired[later.Callsign] = true
+			changed = true
+		}
+	}
+	return changed
+}
+
+type holdingOrderConflict struct {
+	leader, follower       int
+	minimum, releaseMinute time.Time
+}
+
+func holdingOrderConflicts(input sequence.Input, result sequence.Result, state aman.AirportState, now time.Time, scope *holdingStackScope, deferred map[aman.Callsign]bool) []holdingOrderConflict {
+	precedence, err := sequence.ManualPositionPrecedence(input)
 	if err != nil {
-		return false
+		return nil
 	}
 	entries := make(map[aman.Callsign]sequence.CandidateEntry, len(result.Entries))
 	for _, entry := range result.Entries {
@@ -2414,7 +2463,7 @@ func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state am
 	for _, policy := range input.Policies {
 		allowCrossFeederOvertake[policy.RunwayGroupID] = policy.AllowCrossFeederOvertake
 	}
-	changed := false
+	var conflicts []holdingOrderConflict
 	sources := make(map[aman.Callsign]aman.AMANFlight, len(state.Flights))
 	for _, flight := range state.Flights {
 		sources[flight.Callsign] = flight
@@ -2433,7 +2482,7 @@ func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state am
 			source.ApproachRelease != nil && (source.ApproachRelease.ReleasedAt != nil || !source.ApproachRelease.ReleaseAt.After(now)) {
 			continue
 		}
-		for _, older := range input.Flights {
+		for j, older := range input.Flights {
 			olderSlot, ok := entries[older.Callsign]
 			if !ok || older.HoldingQueueTime == nil || older.HoldingTransit <= 0 ||
 				(!sequence.HoldingPrecedes(older, *later)) {
@@ -2468,19 +2517,13 @@ func enforceHoldingOrder(input *sequence.Input, result sequence.Result, state am
 			if older.HoldingQueueID != later.HoldingQueueID {
 				minimum = olderReleaseAt.Add(later.HoldingTransit)
 			}
-			if later.ProtectCurrentSlot {
-				later.ProtectCurrentSlot = false
+			if scope == nil && laterRelease.Before(olderRelease) && pendingLowerHoldingLevel(input, older, *later, sources[older.Callsign], source, now) {
+				continue
 			}
-			if later.SlotNotBefore == nil || minimum.After(*later.SlotNotBefore) {
-				later.FreezeReason, later.FrozenAt, later.FrozenOperationalTETA, later.CapturedSlot = aman.FreezeNone, nil, nil, nil
-				later.SlotNotBefore = &minimum
-				later.RepairHoldingOrder = true
-				repaired[later.Callsign] = true
-				changed = true
-			}
+			conflicts = append(conflicts, holdingOrderConflict{j, i, minimum, laterRelease})
 		}
 	}
-	return changed
+	return conflicts
 }
 
 func candidateHoldingRelease(flight sequence.Flight, slot sequence.CandidateEntry, source aman.AMANFlight) time.Time {

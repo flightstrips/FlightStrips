@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { HoldsPanel } from "@/components/HoldsPanel"
 import { MenuChevron } from "@/components/MenuChevron"
+import { PANEL_LABEL_CLASS } from "@/hooks/use-toolbar-fit"
 import type { HoldsModel } from "@/hooks/use-holds"
 
 export interface HoldsUiProps {
@@ -23,7 +24,7 @@ export function HoldsMenuButton({ ui }: Props) {
       <PopoverTrigger asChild>
         <Button variant="outline" aria-label={active > 0 ? `Holds, ${active} aircraft active` : "Holds"}>
           <Repeat />
-          <span className="hidden @3xl/toolbar:inline">Holds</span>
+          <span className={PANEL_LABEL_CLASS}>Holds</span>
           {active > 0 && (
             <span aria-hidden="true" className="tabular rounded-full bg-brand-soft px-1.5 text-[11.5px] leading-[18px] font-medium text-brand-ink">
               {active}

@@ -15,6 +15,7 @@ import {
 import { Kbd } from "@/components/ui/kbd"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { VIEW_LABEL_CLASS } from "@/hooks/use-toolbar-fit"
 import type { ApproachAirportOption } from "@/lib/final-approach"
 import { VIEW_LABEL, VIEW_ORDER, VIEW_SHORT_LABEL, type ViewMode } from "@/lib/views"
 
@@ -42,13 +43,13 @@ export function ViewSwitch({ view, onChange }: ViewSwitchProps) {
       {VIEW_ORDER.map((id) => {
         const Icon = VIEW_ICON[id]
         return (
-          <ToggleGroupItem key={id} value={id} aria-label={VIEW_LABEL[id]} className="px-0">
+          <ToggleGroupItem key={id} value={id} aria-label={VIEW_LABEL[id]} aria-keyshortcuts="V" className="px-0">
             {/* The tooltip hangs off an inner span: as the item's trigger it would replace the item's on/off state. */}
             <Tooltip>
               <TooltipTrigger asChild>
-                <span className="flex h-full items-center gap-1 px-2.5 @xl/toolbar:px-3">
+                <span className="flex h-full items-center gap-1 px-2.5 group-data-[labels=all]/toolbar:px-3 group-data-[labels=view]/toolbar:px-3">
                   <Icon />
-                  <span className="hidden @xl/toolbar:inline">{VIEW_SHORT_LABEL[id]}</span>
+                  <span className={VIEW_LABEL_CLASS}>{VIEW_SHORT_LABEL[id]}</span>
                 </span>
               </TooltipTrigger>
               <TooltipContent side="bottom">

@@ -95,7 +95,7 @@ goes inside this class; anything that is a control stays outside it. Map layer c
 
 ```
 ┌────────────┬──────────────────────────────────────────────┐
-│ name ⇕  ⟨B │(Map|Final) [Holds▾] [Separation▾] [Layers▾] ⚙ │
+│ name ⇕  ⟨B │(Map|Final)│[▤][Holds▾][Separation▾]│[Layers▾]⚙│
 │ Traffic    │                                          [+]  │
 │ Events     │              MAP (fills everything)      [−]  │
 │ Config     │                                          [⤢]  │
@@ -117,10 +117,11 @@ goes inside this class; anything that is a control stays outside it. Map layer c
   view (segmented control, plus the runway menu in the final view) | panels (*Strip board*, *Holds*, *Separation*,
   *Occupancy*) | display (*Layers*, the gear). A panel toggle such as *Strip board* or *Occupancy* shows a pressed
   (`soft`) state and has no chevron; a button that opens a menu or popover ends in a chevron; the gear opens the
-  Settings dialog. *Separation* has its own icon (`UnfoldHorizontal`); the ruler belongs to the distance ruler in the
-  icon column. Labels give way to icons as the map narrows (a container query on the toolbar, so a docked strip board
-  counts too): the panel labels go first, then the view and *Layers* labels with the hairlines; the buttons wrap only
-  after that. Map actions stay as an icon column below (zoom, fit, follow, ruler). The menus hold only what is used while
+  Settings dialog. *Separation* has its own icon (`UnfoldHorizontal`, also on the aircraft card and traffic rows); the
+  ruler belongs to the distance ruler in the icon column. Labels give way to icons as soon as the row would wrap,
+  measured, so the runway menu, count badges and a docked strip board all count: the panel labels go first, then the
+  view and *Layers* labels with the hairlines; the buttons wrap only after that. Map actions stay as an icon column
+  below (zoom, fit, follow, ruler). The menus hold only what is used while
   reviewing; preferences that are set once (position source, transition altitude, separation rules, glide path angle,
   photos, single-key shortcuts) live in the **Settings** dialog behind the gear button at the end of the toolbar.
   *Layers* is the one place for everything the map draws: traffic (trail lines, leader lines, labels, level-off arc),

@@ -140,8 +140,8 @@ describe("view and runway menus", () => {
     expect(screen.getByRole("radio", { name: "Map" })).toBeChecked()
     expect(screen.getByRole("radio", { name: "Final approach" })).not.toBeChecked()
     expect(screen.getByRole("radio", { name: "Statistics" })).not.toBeChecked()
-    expect(screen.getByRole("radio", { name: "Final approach" })).toHaveTextContent("Final")
-    expect(screen.getByRole("radio", { name: "Statistics" })).toHaveTextContent("Stats")
+    expect(screen.getByRole("radio", { name: "Final approach" })).toHaveTextContent(/^Final$/)
+    expect(screen.getByRole("radio", { name: "Statistics" })).toHaveTextContent(/^Stats$/)
     expect(screen.queryByRole("button", { expanded: false })).toBeNull()
     // Clicking the view on screen keeps it: a segmented control always has one view chosen.
     await user.click(screen.getByRole("radio", { name: "Map" }))

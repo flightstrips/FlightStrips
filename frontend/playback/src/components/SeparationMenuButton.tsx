@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { ListOrdered, Settings, UnfoldHorizontal } from "lucide-react"
 import { MenuChevron } from "@/components/MenuChevron"
+import { PANEL_LABEL_CLASS } from "@/hooks/use-toolbar-fit"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Label } from "@/components/ui/label"
@@ -271,7 +272,7 @@ export function SeparationMenuButton({ ui }: { ui: SeparationUiProps }) {
           data-tour="separation"
         >
           <UnfoldHorizontal />
-          <span className="hidden @3xl/toolbar:inline">Separation</span>
+          <span className={PANEL_LABEL_CLASS}>Separation</span>
           {badge > 0 && (
             <span aria-hidden="true" data-testid="sep-badge" className="tabular rounded-full bg-danger-soft px-1.5 text-[11.5px] leading-[18px] font-medium text-destructive">
               {badge}

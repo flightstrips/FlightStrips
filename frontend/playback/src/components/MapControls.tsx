@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useRef, type ReactNode } from "react"
 import { ChartColumnStacked, Crosshair, Maximize, Minus, Plus, Ruler, Rows3, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
@@ -11,6 +11,7 @@ import { HoldsMenuButton, type HoldsUiProps } from "@/components/HoldsMenuButton
 import { SeparationMenuButton, type SeparationUiProps } from "@/components/SeparationMenuButton"
 import type { SettingsSection } from "@/components/SettingsDialog"
 import { FinalRunwayMenu, ViewSwitch, type FinalRunwayMenuProps } from "@/components/ViewMenu"
+import { PANEL_LABEL_CLASS, useToolbarFit } from "@/hooks/use-toolbar-fit"
 import type { ViewerSettings } from "@/lib/settings"
 import type { ViewMode } from "@/lib/views"
 
@@ -62,14 +63,21 @@ function Tip({ label, shortcut, side = "left", children }: { label: string; shor
 }
 
 export function MapControls({ map, measuring, onToggleRuler, settings, onSettings, onlineSectors, canFollow, following, onToggleFollow, onFit, procedureMenu, holdsMenu, airspaceMenu, layersOpen, onLayersOpenChange, holdsUi, separationUi, view = "map", onViewChange, finalRunway, glidePathAssumed, stripBoard, occupancy, onOpenSettings }: MapControlsProps) {
+  const bounds = useRef<HTMLDivElement>(null)
+  const row = useRef<HTMLDivElement>(null)
+  const labels = useToolbarFit(row, bounds)
+  // Hairlines split the groups while any label shows; icons only, the row may wrap and a hairline would start a line.
+  const group = "flex items-center gap-1.5 border-l border-line-strong pl-1.5 first:border-l-0 first:pl-0 group-data-[labels=none]/toolbar:border-l-0 group-data-[labels=none]/toolbar:pl-0"
   return (
-    // The toolbar takes the width the map leaves it (at least half the map), so labels give way to icons before the buttons wrap.
-    <div className="@container/toolbar pointer-events-auto flex min-w-[min(22rem,50%)] flex-1 flex-col items-end gap-2 [--border:var(--line-strong)]" data-tour="map-controls">
+    // The space the toolbar may take: what the map leaves it, at least half the map. Clicks pass through to the map;
+    // only the controls themselves take them.
+    <div ref={bounds} className="flex min-w-[min(22rem,50%)] flex-1 justify-end">
+    <div className="pointer-events-auto flex max-w-full flex-col items-end gap-2 [--border:var(--line-strong)]" data-tour="map-controls">
       {/*
         Four kinds of control, each with one look: the view switch is a segmented control, panel toggles show a pressed
         state, buttons that open a menu end in a chevron, and the gear opens Settings. Map actions stay as icons below.
       */}
-      <div className="flex flex-wrap items-center justify-end gap-1.5" role="toolbar" aria-label="Map features">
+      <div ref={row} className="group/toolbar flex flex-wrap items-center justify-end gap-1.5" role="toolbar" aria-label="Map features" data-labels={labels}>
         {onViewChange && (
           <div className="flex items-center gap-1.5" data-toolbar-group="view">
             <ViewSwitch view={view} onChange={onViewChange} />
@@ -82,11 +90,11 @@ export function MapControls({ map, measuring, onToggleRuler, settings, onSetting
           </div>
         )}
         {(stripBoard || holdsUi || separationUi || occupancy) && (
-          <div className="flex items-center gap-1.5 @xl/toolbar:border-l @xl/toolbar:border-line-strong @xl/toolbar:pl-1.5 first:border-l-0 first:pl-0" data-toolbar-group="panels">
+          <div className={group} data-toolbar-group="panels">
             {stripBoard && (
               <Button variant={stripBoard.visible ? "soft" : "outline"} aria-pressed={stripBoard.visible} onClick={stripBoard.toggle}>
                 <Rows3 />
-                <span className="sr-only @3xl/toolbar:not-sr-only">Strip board</span>
+                <span className="sr-only group-data-[labels=all]/toolbar:not-sr-only">Strip board</span>
               </Button>
             )}
             {holdsUi && <HoldsMenuButton ui={holdsUi} />}
@@ -94,12 +102,12 @@ export function MapControls({ map, measuring, onToggleRuler, settings, onSetting
             {occupancy && (
               <Button variant={occupancy.open ? "soft" : "outline"} aria-pressed={occupancy.open} aria-label="Occupancy window" onClick={occupancy.toggle} data-testid="occupancy-button">
                 <ChartColumnStacked />
-                <span className="hidden @3xl/toolbar:inline">Occupancy</span>
+                <span className={PANEL_LABEL_CLASS}>Occupancy</span>
               </Button>
             )}
           </div>
         )}
-        <div className="flex items-center gap-1.5 @xl/toolbar:border-l @xl/toolbar:border-line-strong @xl/toolbar:pl-1.5 first:border-l-0 first:pl-0" data-toolbar-group="display">
+        <div className={group} data-toolbar-group="display">
           {/* Layers lists what is drawn: the Statistics view draws no traffic, so it leaves Layers out. */}
           {view !== "stats" && (
             <DisplayMenu
@@ -185,6 +193,7 @@ export function MapControls({ map, measuring, onToggleRuler, settings, onSetting
       )}
       </div>
       )}
+    </div>
     </div>
   )
 }

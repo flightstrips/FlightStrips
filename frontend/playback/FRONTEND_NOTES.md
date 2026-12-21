@@ -321,9 +321,12 @@ ToggleGroup item must hang off an inner element: as `TooltipTrigger asChild` on 
 `data-state`, and the selected segment loses its look.
 
 Toolbar affordances (`MapControls`): buttons that open a menu end in `MenuChevron` (`data-menu-chevron`, tested in
-`map-toolbar.test.tsx`); panel toggles use `aria-pressed`. The outer `MapControls` div is a `@container/toolbar` that
-takes the width the map leaves (at least `min(22rem, 50%)`), and the labels use `@3xl/toolbar` (panels) and
-`@xl/toolbar` (view, Layers, group hairlines) variants.
+`map-toolbar.test.tsx`); panel toggles use `aria-pressed`. The outer `MapControls` div is the space the toolbar may take
+(what the map leaves, at least `min(22rem, 50%)`) and lets clicks through to the map; the content-sized inner div takes
+them and is the tour target. `useToolbarFit` (`hooks/use-toolbar-fit.ts`) sets `data-labels` (`all` / `view` / `none`)
+on the row to the first stage whose groups all sit on one line, re-measured by a ResizeObserver on the row and its
+bounds; labels use `PANEL_LABEL_CLASS` / `VIEW_LABEL_CLASS` (`group-data-[labels=…]/toolbar:` variants). Fixed
+breakpoints were tried and failed: the runway menu and badges change the width the row needs.
 
 * **The map stays mounted.** Its wrapper gets `invisible`, `inert` and `isolate` (MapLibre controls and the aircraft tags set
   their own `visibility` / `z-index`, so the view on top must also be opaque). `MapView` takes `paused`: while set, traffic and

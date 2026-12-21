@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { MapControls } from "@/components/MapControls"
+import { ViewSwitch } from "@/components/ViewMenu"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import type { HoldsModel } from "@/hooks/use-holds"
 import { DEFAULT_SEPARATION, DEFAULT_SETTINGS } from "@/lib/settings"
@@ -44,6 +45,8 @@ function renderToolbar(over: { view?: ViewMode; stripsVisible?: boolean; onViewC
 const hasChevron = (el: HTMLElement) => el.querySelector("[data-menu-chevron]") !== null
 
 describe("map toolbar", () => {
+  afterEach(() => vi.restoreAllMocks())
+
   it("marks the buttons that open a menu with a chevron and nothing else", () => {
     renderToolbar()
     const toolbar = screen.getByRole("toolbar", { name: "Map features" })
@@ -102,6 +105,63 @@ describe("map toolbar", () => {
     expect(hasChevron(runway)).toBe(true)
     // The runway belongs to the view, so it sits in the view's group.
     expect(runway.closest("[data-toolbar-group]")).toHaveAttribute("data-toolbar-group", "view")
+  })
+
+  it("drops labels, panel buttons first, only as far as the row needs to stay on one line", () => {
+    // jsdom has no layout: the display group "wraps" (sits lower) while the row shows the labels in `wrapsAt`.
+    let wrapsAt: string[] = []
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.toolbarGroup === "display" && wrapsAt.includes(this.parentElement?.dataset.labels ?? "") ? 40 : 0
+    })
+    const toolbar = () => screen.getByRole("toolbar", { name: "Map features" })
+    let view = renderToolbar()
+    expect(toolbar()).toHaveAttribute("data-labels", "all")
+    view.unmount()
+    wrapsAt = ["all"]
+    view = renderToolbar()
+    expect(toolbar()).toHaveAttribute("data-labels", "view")
+    view.unmount()
+    wrapsAt = ["all", "view"]
+    renderToolbar()
+    expect(toolbar()).toHaveAttribute("data-labels", "none")
+  })
+
+  it("keeps every button's name and count when the labels are hidden", () => {
+    renderToolbar()
+    const toolbar = screen.getByRole("toolbar", { name: "Map features" })
+    // Strip board has no aria-label: its text is only visually hidden, never removed.
+    const stripsLabel = within(toolbar).getByText("Strip board")
+    expect(stripsLabel).toHaveClass("sr-only")
+    expect(stripsLabel).not.toHaveClass("hidden")
+    for (const name of [/^Holds/, /^Separation/, "Layers"]) expect(within(toolbar).getByRole("button", { name })).toHaveAttribute("aria-label")
+  })
+
+  it("starts with the display group, without a hairline, when there is no recording", () => {
+    render(
+      <TooltipProvider>
+        <MapControls map={{ current: null }} settings={DEFAULT_SETTINGS} onSettings={() => {}} canFollow={false} following={false} onToggleFollow={() => {}} onFit={() => {}} onOpenSettings={() => {}} />
+      </TooltipProvider>,
+    )
+    const toolbar = screen.getByRole("toolbar", { name: "Map features" })
+    expect(screen.queryByRole("radiogroup", { name: "View" })).toBeNull()
+    expect(toolbar.children).toHaveLength(1)
+    expect(toolbar.firstElementChild).toHaveAttribute("data-toolbar-group", "display")
+  })
+
+  it("works the view switch from the keyboard like a radio group", async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<TooltipProvider><ViewSwitch view="map" onChange={onChange} /></TooltipProvider>)
+    await user.tab()
+    expect(screen.getByRole("radio", { name: "Map" })).toHaveFocus()
+    expect(screen.getByRole("radio", { name: "Map" })).toHaveAttribute("aria-keyshortcuts", "V")
+    // Space on the view on screen keeps it.
+    await user.keyboard(" ")
+    expect(onChange).not.toHaveBeenCalled()
+    await user.keyboard("{ArrowRight}")
+    expect(screen.getByRole("radio", { name: "Final approach" })).toHaveFocus()
+    await user.keyboard(" ")
+    expect(onChange).toHaveBeenCalledWith("final")
   })
 
   it("gives the separation button its own icon instead of the distance ruler's", () => {

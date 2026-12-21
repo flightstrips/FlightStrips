@@ -51,6 +51,35 @@ func TestActionServiceCurrentRevisionUsesCoordinatorState(t *testing.T) {
 	require.Equal(t, aman.SequenceRevision(13), revision)
 }
 
+func TestSwapHistoryRetainsDetachedPositionsUntilEviction(t *testing.T) {
+	group, family := aman.RunwayGroupID("north"), "TESPI"
+	state := aman.AirportState{Airport: "EKCH", SessionID: 7, Revision: 1}
+	for i, id := range []string{"FIRST", "LAST"} {
+		state.Flights = append(state.Flights, aman.AMANFlight{
+			Callsign: id, State: aman.StateStable, FreezeReason: aman.FreezeNone,
+			SelectedRunwayGroup: &group, SelectedSTARFamily: &family,
+			Slot: &aman.Slot{RunwayGroupID: group, Sequence: i + 1},
+		})
+	}
+	state.Flights[0].ManualPosition = &aman.ManualSequencePosition{HoldingPeers: []string{"LAST"}}
+	cmd := aman.SwapFlightsCommand{Metadata: aman.CommandMetadata{ExpectedRevision: 1}, Callsign: "FIRST", OtherCallsign: "LAST"}
+	var history SwapHistory
+	history.Remember(state)
+	state.Revision++
+	for range len(history.recent) {
+		history.Remember(state)
+	}
+	require.True(t, history.matches(state, cmd))
+	state.Flights[0].ManualPosition.HoldingPeers[0] = "OTHER"
+	require.False(t, history.matches(state, cmd))
+	state.Flights[0].ManualPosition.HoldingPeers[0] = "LAST"
+	for range len(history.recent) {
+		state.Revision++
+		history.Remember(state)
+	}
+	require.False(t, history.matches(state, cmd))
+}
+
 func TestSetActiveRunwayGroupsUsesOnlyServerCommandContext(t *testing.T) {
 	coordinator := &recordingActionCoordinator{}
 	mutations := &recordingActionMutations{}
@@ -85,7 +114,7 @@ func (c *recordingActionCoordinator) CurrentState(_ context.Context, airport str
 	return c.state, nil
 }
 
-func (c *recordingActionCoordinator) ExecuteCommand(_ context.Context, airport string, metadata aman.CommandMetadata, mutation CommandMutation) (CommandResult, error) {
+func (c *recordingActionCoordinator) executeCommand(_ context.Context, airport string, metadata aman.CommandMetadata, mutation CommandMutation, _ *aman.SwapFlightsCommand) (CommandResult, error) {
 	c.airport, c.metadata = airport, metadata
 	state := aman.AirportState{Airport: airport, Revision: metadata.ExpectedRevision}
 	_, err := mutation(state)

@@ -490,6 +490,9 @@ message AMANGainLossValue {
   optional int64 holding_eat_unix_seconds = 15;
   // Forecast only: affects pre-approach guidance without committing an EAT.
   optional int64 approach_release_forecast_unix_seconds = 16;
+  // Latest physical runway prediction against the assigned landing slot,
+  // before approach absorption. Used while a local TopSky hold is active.
+  optional int64 landing_gain_loss_seconds = 17;
 }
 
 message AMANGainLossEvent {

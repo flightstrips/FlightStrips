@@ -54,7 +54,7 @@ Use a test session with two EuroScope instances; unit tests cannot exercise live
 
 The `EAT` tag item and flight-list column show AMAN's calculated holding release in UTC (`HHMM`) as soon as a fresh, authoritative time is available for the arrival. This works before a TopSky hold is entered and with EAT writeback disabled. Without a current AMAN holding time, the item uses the existing shared or TopSky EAT if available. An approach forecast alone leaves the item blank.
 
-The `AMAN G/L` tag item appears for aircraft with an active TopSky hold once AMAN's calculated EAT is four minutes away or less. It counts down as `L04`, `L03`, etc., then shows `G00` at EAT and gain minutes after EAT. Earlier holds and holds without a calculated EAT stay blank. This uses AMAN's EAT independently of EuroScope EAT writeback.
+During an active TopSky hold, `AMAN G/L` compares the predicted landing time from the aircraft's current position via the next fix with its assigned runway slot. A loss over four minutes keeps the tag blank. Exactly four minutes shows `L04`. The tag updates as the aircraft moves, independently of EAT, and stays blank without guidance. With older servers it uses ordinary AMAN guidance for the same cutoff. Outside a hold, losses over four minutes remain visible.
 
 The usual arrival, controller, tracking and TMA visibility rules apply. Stale or disconnected data is grey, as with other AMAN guidance.
 

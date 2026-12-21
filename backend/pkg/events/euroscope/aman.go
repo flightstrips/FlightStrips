@@ -61,8 +61,16 @@ func NewAMANGainLossEvent(state aman.AirportState) (AMANGainLossEvent, error) {
 			source, passed := string(flight.FeederETA.Source), flight.FeederETA.Passed
 			value.FeederFixEtaSource, value.FeederFixPassed = &source, &passed
 		}
-		if predicted, available := aman.GainLossPrediction(flight); available && flight.Prediction.Calculation != nil && len(flight.Prediction.Calculation.Legs) > 0 {
-			referencePoint := strings.TrimSpace(flight.Prediction.Calculation.Legs[len(flight.Prediction.Calculation.Legs)-1].To)
+		var legs []aman.PredictionLeg
+		if p := flight.Prediction; p != nil {
+			// Light aircraft retain the RETA route without a performance calculation.
+			legs = p.RouteEstimate
+			if p.Calculation != nil {
+				legs = p.Calculation.Legs
+			}
+		}
+		if predicted, available := aman.GainLossPrediction(flight); available && len(legs) > 0 {
+			referencePoint := strings.TrimSpace(legs[len(legs)-1].To)
 			if referencePoint == "" {
 				return AMANGainLossEvent{}, fmt.Errorf("map AMAN gain/loss flight %q: terminal reference point is empty", flight.Callsign)
 			}
@@ -82,6 +90,14 @@ func NewAMANGainLossEvent(state aman.AirportState) (AMANGainLossEvent, error) {
 				return AMANGainLossEvent{}, fmt.Errorf("map AMAN predicted time flight %q: %w", flight.Callsign, predictedErr)
 			}
 			value.GainLossSeconds = &seconds
+			// TopSky holds are local to the plugin. Supply the current route
+			// prediction against the slot as well, so moving around the hold
+			// isn't masked by smoothing or planned approach absorption.
+			landingSeconds, err := aman.GainLossGuidance(flight.Prediction.RawTETA, flight.Slot.Time)
+			if err != nil {
+				return AMANGainLossEvent{}, fmt.Errorf("map AMAN landing gain/loss flight %q: %w", flight.Callsign, err)
+			}
+			value.LandingGainLossSeconds = &landingSeconds
 			value.ReferencePoint = &referencePoint
 			value.TargetTime = &targetTime
 			value.PredictedTime = &predictedTime

@@ -103,6 +103,7 @@ func TestAMANGainLossPublishesHoldingEATIndependentlyOfLandingGuidance(t *testin
 		require.NotNil(t, decoded.Values[0].HoldingEatUnixSeconds)
 		require.Equal(t, eat.Unix(), decoded.Values[0].GetHoldingEatUnixSeconds())
 		require.Nil(t, decoded.Values[0].GainLossSeconds)
+		require.Nil(t, decoded.Values[0].LandingGainLossSeconds)
 		require.Equal(t, string(status), decoded.Values[0].DataStatus)
 	}
 
@@ -129,6 +130,67 @@ func TestAMANGainLossPublishesHoldingEATIndependentlyOfLandingGuidance(t *testin
 			require.Nil(t, event.Values[0].HoldingEatUnixSeconds)
 		})
 	}
+}
+
+func TestAMANGainLossForHoldsTracksCurrentRunwayPredictionAgainstSlot(t *testing.T) {
+	now := time.Date(2026, time.September, 8, 12, 0, 0, 0, time.UTC)
+	slot, release, eat := now.Add(20*time.Minute), now.Add(10*time.Minute), now.Add(13*time.Minute)
+	feeder := "TNO"
+	flight := aman.AMANFlight{
+		Callsign: "SAS123", DataStatus: aman.DataFresh, SelectedFeederFix: &feeder,
+		Slot:            &aman.Slot{Time: slot, RunwayGroupID: "22"},
+		ApproachRelease: &aman.ApproachReleaseReservation{RunwayGroupID: "22", ReleaseAt: release, Transit: 7 * time.Minute},
+		Prediction: &aman.Prediction{
+			GeneratedAt: now, Publishable: true,
+			HoldingPlan: &aman.HoldingPlan{ApproachReleaseTime: release, FeederEAT: &eat},
+			Calculation: &aman.PredictionCalculation{Legs: []aman.PredictionLeg{{To: "ROSBI"}, {To: "TNO"}, {To: "ILS-22L-RUNWAY"}}},
+		},
+	}
+	for _, loss := range []time.Duration{6 * time.Minute, 4 * time.Minute, 3 * time.Minute} {
+		flight.Prediction.RawTETA = slot.Add(-loss)
+		event, err := euroscope.NewAMANGainLossEvent(aman.AirportState{Airport: "EKCH", GeneratedAt: now, Flights: []aman.AMANFlight{flight}})
+		require.NoError(t, err)
+		payload, err := event.Marshal()
+		require.NoError(t, err)
+		_, inner, err := euroscope.UnmarshalEnvelope(payload)
+		require.NoError(t, err)
+		var decoded euroscope.AMANGainLossEvent
+		require.NoError(t, proto.Unmarshal(inner, &decoded))
+		value := decoded.Values[0]
+		require.Equal(t, eat.Unix(), value.GetHoldingEatUnixSeconds())
+		require.EqualValues(t, -loss/time.Second, value.GetLandingGainLossSeconds())
+		require.EqualValues(t, (3*time.Minute-loss)/time.Second, value.GetGainLossSeconds(), "ordinary guidance still accounts for approach absorption")
+	}
+}
+
+func TestAMANGainLossForLightAircraftUsesRETARoute(t *testing.T) {
+	now := time.Date(2026, time.September, 8, 12, 0, 0, 0, time.UTC)
+	reta, eat, feeder := now.Add(17*time.Minute), now.Add(8*time.Minute), "TNO"
+	prediction := &aman.Prediction{
+		Basis: aman.PredictionBasisRETA, RawRETA: &reta, RawTETA: reta, Publishable: true,
+		RouteEstimate: []aman.PredictionLeg{{To: "TNO"}, {To: "ILS-22L-RUNWAY"}},
+		HoldingPlan:   &aman.HoldingPlan{ApproachReleaseTime: eat, FeederEAT: &eat},
+	}
+	state := aman.AirportState{Airport: "EKCH", GeneratedAt: now, Flights: []aman.AMANFlight{{
+		Callsign: "OYABC", DataStatus: aman.DataFresh, SelectedFeederFix: &feeder,
+		Slot: &aman.Slot{Time: now.Add(20 * time.Minute)}, Prediction: prediction,
+	}}}
+	event, err := euroscope.NewAMANGainLossEvent(state)
+	require.NoError(t, err)
+	value := event.Values[0]
+	require.EqualValues(t, -180, value.GetLandingGainLossSeconds())
+	require.EqualValues(t, -180, value.GetGainLossSeconds())
+	require.Equal(t, "ILS-22L-RUNWAY", value.GetReferencePoint())
+	require.Equal(t, "2026-09-08T12:17:00.000Z", value.GetPredictedTime())
+	require.Equal(t, "2026-09-08T12:20:00.000Z", value.GetTargetTime())
+	require.Equal(t, eat.Unix(), value.GetHoldingEatUnixSeconds())
+
+	prediction.RouteEstimate = nil
+	event, err = euroscope.NewAMANGainLossEvent(state)
+	require.NoError(t, err)
+	require.Nil(t, event.Values[0].LandingGainLossSeconds)
+	require.Nil(t, event.Values[0].GainLossSeconds)
+	require.Equal(t, eat.Unix(), event.Values[0].GetHoldingEatUnixSeconds())
 }
 
 func TestAMANGainLossUsesLiveRawTETAWhenOperationalTETAIsFrozen(t *testing.T) {
@@ -166,12 +228,14 @@ func TestAMANGainLossPublishesSmoothedRetainedGuidanceWithMatchingClock(t *testi
 	event, err := euroscope.NewAMANGainLossEvent(aman.AirportState{Airport: "EKCH", GeneratedAt: now, Flights: []aman.AMANFlight{flight}})
 	require.NoError(t, err)
 	require.EqualValues(t, -60, *event.Values[0].GainLossSeconds)
+	require.EqualValues(t, -900, *event.Values[0].LandingGainLossSeconds, "the current position must not be smoothed across holding legs")
 	require.Equal(t, "2026-10-04T12:19:00.000Z", *event.Values[0].PredictedTime)
 	require.Equal(t, "stale", event.Values[0].DataStatus)
 	flight.State = aman.StateLanded
 	event, err = euroscope.NewAMANGainLossEvent(aman.AirportState{Airport: "EKCH", GeneratedAt: now, Flights: []aman.AMANFlight{flight}})
 	require.NoError(t, err)
 	require.Nil(t, event.Values[0].GainLossSeconds)
+	require.Nil(t, event.Values[0].LandingGainLossSeconds)
 }
 
 func TestAMANGainLossExcludesRemovedIdentitiesFromReplacement(t *testing.T) {

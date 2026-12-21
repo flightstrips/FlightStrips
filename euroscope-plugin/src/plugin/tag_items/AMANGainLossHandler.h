@@ -1,6 +1,5 @@
 #pragma once
 
-#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -35,7 +34,6 @@ namespace FlightStrips::TagItems {
             const std::string& callsign, const std::string& destination,
             const std::string& currentAirport, bool holding = false, bool trackedByMe = true,
             const std::string& currentControllerCallsign = "",
-            std::chrono::system_clock::time_point now = std::chrono::system_clock::now(),
             int sectorEntryMinutes = -1);
 
     private:

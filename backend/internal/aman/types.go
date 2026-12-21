@@ -980,7 +980,8 @@ type AbsenceState struct {
 // RunwayGroupPolicy is the airport-state identity for a runway group. The
 // sequence component owns the policy's rate and spacing declarations.
 type RunwayGroupPolicy struct {
-	ID RunwayGroupID
+	WakeSpacing *WakeSpacing
+	ID          RunwayGroupID
 	// Active is the additive persistence marker for ActiveRunwayGroups. Selected
 	// remains the single-group compatibility projection during the rollout.
 	Active               bool

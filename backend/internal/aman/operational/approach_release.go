@@ -113,17 +113,18 @@ func manualHoldingGroups(state aman.AirportState) map[aman.Callsign]aman.Callsig
 	return groups
 }
 
-func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time) {
+func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time) []release.WakeConflict {
 	for i := range state.Flights {
 		state.Flights[i].ApproachGuidance = nil
 	}
 	policy := s.deps.Terminal.ApproachRelease
 	if policy == nil {
-		return
+		return nil
 	}
 	input := release.Input{At: at, Policy: policy, WorkloadUnknown: s.tmaVolume == nil}
 	horizon := at.Add(time.Duration(policy.LookaheadSeconds) * time.Second)
 	manualGroups := manualHoldingGroups(*state)
+	wakeSpacing := state.WakeSpacing()
 	// A move by an aircraft cleared to hold before joining the stack
 	// leaves the settled holders' ranks intact. Use the linked order for
 	// admission in that group only, without overriding other stack orders.
@@ -134,7 +135,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		}
 	}
 	for _, f := range state.Flights {
-		traffic := release.Traffic{Callsign: f.Callsign, Active: f.State != aman.StateLanded && f.State != aman.StateRemoved && f.State != aman.StatePlanned,
+		traffic := release.Traffic{WakeSpacing: &wakeSpacing, Callsign: f.Callsign, Active: f.State != aman.StateLanded && f.State != aman.StateRemoved && f.State != aman.StatePlanned,
 			STARFamily: f.STARFamilyIdentity(), FeederFix: stringValue(f.SelectedFeederFix), HoldingID: stringValue(f.SelectedHolding),
 			Reservation: f.ApproachRelease}
 		held := f.OnHoldingList(state.Airport)
@@ -163,7 +164,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		}
 		observation := f.LatestObservation
 		if observation != nil {
-			traffic.WakeCategory = stringValue(observation.WakeCategory)
+			traffic.WakeCategory = strings.ToUpper(strings.TrimSpace(stringValue(observation.WakeCategory)))
 		}
 		fresh := f.DataStatus == aman.DataFresh && observation != nil && observation.Surveillance != nil &&
 			observation.Surveillance.ObservedAt != nil && !observation.Surveillance.ObservedAt.After(at) &&
@@ -305,6 +306,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		f.Prediction = &prediction
 		applyHoldingFeederTiming(state.Authoritative, f, &p, r.FeederTransit)
 	}
+	return result.WakeConflicts
 }
 
 func observedPastReservedHold(f aman.AMANFlight, r aman.ApproachReleaseReservation) bool {

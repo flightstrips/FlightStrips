@@ -355,6 +355,62 @@
             "source_status": "fresh",
             "status": "degraded"
           },
+          "wake_spacing": {
+            "categories": "LMHJ",
+            "defaults": [
+              [
+                180,
+                0,
+                0,
+                0
+              ],
+              [
+                180,
+                0,
+                0,
+                0
+              ],
+              [
+                180,
+                120,
+                120,
+                120
+              ],
+              [
+                180,
+                180,
+                180,
+                180
+              ]
+            ],
+            "max_seconds": 600,
+            "seconds": [
+              [
+                180,
+                0,
+                0,
+                0
+              ],
+              [
+                180,
+                0,
+                0,
+                0
+              ],
+              [
+                180,
+                120,
+                120,
+                120
+              ],
+              [
+                180,
+                180,
+                180,
+                180
+              ]
+            ]
+          },
           "warnings": [
             {
               "code": "missing_selected_rate",

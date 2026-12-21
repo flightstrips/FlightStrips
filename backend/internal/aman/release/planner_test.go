@@ -910,3 +910,22 @@ func TestPredictedEntrySlipCannotCreateDueSpacingConflict(t *testing.T) {
 	require.Nil(t, observed.Decisions[2].Reservation)
 	require.Equal(t, 2, observed.Buffer.Projected())
 }
+
+func TestWakeSpacingForStreamRelease(t *testing.T) {
+	now := time.Date(2026, 12, 21, 18, 0, 0, 0, time.UTC)
+	matrix := aman.DefaultWakeSpacing()
+	matrix[2][1] = 210
+	lead := Traffic{Callsign: "LEAD", HoldingID: "N", WakeCategory: "H"}
+	follower := Traffic{Callsign: "TRAIL", HoldingID: "N", WakeCategory: "M", WakeSpacing: &matrix,
+		Spacing: []StreamSpacing{{EffectiveAt: now, Minimum: 90 * time.Second, Busy: 4 * time.Minute}}}
+	reservations := map[aman.Callsign]*aman.ApproachReleaseReservation{"LEAD": {ReleaseAt: now}}
+	for _, tc := range []struct {
+		wake    string
+		busy    bool
+		seconds int
+	}{{"M", false, 210}, {"M", true, 240}, {"?", false, 210}, {"H", false, 120}} {
+		follower.WakeCategory = tc.wake
+		got, _, _ := streamReleaseBoundary(now, follower, []Traffic{lead}, reservations, tc.busy, nil)
+		require.Equal(t, now.Add(time.Duration(tc.seconds)*time.Second), got)
+	}
+}

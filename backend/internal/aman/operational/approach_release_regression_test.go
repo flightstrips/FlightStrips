@@ -438,6 +438,19 @@ func TestRetainedReleaseBaseSpacingSurvivesMissingHoldingTiming(t *testing.T) {
 				if state.Flights[1].Prediction != nil {
 					require.Nil(t, state.Flights[1].Prediction.HoldingPlan)
 				}
+				if (kind == "40 per hour" || kind == "20 per hour") && !observed {
+					// The departure evidence leaves 90 seconds between two
+					// committed releases, but landing slots are 270 seconds apart.
+					// At 20/h a rate conflict already exists. The edit must not worsen it.
+					seconds := 240
+					apply, err := svc.SetWakeSpacing(aman.CommandContext{ReceivedAt: at, FMPAuthority: true}, aman.SetWakeSpacingCommand{
+						Metadata: aman.CommandMetadata{CommandID: "tighten", ExpectedRevision: state.Revision},
+						Changes:  []aman.WakeSpacingChange{{Leader: "M", Follower: "M", Seconds: &seconds}},
+					})
+					require.NoError(t, err)
+					_, err = apply(cloneGapState(t, state))
+					require.ErrorContains(t, err, "committed approach releases")
+				}
 				if conflict {
 					require.Equal(t, "degraded", state.ReleaseBuffer.Status)
 					require.Contains(t, state.ReleaseBuffer.BlockedReasons, "approach_release_spacing_conflict", "90 seconds must not satisfy the 180-second base rate even with zero M-to-M wake spacing")

@@ -2,11 +2,11 @@
 package release
 
 import (
-	"FlightStrips/internal/aman"
-	"FlightStrips/internal/aman/sequence"
 	"slices"
 	"sort"
 	"time"
+
+	"FlightStrips/internal/aman"
 )
 
 const PolicyVersion = "aman-approach-release-v1"
@@ -26,6 +26,7 @@ type StreamSpacing struct {
 // Traffic contains accepted facts only. Unknown traffic remains capacity
 // consuming; the planner never invents a departure from an elapsed target.
 type Traffic struct {
+	WakeSpacing *aman.WakeSpacing
 	// Preserve offer order when fresh readiness or capacity postpones a leader.
 	ReservationOrderAt                                        time.Time
 	Spacing                                                   []StreamSpacing
@@ -65,9 +66,17 @@ type Decision struct {
 	Reservation *aman.ApproachReleaseReservation
 }
 
+// A committed release whose wake minimum exceeds both the actual
+// interval and the other applicable minima.
+type WakeConflict struct {
+	Leader, Follower string
+	Required         time.Duration
+}
+
 type Result struct {
-	Buffer    aman.ReleaseBufferSummary
-	Decisions []Decision
+	WakeConflicts []WakeConflict
+	Buffer        aman.ReleaseBufferSummary
+	Decisions     []Decision
 }
 
 func Allowance(policy aman.ApproachReleasePolicy, count int) time.Duration {
@@ -293,7 +302,9 @@ func plan(input Input, previewHorizon time.Duration) Result {
 			reservations[flight.Callsign] = r
 		}
 	}
-	if reason := revalidateReservations(input, traffic, reservations); reason != "" {
+	reason, conflicts := revalidateReservations(input, traffic, reservations)
+	result.WakeConflicts = conflicts
+	if reason != "" {
 		input.BlockedReason = reason
 		result.Buffer.BlockedReasons = []string{reason}
 	}
@@ -470,13 +481,12 @@ func previewOccupancy(at time.Time, self aman.Callsign, traffic []Traffic, reser
 	return count
 }
 
-func wakeSpacing(leading, trailing string) time.Duration {
-	for _, rule := range sequence.CPHSeparationRules() {
-		if string(rule.Leading) == leading && string(rule.Trailing) == trailing {
-			return rule.Minimum
-		}
+func (flight Traffic) wakeSpacing(leading string) time.Duration {
+	spacing := flight.WakeSpacing
+	if spacing == nil {
+		return aman.DefaultWakeSpacing().Minimum(leading, flight.WakeCategory)
 	}
-	return 3 * time.Minute
+	return spacing.Minimum(leading, flight.WakeCategory)
 }
 
 // Search each rate period rather than retaining a spacing value from a later
@@ -484,7 +494,7 @@ func wakeSpacing(leading, trailing string) time.Duration {
 func earliestStreamRelease(start time.Time, flight Traffic, traffic []Traffic, reservations map[aman.Callsign]*aman.ApproachReleaseReservation, busy bool) time.Time {
 	at := ceilReleaseTime(start)
 	for {
-		candidate, next := streamReleaseBoundary(at, flight, traffic, reservations, busy, nil)
+		candidate, next, _ := streamReleaseBoundary(at, flight, traffic, reservations, busy, nil)
 		candidate = ceilReleaseTime(candidate)
 		if !next.IsZero() && !candidate.Before(next) {
 			at = ceilReleaseTime(next)
@@ -511,7 +521,8 @@ func committedStreamMinimum(flight Traffic, leader, follower *aman.ApproachRelea
 
 // Only a due or observed follower supplies a commitment. Future offers
 // always use the current rate and account for predicted stream entries.
-func streamReleaseBoundary(at time.Time, flight Traffic, traffic []Traffic, reservations map[aman.Callsign]*aman.ApproachReleaseReservation, busy bool, committed *aman.ApproachReleaseReservation) (time.Time, time.Time) {
+func streamReleaseBoundary(at time.Time, flight Traffic, traffic []Traffic, reservations map[aman.Callsign]*aman.ApproachReleaseReservation, busy bool, committed *aman.ApproachReleaseReservation) (time.Time, time.Time, []WakeConflict) {
+	var conflicts []WakeConflict
 	minimum, extra, next := streamSpacingAt(flight, at)
 	candidate := at
 	for _, other := range traffic {
@@ -536,19 +547,23 @@ func streamReleaseBoundary(at time.Time, flight Traffic, traffic []Traffic, rese
 		} else {
 			continue
 		}
-		spacing := max(pairMinimum, wakeSpacing(other.WakeCategory, flight.WakeCategory))
+		spacing := pairMinimum
 		if busy {
 			spacing = max(spacing, extra)
 		}
 		if flight.HoldingID == other.HoldingID {
 			spacing = max(spacing, time.Minute)
 		}
-		boundary := leadingAt.Add(spacing)
+		wake := flight.wakeSpacing(other.WakeCategory)
+		if committed != nil && wake > max(spacing, at.Sub(leadingAt)) {
+			conflicts = append(conflicts, WakeConflict{Leader: other.WakeCategory, Follower: flight.WakeCategory, Required: wake})
+		}
+		boundary := leadingAt.Add(max(spacing, wake))
 		if boundary.After(candidate) {
 			candidate = boundary
 		}
 	}
-	return candidate, next
+	return candidate, next, conflicts
 }
 
 func releasePredecessors(callsign aman.Callsign, traffic []Traffic, reservations map[aman.Callsign]*aman.ApproachReleaseReservation) []Traffic {
@@ -587,7 +602,8 @@ func ceilReleaseTime(at time.Time) time.Time {
 // Validate spacing for irrevocable due/observed commitments without moving
 // their EATs. Repair future offers before counting their intake; a postponed
 // leader must also constrain later offers in its stream.
-func revalidateReservations(input Input, traffic []Traffic, reservations map[aman.Callsign]*aman.ApproachReleaseReservation) string {
+func revalidateReservations(input Input, traffic []Traffic, reservations map[aman.Callsign]*aman.ApproachReleaseReservation) (string, []WakeConflict) {
+	var conflicts []WakeConflict
 	ordered := append([]Traffic(nil), traffic...)
 	orderAt := func(f Traffic, r *aman.ApproachReleaseReservation) time.Time {
 		if !f.ReservationOrderAt.IsZero() {
@@ -623,7 +639,8 @@ func revalidateReservations(input Input, traffic []Traffic, reservations map[ama
 			if r.ReleasedAt != nil && r.ReleasedAt.After(entryAt) {
 				entryAt = *r.ReleasedAt
 			}
-			boundary, _ := streamReleaseBoundary(entryAt, flight, preceding, reservations, false, r)
+			boundary, _, wake := streamReleaseBoundary(entryAt, flight, preceding, reservations, false, r)
+			conflicts = append(conflicts, wake...)
 			if boundary.After(entryAt) {
 				reason = "approach_release_spacing_conflict"
 			}
@@ -643,5 +660,5 @@ func revalidateReservations(input Input, traffic []Traffic, reservations map[ama
 		}
 		preceding = append(preceding, flight)
 	}
-	return reason
+	return reason, conflicts
 }

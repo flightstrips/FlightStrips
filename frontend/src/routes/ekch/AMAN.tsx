@@ -9,6 +9,7 @@ import {AMANCdmNonCompliance} from "@/components/aman/AMANCdmNonCompliance";
 import {AMANCoordinationInbox} from "@/components/aman/AMANCoordinationInbox";
 import {AMANCoordinationRequestDialog} from "@/components/aman/AMANCoordinationRequestDialog";
 import {AMANFlightDetailDialog} from "@/components/aman/AMANFlightDetailDialog";
+import {AMANWakeSpacingDialog} from "@/components/aman/AMANWakeSpacingDialog";
 import {AMANRunwayManagement, type RunwayContext} from "@/components/aman/AMANRunwayManagement";
 import {AMANQuickGapDialog} from "@/components/aman/AMANQuickGapDialog";
 import {AMANInsertBehindDialog} from "@/components/aman/AMANInsertBehindDialog";
@@ -107,6 +108,7 @@ export default function AMAN() {
   const [removalCommandID, setRemovalCommandID] = useState<string | null>(null);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
+  const [wakeOpen, setWakeOpen] = useState(false);
   const [runwayContext, setRunwayContext] = useState<RunwayContext | null>(null);
   const [quickGapOpen, setQuickGapOpen] = useState(false);
   const [insertCallsign, setInsertCallsign] = useState<string | null>(null);
@@ -204,6 +206,7 @@ export default function AMAN() {
     setControlsOpen(false);
     setBrowserOpen(false);
     setRunwayContext(null);
+    setWakeOpen(false);
     setFlightActionsOpen(false);
     setFlightDetail(null);
     setCoordinationOpen(false);
@@ -315,6 +318,7 @@ export default function AMAN() {
               <div className="mb-2 flex flex-wrap gap-2 text-sm text-white">
                 <button className="rounded border border-slate-400 bg-slate-700 px-3 py-2" disabled={!state} onClick={() => setBrowserOpen(true)}>Aircraft browser <kbd>/</kbd></button>
                 <button className="rounded border border-slate-400 bg-slate-700 px-3 py-2" disabled={!state} onClick={() => setRunwayContext({tab:"GAP"})}>Runway management</button>
+                {state?.wake_spacing && <button className="rounded border border-slate-400 bg-slate-700 px-3 py-2" onClick={() => setWakeOpen(true)}>WTC spacing</button>}
               </div>
               <AMANSettingsPanel state={state} connectionState={connectionState} hasFMPAuthority={hasFMPAuthority} readOnly={readOnly} pendingCommands={pendingCommands} commandRejections={commandRejections} onCommand={sendCommand} />
             </div>}
@@ -347,6 +351,7 @@ export default function AMAN() {
           </div>
         )}
       />
+      {wakeOpen && managementProps && state?.wake_spacing && <AMANWakeSpacingDialog {...managementProps} spacing={state.wake_spacing} onCommand={intent => sendCommand(intent, state)} onClose={() => setWakeOpen(false)} />}
       {runwayContext && managementProps && <AMANRunwayManagement {...managementProps} context={runwayContext} onClose={() => setRunwayContext(null)} />}
       {browserOpen && managementProps && <AMANAircraftBrowser {...managementProps} board={boardContext ?? undefined}
         initialCallsign={effectiveSelectedCallsign} onClose={() => setBrowserOpen(false)}

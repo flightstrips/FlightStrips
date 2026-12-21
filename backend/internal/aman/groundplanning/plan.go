@@ -159,7 +159,7 @@ func ExpectedAt(flight aman.AMANFlight) (time.Time, bool) {
 func ProjectionInput(state aman.AirportState) sequence.Input {
 	input := sequence.Input{Revision: state.Revision}
 	for _, group := range state.RunwayGroups {
-		policy := sequence.Policy{RunwayGroupID: group.ID, ContinuousSpacing: true, UnknownSeparation: 3 * time.Minute, SeparationRules: sequence.CPHSeparationRules()}
+		policy := sequence.Policy{RunwayGroupID: group.ID, ContinuousSpacing: true, UnknownSeparation: 3 * time.Minute, SeparationRules: sequence.SeparationRules(state.WakeSpacing())}
 		for _, rate := range group.RateSchedule {
 			policy.Rates = append(policy.Rates, sequence.RatePoint{EffectiveAt: rate.EffectiveAt, ArrivalsPerHour: rate.ArrivalsPerHour})
 		}

@@ -136,6 +136,68 @@ func TestRemoveFlightFillsVacancyUsingCurrentPrediction(t *testing.T) {
 	}
 }
 
+func TestRemoveFlightAdvancesDelayedFollowersAcrossRefresh(t *testing.T) {
+	for _, test := range []struct {
+		first, second aman.FlightState
+		withLeader    bool
+	}{
+		{aman.StateStable, aman.StateStable, false},
+		{aman.StateUnstable, aman.StateUnstable, false},
+		{aman.StateUnstable, aman.StateStable, false},
+		{aman.StateUnstable, aman.StateStable, true},
+	} {
+		name := string(test.first) + "-" + string(test.second)
+		if test.withLeader {
+			name += "-behind-leader"
+		}
+		t.Run(name, func(t *testing.T) {
+			now := time.Date(2026, 12, 21, 19, 30, 0, 0, time.UTC)
+			const group aman.RunwayGroupID = "north"
+			vacancy := now.Add(20 * time.Minute)
+			var flights []aman.AMANFlight
+			leaderAt := vacancy.Add(-3 * time.Minute)
+			if test.withLeader {
+				flights = append(flights, dispositionFlight("LEADER", group, leaderAt, leaderAt, 1))
+			}
+			removed := dispositionFlight("REMOVED", group, vacancy, vacancy, len(flights)+1)
+			first := dispositionFlight("FIRST", group, vacancy, vacancy.Add(3*time.Minute), len(flights)+2)
+			second := dispositionFlight("SECOND", group, first.Slot.Time, vacancy.Add(6*time.Minute), len(flights)+3)
+			first.State, second.State = test.first, test.second
+			for _, f := range []*aman.AMANFlight{&first, &second} {
+				f.Prediction.OperationalReason = aman.OperationalReasonRateLimited
+				f.Prediction.OperationalTETA = f.Slot.Time.Add(time.Minute)
+			}
+			flights = append(flights, removed, first, second)
+			for i := range flights {
+				f := &flights[i]
+				f.Prediction.GeneratedAt, f.Prediction.InputObservedAt = now.Add(-time.Minute), now.Add(-time.Minute)
+			}
+			repository := dispositionRepository(now, group, flights...)
+			repository.state.RunwayGroups[0].Gaps = nil
+			repository.state.RunwayGroups[0].SameSTARSpacing = nil
+			publisher := &recordingPublisher{}
+			actions := runwayGapActions(t, repository, publisher, now)
+			auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+			command := aman.RemoveFlightCommand{Metadata: aman.CommandMetadata{CommandID: "remove", ExpectedRevision: repository.state.Revision}, Callsign: removed.Callsign}
+			_, err := actions.RemoveFlight(t.Context(), auth, command)
+			require.NoError(t, err)
+			require.Len(t, publisher.states, 1)
+			require.Equal(t, repository.state, publisher.states[0])
+			reloaded := cloneGapState(t, repository.state)
+			refresh := (&Service{}).resequence(&reloaded, now.Add(time.Second))
+			require.Empty(t, refresh.Promotions, "restoring committed times must not report another promotion")
+			for _, state := range []aman.AirportState{publisher.states[0], reloaded} {
+				if test.withLeader {
+					require.Equal(t, leaderAt, stateFlight(t, state, "LEADER").Slot.Time)
+				}
+				require.Nil(t, stateFlight(t, state, removed.Callsign).Slot)
+				require.Equal(t, vacancy, stateFlight(t, state, first.Callsign).Slot.Time)
+				require.Equal(t, first.Slot.Time, stateFlight(t, state, second.Callsign).Slot.Time)
+			}
+		})
+	}
+}
+
 func TestExpediteRejectsUnsequencedGroundAndAdvisoryTraffic(t *testing.T) {
 	now := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
 	group := aman.RunwayGroupID("north")

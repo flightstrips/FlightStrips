@@ -48,6 +48,27 @@ type offerKey struct {
 	at       time.Time
 }
 
+// Find missing positions before allocation renumbers the runway. Merely
+// changing the order of the same aircraft must not create a vacancy.
+func firstVacancy(flights []preparedFlight) int {
+	occupied := make([]bool, len(flights)+1)
+	for i := range flights {
+		f := &flights[i]
+		if f.State == aman.StateRemoved || f.State == aman.StateLanded {
+			continue
+		}
+		if slot := f.committedReservation(); slot != nil && slot.Sequence < len(occupied) {
+			occupied[slot.Sequence] = true
+		}
+	}
+	for position := 1; position < len(occupied); position++ {
+		if !occupied[position] {
+			return position
+		}
+	}
+	return len(occupied)
+}
+
 // GenerateWithVacancyPromotions consumes revision-bound queue offers whose
 // candidate slots are no longer occupied and also compacts Stable flights into
 // any earlier legal runway-grid opportunity. Offers remain evidence of queue
@@ -63,9 +84,14 @@ func GenerateWithVacancyPromotions(input Input, offers []aman.QueueOffer, at tim
 	if !validUTC(at) {
 		return Result{}, nil, fmt.Errorf("vacancy promotion time must be UTC")
 	}
-	policies, _, err := prepareInput(input)
+	policies, committed, err := prepareInput(input)
 	if err != nil {
 		return Result{}, nil, err
+	}
+	for group, flights := range committed {
+		policy := policies[group]
+		policy.firstVacancy = firstVacancy(flights)
+		policies[group] = policy
 	}
 	// The initial allocation can already exchange a holder with an inbound.
 	// An old fix ETA must not allow release before the current time.
@@ -77,6 +103,14 @@ func GenerateWithVacancyPromotions(input Input, offers []aman.QueueOffer, at tim
 			if f.PromotionNotBefore.Before(earliest) {
 				f.PromotionNotBefore = &earliest
 			}
+		}
+		// A delayed operational ETA can put an Unstable arrival behind its
+		// Stable follower before the vacancy pass even sees it. Try its
+		// reachable committed time on removal and after a promotion.
+		if slot := f.CurrentSlot; slot != nil && (slot.Sequence > policies[f.RunwayGroupID].firstVacancy || slot.Reason == string(ReasonQueuePromotion)) &&
+			f.canUsePhysicalTimeForReorder() && f.ManualOrder == nil && f.reorderTarget.IsZero() &&
+			slot.Time.After(at) && slot.Time.Before(f.OperationalTETA) && !slot.Time.Before(*f.PromotionNotBefore) {
+			f.reorderTarget = slot.Time
 		}
 	}
 	baseline, err := generate(input, nil)
@@ -239,6 +273,15 @@ func GenerateWithVacancyPromotions(input Input, offers []aman.QueueOffer, at tim
 			}
 		}
 	}
+	// Reapplying an Unstable flight's earlier target after baseline allocation
+	// can land it back in its committed slot. Do not audit that as a new move.
+	promotions = slices.DeleteFunc(promotions, func(p VacancyPromotion) bool {
+		if p.From.Sequence != p.To.Sequence || !p.From.Time.Equal(p.To.Time) {
+			return false
+		}
+		delete(promotionSlots, p.Callsign)
+		return true
+	})
 	for _, entry := range result.Entries {
 		if _, promoted := promotionSlots[entry.Callsign]; !promoted {
 			continue
@@ -347,7 +390,7 @@ func canRetryVacancyPromotion(policy preparedPolicy, entries []queueEntry, calls
 		// Check the proposed gap and the old slot in the latest validated
 		// layout, since a rejected move may have restored a boundary.
 		trailing := sort.Search(index+1, func(i int) bool { return !allocated[i].time.Before(candidate) })
-		if trailing == 0 || trailing < index && !policy.AllowCrossFeederOvertake || !candidate.Before(allocated[trailing].time) {
+		if trailing < index && !policy.AllowCrossFeederOvertake || !candidate.Before(allocated[trailing].time) {
 			return false
 		}
 		lower, ok := gapFillLowerBound(policy, allocated, trailing-1, index, at)

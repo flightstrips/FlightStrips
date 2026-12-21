@@ -11,8 +11,11 @@ import (
 // cannot reach or use under runway spacing, while keeping that reservation.
 func canFillHoldingGap(policy preparedPolicy, entries []allocatedEntry, older allocatedEntry, later preparedFlight, candidate time.Time, candidateIndex int) bool {
 	if !policy.AllowCrossFeederOvertake || !holdingGapCandidate(later) || !candidate.Before(older.time) ||
-		!canPassForGap(later, older.flight) || older.flight.ReleaseRank != nil || later.ReleaseRank != nil {
+		!policy.canPassForGap(later, older.flight) || older.flight.ReleaseRank != nil || later.ReleaseRank != nil {
 		return false
+	}
+	if policy.reorderFiller == later.Callsign && blockedFromInterleave(entries, older, candidate) {
+		return true
 	}
 	if older.flight.PromotionNotBefore != nil && candidate.Before(*older.flight.PromotionNotBefore) {
 		return true
@@ -117,7 +120,7 @@ func gapFillLowerBound(policy preparedPolicy, entries []allocatedEntry, gap, ind
 		return lower, index == 0 && policy.firstVacancy == 1 && advanced && lower.Before(entries[0].time)
 	}
 	for _, crossed := range entries[next:index] {
-		if !canPassForGap(flight, crossed.flight) {
+		if !policy.canPassForGap(flight, crossed.flight) {
 			// A reservation that cannot be crossed can still have usable space after it.
 			if boundary := crossed.time.Add(time.Nanosecond); boundary.After(lower) {
 				lower = boundary
@@ -163,8 +166,15 @@ func gapFillCandidateOrder(entries []allocatedEntry, first int) []int {
 	return indices
 }
 
-func canPassForGap(target, crossed preparedFlight) bool {
-	return crossed.ManualOrder == nil && crossed.STARFamily != "" && crossed.STARFamily != target.STARFamily &&
+func (p preparedPolicy) canPassForGap(target, crossed preparedFlight) bool {
+	if p.reorderFiller == target.Callsign {
+		if positionPrecedes(crossed, target) || crossed.ReleaseRank != nil || sameRankedHoldingStack(target.Flight, crossed.Flight) {
+			return false
+		}
+	} else if crossed.ManualOrder != nil {
+		return false
+	}
+	return crossed.STARFamily != "" && crossed.STARFamily != target.STARFamily &&
 		(crossed.FreezeReason == aman.FreezeNone || crossed.FreezeReason == aman.FreezeSuperstable) &&
 		!crossed.RebuildTMA &&
 		(target.HoldingQueueID == "" || target.HoldingQueueID != crossed.HoldingQueueID)

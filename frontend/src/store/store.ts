@@ -255,7 +255,7 @@ export interface WebSocketState {
   amanSelectedView: AMANView;
   setAMANConnectionState: (connectionState: AMANConnectionState) => void;
   setAMANSelectedView: (view: AMANView) => void;
-  sendAMANCommand: (intent: AMANCommandIntent) => string | null;
+  sendAMANCommand: (intent: AMANCommandIntent, reviewedState?: AMANState) => string | null;
   dismissAMANCommandRejection: (commandID: string) => void;
 
   selectedCallsign: string | null;
@@ -631,8 +631,10 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
        set({amanSelectedView: selected});
        writeAMANViewPreference(selected);
      },
-     sendAMANCommand: (intent) => {
+     sendAMANCommand: (intent, reviewedState) => {
        const state = get();
+       // Never stamp a reviewed move with a replacement that hasn't rendered yet.
+       if (reviewedState && (state.amanState !== reviewedState || state.amanAwaitingSnapshot || state.reconciling)) return null;
        const coordinationDecision = intent.type === "aman.accept_coordination_request" || intent.type === "aman.reject_coordination_request";
        // Controllers may reorder their own STAR families; the server enforces which.
        const sequenceOrder = AMAN_SEQUENCE_ORDER_COMMANDS.has(intent.type);
@@ -2208,7 +2210,9 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
     }
     const knownType = current.amanCommandTypes[event.data.command_id] ?? current.amanPendingCommands[event.data.command_id]?.type;
     const currentRevision = current.amanState?.revision;
-    if (!knownType?.includes("coordination_request") && currentRevision !== undefined && event.data.current_revision < currentRevision) {
+    // A move rejection reports the outcome of that command. Timing updates
+    // may already have advanced the live sequence while it was in flight.
+    if (knownType !== "aman.move_flight" && !knownType?.includes("coordination_request") && currentRevision !== undefined && event.data.current_revision < currentRevision) {
       return;
     }
     store.setState(

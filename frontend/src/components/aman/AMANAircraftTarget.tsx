@@ -1,4 +1,4 @@
-import type {ReactNode} from "react";
+import type {ButtonHTMLAttributes, ReactNode} from "react";
 
 import type {AMANFlight} from "@/api/aman";
 import {cn} from "@/lib/utils";
@@ -20,6 +20,7 @@ export interface AMANAircraftTargetField {
 }
 
 export interface AMANAircraftTargetProps {
+  moveProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, "draggable" | "title" | "onDragStart" | "onDragEnd" | "onDragOver" | "onDragLeave" | "onDrop" | "onKeyDown" | "aria-keyshortcuts"> & {dropTarget?: boolean};
   flight: Pick<AMANFlight, "callsign" | "data_status" | "freeze_reason" | "gain_loss_seconds" | "lifecycle_state" | "sequence_disposition" | "expedited" | "runway_gap_exception" | "basic_estimate" | "approach_release_forecast_time" | "cleared_altitude">;
   guidance: Omit<AMANGainLossPresentationContext, "fresh">;
   selected?: boolean;
@@ -78,6 +79,7 @@ function TargetFields({fields}: {fields: readonly AMANAircraftTargetField[]}): R
 
 /** Compact MAESTRO target. Field selection and values remain caller-owned. */
 export function AMANAircraftTarget({
+  moveProps,
   flight,
   guidance,
   selected = false,
@@ -91,6 +93,7 @@ export function AMANAircraftTarget({
   delayFirst = false,
   transitionAltitude = 0,
 }: AMANAircraftTargetProps) {
+  const {dropTarget, ...moveHandlers} = moveProps ?? {};
   const clearedAltitude = formatAMANClearedAltitude(flight.cleared_altitude, transitionAltitude);
   const delay = formatGainLoss(flight.gain_loss_seconds, {
     ...guidance,
@@ -108,6 +111,7 @@ export function AMANAircraftTarget({
   );
   return (
     <button
+      {...moveHandlers}
       aria-label={`Select ${flight.callsign}; ${lifecycle.label}${delayField ? `; current delay ${delay}` : ""}${forecastRelease ? "; Forecast approach release; not committed" : ""}${flight.basic_estimate ? "; Basic estimate" : ""}${emphasis ? `; ${emphasis === "primary" ? "emphasized STAR family" : "other STAR family"}` : ""}${clearedAltitude ? `; cleared altitude ${clearedAltitude}` : ""}`}
       aria-pressed={selected}
       className={cn(
@@ -121,6 +125,8 @@ export function AMANAircraftTarget({
         emphasis === "primary" && "text-[#96d796] [&>span:not([data-retained-guidance])]:!text-[#96d796]",
         emphasis === "subdued" && "text-[#686868] [&>span:not([data-retained-guidance])]:!text-[#686868]",
         dimmed && "text-[#747474] [&>span]:!text-[#747474]",
+        moveHandlers.draggable && "cursor-grab",
+        dropTarget && "outline-2 outline-amber-300 bg-[#244477]",
       )}
       data-aman-target={flight.callsign}
       data-dimmed={dimmed || undefined}

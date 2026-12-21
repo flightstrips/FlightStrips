@@ -92,6 +92,16 @@ describe("AMAN command store", () => {
     client._emit(EventType.FrontendAMANState, replacement(7));
   });
 
+  it("does not rebase a reviewed move onto a snapshot that has not rendered", () => {
+    const reviewed = store.getState().amanState!;
+    const intent = {type: "aman.move_flight", callsign: "SAS123", before_callsign: "SAS456", runway_group_id: "ARRIVAL-22"} as const;
+    client._emit(EventType.FrontendAMANState, replacement(8));
+    expect(store.getState().sendAMANCommand(intent, reviewed)).toBeNull();
+    expect(store.getState().amanPendingCommands).toEqual({});
+    expect(store.getState().sendAMANCommand(intent, store.getState().amanState!)).toBeTruthy();
+    expect(client.send).toHaveBeenCalledWith(expect.objectContaining({data: expect.objectContaining({expected_revision: 8})}));
+  });
+
   it("clears guidance and pending commands when the server changes sessions at the same airport", () => {
     client._emit(EventType.FrontendInitial, {...initialSnapshot(true), session_id: 12});
     const first = replacement(42);
@@ -385,6 +395,17 @@ describe("AMAN command store", () => {
 
     store.getState().dismissAMANCommandRejection(commandID);
     expect(store.getState().amanCommandRejections[commandID]).toBeUndefined();
+  });
+
+  it("reports a late move rejection without rolling back a newer sequence", () => {
+    const id = store.getState().sendAMANCommand({type: "aman.move_flight", callsign: "SAS123", before_callsign: "SAS456", runway_group_id: "ARRIVAL-22"})!;
+    client._emit(EventType.FrontendAMANState, replacement(9));
+    client._emit(EventType.FrontendAMANCommandRejected, {
+      type: "aman.command_rejected", version: 1,
+      data: {command_id: id, code: "revision_conflict", message: "Order changed", current_revision: 8, retryable: true},
+    });
+    expect(store.getState().amanCommandRejections[id]).toMatchObject({command_type: "aman.move_flight", message: "Order changed"});
+    expect(store.getState().amanState?.revision).toBe(9);
   });
 
   it("retains command type correlation after a newer state clears pending", () => {

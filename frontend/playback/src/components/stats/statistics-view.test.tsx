@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { AircraftTrack, Session } from "@/lib/core-types"
 import type { CoverageState } from "@/hooks/use-online-sectors"
@@ -120,6 +120,57 @@ describe("statistics view", () => {
     expect(within(chart).queryByRole("tooltip")).toBeNull()
   })
 
+  it("sums up the selected range and still shows the occupancy at the end of the recording", () => {
+    const engine = makeEngine()
+    render(<View engine={engine} />)
+    const plot = screen.getByTestId("occupancy-plot")
+    fireEvent.pointerDown(plot, { clientX: xOf(300), button: 0 })
+    fireEvent.pointerMove(plot, { clientX: xOf(900) })
+    fireEvent.pointerUp(plot, { clientX: xOf(900), button: 0 })
+    const summary = screen.getByRole("heading", { name: "Summary" }).closest("section")!
+    expect(summary).toHaveTextContent("Selected range · 00:05–00:15")
+    expect(summary).toHaveTextContent(/Peak occupancy\s*3\s*at 00:04/)
+    expect(summary).toHaveTextContent(/Aircraft assumed\s*2/)
+    expect(summary).toHaveTextContent(/Duration\s*10:00/)
+    act(() => engine.seek(1200))
+    expect(summary).not.toHaveTextContent(/Occupancy\s*–/)
+  })
+
+  it("shows the loading, error and empty states", () => {
+    const props = { engine: makeEngine(), session, coverage: coverageState, prefs: DEFAULT_STATS_PREFS, onPrefs: () => {} }
+    const { rerender } = render(<StatisticsView {...props} occupancy={{ waitingForSectors: true }} />)
+    expect(screen.getByRole("status")).toHaveTextContent("Loading VATGlasses sectors…")
+    rerender(<StatisticsView {...props} occupancy={{ waitingForSectors: false, progress: 0.42 }} />)
+    expect(screen.getByRole("status")).toHaveTextContent("Calculating occupancy… 42%")
+    rerender(<StatisticsView {...props} occupancy={{ waitingForSectors: false, error: "Out of memory" }} />)
+    expect(screen.getByText("Occupancy could not be calculated")).toBeInTheDocument()
+    expect(screen.getByText("Out of memory")).toBeInTheDocument()
+    const empty = computeOccupancy({ session: { ...session, trackingEvents: [], recorderCallsigns: [], controllerPresence: [] } })
+    rerender(<StatisticsView {...props} occupancy={{ waitingForSectors: false, result: empty }} />)
+    expect(screen.getByText("No controller positions in this recording")).toBeInTheDocument()
+  })
+
+  it("warns about missing ownership and sectors and offers a retry", async () => {
+    const user = userEvent.setup()
+    const retry = vi.fn()
+    const noOwnership = computeOccupancy({ session: { ...session, trackingEvents: [] }, coverage })
+    const failed: CoverageState = { presence: session.controllerPresence, coverage: undefined, settled: true, retry }
+    const props = { engine: makeEngine(), session, prefs: DEFAULT_STATS_PREFS, onPrefs: () => {} }
+    const { rerender } = render(<StatisticsView {...props} coverage={coverageState} occupancy={{ waitingForSectors: false, result: noOwnership }} />)
+    expect(screen.getByText(/no ownership data/)).toBeInTheDocument()
+
+    const withoutSectors = computeOccupancy({ session })
+    rerender(<StatisticsView {...props} coverage={failed} occupancy={{ waitingForSectors: false, result: withoutSectors }} />)
+    await user.click(screen.getByRole("button", { name: "Retry" }))
+    expect(retry).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(/VATGlasses sectors could not be loaded/)).toBeInTheDocument()
+
+    rerender(<StatisticsView {...props} coverage={{ ...coverageState, coverage: { ...coverage, incomplete: true }, retry }} occupancy={occupancy} />)
+    expect(screen.getByText(/Some VATGlasses regions failed to load/)).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Retry" }))
+    expect(retry).toHaveBeenCalledTimes(2)
+  })
+
   it("pages the positions table, 5 rows by default and 10 or 25 on request", async () => {
     const user = userEvent.setup()
     const many = { ...session, controllerPresence: Array.from({ length: 30 }, (_, i) => ({ callsign: `EKDK_${String(i).padStart(2, "0")}_CTR`, frequencyKHz: 123450, from: 0, to: 900 })) }
@@ -170,7 +221,7 @@ describe("statistics view", () => {
     const own = within(table).getByRole("row", { name: /EKDK_CTR/ })
     expect(own).toHaveTextContent("you")
     expect(own).toHaveTextContent("00:00–00:15 (15 min)")
-    expect(within(own).getAllByRole("cell").map((c) => c.textContent)).toEqual(["00:00–00:15 (15 min)", "2", "3", "20:00"])
+    expect(within(own).getAllByRole("cell").map((c) => c.textContent)).toEqual(["00:00–00:15 (15 min)", "2", "3", "16:00"])
     const west = within(table).getByRole("button", { name: "EKCH_W_APP" })
     await user.click(west)
     expect(west).toHaveAttribute("aria-pressed", "true")

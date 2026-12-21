@@ -68,7 +68,7 @@ export function useOccupancy(session: Session | null, coverage: CoverageState, s
     return () => abort.abort()
   }, [enabled, inputs, waitingForSectors])
 
-  // A result of another recording never shows.
-  const result = session && state?.sessionId === session.id ? state.result : undefined
-  return { result, progress: state?.progress, error: state?.error, waitingForSectors }
+  // A result, progress or error of another recording never shows.
+  const own = session && state?.sessionId === session.id ? state : undefined
+  return { result: own?.result, progress: own?.progress, error: own?.error, waitingForSectors }
 }

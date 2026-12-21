@@ -255,6 +255,8 @@ export function TimeChart({
             width={Math.max(0, scale.right - scale.left)}
             height={height}
             fill="transparent"
+            // Vertical swipes still scroll the page; horizontal drags select a range.
+            style={{ touchAction: "pan-y" }}
             className={onRangeChange ? "cursor-crosshair" : "cursor-pointer"}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}

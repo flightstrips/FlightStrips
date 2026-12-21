@@ -25,6 +25,8 @@ export interface StatsPrefs {
 
 export const DEFAULT_STATS_PREFS: StatsPrefs = { range: null }
 
+const COVERAGE_FAILED = "VATGlasses sectors could not be loaded; only assumed aircraft are counted."
+
 /** Rows per page offered for the positions table; the first is the default. */
 export const POSITIONS_PAGE_SIZES = [5, 10, 25] as const
 
@@ -115,7 +117,7 @@ export function StatisticsView({ engine, session, occupancy, coverage, prefs, on
   const range = prefs.range
 
   // --- summary ---
-  const nowBin = result && position && time >= result.start && time < result.end ? position.bins[occupancyBinIndex(result, time)] : undefined
+  const nowBin = result && position && time >= result.start && time <= result.end ? position.bins[occupancyBinIndex(result, time)] : undefined
   const peakAt = result && position?.peak ? result.start + position.peak.bin * result.binSeconds : undefined
   const rangeOcc = result && position && range ? rangeOccupancy(result, position, range) : undefined
 
@@ -127,7 +129,7 @@ export function StatisticsView({ engine, session, occupancy, coverage, prefs, on
     if (!position.airspace) {
       occupancyNotes.push(
         session.controllerPresence === undefined ? "Reimport the log to match controller positions with VATGlasses sectors; only assumed aircraft are counted."
-          : coverage.settled && !coverage.coverage ? "VATGlasses sectors could not be loaded; only assumed aircraft are counted."
+          : coverage.settled && !coverage.coverage ? COVERAGE_FAILED
           : `No VATGlasses sectors match ${position.callsign}; only aircraft it assumed are counted.`,
       )
     }
@@ -147,7 +149,12 @@ export function StatisticsView({ engine, session, occupancy, coverage, prefs, on
   else occupancyBody = (
     <>
       <OccupancyChart {...shared} id="occupancy" result={result} position={position} height={240} />
-      {occupancyNotes.map((note) => <p key={note} className="mt-2 text-xs text-warning">{note}</p>)}
+      {occupancyNotes.map((note) => (
+        <p key={note} className="mt-2 text-xs text-warning">
+          {note}
+          {note === COVERAGE_FAILED && <> <button type="button" className="underline" onClick={coverage.retry}>Retry</button></>}
+        </p>
+      ))}
       {coverage.settled && coverage.coverage?.incomplete && (
         <p className="mt-2 text-xs text-warning">Some VATGlasses regions failed to load. <button type="button" className="underline" onClick={coverage.retry}>Retry</button></p>
       )}

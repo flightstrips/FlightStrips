@@ -1218,6 +1218,7 @@ export default function App() {
           </div>
           {view === "stats" && session && (
             <StatisticsView
+              key={session.id}
               engine={engine}
               session={analysisSession ?? session}
               occupancy={occupancy}
@@ -1316,7 +1317,7 @@ export default function App() {
 
             <div className="flex flex-col items-center gap-2">
               {view === "map" && ruler && <RulerPanel ruler={ruler} states={liveStates} navPoints={sector?.navPoints} onChange={setRuler} />}
-              {!isDesktop && detailsCard("pointer-events-auto w-full max-w-md", true)}
+              {!isDesktop && view !== "stats" && detailsCard("pointer-events-auto w-full max-w-md", true)}
             </div>
           </div>
 

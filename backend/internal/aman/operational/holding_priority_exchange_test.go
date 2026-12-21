@@ -9,6 +9,7 @@ import (
 
 	"FlightStrips/internal/aman"
 	"FlightStrips/internal/aman/terminal"
+	frontendEvents "FlightStrips/pkg/events/frontend"
 	"github.com/stretchr/testify/require"
 )
 
@@ -92,6 +93,121 @@ func holdingPriorityExchangeFixture() (*Service, aman.AirportState, time.Time) {
 	state := aman.AirportState{Airport: "EKCH", Revision: 7, GeneratedAt: now, Flights: []aman.AMANFlight{incoming, held},
 		RunwayGroups: []aman.RunwayGroupPolicy{{ID: group, ActiveRatePerHour: 20, RateEffectiveAt: &now}}}
 	return service, state, now
+}
+
+func sameSTARInboundFixture() (*Service, aman.AirportState, time.Time) {
+	service, state, now := holdingPriorityExchangeFixture()
+	inbound, held := &state.Flights[0], &state.Flights[1]
+	inbound.State, inbound.HoldingClearance = aman.StateStable, nil
+	inbound.SelectedFeeder, inbound.SelectedHolding = held.SelectedFeeder, held.SelectedHolding
+	inbound.SelectedSTARFamily, held.SelectedSTARFamily = held.SelectedFeeder, held.SelectedFeeder
+	return service, state, now
+}
+
+func TestOccupiedHoldBeforeOrdinaryInboundOnSameSTAR(t *testing.T) {
+	for _, scenario := range []string{"adjacent", "interleaved", "new arrival"} {
+		t.Run(scenario, func(t *testing.T) {
+			service, state, now := sameSTARInboundFixture()
+			group := *state.Flights[0].SelectedRunwayGroup
+			switch scenario {
+			case "interleaved":
+				other := operationalFlight("FIN318", group, "MONAK", "M", now.Add(35*time.Minute))
+				other.State, other.DataStatus = aman.StateStable, aman.DataFresh
+				other.Prediction.RawTETA = other.Prediction.OperationalTETA
+				other.Slot = &aman.Slot{RunwayGroupID: group, Time: other.Prediction.RawTETA, Sequence: 2, Revision: 7}
+				state.Flights[1].Slot.Sequence = 3
+				state.Flights = append(state.Flights, other)
+			case "new arrival":
+				state.Flights[0].State, state.Flights[0].Slot = aman.StateUnstable, nil
+				state.Flights[1].Slot.Sequence = 1
+			}
+			service.resequence(&state, now)
+			for range 2 {
+				inbound, held := state.Flights[0], state.Flights[1]
+				require.NotNil(t, held.Slot)
+				require.NotNil(t, inbound.Slot)
+				require.True(t, held.Slot.Time.Before(inbound.Slot.Time), "holder %v, inbound %v", held.Slot, inbound.Slot)
+				require.False(t, held.Slot.Time.After(now.Add(20*time.Minute)))
+				require.NotNil(t, held.Prediction.HoldingPlan)
+				require.Nil(t, inbound.HoldingClearance)
+				if scenario == "interleaved" {
+					require.Equal(t, now.Add(35*time.Minute), state.Flights[2].Slot.Time)
+				}
+				state = cloneGapState(t, state)
+				service.resequence(&state, now.Add(time.Second))
+			}
+		})
+	}
+}
+
+func TestClearedInboundBeforeOrdinaryArrivalAcrossSTARs(t *testing.T) {
+	for _, scenario := range []string{"cleared", "established", "no inbound hold fix", "unreachable", "cancelled", "manual order", "in approach"} {
+		t.Run(scenario, func(t *testing.T) {
+			now := time.Date(2026, 11, 9, 19, 0, 0, 0, time.UTC)
+			service, airport, observation, _ := arrivalChangeFixture(now)
+			group := airport.ActiveRunwayGroups[0]
+			early, late := now.Add(20*time.Minute), now.Add(52*time.Minute)
+			state := dispositionRepository(now, group,
+				dispositionFlight("AUA460", group, early, early, 1),
+				dispositionFlight("SAS891", group, now.Add(10*time.Minute), late, 2)).state
+			ordinary, priority := &state.Flights[0], &state.Flights[1]
+			state.GeneratedAt = now
+			for _, flight := range state.Flights {
+				flight.Prediction.GeneratedAt, flight.Prediction.InputObservedAt = now, now
+			}
+			ordinary.SelectedHolding, ordinary.Prediction.HoldingFixETA = stringPointer("MONAK-HOLD"), timePointer(now.Add(10*time.Minute))
+			observation.Callsign = priority.Callsign
+			priority.LatestObservation, priority.SelectedFeeder = &observation, stringPointer("TESPI")
+			priority.SelectedHolding, priority.Prediction.HoldingFixETA = stringPointer("ROSBI-HOLD"), timePointer(now.Add(5*time.Minute))
+			priority.HoldingClearance = &aman.HoldingClearance{Hold: "ROSBI", HoldType: aman.HoldingClearanceEnroute, ObservedAt: now.Add(-time.Minute)}
+			if scenario == "established" {
+				priority.HoldingStack = &aman.HoldingStackState{HoldingID: "ROSBI-HOLD", Confirmed: true, ConsecutiveObservations: 3, FirstObservedAt: now.Add(-time.Minute), CandidateObservedAt: now}
+			}
+			wantPriority := false
+			switch scenario {
+			case "cleared", "established":
+				wantPriority = true
+			case "no inbound hold fix":
+				ordinary.SelectedHolding, ordinary.Prediction.HoldingFixETA = nil, nil
+				wantPriority = true
+			case "unreachable":
+				priority.Prediction.RawTETA = now.Add(25 * time.Minute)
+			case "cancelled":
+				priority.ReplaceHoldingClearance(&aman.HoldingClearance{ObservedAt: now.Add(-time.Second)})
+				priority.Prediction.InputObservedAt = now
+			case "manual order":
+				ordinary.ManualPosition = &aman.ManualSequencePosition{BeforeCallsign: priority.Callsign}
+			case "in approach":
+				ordinary.TMAEntry = &aman.TMAEntryState{LastContainment: aman.TMAInside, LastObservedAt: now}
+			}
+			service.resequence(&state, now)
+			require.Equal(t, wantPriority, priority.Slot.Time.Before(ordinary.Slot.Time))
+			require.Nil(t, service.sequenceInput(state).Flights[0].ArrivalQueueTime)
+			if scenario != "established" {
+				require.Nil(t, activeHoldingSince(*priority))
+			}
+			if !wantPriority {
+				require.Equal(t, now.Add(20*time.Minute), ordinary.Slot.Time)
+				return
+			}
+			require.False(t, priority.Slot.Time.After(now.Add(20*time.Minute)))
+			require.False(t, priority.Slot.Time.Before(priority.Prediction.RawTETA))
+			require.GreaterOrEqual(t, ordinary.Slot.Time.Sub(priority.Slot.Time), 3*time.Minute)
+			for _, snapshot := range []aman.AirportState{state, cloneGapState(t, state)} {
+				event, err := frontendEvents.NewAMANStateEvent(snapshot, aman.EffectiveAuthoritative, aman.TechnicalHealth{
+					DesiredMode: snapshot.Mode, EffectiveMode: aman.EffectiveAuthoritative,
+				})
+				require.NoError(t, err)
+				times := map[string]string{}
+				for _, flight := range event.Data.Flights {
+					times[flight.Callsign] = flight.Slot.Time
+				}
+				for _, f := range state.Flights {
+					require.Equal(t, f.Slot.Time.Format("2006-01-02T15:04:05.000Z"), times[string(f.Callsign)])
+				}
+			}
+		})
+	}
 }
 
 func TestConfirmedHoldInsideTMAKeepsRoutineHoldingPriority(t *testing.T) {

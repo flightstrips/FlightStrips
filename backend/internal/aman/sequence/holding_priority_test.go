@@ -40,6 +40,107 @@ func TestHoldingPriorityExchangesConsecutiveInboundSlotsDeterministically(t *tes
 	require.Equal(t, start.Add(26*time.Minute), input.Flights[0].CurrentSlot.Time, "generation must not mutate committed slots")
 }
 
+func TestHoldingPriorityAcrossMixedSTARs(t *testing.T) {
+	start := testTime()
+	input := sequence.Input{Policies: []sequence.Policy{simplePolicy("A", start, 20)}}
+	for i, id := range []aman.Callsign{"ORDINARY1", "CLEARED", "ORDINARY2", "HELD1", "HELD2"} {
+		slot := start.Add(time.Duration(20+i*3) * time.Minute)
+		f := queueFlight(id, "A", start.Add(10*time.Minute), "M", i+1, slot)
+		f.ProtectCurrentSlot, f.HoldingPriorityExchange = true, true
+		f.PromotionNotBefore = &f.OperationalTETA
+		f.STARFamily = "MONAK"
+		switch id {
+		case "CLEARED":
+			entry := start.Add(4 * time.Minute)
+			f.HoldingSlotProtected, f.ArrivalQueueTime = true, &entry
+			f.HoldingQueueID, f.HoldingQueueTime, f.HoldingTransit = "MONAK", &entry, 6*time.Minute
+		case "HELD1", "HELD2":
+			entry := start.Add(time.Duration(i-10) * time.Minute)
+			f.STARFamily, f.HoldingSlotProtected, f.ArrivalQueueTime = "TESPI", true, &entry
+			f.HoldingQueueID, f.HoldingQueueTime, f.HoldingTransit = "ROSBI", &entry, 10*time.Minute
+			f.ActiveHoldingSince = &entry
+		}
+		f.SelectedSTARFamily = f.STARFamily
+		input.Flights = append(input.Flights, f)
+	}
+	result, err := sequence.Generate(input)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, []aman.Callsign{"HELD1", "HELD2", "CLEARED", "ORDINARY1", "ORDINARY2"}, entryIDs(result))
+	slices.Reverse(input.Flights)
+	replayed, err := sequence.Generate(input)
+	require.NoError(t, err)
+	require.Equal(t, result, replayed)
+}
+
+func TestHoldingExchangeWithInterleavedSTARSpacing(t *testing.T) {
+	start := testTime()
+	policy := simplePolicy("A", start, 20)
+	policy.SameSTARSpacing = sequence.SameSTARSpacing{Enabled: true, ActivationRatePerHour: 20, MinimumEmptySlots: 1}
+	input := sequence.Input{Policies: []sequence.Policy{policy}}
+	for i, id := range []aman.Callsign{"ORDINARY", "OTHER", "HELD"} {
+		f := queueFlight(id, "A", start.Add(10*time.Minute), "M", i+1, start.Add(time.Duration(20+i*3)*time.Minute))
+		f.ProtectCurrentSlot, f.HoldingPriorityExchange, f.PromotionNotBefore = true, true, &f.OperationalTETA
+		f.STARFamily = "MONAK"
+		if id == "OTHER" {
+			f.STARFamily = "TESPI"
+		}
+		if id == "HELD" {
+			entered := start.Add(-time.Minute)
+			f.ActiveHoldingSince, f.ArrivalQueueTime, f.HoldingQueueID = &entered, &entered, "MONAK"
+		}
+		f.SelectedSTARFamily = f.STARFamily
+		input.Flights = append(input.Flights, f)
+	}
+	result, err := sequence.Generate(input)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, []aman.Callsign{"HELD", "OTHER", "ORDINARY"}, entryIDs(result))
+	require.Equal(t, input.Flights[1].CurrentSlot.Time, entryFor(t, result, "OTHER").Time)
+
+	input.Flights[0].ManualPosition = &aman.ManualSequencePosition{BeforeCallsign: "OTHER"}
+	result, err = sequence.Generate(input)
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"ORDINARY", "OTHER", "HELD"}, entryIDs(result))
+}
+
+func TestHoldingExchangeChecksProtectedWakeAcrossMovableArrival(t *testing.T) {
+	start := testTime()
+	policy := simplePolicy("A", start, 40)
+	policy.SeparationRules = nil
+	for _, lead := range []sequence.WakeCategory{"H", "M", "L"} {
+		for _, trail := range []sequence.WakeCategory{"H", "M", "L"} {
+			minimum := 90 * time.Second
+			if lead == "H" && trail == "L" {
+				minimum = 4 * time.Minute
+			}
+			policy.SeparationRules = append(policy.SeparationRules, sequence.SeparationRule{Leading: lead, Trailing: trail, Minimum: minimum})
+		}
+	}
+	input := sequence.Input{Policies: []sequence.Policy{policy}}
+	for i, id := range []aman.Callsign{"LEAD", "MOVABLE", "ORDINARY", "HELD"} {
+		at := start.Add(21*time.Minute + time.Duration(i)*90*time.Second)
+		f := queueFlight(id, "A", at, "M", i+1, at)
+		f.ProtectCurrentSlot = true
+		switch id {
+		case "LEAD":
+			f.WakeCategory = "H"
+		case "MOVABLE":
+			f.State, f.ProtectCurrentSlot, f.CurrentSlot = aman.StateUnstable, false, nil
+		case "ORDINARY":
+			f.HoldingPriorityExchange, f.PromotionNotBefore = true, &f.OperationalTETA
+		case "HELD":
+			entered, physical := start.Add(-time.Minute), start.Add(10*time.Minute)
+			f.WakeCategory, f.HoldingPriorityExchange, f.PromotionNotBefore, f.ActiveHoldingSince = "L", true, &physical, &entered
+		}
+		input.Flights = append(input.Flights, f)
+	}
+	result, err := sequence.Generate(input)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, []aman.Callsign{"LEAD", "MOVABLE", "ORDINARY", "HELD"}, entryIDs(result))
+}
+
 func TestHoldingExchangeUsesCurrentTransitBeforeFirstAllocation(t *testing.T) {
 	start := testTime()
 	entered, arriving := start.Add(-time.Minute), start.Add(5*time.Minute)

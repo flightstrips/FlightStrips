@@ -1,63 +1,130 @@
 package sequence
 
-import (
-	"slices"
+import "FlightStrips/internal/aman"
 
-	"FlightStrips/internal/aman"
-)
+// The operational input supplies arrival queue times only for aircraft on
+// the holding list. Keep the extra priority local to reachable exchanges:
+// ordinary traffic must still be able to use slots the queue cannot reach.
+func holdingPriority(flight *preparedFlight) int {
+	if flight.ActiveHoldingSince != nil {
+		return 2
+	}
+	if flight.ArrivalQueueTime != nil {
+		return 1
+	}
+	return 0
+}
 
-// Exchange existing automatic slots rather than retaining a late holding
-// reservation while only pushing its inbound blocker further back. Each
-// exchange advances one held aircraft past one inbound aircraft; held aircraft
-// never cross each other, and the runway opportunities themselves do not move.
+// Each exchange advances a higher priority aircraft within its runway group,
+// keeping the runway opportunities fixed and preserving holding order.
 func prioritizeHeldAircraft(policy preparedPolicy, entries []allocatedEntry) []allocatedEntry {
-	for i := 0; i+1 < len(entries); i++ {
-		incoming, held := entries[i], entries[i+1]
-		if !holdingExchangeEligible(incoming.flight) || !holdingExchangeEligible(held.flight) ||
-			!occupiedHoldPrecedesInbound(held.flight.Flight, incoming.flight.Flight) ||
-			held.flight.PromotionNotBefore == nil || incoming.flight.PromotionNotBefore == nil {
+	var trial, others []allocatedEntry
+	// Work backwards so ordinary traffic can yield to the whole queue before
+	// reconciling the order between clearances and established holders.
+	for i := len(entries) - 2; i >= 0; i-- {
+		incoming := &entries[i].flight
+		if !holdingExchangeEligible(incoming) || !holdingExchangeEligible(&entries[i+1].flight) ||
+			holdingPriority(&entries[i+1].flight) <= holdingPriority(incoming) {
 			continue
 		}
-		held.time, incoming.time = incoming.time, held.time
-		// A held aircraft's smoothed/frozen prediction may still reflect its old
-		// delay. The current physical release bound establishes reachability.
-		if held.time.Before(*held.flight.PromotionNotBefore) ||
-			!automaticTargetReachable(policy, &incoming.flight, incoming.time) {
-			continue
-		}
-		remaining := slices.Clone(entries)
-		remaining[i], remaining[i+1] = held, incoming
-		valid := true
-		for index := i; index < len(remaining); index++ {
-			candidate := remaining[index]
-			// Delaying the inbound also tightens its followers' release bounds.
-			// Check those reservations before accepting the exchange, including
-			// frozen followers that operational repair cannot move afterwards.
-			if index > i+1 && !HoldingPrecedes(incoming.flight.Flight, candidate.flight.Flight) {
-				continue
+		end := i + 1
+		if incoming.ArrivalQueueTime != nil {
+			// A cleared inbound must follow every established holder. Moving
+			// just one would leave it ahead of the next, failing release order.
+			for end+1 < len(entries) && entries[end+1].flight.ActiveHoldingSince != nil && holdingExchangeEligible(&entries[end+1].flight) {
+				end++
 			}
-			others := slices.Delete(slices.Clone(remaining), index, index+1)
-			if ok, _, _ := placementWithStableOrder(policy, others, candidate.flight, candidate.time, false); !ok {
-				valid = false
+		}
+		// A busy runway can require many trials. Reuse the two scratch slices
+		// without allocating either for a sequence already in priority order.
+		if trial == nil {
+			trial = make([]allocatedEntry, len(entries))
+			others = make([]allocatedEntry, 0, len(entries)-1)
+		}
+		if exchangeHoldingSlots(policy, entries, trial, others, i, i+1, end) {
+			// The displaced arrival may still have priority traffic behind it.
+			i = min(end+1, len(entries)-1)
+			continue
+		}
+		// In a tight A/B/A sequence an adjacent exchange would put both A
+		// arrivals together. Try the preceding A slot across ordinary traffic,
+		// keeping B in place and preserving the STAR at every landing time.
+		family := entries[i+1].flight.STARFamily
+		if family == "" || family == incoming.STARFamily || holdingPriority(incoming) != 0 {
+			continue
+		}
+		for earlier := i - 1; earlier >= 0; earlier-- {
+			other := &entries[earlier].flight
+			if !holdingExchangeEligible(other) || holdingPriority(other) != 0 {
+				break
+			}
+			if other.STARFamily == family {
+				if exchangeHoldingSlots(policy, entries, trial, others, earlier, i+1, i+1) {
+					i = min(i+2, len(entries)-1)
+				}
 				break
 			}
 		}
-		if !valid {
-			continue
-		}
-		entries[i], entries[i+1] = held, incoming
-		noteOperation(&entries[i].flight, "holding_priority_exchange")
-		noteOperation(&entries[i+1].flight, "holding_priority_exchange")
-		// Revisit the preceding pair to advance through consecutive inbound
-		// aircraft without crossing another held or protected reservation.
-		i = max(-1, i-2)
 	}
 	return entries
 }
 
-func holdingExchangeEligible(flight preparedFlight) bool {
-	return flight.HoldingPriorityExchange && flight.FreezeReason == aman.FreezeNone &&
+// Advance entries[next:last+1] to the slot at first, moving its original
+// occupant to last. Any intervening entries before next stay in place.
+func exchangeHoldingSlots(policy preparedPolicy, entries, trial, others []allocatedEntry, first, next, last int) bool {
+	incoming := entries[first]
+	incoming.time = entries[last].time
+	if !automaticTargetReachable(policy, &incoming.flight, incoming.time) {
+		return false
+	}
+	copy(trial, entries)
+	target := first
+	for i := next; i <= last; i++ {
+		advanced := entries[i]
+		advanced.time = entries[target].time
+		// Only established holders can use the current physical release
+		// bound instead of a potentially delayed operational prediction.
+		if advanced.time.Before(*advanced.flight.PromotionNotBefore) ||
+			advanced.flight.ActiveHoldingSince == nil && !automaticTargetReachable(policy, &advanced.flight, advanced.time) {
+			return false
+		}
+		trial[target] = advanced
+		target = i
+	}
+	trial[last] = incoming
+	if next == last && !stableExchangePreservesHoldingGaps(policy, trial, first, last, &entries[first], &entries[last]) {
+		return false
+	}
+	for index := first; index < len(trial); index++ {
+		candidate := &trial[index]
+		// Delaying the inbound also tightens its followers' release bounds,
+		// including frozen reservations that later repair cannot move.
+		moved := index == first || index >= next && index <= last
+		if !moved && !HoldingPrecedes(incoming.flight.Flight, candidate.flight.Flight) {
+			continue
+		}
+		if moved && candidate.reason != ReasonRateWTC && !stableExchangeSpacingValid(policy, trial, index) {
+			return false
+		}
+		others = append(others[:0], trial[:index]...)
+		others = append(others, trial[index+1:]...)
+		if ok, _, _ := placementWithStableOrder(policy, others, candidate.flight, candidate.time, false); !ok {
+			return false
+		}
+	}
+	for i := first; i <= last; i++ {
+		if i > first && i < next {
+			continue
+		}
+		entries[i] = trial[i]
+		noteOperation(&entries[i].flight, "holding_priority_exchange")
+	}
+	return true
+}
+
+func holdingExchangeEligible(flight *preparedFlight) bool {
+	return flight.HoldingPriorityExchange && flight.PromotionNotBefore != nil && flight.FreezeReason == aman.FreezeNone &&
 		flight.ManualOrder == nil && flight.ReleaseRank == nil &&
-		!flight.RebuildTMA &&
+		!flight.RebuildTMA && !flight.committedToApproach() &&
 		(flight.State == aman.StateStable || flight.State == aman.StateUnstable || flight.State == aman.StateAirborne)
 }

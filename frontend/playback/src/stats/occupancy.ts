@@ -229,9 +229,11 @@ export function* occupancySteps({ session, coverage, runwaysAt, airports }: Occu
       byAircraft.set(callsign, (byAircraft.get(callsign) ?? 0) | bits)
     }
     for (let t = Math.min(binStart + OCCUPANCY_SAMPLE_SECONDS / 2, (binStart + binEnd) / 2); t < binEnd; t += OCCUPANCY_SAMPLE_SECONDS) {
-      // The runway in use at this sample, and the part of the bin it stands for (less in a short last bin).
+      // The runway in use at this sample, and the part of the bin it stands for: the last sample also covers a remainder
+      // shorter than a sample interval, so the weights always add up to the bin's length.
       const runways = runwaysAt?.(t) ?? noRunways
-      const weight = Math.min(t + OCCUPANCY_SAMPLE_SECONDS / 2, binEnd) - Math.max(t - OCCUPANCY_SAMPLE_SECONDS / 2, binStart)
+      const last = t + OCCUPANCY_SAMPLE_SECONDS >= binEnd
+      const weight = (last ? binEnd : t + OCCUPANCY_SAMPLE_SECONDS / 2) - Math.max(t - OCCUPANCY_SAMPLE_SECONDS / 2, binStart)
       let online: Map<string, string> | undefined
       if (volumes) {
         online = new Map()

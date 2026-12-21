@@ -223,6 +223,11 @@ describe("occupancy", () => {
   it("weights assumed time by the part of the recording a sample stands for", () => {
     const result = computeOccupancy({ session: session([track("A", 11, 55, { to: 5 })], [assume("A", "EKDK_CTR")], { endTime: 5 }) })
     expect(result.positions.get("EKDK_CTR")!.assumedSeconds).toBe(5)
+    // A remainder past the last full sample interval still counts (35 s: one sample covering all of it).
+    for (const length of [35, 40, 50, 125]) {
+      const longer = computeOccupancy({ session: session([track("A", 11, 55, { to: length })], [assume("A", "EKDK_CTR")], { endTime: length }) })
+      expect(longer.positions.get("EKDK_CTR")!.assumedSeconds).toBe(length)
+    }
   })
 
   it("gives the same result when spread over slices", async () => {

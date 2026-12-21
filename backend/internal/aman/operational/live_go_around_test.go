@@ -211,6 +211,90 @@ func TestTowerGoAroundReportPublishesOneResequencedArrival(t *testing.T) {
 	require.Len(t, publisher.states, 1)
 }
 
+func TestGoAroundDoesNotBlockLaterArrivalsAndSwapsWhenEstimatesDrift(t *testing.T) {
+	now := time.Date(2026, 12, 21, 18, 0, 0, 0, time.UTC)
+	const group = "ARRIVAL-22"
+	inbound := func(id string, minutes, order int) aman.AMANFlight {
+		at := now.Add(time.Duration(minutes) * time.Minute)
+		f := dispositionFlight(id, group, at, at, order)
+		f.State, f.UpdatedAt = aman.StateUnstable, now
+		f.SelectedSTARFamily = stringPointer("MONAK")
+		f.Prediction.GeneratedAt, f.Prediction.InputObservedAt = now, now
+		return f
+	}
+	arrival := dispositionTMAFlight("GO", group, now, now, 1, "M", aman.FreezeTMA, now)
+	repository := dispositionRepository(now, group, arrival, inbound("FIRST", 30, 2), inbound("SECOND", 33, 3))
+	repository.state.SessionID, repository.state.Authoritative = 17, true
+	repository.state.RunwayGroups[0].Gaps = nil
+	service := &Service{deps: Dependencies{Terminal: terminal.Configuration{ConfigVersion: "test"}}}
+	publisher := &recordingPublisher{}
+	coordinator, err := sequence.NewCoordinator(sequence.CoordinatorDependencies{
+		States: repository, Outcomes: repository, Committer: repository, Publisher: publisher, Now: func() time.Time { return now },
+	})
+	require.NoError(t, err)
+	actions, err := sequence.NewActionService(coordinator, service)
+	require.NoError(t, err)
+	auth := aman.CommandContext{SessionID: 17, Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+	_, err = actions.ReportGoAround(t.Context(), auth, aman.ReportGoAroundCommand{
+		Metadata: aman.CommandMetadata{CommandID: "go", ExpectedRevision: repository.state.Revision}, Callsign: "GO", DetectedAt: now,
+	})
+	require.NoError(t, err)
+	state := cloneGapState(t, repository.state)
+	require.Equal(t, now.Add(DefaultGoAroundDelay), state.Flights[0].Slot.Time)
+
+	// The first arrival can no longer land before the second's stable slot.
+	// Neither had a controller instruction when the missed approach occurred.
+	first := state.Flights[1].Prediction
+	first.RawTETA, first.OperationalTETA = now.Add(40*time.Minute), now.Add(40*time.Minute)
+	state.Flights[2].State = aman.StateStable
+	next := inbound("NEW", 34, 0)
+	next.Order, next.Slot = nil, nil
+	next.SelectedFeederFix = stringPointer("MONAK")
+	next.Prediction.HoldingFixETA = timePointer(now.Add(24 * time.Minute))
+	transit := 2 * time.Minute
+	next.Prediction.HoldingToFeederTransit = &transit
+	state.Flights = append(state.Flights, next)
+
+	t.Run("automatic allocation", func(t *testing.T) {
+		updated := cloneGapState(t, state)
+		service.resequence(&updated, now)
+		require.Equal(t, now.Add(33*time.Minute), updated.Flights[2].Slot.Time)
+		f := updated.Flights[3]
+		require.NotNil(t, f.Slot)
+		predicted, ok := aman.GainLossPrediction(f)
+		require.True(t, ok)
+		require.True(t, predicted.Before(aman.GainLossTarget(f, predicted)))
+		require.Equal(t, timePointer(f.Slot.Time.Add(-8*time.Minute)), aman.HoldingEAT(f))
+	})
+	t.Run("same STAR swap", func(t *testing.T) {
+		repository.state = state
+		_, err := actions.SwapFlights(t.Context(), auth, aman.SwapFlightsCommand{
+			Metadata: aman.CommandMetadata{CommandID: "swap", ExpectedRevision: state.Revision},
+			Callsign: "FIRST", OtherCallsign: "SECOND",
+		})
+		require.NoError(t, err)
+		require.Len(t, publisher.states, 2)
+		published := publisher.states[1]
+		restored, err := coordinator.CurrentState(aman.WithSession(t.Context(), auth.SessionID), auth.Airport)
+		require.NoError(t, err)
+		require.Equal(t, published, restored)
+		restored = cloneGapState(t, restored)
+		// A failed refresh also keeps the old slots. Require new traffic to
+		// join the sequence while the controller's swap stays in effect.
+		later := inbound("LATER", 50, 0)
+		later.Order, later.Slot = nil, nil
+		restored.Flights = append(restored.Flights, later)
+		service.resequence(&restored, now)
+		require.NotNil(t, restored.Flights[4].Slot)
+		for _, snapshot := range []aman.AirportState{published, restored} {
+			require.NotNil(t, snapshot.Flights[1].ManualPosition)
+			require.Equal(t, snapshot.Flights[2].Callsign, snapshot.Flights[1].ManualPosition.AfterCallsign)
+			require.True(t, snapshot.Flights[2].Slot.Time.Before(snapshot.Flights[1].Slot.Time))
+			require.NotNil(t, snapshot.Flights[3].Slot)
+		}
+	})
+}
+
 func TestConfirmGoAroundClearsRouteEstimateUntilNextProjection(t *testing.T) {
 	service, state, now := recomputeFlightFixture(t)
 	flight := &state.Flights[0]

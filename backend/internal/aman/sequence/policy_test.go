@@ -559,6 +559,24 @@ func TestGoAroundCascadeCanDisplaceProtectedUnstableHoldingSlot(t *testing.T) {
 	require.Equal(t, start.Add(2*time.Minute), entryFor(t, decision.Candidate, held.Callsign).Time)
 }
 
+func TestGoAroundReranksOnlyReentryAndExistingManualOrders(t *testing.T) {
+	start := testTime()
+	goAround := withState(queueFlight("GO", "A", start, "M", 1, start), aman.StateGoAround)
+	ordered := queueFlight("ORDERED", "A", start.Add(time.Minute), "M", 2, start.Add(time.Minute))
+	ordered.ManualOrder = intPointer(2)
+	at := start.Add(2 * time.Minute)
+	inbound := withState(queueFlight("INBOUND", "A", at, "M", 3, at), aman.StateUnstable)
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{simplePolicy("A", start, 60)}, Flights: []sequence.Flight{goAround, ordered, inbound}}
+	decision, err := sequence.ApplyGoAround(input, sequence.GoAroundPolicy{Delay: 2 * time.Minute, MaxCascade: 1}, sequence.ApplyGoAroundCommand{
+		Metadata: aman.CommandMetadata{CommandID: "go-around-order", ExpectedRevision: 7}, Callsign: "GO", DetectedAt: start,
+	})
+	require.NoError(t, err)
+	require.Equal(t, intPointer(1), policyFlight(t, decision.Input, "ORDERED").ManualOrder)
+	require.Equal(t, intPointer(2), policyFlight(t, decision.Input, "GO").ManualOrder)
+	require.Equal(t, at.Add(time.Minute), entryFor(t, decision.Candidate, "INBOUND").Time)
+	require.Nil(t, policyFlight(t, decision.Input, "INBOUND").ManualOrder)
+}
+
 func TestGoAroundDoesNotDisableLaterStableAndHoldingVacancyPromotions(t *testing.T) {
 	start := testTime()
 	goAround := withState(flight("GO", "A", start, "M"), aman.StateGoAround)

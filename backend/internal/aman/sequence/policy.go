@@ -943,7 +943,7 @@ func inputsEqualOrder(a, b Input) bool {
 			if leftPosition != nil || rightPosition != nil {
 				return false
 			}
-		} else if leftPosition.AfterCallsign != rightPosition.AfterCallsign || leftPosition.BeforeCallsign != rightPosition.BeforeCallsign ||
+		} else if leftPosition.Inserted != rightPosition.Inserted || leftPosition.AfterCallsign != rightPosition.AfterCallsign || leftPosition.BeforeCallsign != rightPosition.BeforeCallsign ||
 			!slices.Equal(leftPosition.HoldingPeers, rightPosition.HoldingPeers) {
 			return false
 		}

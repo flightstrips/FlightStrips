@@ -2911,6 +2911,17 @@ func sequenceInputWithAircraft(state aman.AirportState, config terminal.Configur
 		if !retainedTimingUnavailable(flight) && !protectedHold && flight.Prediction.OperationalReason != aman.OperationalReasonManualOverride {
 			if earliest := promotionNotBefore(flight); earliest != nil {
 				lower := earliest.Add(-aman.MaxScheduledGain)
+				// Insert behind uses physical readiness. With a basic estimate,
+				// applying the automatic gain allowance on refresh can take the
+				// slot back before that bound and erase the new release plan.
+				if pos := flight.ManualPosition; flight.Prediction.Basis == aman.PredictionBasisFallback && pos != nil && pos.Inserted && pos.AfterCallsign != "" {
+					if i := flightIndex(state.Flights, pos.AfterCallsign); i >= 0 {
+						anchor := state.Flights[i]
+						if sequenceEligible(anchor) && anchor.Slot != nil && anchor.Slot.RunwayGroupID == pending.RunwayGroupID {
+							lower = *earliest
+						}
+					}
+				}
 				pending.SlotNotBefore = &lower
 			}
 		}

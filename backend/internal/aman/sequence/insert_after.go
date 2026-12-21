@@ -34,7 +34,7 @@ func InsertAfter(input Input, targetID, anchorID aman.Callsign, at time.Time) (D
 	// not be discarded merely to use Y as an interleaver for X.
 	replaceInsertionPosition(&working, targetID, anchorID)
 	working.Flights[targetIndex].ManualOrder = nil
-	working.Flights[targetIndex].ManualPosition = &aman.ManualSequencePosition{AfterCallsign: anchorID}
+	working.Flights[targetIndex].ManualPosition = &aman.ManualSequencePosition{AfterCallsign: anchorID, Inserted: true}
 	policies, groups, err := prepareInput(working)
 	if err != nil {
 		return Decision{}, err

@@ -32,6 +32,77 @@ func TestScheduledGainUsesLivePredictionInsteadOfRetainedOperationalETA(t *testi
 	}
 }
 
+func TestFallbackInsertionRefreshKeepsPhysicalReadinessAndRelease(t *testing.T) {
+	now := time.Date(2026, 11, 26, 18, 0, 0, 0, time.UTC)
+	group := aman.RunwayGroupID("ARRIVAL-22L")
+	anchor := operationalFlight("SAS101", group, "TESPI", "M", now.Add(30*time.Minute))
+	anchor.DataStatus = aman.DataFresh
+	anchor.Prediction.RawTETA = anchor.Prediction.OperationalTETA
+	anchor.Slot = &aman.Slot{RunwayGroupID: group, Time: anchor.Prediction.RawTETA, Sequence: 1}
+	target := operationalFlight("SAS202", group, "TESPI", "M", now.Add(32*time.Minute))
+	target.DataStatus = aman.DataFresh
+	target.Prediction.Basis = aman.PredictionBasisFallback
+	target.Prediction.RawTETA = now.Add(37*time.Minute + 44513*time.Millisecond)
+	hold := now.Add(19 * time.Minute)
+	target.Prediction.HoldingFixETA = &hold
+	ready := now.Add(37*time.Minute + 45*time.Second)
+	target.Slot = &aman.Slot{RunwayGroupID: group, Time: ready, Sequence: 2}
+	state := aman.AirportState{Revision: 4, RunwayGroups: []aman.RunwayGroupPolicy{{ID: group, ActiveRatePerHour: 40, RateEffectiveAt: &now}}, Flights: []aman.AMANFlight{anchor, target}}
+	service := &Service{}
+	insert, err := sequence.InsertAfter(service.sequenceInput(state), target.Callsign, anchor.Callsign, now)
+	require.NoError(t, err)
+	state = cloneGapState(t, service.applyDecision(state, insert))
+	service.resequence(&state, now)
+	require.Equal(t, ready, state.Flights[1].Slot.Time)
+	require.NotNil(t, state.Flights[1].Prediction.HoldingPlan)
+	require.Equal(t, hold.Add(487*time.Millisecond), state.Flights[1].Prediction.HoldingPlan.ApproachReleaseTime)
+
+	departed := cloneGapState(t, state)
+	departed.Flights[0].SequenceDisposition = aman.SequenceDispositionDesequenced
+	service.resequence(&departed, now)
+	require.Equal(t, ready.Add(-aman.MaxScheduledGain), departed.Flights[1].Slot.Time)
+
+	state.Flights[1].ManualPosition = nil
+	service.resequence(&state, now)
+	require.Equal(t, ready.Add(-aman.MaxScheduledGain), state.Flights[1].Slot.Time)
+}
+
+func TestFallbackReordersKeepScheduledGain(t *testing.T) {
+	now := time.Date(2026, 11, 26, 18, 0, 0, 0, time.UTC)
+	group := aman.RunwayGroupID("ARRIVAL-22L")
+	for _, action := range []string{"move", "swap", "legacy"} {
+		t.Run(action, func(t *testing.T) {
+			target := gapCommandFlight("TARGET", group, now.Add(5*time.Minute), 1, aman.StateUnstable, aman.FreezeNone)
+			anchor := gapCommandFlight("ANCHOR", group, now.Add(7*time.Minute), 2, aman.StateUnstable, aman.FreezeNone)
+			for _, f := range []*aman.AMANFlight{&target, &anchor} {
+				f.LatestObservation = groundPriorityObservation(f.Callsign, now)
+				f.SelectedSTARFamily = stringPointer("TESPI")
+			}
+			target.Prediction.Basis = aman.PredictionBasisFallback
+			state := aman.AirportState{Revision: 4, RunwayGroups: []aman.RunwayGroupPolicy{{ID: group, ActiveRatePerHour: 40, RateEffectiveAt: &now}}, Flights: []aman.AMANFlight{target, anchor}}
+			service := &Service{}
+			meta := aman.CommandMetadata{CommandID: action, ExpectedRevision: state.Revision}
+			input := service.sequenceInput(state)
+			switch action {
+			case "move":
+				decision, err := sequence.ApplyMove(input, sequence.MoveFlightCommand{Metadata: meta, RunwayGroupID: group, Callsign: target.Callsign, AfterCallsign: &anchor.Callsign})
+				require.NoError(t, err)
+				state = service.applyDecision(state, decision)
+			case "swap":
+				decision, err := sequence.ApplySwap(input, aman.SwapFlightsCommand{Metadata: meta, Callsign: target.Callsign, OtherCallsign: anchor.Callsign})
+				require.NoError(t, err)
+				state = service.applyDecision(state, decision)
+			case "legacy":
+				state.Flights[0].ManualPosition = &aman.ManualSequencePosition{AfterCallsign: anchor.Callsign}
+			}
+			require.Equal(t, anchor.Callsign, state.Flights[0].ManualPosition.AfterCallsign)
+			state.Flights[0].Prediction.RawTETA = now.Add(15 * time.Minute)
+			service.resequence(&state, now)
+			require.Equal(t, now.Add(15*time.Minute-aman.MaxScheduledGain), state.Flights[0].Slot.Time)
+		})
+	}
+}
+
 func TestGainLimitDoesNotMoveStableTargetsOrFollowingReservations(t *testing.T) {
 	start := time.Date(2026, time.October, 4, 12, 0, 0, 0, time.UTC)
 	group := aman.RunwayGroupID("ARRIVAL-22")

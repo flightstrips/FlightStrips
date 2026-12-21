@@ -161,6 +161,11 @@ func TestAMANGainLossForHoldsTracksCurrentRunwayPredictionAgainstSlot(t *testing
 		require.EqualValues(t, -loss/time.Second, value.GetLandingGainLossSeconds())
 		require.EqualValues(t, (3*time.Minute-loss)/time.Second, value.GetGainLossSeconds(), "ordinary guidance still accounts for approach absorption")
 	}
+	flight.Prediction.RawTETA = slot.Add(-4*time.Minute - 250*time.Millisecond)
+	event, err := euroscope.NewAMANGainLossEvent(aman.AirportState{Airport: "EKCH", GeneratedAt: now, Flights: []aman.AMANFlight{flight}})
+	require.NoError(t, err)
+	require.EqualValues(t, -241, event.Values[0].GetLandingGainLossSeconds(), "a fractional loss above four minutes stays hidden")
+	require.EqualValues(t, -60, event.Values[0].GetGainLossSeconds(), "ordinary guidance still rounds to the nearest second")
 }
 
 func TestAMANGainLossForLightAircraftUsesRETARoute(t *testing.T) {
@@ -179,10 +184,10 @@ func TestAMANGainLossForLightAircraftUsesRETARoute(t *testing.T) {
 	require.NoError(t, err)
 	value := event.Values[0]
 	require.EqualValues(t, -180, value.GetLandingGainLossSeconds())
-	require.EqualValues(t, -180, value.GetGainLossSeconds())
-	require.Equal(t, "ILS-22L-RUNWAY", value.GetReferencePoint())
-	require.Equal(t, "2026-09-08T12:17:00.000Z", value.GetPredictedTime())
-	require.Equal(t, "2026-09-08T12:20:00.000Z", value.GetTargetTime())
+	require.Nil(t, value.GainLossSeconds, "RETA alone must not enable ordinary guidance outside a hold")
+	require.Nil(t, value.ReferencePoint)
+	require.Nil(t, value.PredictedTime)
+	require.Nil(t, value.TargetTime)
 	require.Equal(t, eat.Unix(), value.GetHoldingEatUnixSeconds())
 
 	prediction.RouteEstimate = nil

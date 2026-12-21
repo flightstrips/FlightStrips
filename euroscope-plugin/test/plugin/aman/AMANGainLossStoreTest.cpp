@@ -97,6 +97,27 @@ TEST(AMANGainLossStoreTest, HoldingTagFollowsPositionUpdatesAcrossClientsAndReco
     EXPECT_EQ(tag(second).color, tag(first).color);
 }
 
+TEST(AMANGainLossStoreTest, LightAircraftLandingGuidanceOnlyAppearsDuringTopSkyHold) {
+    AMANGainLossStore store;
+    auto event = Event(42, "OYABC");
+    auto* value = event.mutable_aman_gain_loss()->mutable_values(0);
+    value->clear_gain_loss_seconds();
+    value->clear_reference_point();
+    value->clear_target_time();
+    value->clear_predicted_time();
+    value->set_landing_gain_loss_seconds(-180);
+    store.OnMessages({Bytes(event)});
+    const auto display = [&](bool holding) {
+        return FlightStrips::TagItems::AMANGainLossHandler::Resolve(
+            {{"EKCH", {"EKDK_*"}}}, true, store.Snapshot(), "OYABC", "EKCH", "EKCH", holding, true, "EKDK_CTR").text;
+    };
+    EXPECT_EQ(display(true), "L03");
+    EXPECT_EQ(display(false), "----");
+    value->clear_landing_gain_loss_seconds();
+    store.OnMessages({Bytes(event)});
+    EXPECT_TRUE(display(true).empty());
+}
+
 TEST(AMANGainLossStoreTest, ReconnectRetainsEachAirportUntilReplacedOrSessionChanges) {
     AMANGainLossStore store;
     store.SessionChanged("LIVE");

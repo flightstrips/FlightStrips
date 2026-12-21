@@ -107,24 +107,23 @@ namespace FlightStrips::TagItems {
         // and -1 when the aircraft will never enter. Only concerned aircraft
         // gain visibility before assumption; FMP retains its overview.
         if (!trackedByMe && sectorEntryMinutes < 0 && !isFmp) return {"", ActiveTagColor};
-        const auto unavailable = AMANGainLossPresentation{"----", RetainedTagColor};
+        const auto unavailable = holding ? AMANGainLossPresentation{"", ActiveTagColor}
+                                         : AMANGainLossPresentation{"----", RetainedTagColor};
         if (!snapshot || !snapshot->authoritative ||
             (!snapshot->airport.empty() && Normalize(snapshot->airport) != normalizedAirport)) {
-            return holding ? AMANGainLossPresentation{"", ActiveTagColor} : unavailable;
+            return unavailable;
         }
         const auto value = snapshot->byCallsign.find(Normalize(callsign));
-        if (value != snapshot->byCallsign.end() && value->second.insideTMA) return {"", ActiveTagColor};
-        if (value == snapshot->byCallsign.end() || !value->second.seconds) {
-            return holding ? AMANGainLossPresentation{"", ActiveTagColor} : unavailable;
-        }
+        if (value == snapshot->byCallsign.end()) return unavailable;
+        const auto& guidance = value->second;
+        if (guidance.insideTMA) return {"", ActiveTagColor};
         // Older backends only publish ordinary guidance. Apply the hold
         // threshold in seconds before rounding the displayed minutes.
-        const auto& guidance = value->second;
-        const auto seconds = holding ? guidance.landingSeconds.value_or(*guidance.seconds) : *guidance.seconds;
-        if (holding && seconds < -4 * 60) return {"", ActiveTagColor};
+        const auto seconds = holding && guidance.landingSeconds ? guidance.landingSeconds : guidance.seconds;
+        if (!seconds || (holding && *seconds < -4 * 60)) return unavailable;
         // Retention alone does not change the colour; only interrupted or
         // stale data does. Current retained predictions use normal guidance.
-        return {Format(seconds), connected && guidance.dataStatus == "fresh"
-            ? GuidanceColor(seconds) : RetainedTagColor};
+        return {Format(*seconds), connected && guidance.dataStatus == "fresh"
+            ? GuidanceColor(*seconds) : RetainedTagColor};
     }
 }

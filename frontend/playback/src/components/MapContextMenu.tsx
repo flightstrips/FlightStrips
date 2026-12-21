@@ -2,6 +2,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -37,10 +38,14 @@ interface MapContextMenuProps {
   onClose: () => void
   settings: ViewerSettings
   onChange: (patch: Partial<ViewerSettings>) => void
+  /** Whether any aircraft label has been dragged away from its default position. */
+  movedLabels?: boolean
+  /** Puts every dragged aircraft label back at its default position; omitted = no reset item. */
+  onResetLabels?: () => void
 }
 
-/** Right-click menu on the map: trail lines, leader lines, the level-off arc and aircraft labels. */
-export function MapContextMenu({ point, onClose, settings, onChange }: MapContextMenuProps) {
+/** Right-click menu on the map: trail lines, leader lines, the level-off arc, aircraft labels and where they sit. */
+export function MapContextMenu({ point, onClose, settings, onChange, movedLabels = false, onResetLabels }: MapContextMenuProps) {
   const trail = TRAIL_OPTIONS.find((o) => o.value === settings.trailSeconds)?.label ?? "Off"
   const label = LABEL_OPTIONS.find((o) => o.value === settings.labels)?.label ?? "Off"
   return (
@@ -107,6 +112,12 @@ export function MapContextMenu({ point, onClose, settings, onChange }: MapContex
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+
+        {onResetLabels && (
+          <DropdownMenuItem disabled={!movedLabels} onSelect={onResetLabels}>
+            Reset label positions
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

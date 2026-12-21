@@ -365,15 +365,24 @@ body {
   text-shadow: none;
   z-index: 1;
 }
-/* Leader line from the selection ring to the box; its length and height are set by AircraftTags. */
-.aircraft-tag[data-extended]::before {
-  content: "";
+/* A label can be dragged anywhere around its symbol; it then keeps that offset as the aircraft moves. */
+.aircraft-tag[data-visible] {
+  touch-action: none;
+}
+.aircraft-tag[data-dragging] {
+  cursor: grabbing;
+}
+/* Leader line from the symbol (or its selection ring) to the label; AircraftTags sets its start, length and angle. */
+.aircraft-tag__leader {
   position: absolute;
-  right: 100%;
-  top: var(--tag-leader-top);
-  width: var(--tag-leader-length);
+  height: 0;
   border-top: 1px solid currentColor;
   opacity: 0.85;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.aircraft-tag__leader[hidden] {
+  display: none;
 }
 .aircraft-tag [data-unset] {
   opacity: 0.45;

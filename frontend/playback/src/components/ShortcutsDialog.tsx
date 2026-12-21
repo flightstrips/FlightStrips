@@ -18,6 +18,7 @@ export const SHORTCUTS: { keys: string[]; label: string; character?: boolean }[]
   { keys: ["/"], label: "Search callsign", character: true },
   { keys: ["Esc"], label: "Deselect aircraft" },
   { keys: ["Ctrl", "click"], label: "Add / remove aircraft in the separation selection (also Shift, Cmd)" },
+  { keys: ["Drag", "label"], label: "Move an aircraft label; it stays beside the aircraft (reset from the right-click menu)" },
   { keys: ["Arrows", "+/-"], label: "Pan / zoom while the map has keyboard focus" },
   { keys: ["?"], label: "Show this list", character: true },
 ]

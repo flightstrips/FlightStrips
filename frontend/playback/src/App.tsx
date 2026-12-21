@@ -172,7 +172,8 @@ export default function App() {
   const importerStatusRef = useRef<string>("idle")
 
   const [settings, setSettings] = useState<ViewerSettings>(() => loadSettings())
-  const [mapMenuAt, setMapMenuAt] = useState<{ x: number; y: number } | null>(null)
+  /** Where the map menu was opened, and whether any aircraft label had been moved by then. */
+  const [mapMenuAt, setMapMenuAt] = useState<{ x: number; y: number; movedLabels: boolean } | null>(null)
   /** What fills the main area. Not remembered between visits: the map is the view people come back to. */
   const [viewMode, setViewMode] = useState<ViewMode>("map")
   const [ruler, setRuler] = useState<DistanceRuler | null>(null)
@@ -1201,7 +1202,7 @@ export default function App() {
             onSelect={select}
             onFollowBroken={() => setFollowId(null)}
             onIssue={setMapIssue}
-            onContextMenu={setMapMenuAt}
+            onContextMenu={(point) => setMapMenuAt({ ...point, movedLabels: !!mapRef.current?.hasMovedLabels() })}
           />
           </div>
           {view === "final" &&
@@ -1229,7 +1230,15 @@ export default function App() {
                 onOpenLibrary={() => setLibraryOpen(true)}
               />
             ))}
-          <MapContextMenu key={mapMenuAt ? `${mapMenuAt.x},${mapMenuAt.y}` : "closed"} point={mapMenuAt} onClose={() => setMapMenuAt(null)} settings={settings} onChange={patchSettings} />
+          <MapContextMenu
+            key={mapMenuAt ? `${mapMenuAt.x},${mapMenuAt.y}` : "closed"}
+            point={mapMenuAt}
+            onClose={() => setMapMenuAt(null)}
+            settings={settings}
+            onChange={patchSettings}
+            movedLabels={!!mapMenuAt?.movedLabels}
+            onResetLabels={() => mapRef.current?.resetLabelPositions()}
+          />
 
           <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3">
             <div className="flex items-start justify-between gap-3">

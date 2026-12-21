@@ -50,6 +50,10 @@ export interface MapHandle {
   resetNorth: () => void
   /** Where the map is looking, or null while it has not yet shown the open session (its start position is nobody's view). */
   getCamera: () => MapCamera | null
+  /** Whether the user has dragged any aircraft label away from its default position. */
+  hasMovedLabels: () => boolean
+  /** Puts every dragged aircraft label back at its default position. */
+  resetLabelPositions: () => void
 }
 
 /** Flight plan route of the selected aircraft, resolved to positions; drawn from its present position onwards. */
@@ -395,6 +399,8 @@ export function MapView({
       const center = map.getCenter()
       return { center: [center.lng, center.lat], zoom: map.getZoom(), bearing: map.getBearing() }
     },
+    hasMovedLabels: () => tagsRef.current?.hasMovedLabels() ?? false,
+    resetLabelPositions: () => tagsRef.current?.resetLabelPositions(),
   }))
 
   // --- map lifecycle ----------------------------------------------------------
@@ -934,7 +940,8 @@ export function MapView({
     window.addEventListener("mouseup", clearDrag)
     window.addEventListener("blur", clearDrag)
     map.on("click", (e: MapLayerMouseEvent) => {
-      if (suppressClick) return
+      // Letting go of a dragged label is not a click on it.
+      if (tags.consumeDragClick() || suppressClick) return
       const id = aircraftAt(e)
       const oe = e.originalEvent as MouseEvent | undefined
       const modifier = !!oe && (oe.ctrlKey || oe.metaKey || oe.shiftKey)
@@ -1080,6 +1087,13 @@ export function MapView({
   useEffect(() => {
     tagsRef.current?.configure(labels, loadMedia)
   }, [labels, loadMedia])
+
+  // Moved labels belong to the session they were moved in: track ids of another session mean other aircraft. Keyed like
+  // the session framing below, so a growing live recording keeps them.
+  const openedSession = sessionOpen ?? sessionBounds
+  useEffect(() => {
+    tagsRef.current?.resetLabelPositions()
+  }, [openedSession])
 
   useEffect(() => {
     if (!followId) return

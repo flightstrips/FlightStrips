@@ -497,6 +497,11 @@ test("timeline move stays private until publish and survives reconnect", async (
   await expect(preview).toContainText(`${first} after ${second}`);
   await preview.screenshot({path: testInfo.outputPath("move.png")});
   await preview.getByRole("button", {name: "Cancel"}).click();
+  await expect(target(page, first)).toBeFocused();
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(preview).toContainText(`${first} after ${second}`);
+  await page.keyboard.press("Escape");
+  await expect(target(page, first)).toBeFocused();
   await drag();
   expect(commands).toHaveLength(0);
   expect(order(observed())).toEqual(before);

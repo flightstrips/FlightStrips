@@ -1,5 +1,5 @@
 import {useEffect, useState} from "react";
-import {AMAN_SEQUENCE_ORDER_COMMANDS, getActiveAMANRunwayGroups, getAMANMutationBlockReason, type AMANConnectionState, type AMANFlight, type AMANState} from "@/api/aman";
+import {AMAN_SEQUENCE_ORDER_COMMANDS, getActiveAMANRunwayGroups, getAMANMutationBlockReason, type AMANCommandRejection, type AMANConnectionState, type AMANFlight, type AMANState} from "@/api/aman";
 import {Dialog, DialogContent, DialogTitle} from "@/components/ui/dialog";
 import {useWebSocketStore} from "@/store/store-hooks";
 import type {AMANAircraftTargetProps} from "./AMANAircraftTarget";
@@ -7,6 +7,8 @@ import {moveIntentFor} from "./AMANHoldingSequenceList";
 import {participatesInTimeline} from "./presentation";
 
 interface Move {
+  source: HTMLElement;
+  timeline: HTMLElement | null;
   board: string;
   runway: string;
   order: string[];
@@ -14,6 +16,13 @@ interface Move {
   to?: number;
   commandID?: string;
   error?: string;
+}
+
+function moveFeedback(result: AMANCommandRejection) {
+  // The server can report a dependency failure after saving the move.
+  return result.code === "dependency_unavailable"
+    ? "Move outcome uncertain. Refresh the timeline and check the order before trying again."
+    : `Move rejected · ${result.message}`;
 }
 
 export function useTimelineMove(state: AMANState | null, connection: AMANConnectionState, acc: boolean, unreliable: Set<string>) {
@@ -62,9 +71,10 @@ export function useTimelineMove(state: AMANState | null, connection: AMANConnect
     const runway = flight.runway_group_id;
     const draggable = Boolean(movable(flight));
     const drop = move && valid && move.to === undefined && move.runway === runway && move.order[move.from] !== flight.callsign;
-    const start = () => {
+    const start = (source: HTMLElement) => {
       const order = sequence(runway).map(f => f.callsign);
-      return {order, board, runway, from: order.indexOf(flight.callsign)};
+      const timeline = source.closest<HTMLElement>('[role="region"]');
+      return {source, timeline, order, board, runway, from: order.indexOf(flight.callsign)};
     };
     return {
       draggable,
@@ -73,7 +83,7 @@ export function useTimelineMove(state: AMANState | null, connection: AMANConnect
       onKeyDown(event) {
         if (!draggable || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
         event.preventDefault();
-        const draft = start();
+        const draft = start(event.currentTarget);
         const to = draft.from + (event.key === "ArrowUp" ? 1 : -1);
         if (eligible(sequence(runway)[to])) setMove({...draft, to});
       },
@@ -81,7 +91,7 @@ export function useTimelineMove(state: AMANState | null, connection: AMANConnect
         if (!draggable) return event.preventDefault();
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData("application/x-aman-move", flight.callsign);
-        setMove(start());
+        setMove(start(event.currentTarget));
       },
       onDragOver(event) {
         if (!drop) return;
@@ -107,7 +117,7 @@ export function useTimelineMove(state: AMANState | null, connection: AMANConnect
   if (!move || move.to === undefined || move.board !== board) {
     const late = Object.values(rejections).find(r => r.command_type === "aman.move_flight");
     return {targetProps, preview: late && <div role="alert" className="absolute left-1/2 top-1/4 z-40 flex max-w-md -translate-x-1/2 items-center gap-3 rounded border bg-red-950 p-3 text-sm">
-      Move rejected · {late.message}
+      {moveFeedback(late)}
       <button className="rounded border px-2 py-1" type="button" onClick={() => dismiss(late.command_id)}>Dismiss</button>
     </div>};
   }
@@ -116,9 +126,9 @@ export function useTimelineMove(state: AMANState | null, connection: AMANConnect
   proposed.splice(to, 0, ...proposed.splice(from, 1));
   const first = Math.min(from, to);
   const last = Math.max(from, to);
-  const rejection = commandID && rejections[commandID]?.message;
+  const rejection = commandID && rejections[commandID];
   const waiting = commandID && pending[commandID];
-  const error = move.error || rejection;
+  const error = move.error || (rejection && moveFeedback(rejection));
   const publish = () => {
     if (!valid || !state || commandID || error) return;
     const intent = moveIntentFor(current, from, to);
@@ -130,7 +140,11 @@ export function useTimelineMove(state: AMANState | null, connection: AMANConnect
     setMove(null);
   }
   return {targetProps, preview: <Dialog open onOpenChange={open => { if (!open) close(); }}>
-    <DialogContent className="w-[min(26rem,calc(100vw-1rem))] gap-3 rounded border-2 border-[#dcdcdc] bg-[#5174b8] p-4 font-display text-sm text-white [&>button]:hidden">
+    <DialogContent onCloseAutoFocus={event => {
+      event.preventDefault();
+      const target = move.source.isConnected ? move.source : move.timeline;
+      target?.focus({preventScroll: true});
+    }} className="w-[min(26rem,calc(100vw-1rem))] gap-3 rounded border-2 border-[#dcdcdc] bg-[#5174b8] p-4 font-display text-sm text-white [&>button]:hidden">
       <DialogTitle>Sequence preview · {move.runway}</DialogTitle>
       <p className="text-center font-bold">{order[from]} {from < to ? "after" : "before"} {order[to]}</p>
       <div className="grid max-h-[45vh] grid-cols-[auto_1fr_1fr] overflow-auto rounded bg-[#203b68] text-center font-mono">

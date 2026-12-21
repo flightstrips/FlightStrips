@@ -72,6 +72,18 @@ describe("timeline move preview", () => {
     boardStore.amanPendingCommands = {};
   });
 
+  it("warns that a dependency failure can leave a move committed", () => {
+    const data = pair();
+    const {rerender} = render(<AMANBoardView {...props} state={data} />);
+    earlier();
+    fireEvent.click(screen.getByText("Publish"));
+    boardStore.amanCommandRejections = {"move-1": {code: "dependency_unavailable", message: "AMAN command could not be completed"}};
+    rerender(<AMANBoardView {...props} state={data} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Refresh the timeline and check the order");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("rejected");
+    boardStore.amanCommandRejections = {};
+  });
+
   it("reports a rejection even if the controller closed the pending preview", () => {
     const data = pair();
     const {rerender} = render(<AMANBoardView {...props} state={data} />);

@@ -408,7 +408,7 @@ test("reviewed runway GAP across clients and reconnect", async ({page, request, 
   await expect(readOnly.getByRole("button", remove)).toHaveCount(0);
 });
 
-function watch(client: Page) {
+function watchSequence(client: Page) {
   let state: AMANState | undefined;
   client.on("websocket", socket => socket.on("framereceived", ({payload}) => {
     if (typeof payload !== "string") return;
@@ -422,13 +422,13 @@ const sequence = (state?: AMANState) => state?.flights.filter(f => f.slot).sort(
   .map(f => ({callsign: f.callsign, time: f.slot!.time, release: f.approach_release_time}));
 
 test("one-slot gap moves the arrival and reaches a second controller on reconnect and removal", async ({page, request, session}, testInfo) => {
-  const current = watch(page);
+  const current = watchSequence(page);
   await identity(page, backend);
   await page.clock.setFixedTime(new Date(epoch));
   await openAMAN(page);
   expect((await request.post(`${backend}/e2e/observer`)).ok()).toBe(true);
   const observer = await session("__TEST_FRONTEND_TOKEN__");
-  const observed = watch(observer);
+  const observed = watchSequence(observer);
   await observer.clock.setFixedTime(new Date(epoch));
   await openAMAN(observer);
   await page.getByRole("button", {name: "RWY", exact: true}).click();
@@ -473,13 +473,13 @@ test("one-slot gap moves the arrival and reaches a second controller on reconnec
 });
 
 test("WTC spacing reaches observers and survives reconnect", async ({page, request, session}, testInfo) => {
-  const current = watch(page);
+  const current = watchSequence(page);
   await identity(page, backend);
   await openAMAN(page);
   await expect.poll(() => current()?.technical_health.ready).toBe(true);
   expect((await request.post(backend + "/e2e/observer")).ok()).toBe(true);
   const observer = await session("__TEST_FRONTEND_TOKEN__");
-  const observed = watch(observer);
+  const observed = watchSequence(observer);
   const matrix = async (client: Page) => {
     await client.getByRole("tab", {name: "Settings"}).click();
     await client.getByRole("button", {name: "WTC spacing"}).click();
@@ -515,4 +515,50 @@ test("WTC spacing reaches observers and survives reconnect", async ({page, reque
   await editor.getByRole("button", {name: "Apply spacing"}).click();
   await expect(restored.getByLabel(pair)).toHaveValue("0");
   await expect.poll(() => sequence(observed())).toEqual(before);
+});
+
+test("timeline move stays private until publish and survives reconnect", async ({page, request, session}, testInfo) => {
+  const current = watchSequence(page);
+  const commands: unknown[] = [];
+  page.on("websocket", socket => socket.on("framesent", ({payload}) => {
+    if (typeof payload === "string" && payload.includes("aman.move_flight")) commands.push(JSON.parse(payload));
+  }));
+  await identity(page, backend);
+  await page.clock.setFixedTime(new Date(epoch));
+  await openAMAN(page);
+  expect((await request.post(`${backend}/e2e/observer`)).ok()).toBe(true);
+  const observer = await session("__TEST_FRONTEND_TOKEN__");
+  const observed = watchSequence(observer);
+  await observer.clock.setFixedTime(new Date(epoch));
+  await openAMAN(observer);
+  await settledRevision(request, () => current()?.revision);
+  const order = (state?: AMANState) => state?.flights.filter(f => f.slot).sort((a, b) => a.slot!.sequence - b.slot!.sequence).map(f => f.callsign);
+  const before = order(current())!;
+  const [first, second, ...rest] = before;
+  await expect.poll(() => order(observed())).toEqual(before);
+  await expect(target(observer, first)).not.toHaveAttribute("draggable", "true");
+  const preview = page.getByRole("dialog", {name: /Sequence preview/});
+  const drag = () => target(page, first).dragTo(target(page, second));
+  await drag();
+  await expect(preview).toContainText(`${first} after ${second}`);
+  await preview.screenshot({path: testInfo.outputPath("move.png")});
+  await preview.getByRole("button", {name: "Cancel"}).click();
+  await expect(target(page, first)).toBeFocused();
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(preview).toContainText(`${first} after ${second}`);
+  await page.keyboard.press("Escape");
+  await expect(target(page, first)).toBeFocused();
+  await drag();
+  expect(commands).toHaveLength(0);
+  expect(order(observed())).toEqual(before);
+  await preview.getByRole("button", {name: "Publish"}).click();
+  await expect(preview).toContainText("Live sequence matches");
+  expect(commands).toHaveLength(1);
+  const after = [second, first, ...rest];
+  await settledRevision(request, () => current()?.revision);
+  expect(order(current())).toEqual(after);
+  await expect.poll(() => order(observed())).toEqual(after);
+  const reconnected = watchSequence(observer);
+  await openAMAN(observer);
+  await expect.poll(() => order(reconnected())).toEqual(after);
 });

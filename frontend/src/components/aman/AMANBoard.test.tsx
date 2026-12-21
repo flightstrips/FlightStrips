@@ -8,6 +8,8 @@ import {AMANBoardView, type AMANBoardViewProps} from "./AMANBoard";
 
 const boardStore = vi.hoisted(() => ({
   amanCommandRejections: {},
+  dismissAMANCommandRejection: vi.fn(),
+  amanForcedFMP: {controller_sequencing_families: [] as string[]},
   amanFMPAuthority: true,
   amanPendingCommands: {},
   amanSelectedView: "ALL",
@@ -54,6 +56,117 @@ function renderBoard(value: AMANState | null, overrides: Partial<AMANBoardViewPr
   );
   return onSelectFlight;
 }
+
+describe("timeline move preview", () => {
+  const props: AMANBoardViewProps = {state: null, connectionState: "connected", error: null, presentationStatus: "ready", selectedCallsign: null};
+  function pair() {
+    const data = state();
+    const first = data.flights[0];
+    data.flights.push({...first, callsign: "SAS456", order: 4, slot: {...first.slot!, sequence: 4}});
+    return data;
+  }
+  const earlier = () => fireEvent.keyDown(screen.getByRole("button", {name: /^Select SAS456;/}), {key: "ArrowDown", altKey: true});
+  beforeEach(() => {
+    boardStore.sendAMANCommand.mockReset().mockReturnValue("move-1");
+    boardStore.amanCommandRejections = {};
+    boardStore.amanPendingCommands = {};
+  });
+
+  it("warns that a dependency failure can leave a move committed", () => {
+    const data = pair();
+    const {rerender} = render(<AMANBoardView {...props} state={data} />);
+    earlier();
+    fireEvent.click(screen.getByText("Publish"));
+    boardStore.amanCommandRejections = {"move-1": {code: "dependency_unavailable", message: "AMAN command could not be completed"}};
+    rerender(<AMANBoardView {...props} state={data} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Refresh the timeline and check the order");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("rejected");
+    boardStore.amanCommandRejections = {};
+  });
+
+  it("reports a rejection even if the controller closed the pending preview", () => {
+    const data = pair();
+    const {rerender} = render(<AMANBoardView {...props} state={data} />);
+    earlier();
+    fireEvent.click(screen.getByText("Publish"));
+    boardStore.amanPendingCommands = {"move-1": {type: "aman.move_flight"}};
+    rerender(<AMANBoardView {...props} state={data} />);
+    fireEvent.click(screen.getByText("Close", {selector: "button"}));
+    boardStore.amanPendingCommands = {};
+    boardStore.amanCommandRejections = {"move-1": {command_id: "move-1", command_type: "aman.move_flight", message: "Invalid spacing"}};
+    rerender(<AMANBoardView {...props} state={data} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Invalid spacing");
+    fireEvent.click(screen.getByText("Dismiss"));
+    expect(boardStore.dismissAMANCommandRejection).toHaveBeenCalledWith("move-1");
+    boardStore.amanCommandRejections = {};
+  });
+
+  it("checks ACC authority for both ends of a nonadjacent drag and invalidates on revocation", () => {
+    const data = pair();
+    const first = data.flights[0];
+    data.flights.push({...first, callsign: "SAS789", star_family: "TUDLO", order: 5, slot: {...first.slot!, sequence: 5}});
+    boardStore.amanFMPAuthority = false;
+    boardStore.amanForcedFMP.controller_sequencing_families = ["TESPI", "TUDLO"];
+    try {
+      const {rerender} = render(<AMANBoardView {...props} state={data} />);
+      const source = () => screen.getByRole("button", {name: /^Select SAS123;/});
+      expect(source()).not.toHaveAttribute("draggable", "true");
+      fireEvent.click(screen.getByRole("button", {name: "ACC"}));
+      expect(source()).toHaveAttribute("draggable", "true");
+      const dataTransfer = {setData: vi.fn(), getData: () => "SAS123"};
+      fireEvent.dragStart(source(), {dataTransfer});
+      fireEvent.drop(screen.getByRole("button", {name: /^Select SAS789;/}), {dataTransfer});
+      expect(screen.getByRole("dialog")).toHaveTextContent("SAS123 after SAS789");
+      expect(screen.getByRole("dialog")).toHaveTextContent("SAS456");
+      boardStore.amanForcedFMP.controller_sequencing_families = ["TESPI"];
+      rerender(<AMANBoardView {...props} state={data} />);
+      expect(screen.queryByText("Publish")).toBeNull();
+      expect(boardStore.sendAMANCommand).not.toHaveBeenCalled();
+    } finally {
+      boardStore.amanFMPAuthority = true;
+      boardStore.amanForcedFMP.controller_sequencing_families = [];
+    }
+  });
+
+  it("keeps a move through timing updates and shows the correlated rejection", () => {
+    const data = pair();
+    const {rerender} = render(<AMANBoardView {...props} state={data} />);
+    earlier();
+    expect(screen.getByRole("dialog")).toHaveTextContent("SAS456 before SAS123");
+    const next = {...data, revision: 8};
+    rerender(<AMANBoardView {...props} state={next} />);
+    expect(boardStore.sendAMANCommand).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Publish"));
+    expect(boardStore.sendAMANCommand).toHaveBeenCalledWith({type: "aman.move_flight", callsign: "SAS456", before_callsign: "SAS123", runway_group_id: "ARRIVAL-22"}, next);
+    boardStore.amanPendingCommands = {"move-1": {type: "aman.move_flight"}};
+    rerender(<AMANBoardView {...props} state={next} />);
+    expect(screen.getByText("Publishing move…")).toBeVisible();
+    expect(screen.queryByText("Publish")).toBeNull();
+    boardStore.amanPendingCommands = {};
+    boardStore.amanCommandRejections = {"move-1": {message: "Protected slot"}};
+    rerender(<AMANBoardView {...props} state={next} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Protected slot");
+    boardStore.amanCommandRejections = {};
+  });
+
+  it.each(["order", "removed", "freeze", "connection", "runway", "session"])("invalidates the preview after a change to %s", change => {
+    const data = pair();
+    const {rerender} = render(<AMANBoardView {...props} state={data} />);
+    earlier();
+    expect(screen.getByText("Publish")).toBeEnabled();
+    const next = structuredClone(data);
+    if (change === "order") next.flights[0].slot!.sequence = 5;
+    if (change === "removed") next.flights.shift();
+    if (change === "freeze") next.flights[1].freeze_reason = "manual";
+    if (change === "runway") next.flights[1].runway_group_id = "ARRIVAL-04";
+    if (change === "session") next.session_id = 2;
+    rerender(<AMANBoardView {...props} state={next} connectionState={change === "connection" ? "disconnected" : "connected"} />);
+    expect(screen.queryByText("Publish")).toBeNull();
+    rerender(<AMANBoardView {...props} state={data} />);
+    expect(screen.queryByText("Publish")).toBeNull();
+    expect(boardStore.sendAMANCommand).not.toHaveBeenCalled();
+  });
+});
 
 describe("complete AMAN timeline and strips", () => {
   beforeEach(() => {

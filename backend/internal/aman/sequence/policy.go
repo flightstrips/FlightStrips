@@ -41,7 +41,18 @@ func ApplyMove(input Input, command MoveFlightCommand) (Decision, error) {
 	if target.FreezeReason != aman.FreezeNone && !target.canRespaceSuperstable() {
 		return Decision{}, invalidTransition("move requires the flight freeze to be released first")
 	}
-	current, err := Generate(working)
+	// Resolve the controller's anchor before ordinary arrivals yield their
+	// slots to holds. Otherwise an unrelated automatic exchange can become
+	// part of the manual order and make a feasible move impossible.
+	baseline := working
+	baseline.Flights = slices.Clone(working.Flights)
+	for i := range baseline.Flights {
+		f := &baseline.Flights[i]
+		if f.ArrivalQueueTime == nil && f.ActiveHoldingSince == nil {
+			f.HoldingPriorityExchange = false
+		}
+	}
+	current, err := Generate(baseline)
 	if err != nil {
 		return Decision{}, err
 	}

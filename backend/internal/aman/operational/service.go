@@ -2914,8 +2914,8 @@ func sequenceInputWithAircraft(state aman.AirportState, config terminal.Configur
 			pending.FreezeReason, pending.FrozenAt, pending.FrozenOperationalTETA = aman.FreezeNone, nil, nil
 			pending.ProtectCurrentSlot = false
 		}
-		// Keep physical tracking independent. A new position after a cancellation
-		// cannot reinstate either side of a holding-order constraint.
+		// Ordinary arrivals may yield an automatic slot without joining a
+		// holding queue. A new position after cancellation is not a new clearance.
 		if listed {
 			pending.HoldingPriorityExchange = holdingPriorityExchangeEligible(flight)
 			pending.HoldingStackID, pending.HoldingAltitudeFeet = holdingStackID(flight), holdingStackAltitude(flight)
@@ -2930,6 +2930,10 @@ func sequenceInputWithAircraft(state aman.AirportState, config terminal.Configur
 					pending.HoldingReleaseAt = &release.ReleaseAt
 				}
 			}
+		} else {
+			pending.HoldingPriorityExchange = pending.UsePhysicalTimeForGaps && !exitedTMA &&
+				flight.HoldingClearanceCanceledAt == nil && activeHoldingSince(flight) == nil &&
+				(flight.SelectedHolding == nil || flight.Prediction.HoldingFixETA != nil)
 		}
 		if !retainedTimingUnavailable(flight) && !protectedHold && flight.Prediction.OperationalReason != aman.OperationalReasonManualOverride {
 			if earliest := promotionNotBefore(flight); earliest != nil {

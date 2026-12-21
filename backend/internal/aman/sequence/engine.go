@@ -145,7 +145,7 @@ type Flight struct {
 	// when a position update temporarily loses the confirmed stack footprint.
 	HoldingSlotProtected bool
 	// HoldingPriorityExchange permits fresh automatic reservations to exchange
-	// slots when confirmed holding traffic is behind an aircraft still inbound.
+	// slots in order of confirmed holding, cleared inbound, then ordinary traffic.
 	// Operational preparation excludes unavailable timing and approach commitments.
 	HoldingPriorityExchange bool
 	// RepairHoldingOrder releases the old landing order for an automatic

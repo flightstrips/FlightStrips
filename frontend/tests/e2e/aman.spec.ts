@@ -283,6 +283,9 @@ test("fallback prediction and insertion interleave another STAR and survive prov
   await page.getByRole("button", {name: "RWY", exact: true}).click();
   await expect.poll(() => ["SAS202", "CCA877Q"].every(callsign => state?.flights.some(flight => flight.callsign === callsign && flight.basic_estimate && flight.data_status === "fresh" && flight.slot))).toBe(true);
   await expect.poll(() => state?.technical_health.ready).toBe(true);
+  // With the initial 40/h rate, SAS202's fallback slot is just beyond
+  // the default horizon. Extend the visible timeline before selecting it.
+  await page.getByRole("scrollbar", {name: "Timeline scroll position"}).press("PageDown");
   const insert = async (callsign: string, after: string) => {
     await settledRevision(request, () => state?.revision);
     await target(page, callsign).click();

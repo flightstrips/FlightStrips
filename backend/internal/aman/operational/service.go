@@ -2163,6 +2163,29 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 	}
 	defer s.refreshHoldingPlanTimings(state)
 	input := s.sequenceInput(*state)
+	// Early tolerance can otherwise put a displaced arrival one second
+	// before the GAP on the very next refresh. Keep the bound local to
+	// automatic sequencing, and release it if the estimate moves earlier.
+	for _, group := range state.RunwayGroups {
+		for _, gap := range group.Gaps {
+			for i := range input.Flights {
+				f := &input.Flights[i]
+				if f.RunwayGroupID != group.ID || f.CurrentSlot == nil || f.CurrentSlot.Time.Before(gap.End) ||
+					f.OperationalTETA.Before(gap.Start) || !f.OperationalTETA.Before(gap.End) {
+					continue
+				}
+				// A fresh physical estimate can open an earlier vacancy, but
+				// early tolerance must never round below that readiness time.
+				lower := gap.End
+				if f.UsePhysicalTimeForGaps && f.PromotionNotBefore != nil && f.PromotionNotBefore.Before(gap.Start) {
+					lower = *f.PromotionNotBefore
+				}
+				if f.SlotNotBefore == nil || f.SlotNotBefore.Before(lower) {
+					f.SlotNotBefore = &lower
+				}
+			}
+		}
+	}
 	sequence.PreserveTMASlots(&input, "")
 	if runwayGroup != "" {
 		sequence.PreserveTMASlots(&input, runwayGroup)

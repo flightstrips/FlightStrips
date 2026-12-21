@@ -165,7 +165,9 @@ value) and `progress.tsx` (forwards `value` to Radix so `aria-valuenow` exists).
   leader line: tracking controller, type / wake / squawk, level / ground speed / requested level / destination,
   then `CFL AHDG ASP ARC` with the field names dimmed where unset. Tracking controller and assignments are shown
   on the label only, not in the aircraft card. Zeros are slashed. Halo `#0b0e10`, collision-hidden when crowded;
-  the selected label wins, then assumed aircraft.
+  the selected label wins, then assumed aircraft. Any label can be dragged to another spot around its symbol; it then
+  keeps that screen offset as the aircraft moves, pans and zooms, joined to the symbol by a leader line pointing in
+  whatever direction it sits. Moved labels last for the open session; the map's right-click menu resets them.
 * Selected aircraft's route (needs a sector for fix positions; `src/lib/route-geo.ts`): green like its trail, from
   the present position to the next fix and on along the plan (assigned SID / STAR included), fix names labelled.
   A direct joins the aircraft to that fix and drops what it skips; on a heading the route is drawn apart from the

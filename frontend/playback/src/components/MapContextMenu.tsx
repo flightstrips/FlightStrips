@@ -26,12 +26,19 @@ interface MapContextMenuProps {
   onClose: () => void
   settings: ViewerSettings
   onChange: (patch: Partial<ViewerSettings>) => void
+  /** Whether any aircraft label has been dragged away from its default position. */
+  movedLabels?: boolean
+  /** Puts every dragged aircraft label back at its default position; omitted = no reset item. */
+  onResetLabels?: () => void
   /** Open the Layers menu, which lists everything the map draws. */
   onOpenLayers?: () => void
 }
 
-/** Right-click menu on the map: a shortcut to the traffic options of Layers (trail lines, leader lines, the level-off arc and aircraft labels). */
-export function MapContextMenu({ point, onClose, settings, onChange, onOpenLayers }: MapContextMenuProps) {
+/**
+ * Right-click menu on the map: a shortcut to the traffic options of Layers (trail lines, leader lines, the level-off arc
+ * and aircraft labels), and putting dragged labels back.
+ */
+export function MapContextMenu({ point, onClose, settings, onChange, movedLabels = false, onResetLabels, onOpenLayers }: MapContextMenuProps) {
   // Layers opens only once this menu has finished closing, so the menu's own focus return cannot pull focus out of the
   // popover. A safeguard: Radix returns focus to the trigger, which here is a span that cannot take it.
   const openLayers = useRef(false)
@@ -114,6 +121,12 @@ export function MapContextMenu({ point, onClose, settings, onChange, onOpenLayer
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+
+        {onResetLabels && (
+          <DropdownMenuItem disabled={!movedLabels} onSelect={onResetLabels}>
+            Reset label positions
+          </DropdownMenuItem>
+        )}
 
         {onOpenLayers && (
           <>

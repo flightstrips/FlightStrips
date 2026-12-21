@@ -60,6 +60,17 @@ describe("map right-click menu", () => {
     expect(onChange).toHaveBeenLastCalledWith({ levelOffArc: true })
   })
 
+  it("resets moved labels, and offers it only once a label has been moved", async () => {
+    const user = userEvent.setup()
+    const reset = vi.fn()
+    const { rerender } = render(<MapContextMenu point={{ x: 0, y: 0 }} onClose={() => {}} settings={settings} onChange={() => {}} onResetLabels={reset} />)
+    expect(await screen.findByRole("menuitem", { name: "Reset label positions" })).toHaveAttribute("aria-disabled", "true")
+
+    rerender(<MapContextMenu point={{ x: 1, y: 1 }} onClose={() => {}} settings={settings} onChange={() => {}} movedLabels onResetLabels={reset} />)
+    await user.click(await screen.findByRole("menuitem", { name: "Reset label positions" }))
+    expect(reset).toHaveBeenCalledOnce()
+  })
+
   it("is closed without a point", () => {
     render(<MapContextMenu point={null} onClose={() => {}} settings={settings} onChange={() => {}} />)
     expect(screen.queryByTestId("map-context-menu")).toBeNull()

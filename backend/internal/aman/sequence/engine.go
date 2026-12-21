@@ -281,6 +281,7 @@ func (r Result) CanCommit() bool {
 
 type preparedPolicy struct {
 	Policy
+	firstVacancy          int
 	rates                 []RatePoint
 	spacing               map[categoryPair]time.Duration
 	categories            map[WakeCategory]struct{}
@@ -1012,7 +1013,10 @@ func holdingPlacementNotBefore(policy preparedPolicy, entries []allocatedEntry, 
 		// impose the opposite holding order retroactively and deadlock both
 		// aircraft. Fresh automatic inbound timing must follow the occupied
 		// hold rather than turn its earlier reservation into a queue jump.
-		if !manualLeader && !flight.HoldingPriorityExchange && flight.stableOrder != nil && flight.CurrentSlot != nil && older.CurrentSlot != nil &&
+		// Different transit times can reverse landing order without reversing
+		// an explicit release order. Always check that order below.
+		ranked := flight.ReleaseRank != nil && older.ReleaseRank != nil || sameRankedHoldingStack(flight.Flight, older.Flight)
+		if !ranked && !manualLeader && !flight.HoldingPriorityExchange && flight.stableOrder != nil && flight.CurrentSlot != nil && older.CurrentSlot != nil &&
 			candidate.Before(flight.CurrentSlot.Time) && flight.CurrentSlot.Time.Before(older.CurrentSlot.Time) &&
 			flight.CurrentSlot.Sequence < older.CurrentSlot.Sequence {
 			continue

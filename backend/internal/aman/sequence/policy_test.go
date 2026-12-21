@@ -141,6 +141,89 @@ func TestRateChangeRespacesFrozenFlightAfterObservedTMAExit(t *testing.T) {
 	require.Equal(t, start.Add(90*time.Second), policyFlight(t, decision.Input, trail.Callsign).CapturedSlot.Time)
 }
 
+func TestRateIncreaseDefersOnlyAnExistingAllocationFailure(t *testing.T) {
+	start := testTime()
+	firstAt, fixedAt := start.Add(3*time.Minute), start.Add(6*time.Minute)
+	first := flight("FIRST", "A", firstAt, "M")
+	first.CurrentSlot = slot(firstAt, "A", 1)
+	first.ManualPosition = &aman.ManualSequencePosition{BeforeCallsign: "FIXED"}
+	fixed := protectedFlight("FIXED", "A", fixedAt, "M", fixedAt, aman.FreezeTMA)
+	fixed.CurrentSlot = slot(fixedAt, "A", 2)
+	input := sequence.Input{Revision: 3, Policies: []sequence.Policy{simplePolicy("A", start, 20), simplePolicy("B", start, 40)}, Flights: []sequence.Flight{first, fixed}}
+	command := sequence.SetRateCommand{
+		Metadata: aman.CommandMetadata{CommandID: "raise", ExpectedRevision: 3}, RunwayGroupID: "A", ArrivalsPerHour: 24, EffectiveAt: start,
+	}
+	// The old three-minute grid fits. The new grid's first reachable
+	// position is minute five, too close to the fixed approach at six.
+	_, err := sequence.Generate(input)
+	require.NoError(t, err)
+	decision, err := sequence.ApplyRate(input, command)
+	require.ErrorContains(t, err, "could not allocate flight")
+	require.False(t, decision.Changed)
+
+	// A blocked runway sorted before A must not hide this new failure,
+	// or prevent a feasible change on A from taking effect.
+	t.Run("another runway blocked", func(t *testing.T) {
+		other := flight("DELAYED", "0", fixedAt.Add(time.Minute), "M")
+		other.ManualPosition = &aman.ManualSequencePosition{BeforeCallsign: "APPROACH"}
+		approach := protectedFlight("APPROACH", "0", fixedAt, "M", fixedAt, aman.FreezeTMA)
+		multi := input
+		multi.Policies = append(multi.Policies, simplePolicy("0", start, 20))
+		multi.Flights = append(multi.Flights, other, approach)
+		_, err := sequence.Generate(multi)
+		require.ErrorContains(t, err, "DELAYED")
+		_, err = sequence.ApplyRate(multi, command)
+		require.ErrorContains(t, err, "FIRST")
+		feasible := command
+		feasible.ArrivalsPerHour = 30
+		changed, err := sequence.ApplyRate(multi, feasible)
+		require.NoError(t, err)
+		require.True(t, changed.Changed)
+		require.Empty(t, changed.RateReplanDeferred)
+		require.Equal(t, fixedAt, entryFor(t, changed.Candidate, "FIXED").Time)
+	})
+
+	input.Flights[0].OperationalTETA = fixedAt.Add(time.Minute)
+	command.EffectiveAt = start.Add(time.Minute)
+	decision, err = sequence.ApplyRate(input, command)
+	require.NoError(t, err)
+	require.Contains(t, decision.RateReplanDeferred, "FIRST")
+	require.Empty(t, decision.Candidate.Entries)
+	require.Equal(t, input.Flights, decision.Input.Flights)
+	require.Equal(t, input.Policies[1], decision.Input.Policies[1])
+	require.Equal(t, []sequence.RatePoint{{EffectiveAt: start, ArrivalsPerHour: 20},
+		{EffectiveAt: command.EffectiveAt, ArrivalsPerHour: 24, ReplanFromRate: 20}}, decision.Input.Policies[0].Rates)
+
+	// With FIRST unslotted, a replacement cut cannot replan the order
+	// either. Undoing that cut is still an increase from the published rate.
+	decision.Input.Flights[0].CurrentSlot = nil
+	command.ArrivalsPerHour = 22
+	cut, err := sequence.ApplyRate(decision.Input, command)
+	require.NoError(t, err)
+	require.EqualValues(t, 24, cut.Input.Policies[0].Rates[1].ReplanFromRate)
+	command.ArrivalsPerHour = 24
+	restored, err := sequence.ApplyRate(cut.Input, command)
+	require.NoError(t, err)
+	require.True(t, restored.Changed)
+	require.Contains(t, restored.RateReplanDeferred, "FIRST")
+	point := restored.Input.Policies[0].Rates[1]
+	require.EqualValues(t, 24, point.ArrivalsPerHour)
+	restored.Input.Flights[0].OperationalTETA = start.Add(time.Minute)
+	replanned, err := sequence.RetryDeferredRate(restored.Input, "A", point, nil)
+	require.NoError(t, err)
+	require.True(t, replanned.Changed)
+	require.Zero(t, replanned.Input.Policies[0].Rates[1].ReplanFromRate)
+	require.Equal(t, fixedAt, entryFor(t, replanned.Candidate, "FIXED").Time)
+
+	command.ArrivalsPerHour = 0
+	_, err = sequence.ApplyRate(input, command)
+	require.Error(t, err)
+	command.ArrivalsPerHour = 24
+	input.Policies[0].SeparationRules = nil
+	_, err = sequence.ApplyRate(input, command)
+	require.ErrorContains(t, err, "requires WTC separation rules")
+}
+
 func TestFutureRateChangeAcceptsExistingProtectedSpacingConflict(t *testing.T) {
 	start := testTime()
 	trailAt := start.Add(2 * time.Minute)

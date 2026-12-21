@@ -28,6 +28,11 @@ func holdingRateBounds(state aman.AirportState, group aman.RunwayGroupID, now ti
 
 func applyRateDecision(state aman.AirportState, group aman.RunwayGroupID, decision sequence.Decision, now time.Time) aman.AirportState {
 	if decision.RateReplanDeferred == "" {
+		// applySequenceDecision copies freeze and order fields from the
+		// input as well as assigning the candidate slots.
+		decision.Input.Flights = slices.DeleteFunc(decision.Input.Flights, func(f sequence.Flight) bool {
+			return f.RunwayGroupID != group
+		})
 		decision.Candidate.Entries = slices.DeleteFunc(decision.Candidate.Entries, func(entry sequence.CandidateEntry) bool {
 			return entry.RunwayGroupID != group
 		})

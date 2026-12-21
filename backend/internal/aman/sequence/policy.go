@@ -212,7 +212,7 @@ func ApplyRate(input Input, command SetRateCommand) (Decision, error) {
 	return applyRate(input, command, false)
 }
 
-// RetryDeferredRate replans an already accepted reduction while retaining its
+// RetryDeferredRate replans an already accepted change while retaining its
 // original spacing baseline. A blocked retry leaves the deferred point intact.
 func RetryDeferredRate(input Input, group aman.RunwayGroupID, rate RatePoint, holdingBounds map[aman.Callsign]time.Time) (Decision, error) {
 	return applyRate(input, SetRateCommand{
@@ -232,7 +232,8 @@ func applyRate(input Input, command SetRateCommand, retry bool) (Decision, error
 	rates := working.Policies[policyIndex].Rates
 	sort.Slice(rates, func(i, j int) bool { return rates[i].EffectiveAt.Before(rates[j].EffectiveAt) })
 	previous := preparedPolicy{rates: slices.Clone(rates)}
-	previousRate := previous.rateAt(command.EffectiveAt)
+	scheduledRate := previous.rateAt(command.EffectiveAt)
+	previousRate := scheduledRate
 	index := sort.Search(len(rates), func(i int) bool {
 		return !rates[i].EffectiveAt.Before(command.EffectiveAt)
 	})
@@ -246,7 +247,9 @@ func applyRate(input Input, command SetRateCommand, retry bool) (Decision, error
 		} else if current.ArrivalsPerHour == rate.ArrivalsPerHour {
 			return Decision{Input: working}, nil
 		}
-		if current.ReplanFromRate != 0 {
+		// A pending reduction still needs its original spacing baseline.
+		// A replacement cut after an increase starts at the published rate.
+		if current.ReplanFromRate != 0 && (retry || current.ReplanFromRate > current.ArrivalsPerHour) {
 			previousRate = current.ReplanFromRate
 			previous.rates[index].ArrivalsPerHour = previousRate
 		}
@@ -331,18 +334,18 @@ func applyRate(input Input, command SetRateCommand, retry bool) (Decision, error
 	previous = policy
 	previous.rates = previousRates
 	deferReplan := func(err error) (Decision, error) {
-		if !reduction {
-			return Decision{}, err
-		}
 		if retry {
 			return Decision{Input: input, RateReplanDeferred: err.Error()}, nil
 		}
-		// Publish the lower rate now. Persist the original rate so an
-		// airport reconciliation can retry from the same spacing baseline.
+		// Publish only the schedule. Reconciliation retries from the same
+		// spacing baseline without committing any partially moved slots.
 		retained := cloneInput(input)
 		rates[index].ReplanFromRate = previousRate
 		rates[index].RetainedSpacing = nil
 		retained.Policies[policyIndex].Rates = rates
+		if !reduction && (scheduledRate == 0 || rate.ArrivalsPerHour <= scheduledRate || !canDeferRateIncrease(input, retained, err)) {
+			return Decision{}, err
+		}
 		return Decision{Input: retained, Changed: true, RateReplanDeferred: err.Error()}, nil
 	}
 	if err := respaceProtectedSlots(&working, policy, flights, time.Time{}, func(f Flight, slot *aman.Slot) bool {
@@ -357,6 +360,11 @@ func applyRate(input Input, command SetRateCommand, retry bool) (Decision, error
 		return deferReplan(err)
 	}
 	candidate, err := Generate(working)
+	if blocked, ok := err.(allocationError); ok && !reduction && blocked.group != command.RunwayGroupID {
+		// Generation stops at the first blocked runway. Check this runway
+		// independently so another group's failure cannot mask a new one.
+		candidate, err = generateRateGroup(working, command.RunwayGroupID)
+	}
 	if err != nil {
 		return deferReplan(err)
 	}
@@ -379,6 +387,31 @@ func applyRate(input Input, command SetRateCommand, retry bool) (Decision, error
 		}
 	}
 	return Decision{Input: working, Candidate: candidate, Changed: true}, nil
+}
+
+func generateRateGroup(input Input, group aman.RunwayGroupID) (Result, error) {
+	input.Flights = slices.DeleteFunc(slices.Clone(input.Flights), func(f Flight) bool {
+		return f.RunwayGroupID != group
+	})
+	return Generate(input)
+}
+
+// A higher rate can be saved without moving aircraft only if the same
+// allocation already fails and no committed pair acquires a worse conflict.
+func canDeferRateIncrease(input, retained Input, err error) bool {
+	blocked, ok := err.(allocationError)
+	if !ok {
+		return false
+	}
+	if _, original := generateRateGroup(input, blocked.group); original != blocked {
+		return false
+	}
+	allowed, err := CommittedSpacingAllowance(input)
+	if err != nil {
+		return false
+	}
+	warnings, err := CommittedSpacingWarnings(retained)
+	return err == nil && allowed.Allows(Result{Warnings: warnings})
 }
 
 func rejectChangedRateSpacing(input Input, previous, policy preparedPolicy, flights []preparedFlight, result Result) error {

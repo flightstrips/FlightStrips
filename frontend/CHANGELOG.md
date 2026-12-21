@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.21.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.20.0...frontend/v2.21.0) (2026-12-21)
+
+
+### Features
+
+* **playback:** add a floating occupancy window over the map ([#1460](https://github.com/flightstrips/FlightStrips/issues/1460)) ([64effbe](https://github.com/flightstrips/FlightStrips/commit/64effbe6857b3674997455097a450222bd8fdb5f))
+* **playback:** add a statistics view with controller position occupancy ([#1458](https://github.com/flightstrips/FlightStrips/issues/1458)) ([d364f61](https://github.com/flightstrips/FlightStrips/commit/d364f6107245db97d4fa1c8cd6da24d1ae513e0b))
+* **playback:** calculate sector occupancy from VATGlasses and track ownership ([#1457](https://github.com/flightstrips/FlightStrips/issues/1457)) ([5c2626d](https://github.com/flightstrips/FlightStrips/commit/5c2626dd9510cf4e6f6604e93f40be4e4e76b4bf))
+* **playback:** gather set-once viewer preferences in a Settings dialog ([#1464](https://github.com/flightstrips/FlightStrips/issues/1464)) ([a147d6c](https://github.com/flightstrips/FlightStrips/commit/a147d6c5e32dd810a42d95f12614d1f3cb5eb909))
+* **playback:** let controllers drag an aircraft label beside its aircraft ([#1468](https://github.com/flightstrips/FlightStrips/issues/1468)) ([bc333ca](https://github.com/flightstrips/FlightStrips/commit/bc333ca7cf3efaaeb1f684f10ef0e4f31c72a846))
+* **playback:** make the map toolbar's buttons show how they behave ([#1466](https://github.com/flightstrips/FlightStrips/issues/1466)) ([331f565](https://github.com/flightstrips/FlightStrips/commit/331f56553a62b6b2eb2445082bb99ced94019cc8))
+* **playback:** show airport movements and operational rate in statistics ([#1459](https://github.com/flightstrips/FlightStrips/issues/1459)) ([cfad3ad](https://github.com/flightstrips/FlightStrips/commit/cfad3ada4a32674d17cdce21357d64026b392466))
+* **playback:** show every map display option in the Layers menu ([#1465](https://github.com/flightstrips/FlightStrips/issues/1465)) ([e65b414](https://github.com/flightstrips/FlightStrips/commit/e65b414e534b437cdc1b965b6948271de5e7d054))
+
 ## [2.20.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.19.0...frontend/v2.20.0) (2026-12-18)
 
 

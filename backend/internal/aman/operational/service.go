@@ -953,7 +953,7 @@ func (s *Service) reconcileAirportOnce(ctx context.Context, airport string) erro
 	repairIneligibleSequencingState(&next)
 	auditRecords = append(auditRecords, s.retryDeferredRateReplans(&next, now)...)
 
-	promotions := s.resequenceWithAcceptedReleases(&next, now, "")
+	promotions := s.resequenceWithOptions(&next, now, "", true)
 	promotions.ExposedTMASpacing = append(activationWarnings, promotions.ExposedTMASpacing...)
 	previousInput, currentInput := s.sequenceInput(current), s.sequenceInput(next)
 	previousSpacing := sequence.SpacingDiagnostics(previousInput)
@@ -2146,6 +2146,12 @@ func (s *Service) resequencePreservingTMA(state *aman.AirportState, now time.Tim
 
 // The caller captures published releases before refreshing predictions or slot timings.
 func (s *Service) resequenceWithAcceptedReleases(state *aman.AirportState, now time.Time, group aman.RunwayGroupID) sequenceChanges {
+	// Commands may have already rebased the published sequence.
+	// Reserve cross-hold balancing for routine observation updates.
+	return s.resequenceWithOptions(state, now, group, false)
+}
+
+func (s *Service) resequenceWithOptions(state *aman.AirportState, now time.Time, group aman.RunwayGroupID, balanceHolds bool) sequenceChanges {
 	// At settlement, recognize an already bottom-up schedule before entry
 	// order can displace it. A stack that cannot validate its existing slots
 	// gets normal repair and the usual full stack pass afterwards.
@@ -2155,7 +2161,7 @@ func (s *Service) resequenceWithAcceptedReleases(state *aman.AirportState, now t
 	}) {
 		s.applyHoldingStackOrders(state, now, group, &settled, true)
 	}
-	changes, _ := s.resequenceCurrent(state, now, nil, group)
+	changes, _ := s.allocateCurrent(state, now, nil, group, balanceHolds)
 	changes.Operations = append(settled.Operations, changes.Operations...)
 	s.applySettledHoldingStackOrders(state, now, group, &changes)
 	// Only the accepted slot and stack order can create new reservations.
@@ -2168,6 +2174,10 @@ func (s *Service) resequenceWithAcceptedReleases(state *aman.AirportState, now t
 }
 
 func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, scope *holdingStackScope, runwayGroup aman.RunwayGroupID) (sequenceChanges, bool) {
+	return s.allocateCurrent(state, now, scope, runwayGroup, scope == nil && runwayGroup == "")
+}
+
+func (s *Service) allocateCurrent(state *aman.AirportState, now time.Time, scope *holdingStackScope, runwayGroup aman.RunwayGroupID, balanceHolds bool) (sequenceChanges, bool) {
 	if scope == nil {
 		releaseGroundReservationsAheadOfHolding(state)
 		for i := range state.Flights {
@@ -2176,6 +2186,11 @@ func (s *Service) resequenceCurrent(state *aman.AirportState, now time.Time, sco
 	}
 	defer s.refreshHoldingPlanTimings(state)
 	input := s.sequenceInput(*state)
+	if balanceHolds {
+		for i := range input.Policies {
+			input.Policies[i].BalanceHoldsAt = now
+		}
+	}
 	// Early tolerance can otherwise put a displaced arrival one second
 	// before the GAP on the very next refresh. Keep the bound local to
 	// automatic sequencing, and release it if the estimate moves earlier.

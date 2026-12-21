@@ -89,6 +89,8 @@ func TestControllerCannotSequenceOtherSTARFamilies(t *testing.T) {
 	}{
 		{"swap with another family", frontendEvents.AMANSwapFlightsType, `"callsign":"SAS1","other_callsign":"SAS3"`},
 		{"move behind another family", frontendEvents.AMANMoveFlightType, `"callsign":"SAS1","runway_group_id":"ARRIVAL-22L","after_callsign":"SAS4"`},
+		{"later target outside family", frontendEvents.AMANMoveFlightType, `"callsign":"SAS1","runway_group_id":"ARRIVAL-22L","after_callsign":"SAS2","additional_moves":[{"callsign":"SAS3","before_callsign":"SAS2"}]`},
+		{"later anchor outside family", frontendEvents.AMANMoveFlightType, `"callsign":"SAS1","runway_group_id":"ARRIVAL-22L","after_callsign":"SAS2","additional_moves":[{"callsign":"SAS2","before_callsign":"SAS4"}]`},
 		{"lock another family", frontendEvents.AMANLockFlightType, `"callsign":"SAS3"`},
 		{"insert onto another family", frontendEvents.AMANInsertFlightAfterType, `"callsign":"SAS1","after_callsign":"SAS2","star_family":"MONAK"`},
 		{"unknown flight", frontendEvents.AMANUnlockFlightType, `"callsign":"NOPE"`},

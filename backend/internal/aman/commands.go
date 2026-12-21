@@ -65,11 +65,23 @@ func (c InsertFlightAfterCommand) Validate() error {
 }
 
 type MoveFlightCommand struct {
-	Metadata       CommandMetadata
+	Metadata        CommandMetadata
+	Callsign        Callsign
+	RunwayGroupID   RunwayGroupID
+	BeforeCallsign  *Callsign
+	AfterCallsign   *Callsign
+	AdditionalMoves []FlightMove
+}
+
+type FlightMove struct {
 	Callsign       Callsign
-	RunwayGroupID  RunwayGroupID
 	BeforeCallsign *Callsign
 	AfterCallsign  *Callsign
+}
+
+func (c MoveFlightCommand) Moves() []FlightMove {
+	first := FlightMove{Callsign: c.Callsign, BeforeCallsign: c.BeforeCallsign, AfterCallsign: c.AfterCallsign}
+	return append([]FlightMove{first}, c.AdditionalMoves...)
 }
 
 // SwapFlightsCommand exchanges two sequence positions within one selected STAR
@@ -327,7 +339,16 @@ func (c MoveFlightCommand) Validate() error {
 	if !trimmed(string(c.Callsign)) || !trimmed(string(c.RunwayGroupID)) {
 		return commandInvalid("move flight and runway group are required")
 	}
-	if (c.BeforeCallsign == nil) == (c.AfterCallsign == nil) {
+	for _, move := range c.Moves() {
+		if err := move.validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c FlightMove) validate() error {
+	if !trimmed(string(c.Callsign)) || (c.BeforeCallsign == nil) == (c.AfterCallsign == nil) {
 		return commandInvalid("move requires exactly one before or after anchor")
 	}
 	anchor := c.BeforeCallsign

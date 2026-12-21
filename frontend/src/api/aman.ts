@@ -517,12 +517,13 @@ export interface AMANCommandMeta {
   expected_revision: number;
 }
 
+export type AMANRelativeMove = {callsign: string} & ({before_callsign: string} | {after_callsign: string});
+
 export type AMANCommandIntent =
   | {type: "aman.rebuild_arrival_sequence"}
   | {type: "aman.insert_flight_after"; callsign: string; after_callsign: string; star_family?: string}
-  | {type: "aman.move_flight"; callsign: string; runway_group_id: string; before_callsign: string}
+  | ({type: "aman.move_flight"; runway_group_id: string; additional_moves?: AMANRelativeMove[]} & AMANRelativeMove)
   | {type: "aman.swap_flights"; callsign: string; other_callsign: string}
-  | {type: "aman.move_flight"; callsign: string; runway_group_id: string; after_callsign: string}
   | {type: "aman.lock_flight" | "aman.unlock_flight" | "aman.expedite_flight" | "aman.desequence_flight" | "aman.resume_flight" | "aman.remove_flight" | "aman.accept_teta" | "aman.keep_fpl_eta" | "aman.reset_teta_override"; callsign: string}
   | {type: "aman.set_holding_eat_writeback"; enabled: boolean}
   | {type: "aman.set_wake_spacing"; changes: {leader: string; follower: string; seconds: number}[]}

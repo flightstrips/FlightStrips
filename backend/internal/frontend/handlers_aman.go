@@ -268,10 +268,19 @@ func handleAMANMoveFlight(ctx context.Context, client *Client, message Message) 
 		RunwayGroupID:  aman.RunwayGroupID(wire.Data.RunwayGroupID),
 		BeforeCallsign: callsignPointer(wire.Data.BeforeCallsign), AfterCallsign: callsignPointer(wire.Data.AfterCallsign),
 	}
-	named := []aman.Callsign{command.Callsign}
-	for _, anchor := range []*aman.Callsign{command.BeforeCallsign, command.AfterCallsign} {
-		if anchor != nil {
-			named = append(named, *anchor)
+	for _, next := range wire.Data.AdditionalMoves {
+		command.AdditionalMoves = append(command.AdditionalMoves, aman.FlightMove{
+			Callsign:       aman.Callsign(next.Callsign),
+			BeforeCallsign: callsignPointer(next.BeforeCallsign), AfterCallsign: callsignPointer(next.AfterCallsign),
+		})
+	}
+	var named []aman.Callsign
+	for _, move := range command.Moves() {
+		named = append(named, move.Callsign)
+		for _, anchor := range []*aman.Callsign{move.BeforeCallsign, move.AfterCallsign} {
+			if anchor != nil {
+				named = append(named, *anchor)
+			}
 		}
 	}
 	return runAMANSequenceCommand(ctx, client, command.Metadata, named, nil, func(auth aman.CommandContext) (aman.CommandExecution, error) {

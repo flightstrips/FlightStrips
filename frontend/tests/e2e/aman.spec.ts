@@ -408,12 +408,15 @@ test("reviewed runway GAP across clients and reconnect", async ({page, request, 
   await expect(readOnly.getByRole("button", remove)).toHaveCount(0);
 });
 
-function watchSequence(client: Page) {
+function watchSequence(client: Page, history?: AMANState[]) {
   let state: AMANState | undefined;
   client.on("websocket", socket => socket.on("framereceived", ({payload}) => {
     if (typeof payload !== "string") return;
     const event = JSON.parse(payload);
-    if (event.type === "aman.state") state = event.data;
+    if (event.type === "aman.state") {
+      state = event.data;
+      history?.push(event.data);
+    }
   }));
   return () => state;
 }
@@ -522,7 +525,8 @@ test("WTC spacing reaches observers and survives reconnect", async ({page, reque
   await expect.poll(() => sequence(observed())).toEqual(before);
 });
 
-test("timeline move stays private until publish and survives reconnect", async ({page, request, session}, testInfo) => {
+for (const batch of [false, true]) {
+test(`timeline ${batch ? "move draft" : "move"} stays private until publish and survives reconnect`, async ({page, request, session}, testInfo) => {
   const current = watchSequence(page);
   const commands: unknown[] = [];
   page.on("websocket", socket => socket.on("framesent", ({payload}) => {
@@ -533,7 +537,8 @@ test("timeline move stays private until publish and survives reconnect", async (
   await openAMAN(page);
   expect((await request.post(`${backend}/e2e/observer`)).ok()).toBe(true);
   const observer = await session("__TEST_FRONTEND_TOKEN__");
-  const observed = watchSequence(observer);
+  const history: AMANState[] = [];
+  const observed = watchSequence(observer, history);
   await observer.clock.setFixedTime(new Date(epoch));
   await openAMAN(observer);
   await settledRevision(request, () => current()?.revision);
@@ -544,8 +549,14 @@ test("timeline move stays private until publish and survives reconnect", async (
   await expect(target(observer, first)).not.toHaveAttribute("draggable", "true");
   const preview = page.getByRole("dialog", {name: /Sequence preview/});
   const drag = () => target(page, first).dragTo(target(page, second));
+  const edit = async () => {
+    const row = (id: string) => preview.locator(`[data-draft-aircraft="${id}"]`);
+    await row(rest[0]).dragTo(row(first));
+    await expect(preview).toContainText(`2 moves · ${rest[0]} before ${first}`);
+  };
   await drag();
   await expect(preview).toContainText(`${first} after ${second}`);
+  if (batch) await edit();
   await preview.screenshot({path: testInfo.outputPath("move.png")});
   await preview.getByRole("button", {name: "Cancel"}).click();
   await expect(target(page, first)).toBeFocused();
@@ -554,16 +565,26 @@ test("timeline move stays private until publish and survives reconnect", async (
   await page.keyboard.press("Escape");
   await expect(target(page, first)).toBeFocused();
   await drag();
+  if (batch) {
+    await edit();
+    await preview.getByRole("button", {name: "Undo"}).click();
+    await expect(preview).toContainText(`1 move · ${first} after ${second}`);
+    await preview.getByRole("button", {name: `Move ${rest[0]} earlier`}).click();
+    await expect(preview).toContainText("2 moves");
+  }
   expect(commands).toHaveLength(0);
   expect(order(observed())).toEqual(before);
   await preview.getByRole("button", {name: "Publish"}).click();
   await expect(preview).toContainText("Live sequence matches");
   expect(commands).toHaveLength(1);
-  const after = [second, first, ...rest];
+  const after = batch ? [second, rest[0], first, ...rest.slice(1)] : [second, first, ...rest];
+  if (batch) expect(commands[0]).toMatchObject({data: {callsign: first, after_callsign: second, additional_moves: [{callsign: rest[0], before_callsign: first}]}});
   await settledRevision(request, () => current()?.revision);
   expect(order(current())).toEqual(after);
   await expect.poll(() => order(observed())).toEqual(after);
+  if (batch) expect(history.map(order)).not.toContainEqual([second, first, ...rest]);
   const reconnected = watchSequence(observer);
   await openAMAN(observer);
   await expect.poll(() => order(reconnected())).toEqual(after);
 });
+}

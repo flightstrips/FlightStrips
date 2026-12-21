@@ -79,6 +79,27 @@ func TestDirectionalWTCSpacingChecksBothAdjacentBoundaries(t *testing.T) {
 	}
 }
 
+func TestManualRanksAllowSpacingThroughAnInterleaver(t *testing.T) {
+	start := testTime()
+	at := func(minutes int) time.Time { return start.Add(time.Duration(minutes) * time.Minute) }
+	policy := simplePolicy("A", start, 60)
+	policy.SameSTARSpacing = sequence.SameSTARSpacing{Enabled: true, ActivationRatePerHour: 4, MinimumEmptySlots: 2}
+	b := withOrder(flight("B", "A", at(6), "M"), intPointer(2))
+	x := withOrder(flight("X", "A", at(7), "M"), intPointer(3))
+	d := withOrder(flight("D", "A", at(4), "M"), intPointer(4))
+	b.STARFamily, x.STARFamily, d.STARFamily = "MONAK", "TUDLO", "MONAK"
+	d.DemandArrivalAt = &d.OperationalTETA
+	c := protectedFlight("C", "A", at(5), "M", at(5), aman.FreezeManual)
+	e := withOrder(protectedFlight("E", "A", at(9), "M", at(9), aman.FreezeManual), intPointer(6))
+
+	// B and D need three minutes if adjacent. X separates them, so D
+	// can use the only opportunity after X and before E.
+	result, err := sequence.Generate(sequence.Input{Policies: []sequence.Policy{policy}, Flights: []sequence.Flight{b, x, d, c, e}})
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"C", "B", "X", "D", "E"}, entryIDs(result))
+	require.Equal(t, at(8), entryFor(t, result, "D").Time)
+}
+
 func TestUnknownCategoryUsesConservativeSpacingAndWarns(t *testing.T) {
 	start := testTime()
 	policy := wtcPolicy("A", start, 60)

@@ -577,6 +577,47 @@ func TestGoAroundReranksOnlyReentryAndExistingManualOrders(t *testing.T) {
 	require.Nil(t, policyFlight(t, decision.Input, "INBOUND").ManualOrder)
 }
 
+func TestGoAroundKeepsManualOrderAcrossUnrankedReservation(t *testing.T) {
+	start := testTime()
+	at := func(minutes int) time.Time { return start.Add(time.Duration(minutes) * time.Minute) }
+	goAround := withState(queueFlight("GO", "A", at(1), "M", 1, start), aman.StateGoAround)
+	b := withState(queueFlight("B", "A", at(2), "M", 2, at(2)), aman.StateUnstable)
+	d := withState(queueFlight("D", "A", at(3), "M", 3, at(3)), aman.StateUnstable)
+	b.ManualOrder, d.ManualOrder = intPointer(2), intPointer(3)
+	c := queueFlight("C", "A", at(4), "M", 4, at(4))
+	c.ProtectCurrentSlot = true
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{simplePolicy("A", start, 60)}, Flights: []sequence.Flight{goAround, b, d, c}}
+	decision, err := sequence.ApplyGoAround(input, sequence.GoAroundPolicy{Delay: time.Minute, MaxCascade: 1}, sequence.ApplyGoAroundCommand{
+		Metadata: aman.CommandMetadata{CommandID: "go-around-ranks", ExpectedRevision: 7}, Callsign: "GO", DetectedAt: start,
+	})
+	require.NoError(t, err)
+	committed := decision.Input
+	for i := range committed.Flights {
+		f := &committed.Flights[i]
+		entry := entryFor(t, decision.Candidate, f.Callsign)
+		f.CurrentSlot = slot(entry.Time, "A", entry.Sequence)
+	}
+	require.Nil(t, policyFlight(t, committed, "C").ManualOrder)
+	// B slips behind C. D must still follow B even though its old slot
+	// before C is free and neither of its immediate neighbours blocks it.
+	committed.Flights[1].OperationalTETA = at(6)
+	result, err := sequence.Generate(committed)
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"GO", "C", "B", "D"}, entryIDs(result))
+	require.Equal(t, at(4), entryFor(t, result, "C").Time)
+	require.Equal(t, at(7), entryFor(t, result, "D").Time)
+
+	// With D protected instead, the backwards search must put B before
+	// D, even though C hides D from the initial placement at +6.
+	committed.Flights[2].ProtectCurrentSlot = true
+	committed.Flights[1].OperationalTETA = at(6).Add(30 * time.Second)
+	committed.Policies[0].EarlyTolerance = 5 * time.Minute
+	result, err = sequence.Generate(committed)
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"GO", "B", "D", "C"}, entryIDs(result))
+	require.Equal(t, at(2), entryFor(t, result, "B").Time)
+}
+
 func TestGoAroundDoesNotDisableLaterStableAndHoldingVacancyPromotions(t *testing.T) {
 	start := testTime()
 	goAround := withState(flight("GO", "A", start, "M"), aman.StateGoAround)

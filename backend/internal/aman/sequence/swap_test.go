@@ -158,6 +158,37 @@ func TestSwapUsesCommittedPositionsWhenAutomaticOrderHasChanged(t *testing.T) {
 	require.Equal(t, []aman.Callsign{"LAST", "MIDDLE", "FIRST"}, entryIDs(decision.Candidate))
 }
 
+func TestSwapKeepsOptimizedOrderOfPendingArrivals(t *testing.T) {
+	start := testTime()
+	input := withCommittedSlots(t, sequence.Input{Revision: 11, Policies: []sequence.Policy{wtcPolicy("A", start, 60)}, Flights: []sequence.Flight{
+		flight("FIRST", "A", start, "M"), flight("SECOND", "A", start, "M"),
+	}})
+	for i := range input.Flights {
+		input.Flights[i].SelectedSTARFamily = "TESPI"
+	}
+	// Putting the medium ahead of the heavy saves a minute of wake spacing.
+	at := start.Add(20 * time.Minute)
+	input.Flights = append(input.Flights, flight("HEAVY", "A", at, "H"), flight("MEDIUM", "A", at, "M"))
+	current, err := sequence.Generate(input)
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"FIRST", "SECOND", "MEDIUM", "HEAVY"}, entryIDs(current))
+	command := aman.SwapFlightsCommand{
+		Metadata: aman.CommandMetadata{CommandID: "swap", ExpectedRevision: 11}, Callsign: "FIRST", OtherCallsign: "SECOND",
+	}
+	decision, err := sequence.ApplySwap(input, command)
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"SECOND", "FIRST", "MEDIUM", "HEAVY"}, entryIDs(decision.Candidate))
+
+	input.Flights[0].ManualPosition = &aman.ManualSequencePosition{BeforeCallsign: "SECOND"}
+	input.Flights[0].OperationalTETA = start.Add(12 * time.Minute)
+	input.Flights[1].State, input.Flights[1].ProtectCurrentSlot = aman.StateStable, true
+	_, err = sequence.Generate(input)
+	require.ErrorContains(t, err, "could not allocate flight")
+	decision, err = sequence.ApplySwap(input, command)
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"SECOND", "FIRST", "MEDIUM", "HEAVY"}, entryIDs(decision.Candidate))
+}
+
 func TestSwapRecapturesOnlySelectedSuperstableSlots(t *testing.T) {
 	for _, frozenIDs := range [][]aman.Callsign{{"FIRST"}, {"LAST"}, {"FIRST", "LAST"}} {
 		t.Run(fmt.Sprint(frozenIDs), func(t *testing.T) {

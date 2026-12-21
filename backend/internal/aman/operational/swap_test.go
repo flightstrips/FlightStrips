@@ -205,6 +205,64 @@ func TestFMPMoveFromThirdToFirstOrdersTheWholeHold(t *testing.T) {
 	}
 }
 
+func TestSwapCanResolveAnInfeasiblePriorOrder(t *testing.T) {
+	now := time.Date(2026, time.September, 12, 12, 0, 0, 0, time.UTC)
+	state := runwayGapDisplacementState(now)
+	delayed := gapCommandFlight("DELAYED", "north", now.Add(3*time.Minute), 1, aman.StateUnstable, aman.FreezeNone)
+	stable := gapCommandFlight("STABLE", "north", now.Add(6*time.Minute), 2, aman.StateStable, aman.FreezeNone)
+	delayed.SelectedSTARFamily, stable.SelectedSTARFamily = stringPointer("MONAK"), stringPointer("MONAK")
+	delayed.ManualPosition = &aman.ManualSequencePosition{BeforeCallsign: stable.Callsign}
+	delayed.Prediction.RawTETA = now.Add(12 * time.Minute)
+	delayed.Prediction.OperationalTETA = delayed.Prediction.RawTETA
+	inbound := gapCommandFlight("NEW", "north", now.Add(18*time.Minute), 0, aman.StateUnstable, aman.FreezeNone)
+	later := gapCommandFlight("LATER", "north", now.Add(24*time.Minute), 0, aman.StateUnstable, aman.FreezeNone)
+	inbound.Slot, later.Slot = nil, nil
+	state.Flights = []aman.AMANFlight{later, stable, inbound, delayed}
+	for i := range state.Flights {
+		f := &state.Flights[i]
+		f.UpdatedAt, f.Prediction.GeneratedAt, f.Prediction.InputObservedAt = now, now, now
+	}
+	service := &Service{}
+	_, err := sequence.Generate(service.sequenceInput(state))
+	require.ErrorContains(t, err, "could not allocate flight")
+
+	command := aman.SwapFlightsCommand{
+		Metadata: aman.CommandMetadata{CommandID: "swap", ExpectedRevision: state.Revision},
+		Callsign: delayed.Callsign, OtherCallsign: stable.Callsign,
+	}
+	t.Run("feasible swap", func(t *testing.T) {
+		repository := &memoryRepository{has: true, state: cloneGapState(t, state)}
+		publisher := &recordingPublisher{}
+		actions := runwayGapActions(t, repository, publisher, now.Add(time.Second))
+		_, err := actions.SwapFlights(t.Context(), closureAuth(now), command)
+		require.NoError(t, err)
+		require.Len(t, publisher.states, 1)
+		reloaded := cloneGapState(t, repository.state)
+		require.Equal(t, publisher.states[0], reloaded)
+		service.resequence(&reloaded, now.Add(2*time.Second))
+		for _, snapshot := range []aman.AirportState{publisher.states[0], reloaded} {
+			for i, id := range []aman.Callsign{"STABLE", "DELAYED", "NEW", "LATER"} {
+				slot := stateFlight(t, snapshot, id).Slot
+				require.NotNil(t, slot)
+				require.Equal(t, i+1, slot.Sequence)
+			}
+		}
+	})
+	t.Run("manual barrier", func(t *testing.T) {
+		blocked := cloneGapState(t, state)
+		locked := gapCommandFlight("LOCKED", "north", now.Add(9*time.Minute), 3, aman.StateStable, aman.FreezeManual)
+		blocked.Flights = append(blocked.Flights, locked)
+		repository := &memoryRepository{has: true, state: cloneGapState(t, blocked)}
+		publisher := &recordingPublisher{}
+		actions := runwayGapActions(t, repository, publisher, now.Add(time.Second))
+		_, err := actions.SwapFlights(t.Context(), closureAuth(now), command)
+		requireDomainErrorClass(t, err, aman.ErrorInvalidTransition)
+		require.Empty(t, publisher.states)
+		require.Empty(t, repository.commits)
+		require.Equal(t, blocked, repository.state)
+	})
+}
+
 func TestSwapPersistsBothPositionsAtomicallyAndDeduplicates(t *testing.T) {
 	now := time.Date(2026, time.September, 12, 12, 0, 0, 0, time.UTC)
 	state := runwayGapDisplacementState(now)

@@ -198,6 +198,8 @@ export class AircraftTags {
     x: number
     y: number
     from: TagOffset
+    /** Whether the label had been moved before this drag, so an abandoned drag can put it back. */
+    wasMoved: boolean
     moving: boolean
     panEnabled: boolean
   }
@@ -219,7 +221,7 @@ export class AircraftTags {
     this.layer.addEventListener("pointerdown", this.startDrag)
     // Every new press on the map starts afresh. A touch release has no click straight away (the browser may still
     // synthesise one later), so the flag is kept until the next press rather than cleared on a timer.
-    map.getCanvasContainer().addEventListener("pointerdown", this.clearDragClick, true)
+    map.getCanvasContainer().addEventListener("pointerdown", this.onPress, true)
     map.getCanvasContainer().append(this.layer)
     map.on("render", this.draw)
     map.on("move", this.invalidate)
@@ -242,7 +244,11 @@ export class AircraftTags {
     const active = new Set(points.map((point) => point.properties.id))
     for (const [id, tag] of this.tags) {
       if (!active.has(id)) {
-        if (this.drag?.id === id) this.endDrag()
+        if (this.drag?.id === id) {
+          // The release that would have ended this drag may still click: it must not select or deselect either.
+          this.dragClick = this.drag.moving
+          this.endDrag()
+        }
         tag.element.remove()
         this.tags.delete(id)
         this.drawn.delete(id)
@@ -286,7 +292,7 @@ export class AircraftTags {
     this.removed = true
     this.endDrag()
     this.layer.removeEventListener("pointerdown", this.startDrag)
-    this.map.getCanvasContainer().removeEventListener("pointerdown", this.clearDragClick, true)
+    this.map.getCanvasContainer().removeEventListener("pointerdown", this.onPress, true)
     this.map.off("render", this.draw)
     this.map.off("move", this.invalidate)
     this.map.off("resize", this.invalidate)
@@ -297,23 +303,31 @@ export class AircraftTags {
     this.drawn.clear()
   }
 
+  /** Any press on the map. A second finger during a drag is a pinch: the label goes back to where the drag began. */
+  private onPress = (event: PointerEvent) => {
+    this.dragClick = false
+    const drag = this.drag
+    if (!drag || event.pointerId === drag.pointerId) return
+    if (drag.wasMoved) this.offsets.set(drag.id, drag.from)
+    else this.offsets.delete(drag.id)
+    this.endDrag()
+    this.invalidate()
+  }
+
   /**
    * A press on a label may start a drag. The press still reaches the map, so a click selects as before, but the map
    * does not pan while it is held. Modifier clicks are separation toggles and never drag.
    */
-  private clearDragClick = () => {
-    this.dragClick = false
-  }
-
   private startDrag = (event: PointerEvent) => {
     if (this.drag || !event.isPrimary || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return
     const element = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-aircraft-tag]") : null
     const id = element?.dataset.aircraftTag
-    const from = id ? this.offsets.get(id) ?? this.drawn.get(id) : undefined
+    const moved = id ? this.offsets.get(id) : undefined
+    const from = moved ?? (id ? this.drawn.get(id) : undefined)
     if (!id || !from || !element.hasAttribute("data-visible")) return
     const panEnabled = this.map.dragPan.isEnabled()
     if (panEnabled) this.map.dragPan.disable()
-    this.drag = { id, pointerId: event.pointerId, x: event.clientX, y: event.clientY, from, moving: false, panEnabled }
+    this.drag = { id, pointerId: event.pointerId, x: event.clientX, y: event.clientY, from, wasMoved: !!moved, moving: false, panEnabled }
     window.addEventListener("pointermove", this.moveDrag)
     window.addEventListener("pointerup", this.finishDrag)
     window.addEventListener("pointercancel", this.cancelDrag)
@@ -489,7 +503,7 @@ export class AircraftTags {
     const segment = extended || moved
       ? leaderSegment(x, y, { left, top, right: left + width, bottom: top + height }, extended ? SELECTION_RING_PX : SYMBOL_RADIUS_PX)
       : undefined
-    tag.leader.hidden = !segment
+    tag.leader.toggleAttribute("hidden", !segment)
     if (!segment) return
     // The leader is a child of the label: place it relative to the label's border box. Values are rounded so the
     // style text reads back as written and an unchanged leader is not written again on every frame.

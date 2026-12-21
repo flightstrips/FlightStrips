@@ -438,4 +438,35 @@ describe("moving aircraft labels", () => {
     expect(view.dragPan.enable).not.toHaveBeenCalled()
     view.tags.remove()
   })
+
+  it("puts the label back when a second finger turns the drag into a pinch, and ignores the click when its aircraft leaves", () => {
+    const view = setup()
+    view.tags.configure("full", false)
+    view.tags.setPoints(buildPointCollection([at(14)], null).features)
+    view.render()
+    view.tag("a").dispatchEvent(pointer("pointerdown", 220, 95))
+    window.dispatchEvent(pointer("pointermove", 180, 95))
+    view.render()
+    expect(style(view.tag("a"))).toEqual(["177px", "92px"])
+    view.container.dispatchEvent(pointer("pointerdown", 300, 300, { pointerId: 2 }))
+    view.render()
+    expect(view.tags.isDragging()).toBe(false)
+    expect(view.tags.hasMovedLabels()).toBe(false)
+    expect(style(view.tag("a"))).toEqual(["217px", "92px"])
+
+    // An already moved label goes back to its moved place, not the default.
+    drag(view, [220, 95], [180, 95])
+    view.tag("a").dispatchEvent(pointer("pointerdown", 180, 95))
+    window.dispatchEvent(pointer("pointermove", 100, 95))
+    view.container.dispatchEvent(pointer("pointerdown", 300, 300, { pointerId: 2 }))
+    view.render()
+    expect(style(view.tag("a"))).toEqual(["177px", "92px"])
+
+    // The aircraft leaves mid-drag: the release's click is not a selection.
+    view.tag("a").dispatchEvent(pointer("pointerdown", 180, 95))
+    window.dispatchEvent(pointer("pointermove", 150, 95))
+    view.tags.setPoints([])
+    expect(view.tags.consumeDragClick()).toBe(true)
+    view.tags.remove()
+  })
 })

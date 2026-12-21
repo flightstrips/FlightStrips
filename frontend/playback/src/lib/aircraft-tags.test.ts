@@ -45,7 +45,8 @@ function setup() {
   const layer = container.firstElementChild as HTMLElement
   Object.defineProperties(layer, { clientWidth: { value: 500 }, clientHeight: { value: 400 } })
   return {
-    tags, layer, dragPan, render: () => events.get("render")?.(),
+    tags, layer, container, dragPan, render: () => events.get("render")?.(),
+    setPanEnabled: (value: boolean) => (panEnabled = value),
     tag: (id: string) => layer.querySelector<HTMLElement>(`[data-aircraft-tag="${id}"]`)!,
     zoomTo: (value: number) => {
       zoom = value
@@ -382,6 +383,59 @@ describe("moving aircraft labels", () => {
     expect(view.tags.hasMovedLabels()).toBe(false)
     expect(style(view.tag("a"))).toEqual(["217px", "92px"])
     expect(view.tag("a").querySelector(".aircraft-tag__leader")).toHaveAttribute("hidden")
+    view.tags.remove()
+  })
+
+  it("keeps the drag click until the next press, and ends a drag that is cancelled or loses its aircraft", () => {
+    const view = setup()
+    view.tags.configure("full", false)
+    view.tags.setPoints(buildPointCollection([at(14)], null).features)
+    view.render()
+
+    // A touch drag: the browser may synthesise its click later, so the flag outlives the release until a new press.
+    drag(view, [220, 95], [180, 95])
+    view.container.dispatchEvent(pointer("pointerdown", 10, 10))
+    expect(view.tags.consumeDragClick()).toBe(false)
+    drag(view, [180, 95], [150, 95])
+    expect(view.tags.consumeDragClick()).toBe(true)
+
+    // Cancelled by the browser mid-drag: the map pans again and the drag stops following the pointer.
+    view.tag("a").dispatchEvent(pointer("pointerdown", 150, 95))
+    window.dispatchEvent(pointer("pointermove", 120, 95))
+    expect(view.tags.isDragging()).toBe(true)
+    window.dispatchEvent(new Event("pointercancel"))
+    expect(view.tags.isDragging()).toBe(false)
+    expect(view.dragPan.enable).toHaveBeenCalledTimes(3)
+    window.dispatchEvent(pointer("pointermove", 20, 95))
+    view.render()
+    expect(style(view.tag("a"))).toEqual(["117px", "92px"])
+
+    // Another gesture (the distance ruler) takes the press.
+    view.tag("a").dispatchEvent(pointer("pointerdown", 120, 95))
+    view.tags.cancelDrag()
+    expect(view.dragPan.enable).toHaveBeenCalledTimes(4)
+    window.dispatchEvent(pointer("pointermove", 20, 95))
+    expect(view.tags.isDragging()).toBe(false)
+
+    // The aircraft leaves the picture mid-drag.
+    view.tag("a").dispatchEvent(pointer("pointerdown", 120, 95))
+    window.dispatchEvent(pointer("pointermove", 100, 95))
+    view.tags.setPoints([])
+    expect(view.tags.isDragging()).toBe(false)
+    expect(view.dragPan.enable).toHaveBeenCalledTimes(5)
+    view.tags.remove()
+  })
+
+  it("leaves map panning off after a drag when something else had turned it off", () => {
+    const view = setup()
+    view.tags.configure("full", false)
+    view.tags.setPoints(buildPointCollection([at(14)], null).features)
+    view.render()
+    view.setPanEnabled(false)
+    drag(view, [220, 95], [180, 95])
+    expect(view.tags.hasMovedLabels()).toBe(true)
+    expect(view.dragPan.disable).not.toHaveBeenCalled()
+    expect(view.dragPan.enable).not.toHaveBeenCalled()
     view.tags.remove()
   })
 })

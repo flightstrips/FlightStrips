@@ -35,6 +35,9 @@ export interface TagOffset {
   y: number
 }
 
+const STANDARD_OFFSET: TagOffset = Object.freeze({ x: TAG_OFFSET_X, y: -TAG_OFFSET_Y })
+const EXTENDED_OFFSET: TagOffset = Object.freeze({ x: EXTENDED_OFFSET_X, y: -EXTENDED_OFFSET_Y })
+
 export interface TagBox {
   left: number
   top: number
@@ -198,6 +201,7 @@ export class AircraftTags {
     moving: boolean
     panEnabled: boolean
   }
+  /** A label drag ended since the last press: the click that follows it is not a selection. */
   private dragClick = false
   private readonly failedLogos = new Set<string>()
   private points: readonly PointFeature[] = []
@@ -213,6 +217,9 @@ export class AircraftTags {
     // The accessible traffic list already exposes the same data and selection actions.
     this.layer.setAttribute("aria-hidden", "true")
     this.layer.addEventListener("pointerdown", this.startDrag)
+    // Every new press on the map starts afresh. A touch release has no click straight away (the browser may still
+    // synthesise one later), so the flag is kept until the next press rather than cleared on a timer.
+    map.getCanvasContainer().addEventListener("pointerdown", this.clearDragClick, true)
     map.getCanvasContainer().append(this.layer)
     map.on("render", this.draw)
     map.on("move", this.invalidate)
@@ -267,10 +274,19 @@ export class AircraftTags {
     return dragged
   }
 
+  /** Whether a label is being dragged right now (past the click tolerance). */
+  isDragging(): boolean {
+    return !!this.drag?.moving
+  }
+
+  /** Abandons a label press or drag, for a gesture that takes the press instead (a distance ruler handle). */
+  cancelDrag = () => this.endDrag()
+
   remove() {
     this.removed = true
     this.endDrag()
     this.layer.removeEventListener("pointerdown", this.startDrag)
+    this.map.getCanvasContainer().removeEventListener("pointerdown", this.clearDragClick, true)
     this.map.off("render", this.draw)
     this.map.off("move", this.invalidate)
     this.map.off("resize", this.invalidate)
@@ -285,8 +301,11 @@ export class AircraftTags {
    * A press on a label may start a drag. The press still reaches the map, so a click selects as before, but the map
    * does not pan while it is held. Modifier clicks are separation toggles and never drag.
    */
-  private startDrag = (event: PointerEvent) => {
+  private clearDragClick = () => {
     this.dragClick = false
+  }
+
+  private startDrag = (event: PointerEvent) => {
     if (this.drag || !event.isPrimary || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return
     const element = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-aircraft-tag]") : null
     const id = element?.dataset.aircraftTag
@@ -321,13 +340,10 @@ export class AircraftTags {
 
   private finishDrag = (event: PointerEvent) => {
     if (!this.drag || event.pointerId !== this.drag.pointerId) return
-    // The click that follows this release must not select or deselect. Touch releases have no click: clear it after.
+    // The click that follows this release must not select or deselect.
     this.dragClick = this.drag.moving
-    if (this.dragClick) setTimeout(() => (this.dragClick = false), 0)
     this.endDrag()
   }
-
-  private cancelDrag = () => this.endDrag()
 
   private endDrag() {
     const drag = this.drag
@@ -375,7 +391,7 @@ export class AircraftTags {
       const y = Math.round(point.y)
       // A moved label keeps its offset from the symbol, whichever label (standard or extended) it is showing.
       const moved = this.offsets.get(id)
-      const offset = moved ?? (extended ? { x: EXTENDED_OFFSET_X, y: -EXTENDED_OFFSET_Y } : { x: TAG_OFFSET_X, y: -TAG_OFFSET_Y })
+      const offset = moved ?? (extended ? EXTENDED_OFFSET : STANDARD_OFFSET)
       const left = x + offset.x
       const top = y + offset.y
       let tag = this.tags.get(id)

@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react"
+import { fireEvent, render } from "@testing-library/react"
 import { createRef } from "react"
 import { expect, it, vi } from "vitest"
 import { readMapConfig } from "@/lib/config"
@@ -12,6 +12,8 @@ const canvas = document.createElement("canvas")
 surface.append(canvas)
 
 const tags = vi.hoisted(() => ({
+  cancelDrag: vi.fn(),
+  isDragging: vi.fn(() => false),
   consumeDragClick: vi.fn(() => false),
   hasMovedLabels: vi.fn(() => false),
   resetLabelPositions: vi.fn(),
@@ -22,6 +24,8 @@ vi.mock("@/lib/aircraft-tags", () => ({
     configure = vi.fn()
     setPoints = vi.fn()
     remove = vi.fn()
+    cancelDrag = tags.cancelDrag
+    isDragging = tags.isDragging
     consumeDragClick = tags.consumeDragClick
     hasMovedLabels = tags.hasMovedLabels
     resetLabelPositions = tags.resetLabelPositions
@@ -38,6 +42,7 @@ vi.mock("maplibre-gl", () => ({
     getCanvas = () => canvas
     getCanvasContainer = () => surface
     getRenderWorldCopies = () => false
+    project = ([lon, lat]: number[]) => ({ x: lon * 10, y: lat * 10 })
     getLayer = () => true
     isStyleLoaded = () => false
     queryRenderedFeatures = () => []
@@ -76,6 +81,28 @@ it("ignores the click that ends a label drag, selects on a plain label click and
   expect(tags.resetLabelPositions).toHaveBeenCalledOnce()
   view.rerender(<MapView ref={ref} {...props} sessionOpen={2} sessionBounds={[[10, 50], [12, 52]]} />)
   expect(tags.resetLabelPositions).toHaveBeenCalledTimes(2)
+
+  view.unmount()
+  controller.dispose()
+  engine.dispose()
+})
+
+it("lets a distance ruler handle take a press over a label, and pauses map hover while a label is dragged", () => {
+  const engine = new PlaybackEngine()
+  const controller = new TrafficController(engine)
+  const view = render(<MapView config={readMapConfig({})} controller={controller} selectedId={null} followId={null} labels="full"
+    loadMedia={false} sessionBounds={null} ruler={{ start: { lon: 12, lat: 55 } }} onRulerChange={vi.fn()}
+    onSelect={vi.fn()} onFollowBroken={vi.fn()} onIssue={vi.fn()} />)
+
+  fireEvent.mouseDown(canvas, { clientX: 300, clientY: 300 })
+  expect(tags.cancelDrag).not.toHaveBeenCalled()
+  fireEvent.mouseDown(canvas, { clientX: 121, clientY: 551 })
+  expect(tags.cancelDrag).toHaveBeenCalledOnce()
+  window.dispatchEvent(new MouseEvent("mouseup"))
+
+  tags.isDragging.mockReturnValueOnce(true)
+  handlers.get("mousemove")!({ point: { x: 400, y: 400 } })
+  expect(canvas.style.cursor).toBe("grabbing")
 
   view.unmount()
   controller.dispose()

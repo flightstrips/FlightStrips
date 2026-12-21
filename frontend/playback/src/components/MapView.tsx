@@ -905,6 +905,8 @@ export function MapView({
       const y = (pointer.clientY - bounds.top) * (surface.clientHeight / bounds.height || 1)
       const key = handleAt(x, y, "touches" in event ? 24 : 16)
       if (!key) return
+      // The ruler handle takes the press, even where it lies under an aircraft label.
+      tags.cancelDrag()
       event.stopPropagation()
       event.preventDefault()
       drag = { key, x, y, moving: false }
@@ -979,6 +981,11 @@ export function MapView({
     map.on("moveend", () => latest.current.onCameraChange?.())
     map.on("mousemove", (e) => {
       if (drag) return moveDrag(e)
+      // A label is being dragged: no hover effects under it, and the drag cursor even where the label lags the pointer.
+      if (tags.isDragging()) {
+        map.getCanvas().style.cursor = "grabbing"
+        return
+      }
       if (handleAt(e.point.x, e.point.y)) {
         map.getCanvas().style.cursor = "grab"
         return

@@ -9,6 +9,7 @@ import {AMANCdmNonCompliance} from "@/components/aman/AMANCdmNonCompliance";
 import {AMANCoordinationInbox} from "@/components/aman/AMANCoordinationInbox";
 import {AMANCoordinationRequestDialog} from "@/components/aman/AMANCoordinationRequestDialog";
 import {AMANFlightDetailDialog} from "@/components/aman/AMANFlightDetailDialog";
+import {AMANRunwayManagement, type RunwayContext} from "@/components/aman/AMANRunwayManagement";
 import {AMANQuickGapDialog} from "@/components/aman/AMANQuickGapDialog";
 import {AMANInsertBehindDialog} from "@/components/aman/AMANInsertBehindDialog";
 import {AMANSendHoldingEATDialog} from "@/components/aman/AMANSendHoldingEATDialog";
@@ -106,6 +107,7 @@ export default function AMAN() {
   const [removalCommandID, setRemovalCommandID] = useState<string | null>(null);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
+  const [runwayContext, setRunwayContext] = useState<RunwayContext | null>(null);
   const [quickGapOpen, setQuickGapOpen] = useState(false);
   const [insertCallsign, setInsertCallsign] = useState<string | null>(null);
   const insertFlight = state?.flights.find(flight => flight.callsign === insertCallsign);
@@ -159,6 +161,9 @@ export default function AMAN() {
   const sequenceBlockFor = (flight: typeof dialogFlight | undefined) => canSequence(flight)
     ? getAMANMutationBlockReason({state, connection_state: connectionState, read_only: readOnly, has_fmp_authority: true})
     : mutationBlockReason;
+  function openRunway(tab: RunwayContext["tab"]) {
+    setRunwayContext({tab, callsign: dialogFlight?.callsign, runway: dialogFlight?.slot?.runway_group_id ?? dialogFlight?.runway_group_id ?? undefined});
+  }
   const sequenceBlockReason = sequenceBlockFor(dialogFlight);
   const managementProps = state && {
     state, pending: pendingCommands, rejections: commandRejections, onCommand: sendCommand,
@@ -198,6 +203,7 @@ export default function AMAN() {
     setDialogCallsign(null);
     setControlsOpen(false);
     setBrowserOpen(false);
+    setRunwayContext(null);
     setFlightActionsOpen(false);
     setFlightDetail(null);
     setCoordinationOpen(false);
@@ -308,6 +314,7 @@ export default function AMAN() {
             {activeTmtTab === "settings" && <div aria-labelledby="tmt-settings-tab" className="aman-tmt-notices" id="tmt-settings-panel" role="tabpanel" tabIndex={0}>
               <div className="mb-2 flex flex-wrap gap-2 text-sm text-white">
                 <button className="rounded border border-slate-400 bg-slate-700 px-3 py-2" disabled={!state} onClick={() => setBrowserOpen(true)}>Aircraft browser <kbd>/</kbd></button>
+                <button className="rounded border border-slate-400 bg-slate-700 px-3 py-2" disabled={!state} onClick={() => setRunwayContext({tab:"GAP"})}>Runway management</button>
               </div>
               <AMANSettingsPanel state={state} connectionState={connectionState} hasFMPAuthority={hasFMPAuthority} readOnly={readOnly} pendingCommands={pendingCommands} commandRejections={commandRejections} onCommand={sendCommand} />
             </div>}
@@ -340,6 +347,7 @@ export default function AMAN() {
           </div>
         )}
       />
+      {runwayContext && managementProps && <AMANRunwayManagement {...managementProps} context={runwayContext} onClose={() => setRunwayContext(null)} />}
       {browserOpen && managementProps && <AMANAircraftBrowser {...managementProps} board={boardContext ?? undefined}
         initialCallsign={effectiveSelectedCallsign} onClose={() => setBrowserOpen(false)}
         onInformation={callsign => { setDialogCallsign(callsign); setFlightDetail({action: "none"}); }}
@@ -412,11 +420,12 @@ export default function AMAN() {
                 if (label === "Missed Approach") {
                   setFlightDetail({action: "missed"});
                 }
+                else if (label === "Insert Closure") openRunway("Closure");
                 else if (label === "Insert Gap") setQuickGapOpen(true);
                 else setControlsOpen(true);
               }} type="button"><span>{label}</span><span aria-hidden="true">▶</span></button>
             ))}
-            <button className="min-h-5 px-3 text-left hover:bg-[#6685c2]" onClick={() => { setFlightActionsOpen(false); setControlsOpen(true); }} type="button">Extra Flight</button>
+            <button className="min-h-5 px-3 text-left hover:bg-[#6685c2]" onClick={() => { setFlightActionsOpen(false); openRunway("Extra Flight"); }} type="button">Extra Flight</button>
             <div className="mx-1 my-0.5 border-t-2 border-white" />
             <button className="min-h-5 px-3 text-left hover:bg-[#6685c2]" onClick={() => { setFlightActionsOpen(false); setFlightDetail({action: "remove"}); }} type="button">Remove</button>
           </div>

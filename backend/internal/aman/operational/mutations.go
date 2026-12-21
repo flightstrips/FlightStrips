@@ -705,7 +705,7 @@ func (s *Service) displaceFlightsFromRunwayGap(state *aman.AirportState, groupID
 		}
 		cascade[flight.Callsign] = gapDisplacement{
 			Callsign: flight.Callsign, Previous: gapOpportunity{Time: flight.Slot.Time, RunwayGroupID: flight.Slot.RunwayGroupID, Sequence: flight.Slot.Sequence},
-			ProtectionReason: gapProtectionReason(flight),
+			ProtectionReason: flight.SlotProtectionReason(state.Airport),
 		}
 		if flight.Slot.Time.Before(gap.End) {
 			affected[flight.Callsign] = struct{}{}
@@ -810,19 +810,6 @@ func (s *Service) displaceFlightsFromRunwayGap(state *aman.AirportState, groupID
 		}
 	}
 	return ordered, nil
-}
-
-func gapProtectionReason(flight aman.AMANFlight) string {
-	if flight.FreezeReason != aman.FreezeNone {
-		return string(flight.FreezeReason)
-	}
-	if flight.State == aman.StateStable {
-		return "stable"
-	}
-	if flight.ManualOrder != nil {
-		return "manual_order"
-	}
-	return "none"
 }
 
 func gapDisplacementIDs(displacements []gapDisplacement) []aman.Callsign {

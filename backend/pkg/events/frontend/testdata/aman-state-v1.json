@@ -37,6 +37,7 @@
         "operational_teta": "2026-07-22T10:19:00.000Z",
         "gain_loss_seconds": 120,
         "freeze_reason": "none",
+        "slot_protection_reason": "stable",
         "frozen_at": null,
         "confidence": "high",
         "provenance": {"model_version": "performance-wind-v1", "config_version": "ekch-v1", "performance_profile_id": null, "weather_source": null, "sources": ["vatsim", "airacnet"]},

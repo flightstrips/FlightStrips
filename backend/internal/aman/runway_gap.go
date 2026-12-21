@@ -7,6 +7,44 @@ import (
 	"time"
 )
 
+// SlotProtectionReason identifies the protection a runway GAP or closure
+// would override. Use the same priority in the preview and displacement audit.
+func (flight AMANFlight) SlotProtectionReason(airport string) string {
+	if flight.FreezeReason != FreezeNone {
+		return string(flight.FreezeReason)
+	}
+	if flight.State == StateStable {
+		return "stable"
+	}
+	if flight.ManualOrder != nil || flight.ManualPosition != nil {
+		return "manual_order"
+	}
+	if flight.HoldingListSlotProtected(airport) {
+		return "holding"
+	}
+	if flight.Slot != nil && flight.RetainedTimingUnavailable() {
+		return "retained_timing"
+	}
+	return "none"
+}
+
+// HoldingListSlotProtected applies to a confirmed enroute clearance on the
+// airport's holding list. Preliminary predictions cannot protect a slot.
+func (flight AMANFlight) HoldingListSlotProtected(airport string) bool {
+	return flight.Slot != nil && flight.OnHoldingList(airport) && !flight.Prediction.IsPreliminary()
+}
+
+func (value *Prediction) IsPreliminary() bool {
+	return value != nil && (strings.HasPrefix(value.ModelVersion, "aman-planned-") ||
+		strings.HasPrefix(value.ModelVersion, "aman-airborne-"))
+}
+
+// RetainedTimingUnavailable identifies predictions that cannot replace retained slot timing.
+func (flight AMANFlight) RetainedTimingUnavailable() bool {
+	return flight.PredictionFailureReason != nil || flight.DataStatus == DataStale || flight.DataStatus == DataDisconnected ||
+		flight.Prediction == nil || !flight.Prediction.Publishable || flight.Lifecycle != nil && flight.Lifecycle.Absence != nil
+}
+
 // RunwayGapID is the stable audit identity of a persisted runway GAP.
 type RunwayGapID string
 

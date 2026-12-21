@@ -124,6 +124,38 @@ func TestGoAroundPendingDecisionRejectsWithoutMutationAndConfirmsExactlyOnce(t *
 	require.Equal(t, aman.StateGoAround, secondEpisode.State.Flights[0].State)
 }
 
+func TestStripReportAfterManualGoAroundAndSurveillance(t *testing.T) {
+	service, state, now := recomputeFlightFixture(t)
+	auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+	command := aman.ReportGoAroundCommand{
+		Metadata: aman.CommandMetadata{CommandID: "manual", ExpectedRevision: state.Revision},
+		Callsign: state.Flights[0].Callsign, DetectedAt: now,
+	}
+	report, err := service.ReportGoAround(auth, command)
+	require.NoError(t, err)
+	first, err := report(state)
+	require.NoError(t, err)
+	flight := first.State.Flights[0]
+	require.Nil(t, flight.GoAroundConfirmation)
+	at := now.Add(15 * time.Second)
+	observation := *flight.LatestObservation
+	position := *observation.Surveillance
+	position.ObservedAt = &at
+	observation.Surveillance, observation.ReconciledAt = &position, at
+	refreshed, err := service.reconcileFlight(t.Context(), first.State, flight, observation, at)
+	require.NoError(t, err)
+	require.Equal(t, aman.StateUnstable, refreshed.State)
+	require.True(t, refreshed.GoAroundDetection.AwaitingReset)
+	first.State.Flights[0] = refreshed
+
+	auth.Actor, auth.Role, auth.ReceivedAt = "7654321", "EKCH_A_TWR", at
+	command.Metadata.CommandID, command.DetectedAt = "strip-go-around:1", at
+	stripReport, err := service.ReportGoAround(auth, command)
+	require.NoError(t, err)
+	_, err = stripReport(first.State)
+	require.ErrorContains(t, err, "already confirmed")
+}
+
 func TestTowerGoAroundReportPublishesOneResequencedArrival(t *testing.T) {
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 	detected := now.Add(-15 * time.Second)
@@ -131,6 +163,10 @@ func TestTowerGoAroundReportPublishesOneResequencedArrival(t *testing.T) {
 	const group = "ARRIVAL-22"
 	arrival := dispositionTMAFlight("SAS123", group, now, now, 1, "M", aman.FreezeTMA, now)
 	arrival.State = aman.StateStable
+	// A new detection can retain the command ID from an earlier approach.
+	arrival.GoAroundDetection = &aman.GoAroundDetectionState{
+		PolicyVersion: liveGoAroundPolicyVersion + "/test-v1", AwaitingReset: true, LastControllerCommandID: "previous-report",
+	}
 	arrival.GoAroundConfirmation = pendingConfirmation(detected)
 	between := now.Add(5 * time.Minute)
 	next := dispositionTMAFlight("SAS456", group, between, between, 2, "M", aman.FreezeTMA, now)

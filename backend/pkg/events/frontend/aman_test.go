@@ -15,6 +15,23 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func TestAMANAssignedSTARIsIndependentOfFamilyAndHold(t *testing.T) {
+	state := goldenAMANState()
+	flight := state.Flights[0]
+	assigned, family, hold := "TESPI4C", "TESPI", "ROSBI"
+	flight.LatestObservation = &aman.FlightObservation{AssignedSTAR: &assigned}
+	flight.SelectedFeeder, flight.SelectedSTARFamily, flight.SelectedHolding = &family, &family, &hold
+	mapped, err := mapAMANFlight(state.GeneratedAt, flight)
+	require.NoError(t, err)
+	require.Equal(t, assigned, *mapped.AssignedSTAR)
+	require.Equal(t, family, *mapped.Star)
+	require.Equal(t, hold, *mapped.HoldingFix)
+	flight.LatestObservation.AssignedSTAR = nil
+	mapped, err = mapAMANFlight(state.GeneratedAt, flight)
+	require.NoError(t, err)
+	require.Nil(t, mapped.AssignedSTAR)
+}
+
 func TestAMANStateEventMatchesSharedV1Golden(t *testing.T) {
 	event, err := NewAMANStateEvent(goldenAMANState(), aman.EffectiveAuthoritative, goldenAMANHealth())
 	require.NoError(t, err)

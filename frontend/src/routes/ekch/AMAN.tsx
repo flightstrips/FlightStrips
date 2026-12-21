@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState} from "react";
 
 import {AMANBoardView} from "@/components/aman/AMANBoard";
+import {AMANAircraftBrowser} from "@/components/aman/AMANAircraftBrowser";
 import {AMANControls} from "@/components/aman/AMANControls";
 import {AMANExcludedFlights} from "@/components/aman/AMANExcludedFlights";
 import {AMANInboundDepartures} from "@/components/aman/AMANInboundDepartures";
@@ -104,6 +105,7 @@ export default function AMAN() {
   const [decisionCommandID, setDecisionCommandID] = useState<string | null>(null);
   const [removalCommandID, setRemovalCommandID] = useState<string | null>(null);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [browserOpen, setBrowserOpen] = useState(false);
   const [quickGapOpen, setQuickGapOpen] = useState(false);
   const [insertCallsign, setInsertCallsign] = useState<string | null>(null);
   const insertFlight = state?.flights.find(flight => flight.callsign === insertCallsign);
@@ -158,6 +160,10 @@ export default function AMAN() {
     ? getAMANMutationBlockReason({state, connection_state: connectionState, read_only: readOnly, has_fmp_authority: true})
     : mutationBlockReason;
   const sequenceBlockReason = sequenceBlockFor(dialogFlight);
+  const managementProps = state && {
+    state, pending: pendingCommands, rejections: commandRejections, onCommand: sendCommand,
+    block: awaitingSnapshot || reconciling ? "not_ready" as const : mutationBlockReason,
+  };
   const swapBlockReason = getAMANSwapBlockReason(dialogFlight, sequenceBlockReason);
   const recomputePending = Object.values(pendingCommands).some(command => command.type === "aman.recompute_flight" && command.callsign === dialogCallsign);
   const recomputeDisabled = mutationBlockReason !== null || dialogFlight === null;
@@ -191,13 +197,26 @@ export default function AMAN() {
   useEffect(() => {
     setDialogCallsign(null);
     setControlsOpen(false);
+    setBrowserOpen(false);
     setFlightActionsOpen(false);
     setFlightDetail(null);
     setCoordinationOpen(false);
     setQuickGapOpen(false);
     setSwapOpen(false);
     setInsertCallsign(null);
-  }, [dialogBoardIdentity, readOnly]);
+  }, [dialogBoardIdentity, readOnly, state?.session_id]);
+
+  useEffect(() => {
+    const openBrowser = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey ||
+          event.repeat || document.querySelector('[role="dialog"]') ||
+          (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input,textarea,select")))) return;
+      event.preventDefault();
+      setBrowserOpen(true);
+    };
+    if (state) window.addEventListener("keydown", openBrowser);
+    return () => window.removeEventListener("keydown", openBrowser);
+  }, [state]);
 
   useEffect(() => {
     setSendHoldingEATCallsign(null);
@@ -287,6 +306,9 @@ export default function AMAN() {
               />
             </div>}
             {activeTmtTab === "settings" && <div aria-labelledby="tmt-settings-tab" className="aman-tmt-notices" id="tmt-settings-panel" role="tabpanel" tabIndex={0}>
+              <div className="mb-2 flex flex-wrap gap-2 text-sm text-white">
+                <button className="rounded border border-slate-400 bg-slate-700 px-3 py-2" disabled={!state} onClick={() => setBrowserOpen(true)}>Aircraft browser <kbd>/</kbd></button>
+              </div>
               <AMANSettingsPanel state={state} connectionState={connectionState} hasFMPAuthority={hasFMPAuthority} readOnly={readOnly} pendingCommands={pendingCommands} commandRejections={commandRejections} onCommand={sendCommand} />
             </div>}
             {activeTmtTab === "unslotted" && <div aria-labelledby="tmt-unslotted-tab" id="tmt-unslotted-panel" role="tabpanel" tabIndex={0}>
@@ -318,6 +340,11 @@ export default function AMAN() {
           </div>
         )}
       />
+      {browserOpen && managementProps && <AMANAircraftBrowser {...managementProps} board={boardContext ?? undefined}
+        initialCallsign={effectiveSelectedCallsign} onClose={() => setBrowserOpen(false)}
+        onInformation={callsign => { setDialogCallsign(callsign); setFlightDetail({action: "none"}); }}
+        sequenceBlock={flight => awaitingSnapshot || reconciling ? "not_ready" : sequenceBlockFor(flight)}
+        allowedFamilies={hasFMPAuthority ? undefined : sequencingFamilies} />}
       <Dialog onOpenChange={setControlsOpen} open={controlsOpen}>
         <DialogContent className="max-h-[90dvh] w-[min(72rem,calc(100vw-2rem))] max-w-none overflow-y-auto border-slate-600 bg-slate-900 p-0 text-slate-100">
           <DialogTitle className="sr-only">AMAN FMP controls</DialogTitle>
@@ -396,7 +423,7 @@ export default function AMAN() {
           {mutationBlockReason !== null && <p className="sr-only">Operational changes are currently unavailable: {mutationBlockReason.replaceAll("_", " ")}.</p>}
         </DialogContent>
       </Dialog>
-      {insertFlight && state && <AMANInsertBehindDialog key={insertFlight.callsign} flight={insertFlight} state={state} allowedFamilies={hasFMPAuthority ? undefined : sequencingFamilies} disabled={sequenceBlockFor(insertFlight) !== null} pendingCommands={pendingCommands} commandRejections={commandRejections} onCommand={sendCommand} onClose={() => setInsertCallsign(null)} />}
+      {insertFlight && state && <AMANInsertBehindDialog key={insertFlight.callsign} flight={insertFlight} state={state} allowedFamilies={hasFMPAuthority ? undefined : sequencingFamilies} disabled={awaitingSnapshot || reconciling || sequenceBlockFor(insertFlight) !== null} pendingCommands={pendingCommands} commandRejections={commandRejections} onCommand={sendCommand} onClose={() => setInsertCallsign(null)} />}
       <AMANQuickGapDialog
         busy={Object.values(pendingCommands).some((command) => command.type === "aman.create_gap" || command.type === "aman.remove_gap")}
         disabled={mutationBlockReason !== null || dialogFlight === null}

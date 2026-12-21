@@ -29,6 +29,15 @@ function replacement(revision: number, callsign = "SAS123"): AMANStateEvent {
 }
 
 describe("AMAN V1 full replacement contract", () => {
+  it("accepts a separate assigned STAR without requiring it from older publishers", () => {
+    const event = replacement(8);
+    expect(isAMANStateEvent(event)).toBe(true);
+    event.data.flights[0].assigned_star = "TESPI4C";
+    expect(isAMANStateEvent(event)).toBe(true);
+    event.data.flights[0].assigned_star = "";
+    expect(isAMANStateEvent(event)).toBe(false);
+  });
+
   it.each([
     ["none", true], ["superstable", true], ["manual", false], ["tma", false],
   ] as const)("allows explicit swaps with %s freeze: %s", (freeze_reason, allowed) => {

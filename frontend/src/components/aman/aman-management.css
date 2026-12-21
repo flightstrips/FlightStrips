@@ -1,0 +1,29 @@
+.aman-management {
+  color-scheme: light;
+  overflow-wrap: anywhere;
+  & * { min-width: 0; }
+  & button:disabled { opacity: .5; cursor: not-allowed; }
+  & :is(button,input,select):focus-visible { outline: 2px solid #2281cb; outline-offset: -2px; }
+  & input:not([type=checkbox]), & select {
+    width: 100%; padding: 7px; color: #172737; background: white;
+    font: inherit; border: 1px solid #9eafbf; border-radius: 4px;
+  }
+  & label { display: grid; align-content: start; gap: 4px; color: #405469; }
+  & .management-tabs {
+    display: flex; flex-wrap: wrap; border-block: 1px solid #cad5df; background: #ebf0f5;
+    & button { flex: 1 0 auto; padding: 10px 8px; color: #485e71; font-weight: 500; }
+    & button[aria-pressed=true] { color: #1d5089; box-shadow: inset 0 -3px #1d5089; background: #f8fafc; }
+    & button:hover { background: #d5eafa; }
+  }
+  & .action {
+    border: 1px solid #9eafbf; border-radius: 4px; padding: 7px 10px;
+    background: white; font-weight: 500; line-height: 1.3;
+    &.primary { color: white; background: #4568a8; border-color: #4568a8; }
+    &:hover:enabled { filter: brightness(.92); }
+  }
+  & .facts {
+    & div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #cad5df; }
+    & dt { color: #485e71; }
+    & dd { text-align: right; font-weight: 500; }
+  }
+}

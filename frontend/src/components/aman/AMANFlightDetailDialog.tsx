@@ -1,12 +1,11 @@
-import { requireAccessToken } from "@/lib/authenticated-fetch";
-import {useAuth0} from "@auth0/auth0-react";
+import {useAMANFlightDetail} from "./useAMANFlightDetail";
 import {useEffect, useMemo, useRef, useState} from "react";
 import {divIcon, type LatLngTuple} from "leaflet";
 import {CircleMarker, MapContainer, Marker, Polyline, useMap} from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 
 import type {AMANCoordinationRequest, AMANFlight, AMANGoAroundConfirmation, AMANMutationBlockReason} from "@/api/aman";
-import {fetchAMANFlightDetail, type AMANCalculation, type AMANCalculationLeg, type AMANCalculationSegment, type AMANFlightDetail} from "@/api/aman-detail";
+import {type AMANCalculation, type AMANCalculationLeg, type AMANCalculationSegment, type AMANFlightDetail} from "@/api/aman-detail";
 import {Dialog, DialogContent, DialogTitle} from "@/components/ui/dialog";
 import {AMANCoordinationRequestDialog} from "./AMANCoordinationRequestDialog";
 import {AMANBasemap} from "./AMANBasemap";
@@ -434,18 +433,13 @@ export function AMANFlightDetailDialog({airport, callsign, revision, board, esti
 }; initialAction?: "missed-approach" | "removal"; missedApproach?: MissedApproachAction; removal?: RemovalAction; recompute?: {
   disabled: boolean; pending: boolean; rejection?: string; onRecompute: () => void;
 }; onClose: () => void; restoreFocus?: () => void}) {
-  const {getAccessTokenSilently} = useAuth0();
-  const [detail, setDetail] = useState<AMANFlightDetail | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const {detail, error, loading, detailKey} = useAMANFlightDetail(airport, callsign, revision, board);
   const [coordinationOpen, setCoordinationOpen] = useState(false);
   const [missedApproachOpen, setMissedApproachOpen] = useState(false);
   const [removalOpen, setRemovalOpen] = useState(false);
   const [technicalOpen, setTechnicalOpen] = useState(false);
   const returnFocusRef = useRef(document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const detailKey = useMemo(() => `${airport}/${callsign}`, [airport, callsign]);
-  const loadedDetailKey = useRef<string | null>(null);
 
   useEffect(() => {
     setCoordinationOpen(false);
@@ -453,30 +447,6 @@ export function AMANFlightDetailDialog({airport, callsign, revision, board, esti
     setRemovalOpen(initialAction === "removal");
     setTechnicalOpen(false);
   }, [detailKey, initialAction]);
-
-  useEffect(() => {
-    const abort = new AbortController();
-    void (async () => {
-      if (loadedDetailKey.current !== detailKey) {
-        setLoading(true);
-        setDetail(null);
-      }
-      setError(null);
-      try {
-        const token = requireAccessToken(await getAccessTokenSilently());
-        const value = await fetchAMANFlightDetail(token, airport, callsign, abort.signal, board);
-        if (!abort.signal.aborted) {
-          loadedDetailKey.current = detailKey;
-          setDetail(value);
-        }
-      } catch (reason) {
-        if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : "Unable to load AMAN flight detail.");
-      } finally {
-        if (!abort.signal.aborted) setLoading(false);
-      }
-    })();
-    return () => abort.abort();
-  }, [airport, callsign, revision, getAccessTokenSilently, detailKey, board]);
 
   const openMissedApproach = () => {
     setCoordinationOpen(false);

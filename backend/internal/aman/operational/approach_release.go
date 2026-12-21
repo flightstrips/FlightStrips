@@ -113,13 +113,13 @@ func manualHoldingGroups(state aman.AirportState) map[aman.Callsign]aman.Callsig
 	return groups
 }
 
-func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time) {
+func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time) []release.WakeConflict {
 	for i := range state.Flights {
 		state.Flights[i].ApproachGuidance = nil
 	}
 	policy := s.deps.Terminal.ApproachRelease
 	if policy == nil {
-		return
+		return nil
 	}
 	input := release.Input{At: at, Policy: policy, WorkloadUnknown: s.tmaVolume == nil}
 	horizon := at.Add(time.Duration(policy.LookaheadSeconds) * time.Second)
@@ -306,6 +306,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		f.Prediction = &prediction
 		applyHoldingFeederTiming(state.Authoritative, f, &p, r.FeederTransit)
 	}
+	return result.WakeConflicts
 }
 
 func observedPastReservedHold(f aman.AMANFlight, r aman.ApproachReleaseReservation) bool {

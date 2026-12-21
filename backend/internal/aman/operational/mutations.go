@@ -13,7 +13,6 @@ import (
 	"FlightStrips/internal/aman/etareview"
 	"FlightStrips/internal/aman/lifecycle"
 	"FlightStrips/internal/aman/prediction"
-	"FlightStrips/internal/aman/release"
 	"FlightStrips/internal/aman/sequence"
 )
 
@@ -519,7 +518,6 @@ func (s *Service) SetWakeSpacing(auth aman.CommandContext, command aman.SetWakeS
 		}
 
 		state.RunwayGroups = slices.Clone(state.RunwayGroups)
-		priorBuffer := state.ReleaseBuffer
 		state.SetWakeSpacing(next)
 		state.Flights = slices.Clone(state.Flights)
 		changes := s.resequence(&state, auth.ReceivedAt)
@@ -528,9 +526,10 @@ func (s *Service) SetWakeSpacing(auth aman.CommandContext, command aman.SetWakeS
 		}
 		// Irrevocable EATs can be closer together than the landing slots.
 		// Do not pause other streams by introducing a release conflict.
-		if state.ReleaseBuffer != nil && slices.Contains(state.ReleaseBuffer.BlockedReasons, release.SpacingConflictReason) &&
-			(priorBuffer == nil || !slices.Contains(priorBuffer.BlockedReasons, release.SpacingConflictReason)) {
-			return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "wake spacing conflicts with committed approach releases"}
+		for _, conflict := range changes.ReleaseWakeConflicts {
+			if conflict.Required > previous.Minimum(conflict.Leader, conflict.Follower) {
+				return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition, Message: "wake spacing conflicts with committed approach releases"}
+			}
 		}
 		change, err := s.finalCommandChange(state, true, "set_wake_spacing", "", audit)
 		change.Audit = append(change.Audit, vacancyPromotionAuditEntries(changes)...)

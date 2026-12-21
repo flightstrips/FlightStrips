@@ -925,7 +925,7 @@ func TestWakeSpacingForStreamRelease(t *testing.T) {
 		seconds int
 	}{{"M", false, 210}, {"M", true, 240}, {"?", false, 210}, {"H", false, 120}} {
 		follower.WakeCategory = tc.wake
-		got, _ := streamReleaseBoundary(now, follower, []Traffic{lead}, reservations, tc.busy, nil)
+		got, _, _ := streamReleaseBoundary(now, follower, []Traffic{lead}, reservations, tc.busy, nil)
 		require.Equal(t, now.Add(time.Duration(tc.seconds)*time.Second), got)
 	}
 }

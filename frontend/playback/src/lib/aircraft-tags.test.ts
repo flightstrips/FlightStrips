@@ -239,7 +239,8 @@ describe("aircraft map tags", () => {
 /** A pointer event as the browser sends it (jsdom has no PointerEvent constructor everywhere). */
 function pointer(type: string, x: number, y: number, init: MouseEventInit & { pointerId?: number } = {}) {
   const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0, ...init })
-  Object.defineProperties(event, { pointerId: { value: init.pointerId ?? 1 }, isPrimary: { value: true } })
+  const pointerId = init.pointerId ?? 1
+  Object.defineProperties(event, { pointerId: { value: pointerId }, isPrimary: { value: pointerId === 1 } })
   return event
 }
 
@@ -449,6 +450,15 @@ describe("moving aircraft labels", () => {
     view.render()
     expect(style(view.tag("a"))).toEqual(["177px", "92px"])
     view.container.dispatchEvent(pointer("pointerdown", 300, 300, { pointerId: 2 }))
+    view.render()
+    expect(view.tags.isDragging()).toBe(false)
+    expect(view.tags.hasMovedLabels()).toBe(false)
+    expect(style(view.tag("a"))).toEqual(["217px", "92px"])
+
+    // A second finger before the label has moved at all: nothing to put back, and that finger on a label starts nothing.
+    view.tag("a").dispatchEvent(pointer("pointerdown", 220, 95))
+    view.tag("a").dispatchEvent(pointer("pointerdown", 230, 95, { pointerId: 2 }))
+    window.dispatchEvent(pointer("pointermove", 100, 95, { pointerId: 2 }))
     view.render()
     expect(view.tags.isDragging()).toBe(false)
     expect(view.tags.hasMovedLabels()).toBe(false)

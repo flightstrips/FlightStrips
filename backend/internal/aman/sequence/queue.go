@@ -21,6 +21,9 @@ type QueueOfferConfig struct {
 type QueueOfferCalculation struct {
 	Input  Input
 	Config QueueOfferConfig
+	// A runway-local command can still publish offers on its own runway
+	// when another runway lacks a usable policy or order.
+	FallbackGroup aman.RunwayGroupID
 }
 
 // VacancyPromotion records an automatic move from a flight's committed slot
@@ -753,10 +756,19 @@ func CalculateQueueOffers(input Input, config QueueOfferConfig, at time.Time) ([
 // ProjectQueueOffers replaces every flight's offers from one calculation and
 // rejects a stale or slot-inconsistent projection.
 func ProjectQueueOffers(state aman.AirportState, input Input, config QueueOfferConfig, at time.Time) (aman.AirportState, error) {
+	return projectQueueOffers(state, input, config, at, "")
+}
+
+func projectQueueOffers(state aman.AirportState, input Input, config QueueOfferConfig, at time.Time, fallback aman.RunwayGroupID) (aman.AirportState, error) {
 	if state.Revision != input.Revision {
 		return aman.AirportState{}, &aman.DomainError{Class: aman.ErrorRevisionConflict, Message: fmt.Sprintf("queue offer revision %d does not match airport revision %d", input.Revision, state.Revision)}
 	}
 	offers, err := CalculateQueueOffers(input, config, at)
+	if err != nil && fallback != "" {
+		// Only narrow offer generation. Validate the complete airport below
+		// and withdraw stale offers on every runway for the new revision.
+		offers, err = CalculateQueueOffers(input.ForRunwayGroup(fallback), config, at)
+	}
 	if err != nil {
 		return aman.AirportState{}, err
 	}
@@ -811,7 +823,7 @@ func (c QueueOfferCalculation) project(state aman.AirportState, revision aman.Se
 			input.Flights[index].CurrentSlot.Revision = revision
 		}
 	}
-	return ProjectQueueOffers(state, input, c.Config, at)
+	return projectQueueOffers(state, input, c.Config, at, c.FallbackGroup)
 }
 
 func queueEntries(revision aman.SequenceRevision, flights []preparedFlight) ([]queueEntry, error) {

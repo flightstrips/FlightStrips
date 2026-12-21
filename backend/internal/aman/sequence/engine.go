@@ -822,6 +822,12 @@ func (e allocationError) Error() string {
 	return fmt.Sprintf("runway group %q could not allocate flight %q", e.group, e.flight)
 }
 
+type noSlotGridError allocationError
+
+func (e noSlotGridError) Error() string {
+	return fmt.Sprintf("runway group %q has no slot grid at or after flight %q TETA", e.group, e.flight)
+}
+
 func findCandidate(policy preparedPolicy, entries []allocatedEntry, flight preparedFlight) (time.Time, error) {
 	if !flight.reorderTarget.IsZero() {
 		// Start at the requested position without changing the prediction
@@ -858,7 +864,7 @@ func findCandidate(policy preparedPolicy, entries []allocatedEntry, flight prepa
 	}
 	candidate, ok := nextGridAtOrAfter(policy, target)
 	if !ok {
-		return time.Time{}, fmt.Errorf("runway group %q has no slot grid at or after flight %q TETA", policy.RunwayGroupID, flight.Callsign)
+		return time.Time{}, noSlotGridError{policy.RunwayGroupID, flight.Callsign}
 	}
 	for attempts := 0; attempts <= len(entries)+len(policy.Gaps)+len(policy.Closures)+1; attempts++ {
 		valid, _, later := placement(policy, entries, flight, candidate)

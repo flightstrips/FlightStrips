@@ -370,7 +370,8 @@ func (s *Service) ResumeFlight(auth aman.CommandContext, command aman.ResumeFlig
 		candidate.Flights = append([]aman.AMANFlight(nil), state.Flights...)
 		candidate.Flights[index].SequenceDisposition = aman.SequenceDispositionActive
 		candidate.Flights[index].Expedited = false
-		input := s.sequenceInput(candidate)
+		group := *before.SelectedRunwayGroup
+		input := s.sequenceInput(candidate).ForRunwayGroup(group)
 		sequence.ForgetManualPosition(&input, command.Callsign)
 		for i := range input.Flights {
 			if input.Flights[i].Callsign != command.Callsign {
@@ -382,13 +383,13 @@ func (s *Service) ResumeFlight(auth aman.CommandContext, command aman.ResumeFlig
 			input.Flights[i].ProtectCurrentSlot = false
 		}
 		sequence.PreserveTMASlots(&input, "")
-		result, err := sequence.Generate(input)
+		result, err := sequence.GenerateForResume(input, command.Callsign)
 		if err != nil {
 			return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition,
 				Message: fmt.Sprintf("Could not add %s back to the sequence (%s)", command.Callsign, err)}
 		}
 		if result.HasConflicts() {
-			retained, err := sequence.CommittedSpacingAllowance(s.sequenceInput(state))
+			retained, err := sequence.CommittedSpacingAllowance(s.sequenceInput(state).ForRunwayGroup(group))
 			if err != nil {
 				return sequence.CommandChange{}, &aman.DomainError{Class: aman.ErrorInvalidTransition,
 					Message: fmt.Sprintf("Could not verify the current sequence before adding %s (%s)", command.Callsign, err)}
@@ -419,8 +420,11 @@ func (s *Service) ResumeFlight(auth aman.CommandContext, command aman.ResumeFlig
 			order := *after.Order
 			after.ManualOrder = &order
 		}
-		exposed := recordSpacingWarnings(&candidate, result.Warnings, nil)
+		exposed := recordSpacingWarnings(&candidate, result.Warnings, map[aman.RunwayGroupID]bool{group: true})
 		change, err := s.dispositionChange(candidate, true, "resume_flight", auth, auditBefore, *after)
+		if change.QueueOffers != nil {
+			change.QueueOffers.FallbackGroup = group
+		}
 		change.Audit = append(change.Audit, vacancyPromotionAuditEntries(sequenceChanges{ExposedTMASpacing: exposed})...)
 		return change, err
 	}, nil

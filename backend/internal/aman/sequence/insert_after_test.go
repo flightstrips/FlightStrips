@@ -219,7 +219,7 @@ func TestInsertAfterDifferentSTARPreservesEarlierSlotsWhenTargetCannotFillGap(t 
 	require.Equal(t, []time.Time{anchorAt, followerAt, targetAt, tailAt}, entryTimes(decision.Candidate))
 	require.Empty(t, decision.Candidate.Movements)
 	require.Empty(t, decision.Candidate.Operations)
-	require.Equal(t, &aman.ManualSequencePosition{AfterCallsign: anchor.Callsign}, policyFlight(t, decision.Input, target.Callsign).ManualPosition)
+	require.Equal(t, &aman.ManualSequencePosition{AfterCallsign: anchor.Callsign, Inserted: true}, policyFlight(t, decision.Input, target.Callsign).ManualPosition)
 	committed := commitManualCandidate(decision.Input, decision.Candidate)
 	reconciled, _, err := sequence.GenerateWithVacancyPromotions(committed, nil, at)
 	require.NoError(t, err)

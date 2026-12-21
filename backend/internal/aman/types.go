@@ -1075,6 +1075,9 @@ func (s TMAEntryState) Validate() error {
 type ManualSequencePosition struct {
 	AfterCallsign  Callsign
 	BeforeCallsign Callsign
+	// Only Insert behind uses physical readiness for a basic estimate.
+	// Older positions and ordinary moves and swaps keep the gain allowance.
+	Inserted bool `json:",omitempty"`
 	// Preserve the committed relative order with crossed members of the
 	// same hold, even when the runway neighbours belong to another stream.
 	HoldingPeers []Callsign `json:",omitempty"`

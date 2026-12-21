@@ -296,6 +296,8 @@ test("fallback prediction and insertion interleave another STAR and survive prov
   // The controller's relative instruction must leave the independent stream
   // free to use the runway capacity between these two TESPI arrivals.
   await insert("SAS202", "SAS101");
+  // Verify timing after automatic reconciliation as well as command acceptance.
+  await settledRevision(request, () => state?.revision);
   await expect.poll(() => state?.flights.filter(flight => flight.slot).sort((a, b) => a.slot!.sequence - b.slot!.sequence).map(flight => flight.callsign)).toEqual(["SAS101", "CCA877Q", "SAS202"]);
   const inserted = state!.flights.find(flight => flight.callsign === "SAS202")!;
   expect(inserted.feeder_fix_eta).toBeTruthy();

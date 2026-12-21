@@ -1,5 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react"
-import { ListOrdered, Ruler, Settings } from "lucide-react"
+import { ListOrdered, Settings, UnfoldHorizontal } from "lucide-react"
+import { MenuChevron } from "@/components/MenuChevron"
+import { PANEL_LABEL_CLASS } from "@/hooks/use-toolbar-fit"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Label } from "@/components/ui/label"
@@ -269,13 +271,14 @@ export function SeparationMenuButton({ ui }: { ui: SeparationUiProps }) {
           aria-label={badge > 0 ? `Separation, ${badge} ${badge === 1 ? "infringement" : "infringements"}` : "Separation"}
           data-tour="separation"
         >
-          <Ruler />
-          <span className="hidden sm:inline">Separation</span>
+          <UnfoldHorizontal />
+          <span className={PANEL_LABEL_CLASS}>Separation</span>
           {badge > 0 && (
-            <span aria-hidden="true" data-testid="sep-badge" className="tabular -mr-1 rounded-full bg-danger-soft px-1.5 text-[11.5px] leading-[18px] font-medium text-destructive">
+            <span aria-hidden="true" data-testid="sep-badge" className="tabular rounded-full bg-danger-soft px-1.5 text-[11.5px] leading-[18px] font-medium text-destructive">
               {badge}
             </span>
           )}
+          <MenuChevron />
         </Button>
       </PopoverTrigger>
       <PopoverContent side="bottom" align="end" className="max-h-[75dvh] w-96 space-y-3 overflow-x-hidden overflow-y-auto">

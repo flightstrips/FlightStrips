@@ -281,6 +281,7 @@ func (r Result) CanCommit() bool {
 
 type preparedPolicy struct {
 	Policy
+	reorderFiller         aman.Callsign
 	firstVacancy          int
 	rates                 []RatePoint
 	spacing               map[categoryPair]time.Duration

@@ -33,6 +33,7 @@ desktop, usually with the recording already on disk, and want an answer quickly,
   VATGlasses sectors), with peaks and totals for the whole recording or a selected time range.
 * Airport throughput in the statistics view: accumulated arrivals and departures and an operational rate per hour
   (weighted ±20 min), split by handling position or runway. Needs an attached sector package for the runways.
+* A floating occupancy window over the map that follows the playhead.
 
 ## Principles
 

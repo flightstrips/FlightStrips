@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { AircraftTrack, Session } from "@/lib/core-types"
 import type { CoverageState } from "@/hooks/use-online-sectors"
@@ -10,6 +10,7 @@ import type { Coverage } from "@/lib/vatglasses"
 import type { AirportMovement } from "@/stats/movements"
 import { computeOccupancy } from "@/stats/occupancy"
 import { DEFAULT_STATS_PREFS, StatisticsView, type StatsPrefs } from "./StatisticsView"
+import { OccupancyWindow } from "./OccupancyWindow"
 import { niceScale } from "./TimeChart"
 
 const WIDTH = 800
@@ -325,6 +326,70 @@ describe("statistics view", () => {
     expect(screen.getByText("No sector attached")).toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "Open library" }))
     expect(onOpenLibrary).toHaveBeenCalled()
+  })
+})
+
+describe("occupancy window", () => {
+  it("shows the count at playback time and follows the playhead", async () => {
+    const engine = makeEngine()
+    const onOpen = vi.fn()
+    render(<OccupancyWindow engine={engine} session={session} occupancy={occupancy} position={undefined} onPositionChange={() => {}} onClose={() => {}} onOpenStatistics={onOpen} />)
+    const dialog = screen.getByRole("dialog", { name: "Occupancy" })
+    expect(within(dialog).getByLabelText("Aircraft now")).toHaveTextContent("3")
+    expect(dialog).toHaveTextContent("1 assumed in sector")
+    act(() => engine.seek(700))
+    await waitFor(() => expect(within(dialog).getByLabelText("Aircraft now")).toHaveTextContent("2"))
+    expect(dialog).toHaveTextContent("1 assumed in sector")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Open in Statistics view" }))
+    expect(onOpen).toHaveBeenCalled()
+  })
+
+  it("closes on Escape from inside, and drags from the header to a remembered position", async () => {
+    localStorage.clear()
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(<OccupancyWindow engine={makeEngine()} session={session} occupancy={occupancy} position={undefined} onPositionChange={() => {}} onClose={onClose} onOpenStatistics={() => {}} />)
+    const dialog = screen.getByRole("dialog", { name: "Occupancy" })
+    const header = within(dialog).getByRole("heading", { name: "Occupancy" }).parentElement!
+    const left = parseFloat(dialog.style.left)
+    const top = parseFloat(dialog.style.top)
+    fireEvent.pointerDown(header, { clientX: left + 20, clientY: top + 10, pointerId: 1 })
+    fireEvent.pointerMove(header, { clientX: left - 80, clientY: top + 60, pointerId: 1 })
+    fireEvent.pointerUp(header, { pointerId: 1 })
+    expect(dialog.style.left).toBe(`${left - 100}px`)
+    expect(dialog.style.top).toBe(`${top + 50}px`)
+    expect(JSON.parse(localStorage.getItem("session-viewer:hold-windows:v1")!).occupancy).toEqual({ x: left - 100, y: top + 50 })
+
+    within(dialog).getByRole("button", { name: "Open in Statistics view" }).focus()
+    await user.keyboard("{Escape}")
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("moves focus into the window only for a new focus token", () => {
+    const props = { engine: makeEngine(), session, occupancy, position: undefined, onPositionChange: () => {}, onClose: () => {}, onOpenStatistics: () => {} }
+    const { unmount } = render(<OccupancyWindow {...props} focusToken={1} />)
+    expect(screen.getByRole("dialog", { name: "Occupancy" })).toHaveFocus()
+    unmount()
+    render(<OccupancyWindow {...props} focusToken={0} />)
+    expect(screen.getByRole("dialog", { name: "Occupancy" })).not.toHaveFocus()
+  })
+})
+
+describe("occupancy window position picker", () => {
+  it("selects another position without starting a window drag", async () => {
+    const user = userEvent.setup()
+    const onPositionChange = vi.fn()
+    const capture = vi.spyOn(Element.prototype, "setPointerCapture")
+    render(<OccupancyWindow engine={makeEngine()} session={session} occupancy={occupancy} position={undefined} onPositionChange={onPositionChange} onClose={() => {}} onOpenStatistics={() => {}} />)
+    const picker = screen.getByRole("combobox", { name: "Occupancy position" })
+    expect(picker).toHaveTextContent("EKDK_CTR")
+    expect(picker).toHaveTextContent("you")
+    await user.click(picker)
+    expect(screen.getByRole("group", { name: "EKDK" })).toBeInTheDocument()
+    await user.click(screen.getByRole("option", { name: "EKCH_W_APP" }))
+    expect(onPositionChange).toHaveBeenCalledWith("EKCH_W_APP")
+    expect(capture).not.toHaveBeenCalled()
+    capture.mockRestore()
   })
 })
 

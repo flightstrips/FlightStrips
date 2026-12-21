@@ -354,7 +354,7 @@ Popover group "Reduced final" (`ReducedFinal` in `SeparationMenuButton`, between
     (the plot rescales). Below 1024 px the card covers the lower part of the view, as it does the map.
   * Not covered by tests: real layout sizes (jsdom has none; the view falls back to 960 x 560).
 
-## Statistics (view, airport movements)
+## Statistics (view, airport movements, occupancy window)
 
 * **Occupancy** (`stats/occupancy.ts`, pure, tests next to it): `occupancySteps` yields after each bin and
   `computeOccupancyAsync` runs it in slices of about 12 ms on the main thread (no worker; a 3-hour, 1,300-aircraft
@@ -379,8 +379,10 @@ Popover group "Reduced final" (`ReducedFinal` in `SeparationMenuButton`, between
   cut at ±20 min, normalised to the cut kernel) in movements per hour; split by position the rate chart keeps only
   the airport's `_APP` / `_DEP` sectors (`isApproachSector`).
 * **UI** (`components/stats/`): `TimeChart` (scale, pointer and keyboard inspection, click to seek, drag to select a
-  range, tooltip), `charts.tsx` (occupancy bars, accumulated and rate lines, legends), `StatisticsView`, `PositionSelect` and
-  `AnimatedNumber`. The view's choices (`StatsPrefs`) live in App state for the open recording and are not saved.
+  range, tooltip), `charts.tsx` (occupancy bars, accumulated and rate lines, legends), `StatisticsView`,
+  `PositionSelect`, `AnimatedNumber` and `OccupancyWindow`. The view's choices (`StatsPrefs`) live in App state for the
+  open recording and are not saved. The window's head row is its drag handle; it ignores pointer events that bubble
+  from its position list (a portal). Window position is saved with the hold window positions (key `occupancy`).
 * **Not covered by tests:** real chart sizes (jsdom has no layout; tests fix `clientWidth` at 800).
 
 ## Desktop edition (frontend)

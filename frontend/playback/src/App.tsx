@@ -60,6 +60,7 @@ import { useCaptureAudioView } from "@/desktop/use-capture-audio-view"
 import { useCoverage, useOnlineSectors } from "@/hooks/use-online-sectors"
 import { useAirportMovements, useOccupancy } from "@/hooks/use-statistics"
 import { DEFAULT_STATS_PREFS, StatisticsView, type StatsPrefs } from "@/components/stats/StatisticsView"
+import { OccupancyWindow } from "@/components/stats/OccupancyWindow"
 import { useCaptureLibrary } from "@/desktop/use-capture-library"
 import { useDesktopBridge } from "@/desktop/use-desktop-bridge"
 import { useRecorder } from "@/desktop/use-recorder"
@@ -186,6 +187,9 @@ export default function App() {
   /** Manual separation selection (ordered) and whether its window is shown. */
   const [sepSet, setSepSet] = useState<string[]>([])
   const [sepWindowOpen, setSepWindowOpen] = useState(false)
+  /** Floating occupancy window over the map, and a counter that moves focus into it when opened from the toolbar. */
+  const [occupancyOpen, setOccupancyOpen] = useState(false)
+  const [occupancyFocus, setOccupancyFocus] = useState(0)
   /** Statistics view choices; they belong to the recording that is open. */
   const [statsState, setStatsState] = useState<{ id?: string; prefs: StatsPrefs }>({ prefs: DEFAULT_STATS_PREFS })
   const sepSetRef = useRef<string[]>([])
@@ -314,6 +318,7 @@ export default function App() {
     setFollowId(null)
     setSepSet([])
     setSepWindowOpen(false)
+    setOccupancyOpen(false)
     setSavedId(null)
     setSaveState({ status: "none" })
     setRuler(null)
@@ -456,7 +461,11 @@ export default function App() {
   const patchStats = useCallback((patch: Partial<StatsPrefs>) => {
     setStatsState((current) => ({ id: sessionKey, prefs: { ...(current.id === sessionKey ? current.prefs : DEFAULT_STATS_PREFS), ...patch } }))
   }, [sessionKey])
-  const statisticsWanted = !!session && viewMode === "stats"
+  const statisticsWanted = !!session && (viewMode === "stats" || occupancyOpen)
+  // The window unmounts in the statistics view; coming back must not pull focus into it again.
+  useEffect(() => {
+    if (viewMode === "stats") setOccupancyFocus(0)
+  }, [viewMode])
   const coverage = useCoverage(controllerPresence, settings.onlineSectors || statisticsWanted)
   const onlineSectors = useOnlineSectors(coverage, settings.onlineSectors, time, settings.sectorLevel, sectorState)
   const occupancy = useOccupancy(analysisSession, coverage, sectorState, statisticsWanted)
@@ -743,6 +752,7 @@ export default function App() {
       setFollowId(null)
       setSepSet([])
       setSepWindowOpen(false)
+      setOccupancyOpen(false)
       setActiveEventId(null)
       setFinalChoice(null)
       setQuery("")
@@ -1316,6 +1326,13 @@ export default function App() {
                 finalRunway={finalRunwayMenu}
                 glidePathAssumed={finalGeometry?.source === "thresholds"}
                 stripBoard={session ? { visible: stripBoardVisible, toggle: () => setStripBoardVisible((value) => !value) } : undefined}
+                occupancy={session && view !== "stats" ? {
+                  open: occupancyOpen,
+                  toggle: () => {
+                    if (!occupancyOpen) setOccupancyFocus((n) => n + 1)
+                    setOccupancyOpen(!occupancyOpen)
+                  },
+                } : undefined}
               />
             </div>
 
@@ -1401,6 +1418,23 @@ export default function App() {
           onAddSelected={selectedId && !sepSet.includes(selectedId) ? addSelectedToSeparation : undefined}
           onRestorePrevious={sepPrevious ? restoreSeparation : undefined}
           absent={sepAbsent}
+        />
+      )}
+      {occupancyOpen && session && view !== "stats" && (
+        <OccupancyWindow
+          engine={engine}
+          session={analysisSession ?? session}
+          occupancy={occupancy}
+          position={statsPrefs.position}
+          onPositionChange={(position) => patchStats({ position })}
+          onClose={() => setOccupancyOpen(false)}
+          onOpenStatistics={() => {
+            setOccupancyOpen(false)
+            setViewMode("stats")
+            // The window and its toolbar button are gone: focus goes to the view's position picker.
+            requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="statistics-view"] [role="combobox"]')?.focus())
+          }}
+          focusToken={occupancyFocus}
         />
       )}
       <LibraryDialog

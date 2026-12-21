@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { Crosshair, Maximize, Minus, Plus, Ruler, Rows3 } from "lucide-react"
+import { ChartColumnStacked, Crosshair, Maximize, Minus, Plus, Ruler, Rows3 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Slider } from "@/components/ui/slider"
@@ -37,6 +37,8 @@ interface MapControlsProps {
   /** The approach on screen has no approach path in the sector package: Layers offers the glide path angle to draw. */
   glidePathAssumed?: boolean
   stripBoard?: { visible: boolean; toggle: () => void }
+  /** The floating occupancy window; absent = no button (no recording open, or the Statistics view is showing). */
+  occupancy?: { open: boolean; toggle: () => void }
 }
 
 function Tip({ label, shortcut, children }: { label: string; shortcut?: string; children: ReactNode }) {
@@ -51,7 +53,7 @@ function Tip({ label, shortcut, children }: { label: string; shortcut?: string; 
   )
 }
 
-export function MapControls({ map, measuring, onToggleRuler, settings, onSettings, onlineSectors, canFollow, following, onToggleFollow, onFit, procedureMenu, holdsMenu, holdsUi, separationUi, view = "map", onViewChange, finalRunway, glidePathAssumed, stripBoard }: MapControlsProps) {
+export function MapControls({ map, measuring, onToggleRuler, settings, onSettings, onlineSectors, canFollow, following, onToggleFollow, onFit, procedureMenu, holdsMenu, holdsUi, separationUi, view = "map", onViewChange, finalRunway, glidePathAssumed, stripBoard, occupancy }: MapControlsProps) {
   return (
     <div className="pointer-events-auto flex flex-col items-end gap-2 [--border:var(--line-strong)]" data-tour="map-controls">
       {/* Features open panels, so they get words; map actions stay as icons below. */}
@@ -61,6 +63,11 @@ export function MapControls({ map, measuring, onToggleRuler, settings, onSetting
         {view === "final" && finalRunway && <FinalRunwayMenu {...finalRunway} />}
         {holdsUi && <HoldsMenuButton ui={holdsUi} layer={holdsMenu} />}
         {separationUi && <SeparationMenuButton ui={separationUi} />}
+        {occupancy && (
+          <Button variant={occupancy.open ? "soft" : "outline"} aria-pressed={occupancy.open} aria-label="Occupancy window" onClick={occupancy.toggle} data-testid="occupancy-button">
+            <ChartColumnStacked /><span className="hidden sm:inline">Occupancy</span>
+          </Button>
+        )}
         <DisplayMenu settings={settings} onChange={onSettings} procedures={procedureMenu} view={view} glidePathAssumed={glidePathAssumed} />
       </div>
       {view === "map" && settings.onlineSectors && onlineSectors && (

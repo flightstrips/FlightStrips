@@ -665,11 +665,14 @@ describe("App", () => {
     await user.keyboard("v")
     expect(await screen.findByTestId("statistics-view")).toBeInTheDocument()
     expect(screen.queryByTestId("final-approach-empty")).toBeNull()
+    // The occupancy window button belongs to the map and final approach views.
+    expect(screen.queryByTestId("occupancy-button")).toBeNull()
     expect(screen.getByTestId("map-layer")).toHaveClass("invisible")
     await user.click(document.body)
     await user.keyboard("v")
     await waitFor(() => expect(screen.queryByTestId("statistics-view")).toBeNull())
     expect(screen.getByTestId("map-layer")).not.toHaveClass("invisible")
+    expect(screen.getByTestId("occupancy-button")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument()
   })
 

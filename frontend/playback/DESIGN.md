@@ -75,7 +75,7 @@ switches, sliders and segmented controls are full pills.
 
 ### Floating windows
 
-Hold and separation windows are hairline cards: `rounded-2xl border border-line-strong bg-card`, a head row with the
+Hold, separation and occupancy windows are hairline cards: `rounded-2xl border border-line-strong bg-card`, a head row with the
 title and a close button over a hairline, no title-bar fill and no corner handles. The head row is the drag handle.
 Everything that floats on the scope (windows, the map toolbar, the aircraft card when the sidebar is collapsed) uses
 `--line-strong` and no shadow: the surface and the dark scope are nearly the same lightness, and the stronger
@@ -113,8 +113,8 @@ goes inside this class; anything that is a control stays outside it. Map layer c
   the list gets shorter while an aircraft is selected. The sidebar collapses (header button or `B`) for a full-width
   map; then a "Show sidebar" button sits top-left and the aircraft card floats there.
 * **No session:** one centred panel on the map (recent recordings + import); nothing else floats over the map.
-* **Map toolbar (top right):** features that open panels get words (*Holds*, *Separation*, *Layers*; icon-only on
-  phones); map actions stay as an icon column below (zoom, fit, follow).
+* **Map toolbar (top right):** features that open panels get words (*Holds*, *Separation*, *Occupancy*, *Layers*;
+  icon-only on phones); map actions stay as an icon column below (zoom, fit, follow).
 * **View button (first in the map toolbar, only with a session open):** a dropdown that says what fills the main area:
   *Map* (default), *Final approach* or *Statistics*; `V` cycles. It is not remembered between visits. The map stays mounted underneath,
   so its position and zoom are unchanged on return. In the final approach view a runway button follows it (*In use* or a
@@ -201,6 +201,9 @@ playhead, a drag of at least a minute selects a range for every chart and the su
 The playhead is the green `--live` line. Bars rise from the baseline one after another and lines draw from left to
 right; reduced motion turns both off. Line series use blue and orange first (`--blue`, `--orange`), then
 `--stat-3` to `--stat-6`; the total is `--ink`.
+
+The **occupancy window** (*Occupancy* in the map toolbar) is the same chart for 3 hours around the playhead, with the
+aircraft count now and the position picker; it shares the chosen position with the view.
 
 ## Type and density
 

@@ -373,6 +373,58 @@ describe("App", () => {
     expect(ruler).toHaveAttribute("aria-pressed", "false")
   })
 
+  it("opens Settings from the toolbar, at the separation section from the Separation menu and at the keyboard section from the shortcuts", async () => {
+    const user = userEvent.setup()
+    importRecording.mockResolvedValueOnce(makeSession())
+    renderApp()
+    await chooseFile(user)
+    const features = await screen.findByRole("toolbar", { name: "Map features" })
+    await user.click(within(features).getByRole("button", { name: /^Separation/ }))
+    await user.click(screen.getByRole("button", { name: "Separation settings" }))
+    const dialog = await screen.findByRole("dialog", { name: "Settings" })
+    expect(within(dialog).getByRole("tab", { name: "Separation" })).toHaveAttribute("aria-selected", "true")
+    expect(within(dialog).getByRole("switch", { name: "Exclude aerodrome traffic" })).toBeInTheDocument()
+    // A change is saved with the other viewer settings.
+    await user.click(within(dialog).getByRole("switch", { name: "Exclude aerodrome traffic" }))
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("session-viewer:settings:v1") ?? "{}").separation?.excludeAerodrome).toBe(false))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull())
+    expect(within(features).getByRole("button", { name: "Settings" })).toHaveFocus()
+
+    await user.keyboard("?")
+    await user.click(await screen.findByRole("button", { name: "Keyboard settings" }))
+    const again = await screen.findByRole("dialog", { name: "Settings" })
+    expect(within(again).getByRole("tab", { name: "Keyboard" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull()
+
+    // And back to the list: its opener went with Settings, so closing it returns focus to the toolbar's Settings button.
+    await user.click(within(again).getByRole("button", { name: "Keyboard shortcuts" }))
+    expect(await screen.findByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull()
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull())
+    expect(within(features).getByRole("button", { name: "Settings" })).toHaveFocus()
+  })
+
+  it("leaves focus on the page after the shortcuts list opened by key closes, so Space still plays", async () => {
+    const user = userEvent.setup()
+    importRecording.mockResolvedValueOnce(makeSession())
+    renderApp()
+    await chooseFile(user)
+    await screen.findByRole("toolbar", { name: "Map features" })
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    await user.keyboard("?")
+    expect(await screen.findByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull())
+    // Give Radix's focus return (on a timer) its turn before checking where focus went.
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.getByRole("button", { name: "Settings" })).not.toHaveFocus()
+    await user.keyboard(" ")
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull()
+  })
+
   it("Ctrl-click adds aircraft to the separation selection without changing the card; Esc in the window clears it", async () => {
     const user = userEvent.setup()
     importRecording.mockResolvedValueOnce(makeSession())

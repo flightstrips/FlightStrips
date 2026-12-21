@@ -15,6 +15,7 @@ import type { MapHandle, MapIssue } from "@/components/MapView"
 import { SessionInfoDialog } from "@/components/SessionInfoDialog"
 import { SessionSidebar, type SidebarTab } from "@/components/SessionSidebar"
 import { ShortcutsDialog } from "@/components/ShortcutsDialog"
+import { SettingsDialog, type SettingsSection } from "@/components/SettingsDialog"
 import { DropOverlay } from "@/components/DropOverlay"
 import { LibraryDialog } from "@/components/LibraryDialog"
 import { MapEmptyState } from "@/components/MapEmptyState"
@@ -212,6 +213,12 @@ export default function App() {
   }, [])
   const [infoOpen, setInfoOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("playback")
+  const openSettings = useCallback((section?: SettingsSection) => {
+    if (section) setSettingsSection(section)
+    setSettingsOpen(true)
+  }, [])
   const [mapIssue, setMapIssue] = useState<MapIssue | null>(null)
   const [welcome, setWelcome] = useState<WelcomePhase>("closed")
   /** The welcome splash asked ImportPanel to open the recording picker once it is mounted. */
@@ -506,6 +513,10 @@ export default function App() {
     [sepFinals, sepContext],
   )
   const sepFinalAirports = useMemo(() => (sepFinalRunways ? finalAirportOptions(sepFinalRunways, sepContext?.data.elevations) : []), [sepFinalRunways, sepContext])
+  const sepFinalApproach = useMemo(
+    () => ({ available: !!sepFinalRunways && sepFinalRunways.length > 0, airports: sepFinalAirports }),
+    [sepFinalRunways, sepFinalAirports],
+  )
   // The context follows a live session only every LIVE_ANALYSIS_MS; aircraft added since get references to the
   // aerodromes it already knows, so the live check excludes them as aerodrome traffic straight away.
   const sepRefs = useMemo(() => extendAerodromeRefs(sepContext?.data.refs ?? {}, session?.tracks ?? []), [sepContext, session])
@@ -659,7 +670,6 @@ export default function App() {
       settings: sepSettings,
       onSettings: patchSeparation,
       infringements: sepLive.infringements,
-      finalApproach: { available: !!sepFinalRunways && sepFinalRunways.length > 0, airports: sepFinalAirports },
       scan: sepScan,
       airspace: {
         positions: airspace?.positions,
@@ -685,8 +695,9 @@ export default function App() {
       onClearSet: clearSeparation,
       onShowEvents: showEventsTab,
       activeEventId,
+      onOpenSettings: () => openSettings("separation"),
     }),
-    [sepSettings, patchSeparation, sepLive.infringements, sepFinalRunways, sepFinalAirports, sepScan, airspace, sepAirspace, setSepPosition, showAirspace, setShowAirspace, sector, sepInputsReady, controllerPresence, showSepEvent, sepSet.length, sepWindowOpen, clearSeparation, showEventsTab, activeEventId],
+    [sepSettings, patchSeparation, sepLive.infringements, openSettings, sepScan, airspace, sepAirspace, setSepPosition, showAirspace, setShowAirspace, sector, sepInputsReady, controllerPresence, showSepEvent, sepSet.length, sepWindowOpen, clearSeparation, showEventsTab, activeEventId],
   )
 
   // --- views ---------------------------------------------------------------------------
@@ -1338,6 +1349,7 @@ export default function App() {
                     setOccupancyOpen(!occupancyOpen)
                   },
                 } : undefined}
+                onOpenSettings={openSettings}
               />
             </div>
 
@@ -1493,7 +1505,25 @@ export default function App() {
         onOpenChange={setHelpOpen}
         onWelcome={reopenWelcome}
         characterKeys={settings.characterShortcuts}
-        onCharacterKeysChange={(on) => patchSettings({ characterShortcuts: on })}
+        onOpenSettings={() => {
+          setHelpOpen(false)
+          openSettings("keyboard")
+        }}
+      />
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        section={settingsSection}
+        onSectionChange={setSettingsSection}
+        settings={settings}
+        onChange={patchSettings}
+        onSeparationChange={patchSeparation}
+        finalApproach={session ? sepFinalApproach : undefined}
+        glidePathAssumed={view === "final" && finalGeometry?.source === "thresholds"}
+        onShowShortcuts={() => {
+          setSettingsOpen(false)
+          setHelpOpen(true)
+        }}
       />
       <WelcomeTour
         phase={welcome}

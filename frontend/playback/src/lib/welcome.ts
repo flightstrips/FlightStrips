@@ -54,7 +54,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: "map",
     target: "map-controls",
     title: "Map tools",
-    body: "Zoom, fit traffic and follow the selected aircraft. Holds opens hold windows once a session is loaded; Layers sets map style, labels, trails and photos. B hides the sidebar for a full-width map. Click an aircraft on the map for its card.",
+    body: "Zoom, fit traffic and follow the selected aircraft. Holds opens hold windows once a session is loaded; Layers sets map style, labels and trails; the gear opens Settings for preferences you set once. B hides the sidebar for a full-width map. Click an aircraft on the map for its card.",
   },
   {
     id: "separation",

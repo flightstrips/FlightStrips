@@ -433,19 +433,20 @@ export default function AMAN() {
         </DialogContent>
       </Dialog>
       {insertFlight && state && <AMANInsertBehindDialog key={insertFlight.callsign} flight={insertFlight} state={state} allowedFamilies={hasFMPAuthority ? undefined : sequencingFamilies} disabled={awaitingSnapshot || reconciling || sequenceBlockFor(insertFlight) !== null} pendingCommands={pendingCommands} commandRejections={commandRejections} onCommand={sendCommand} onClose={() => setInsertCallsign(null)} />}
-      <AMANQuickGapDialog
-        busy={Object.values(pendingCommands).some((command) => command.type === "aman.create_gap" || command.type === "aman.remove_gap")}
-        disabled={mutationBlockReason !== null || dialogFlight === null}
+      {quickGapOpen && <AMANQuickGapDialog
+        pendingCommands={pendingCommands}
+        commandRejections={commandRejections}
+        disabled={mutationBlockReason !== null || awaitingSnapshot || reconciling}
         flight={dialogFlight}
+        flights={state?.flights ?? []}
         groups={state?.runway_groups ?? []}
         onCommand={(intent) => {
-          if (intent.type === "aman.create_gap") setFocusedRunwayGroupID(intent.runway_group_id);
-          sendCommand(intent);
+          const id = sendCommand(intent);
+          if (id && intent.type === "aman.create_gap") setFocusedRunwayGroupID(intent.runway_group_id);
+          return id;
         }}
-        onOpenChange={setQuickGapOpen}
-        open={quickGapOpen}
-        rejection={Object.values(commandRejections).find((item) => item.command_type === "aman.create_gap")?.message ?? null}
-      />
+        onClose={() => setQuickGapOpen(false)}
+      />}
       {swapOpen && dialogFlight !== null && <AMANSwapDialog
         key={dialogFlight.callsign}
         busy={Object.values(pendingCommands).some((command) => command.type === "aman.swap_flights" || command.type === "aman.move_flight" || command.type === "aman.rebuild_arrival_sequence")}

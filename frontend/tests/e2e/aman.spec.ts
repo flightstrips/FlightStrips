@@ -402,3 +402,65 @@ test("reviewed runway GAP across clients and reconnect", async ({page, request, 
   await dialog.getByRole("button", {name:"Confirm removal"}).click();
   await expect(readOnly.getByRole("button", remove)).toHaveCount(0);
 });
+
+test("one-slot gap moves the arrival and reaches a second controller on reconnect and removal", async ({page, request, session}, testInfo) => {
+  function watch(client: Page) {
+    let state: AMANState | undefined;
+    client.on("websocket", socket => socket.on("framereceived", ({payload}) => {
+      if (typeof payload !== "string") return;
+      const event = JSON.parse(payload);
+      if (event.type === "aman.state") state = event.data;
+    }));
+    return () => state;
+  }
+  const current = watch(page);
+  await identity(page, backend);
+  await page.clock.setFixedTime(new Date(epoch));
+  await openAMAN(page);
+  expect((await request.post(`${backend}/e2e/observer`)).ok()).toBe(true);
+  const observer = await session("__TEST_FRONTEND_TOKEN__");
+  const observed = watch(observer);
+  await observer.clock.setFixedTime(new Date(epoch));
+  await openAMAN(observer);
+  await page.getByRole("button", {name: "RWY", exact: true}).click();
+  await expect(target(page, "SAS101")).toBeVisible();
+  await settledRevision(request, () => current()?.revision);
+  const sequence = (state?: AMANState) => state?.flights.filter(f => f.slot).sort((a, b) => a.slot!.sequence - b.slot!.sequence)
+    .map(f => ({callsign: f.callsign, time: f.slot!.time, release: f.approach_release_time}));
+  const before = sequence(current())!;
+  const anchor = before.find(f => f.callsign === "SAS101")!;
+  await expect.poll(() => sequence(observed())).toEqual(before);
+  await target(page, "SAS101").click();
+  await page.getByRole("button", {name: "Insert Gap"}).click();
+  const dialog = page.getByRole("dialog", {name: "Insert GAP SAS101"});
+  await dialog.getByLabel("GAP minutes").fill("1");
+  await expect(dialog).toContainText("No landing in this interval");
+  await dialog.screenshot({path: testInfo.outputPath("gap-empty.png")});
+  await dialog.getByRole("button", {name: "One slot"}).click();
+  await expect(dialog).toContainText("Moves later · SAS101");
+  await dialog.screenshot({path: testInfo.outputPath("gap-preview.png")});
+  await dialog.getByRole("button", {name: "Insert gap"}).click();
+  await expect(dialog).toContainText("Gap confirmed");
+  await settledRevision(request, () => current()?.revision);
+  const gap = current()!.runway_groups.flatMap(group => group.gaps ?? []).find(item => item.start === anchor.time)!;
+  const after = sequence(current())!;
+  expect(after.map(f => f.callsign)).toEqual(before.map(f => f.callsign));
+  const landing = after.find(f => f.callsign === "SAS101")!.time;
+  expect(Date.parse(landing)).toBeGreaterThanOrEqual(Date.parse(gap.end));
+  await expect(dialog).toContainText(`SAS101 landing · ${landing.slice(11, 19)} UTC`);
+  await testInfo.attach("gap-sequence", {body: JSON.stringify({before, gap, after}, null, 2), contentType: "application/json"});
+  await dialog.screenshot({path: testInfo.outputPath("gap-confirmed.png")});
+  await dialog.getByRole("button", {name: "Close"}).click();
+  const marker = (client: Page) => client.getByRole("button", {name: /GAP ARRIVAL-22L: 1 slot at SAS101/}).first();
+  await expect(marker(observer)).toBeVisible();
+  await expect.poll(() => sequence(observed())).toEqual(after);
+  await openAMAN(observer);
+  await expect(marker(observer)).toBeVisible();
+  expect(sequence(observed())).toEqual(after);
+  await settledRevision(request, () => current()?.revision);
+  await marker(page).click();
+  await page.getByRole("dialog", {name: "Remove GAP"}).getByRole("button", {name: "YES"}).click();
+  await expect(marker(page)).toHaveCount(0);
+  await expect(marker(observer)).toHaveCount(0);
+  await expect.poll(() => sequence(observed())).toEqual(sequence(current()));
+});

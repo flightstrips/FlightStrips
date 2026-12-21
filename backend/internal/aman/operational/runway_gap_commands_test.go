@@ -240,6 +240,82 @@ func TestCreateRunwayGapMovesStableAndHoldingSlotsAndKeepsNewTargets(t *testing.
 	}
 }
 
+func TestQuickGapIgnoresHistoricalSlots(t *testing.T) {
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	state := runwayGapDisplacementState(now)
+	start := now.Add(time.Minute)
+	end := start.Add(time.Minute)
+	active := gapCommandFlight("ACTIVE", "north", start, 1, aman.StateStable, aman.FreezeNone)
+	old := gapCommandFlight("OLD", "north", start, 1, aman.StateStable, aman.FreezeNone)
+	fast := gapCommandFlight("FAST", "north", end, 2, aman.StateStable, aman.FreezeNone)
+	old.SequenceDisposition = aman.SequenceDispositionDesequenced
+	fast.SequenceDisposition, fast.Expedited = aman.SequenceDispositionDesequenced, true
+	state.Flights = []aman.AMANFlight{active, old, fast}
+	repo := &memoryRepository{has: true, state: state}
+	auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+	_, err := runwayGapActions(t, repo, &recordingPublisher{}, now).CreateRunwayGap(t.Context(), auth, aman.CreateRunwayGapCommand{
+		Metadata: aman.CommandMetadata{CommandID: "active-only", ExpectedRevision: state.Revision}, RunwayGroupID: "north",
+		Interval: aman.RunwayGapIntervalInput{Start: start, End: &end}, Label: "approach stop",
+	})
+	require.NoError(t, err)
+	require.Equal(t, end, stateFlight(t, repo.state, active.Callsign).Slot.Time)
+	require.Equal(t, start, stateFlight(t, repo.state, old.Callsign).Slot.Time)
+	require.Equal(t, end, stateFlight(t, repo.state, fast.Callsign).Slot.Time)
+	require.Len(t, repo.commits[0].AuditRecords, 2, "only the active arrival is displaced")
+}
+
+func TestQuickGapOneSlotVersusEmptyInterval(t *testing.T) {
+	now := time.Date(2026, time.September, 12, 12, 0, 0, 0, time.UTC)
+	state := runwayGapDisplacementState(now)
+	state.RunwayGroups[0].ActiveRatePerHour = 40
+	spacing := 90 * time.Second
+	target := now.Add(2 * spacing)
+	state.Flights = []aman.AMANFlight{
+		gapCommandFlight("LEAD", "north", target.Add(-spacing), 1, aman.StateStable, aman.FreezeNone),
+		gapCommandFlight("TARGET", "north", target, 2, aman.StateStable, aman.FreezeTMA),
+		gapCommandFlight("NEXT", "north", target.Add(spacing), 3, aman.StateStable, aman.FreezeNone),
+	}
+	// Medium aircraft can use the nominal 90-second spacing. Unknown wake
+	// categories would instead require three minutes between arrivals.
+	for i := range state.Flights {
+		state.Flights[i].LatestObservation = groundPriorityObservation(state.Flights[i].Callsign, now)
+	}
+	one := uint32(1)
+	start := target.Add(time.Millisecond)
+	end := start.Add(time.Minute)
+	for _, tc := range []struct {
+		name     string
+		interval aman.RunwayGapIntervalInput
+		delay    time.Duration
+	}{
+		{"one slot at target", aman.RunwayGapIntervalInput{Start: target, SlotCount: &one}, spacing},
+		{"one minute after target", aman.RunwayGapIntervalInput{Start: start, End: &end}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repository := &memoryRepository{has: true, state: cloneGapState(t, state)}
+			actions := runwayGapActions(t, repository, &recordingPublisher{}, now)
+			auth := aman.CommandContext{Airport: "EKCH", Actor: "1234567", Role: "EKDK_FMP", ReceivedAt: now}
+			_, err := actions.CreateRunwayGap(context.Background(), auth, aman.CreateRunwayGapCommand{
+				Metadata: aman.CommandMetadata{CommandID: "quick-gap", ExpectedRevision: state.Revision}, RunwayGroupID: "north",
+				Interval: tc.interval, Label: tc.name,
+			})
+			require.NoError(t, err)
+			require.Len(t, repository.state.RunwayGroups[0].Gaps, 1)
+			for _, before := range state.Flights {
+				after := stateFlight(t, repository.state, before.Callsign)
+				want := before.Slot.Time
+				if before.Callsign != "LEAD" {
+					want = want.Add(tc.delay)
+				}
+				require.Equal(t, want, after.Slot.Time, before.Callsign)
+				require.Equal(t, before.Slot.Sequence, after.Slot.Sequence)
+				require.Equal(t, before.FreezeReason, after.FreezeReason)
+			}
+			require.Equal(t, target.Add(tc.delay), stateFlight(t, repository.state, "TARGET").FrozenSlot.Time)
+		})
+	}
+}
+
 func TestRunwayGapAfterAircraftPreservesAnchorAndCanBeRemoved(t *testing.T) {
 	now := time.Date(2026, time.September, 12, 12, 0, 0, 0, time.UTC)
 	state := runwayGapDisplacementState(now)

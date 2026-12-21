@@ -354,7 +354,7 @@ Popover group "Reduced final" (`ReducedFinal` in `SeparationMenuButton`, between
     (the plot rescales). Below 1024 px the card covers the lower part of the view, as it does the map.
   * Not covered by tests: real layout sizes (jsdom has none; the view falls back to 960 x 560).
 
-## Statistics (view)
+## Statistics (view, airport movements)
 
 * **Occupancy** (`stats/occupancy.ts`, pure, tests next to it): `occupancySteps` yields after each bin and
   `computeOccupancyAsync` runs it in slices of about 12 ms on the main thread (no worker; a 3-hour, 1,300-aircraft
@@ -371,8 +371,15 @@ Popover group "Reduced final" (`ReducedFinal` in `SeparationMenuButton`, between
   controller presence, calculates once per input set and keeps the last result of the same session while a live
   recording recalculates. `useCoverage` (`hooks/use-online-sectors.ts`) loads the coverage once and shares it with the
   online sectors map layer; it loads while either needs it.
+* **Movements** (`stats/movements.ts`): runway touchdowns and lift-offs from `detectMovements` (needs a sector
+  package). A movement is credited to every radar position linked to the airport that tracked it before touchdown or
+  after lift-off: the airport's own positions (callsign prefix = airport) and the centres of its FIR
+  (`useAirportMovements` places both with `positionFirs`; without coverage, a centre in the airport's ICAO country).
+  Other airports' approaches and other FIRs' centres are not credited. The rate is a normal kernel (sigma 10 min,
+  cut at ±20 min, normalised to the cut kernel) in movements per hour; split by position the rate chart keeps only
+  the airport's `_APP` / `_DEP` sectors (`isApproachSector`).
 * **UI** (`components/stats/`): `TimeChart` (scale, pointer and keyboard inspection, click to seek, drag to select a
-  range, tooltip), `charts.tsx` (occupancy bars and legend), `StatisticsView`, `PositionSelect` and
+  range, tooltip), `charts.tsx` (occupancy bars, accumulated and rate lines, legends), `StatisticsView`, `PositionSelect` and
   `AnimatedNumber`. The view's choices (`StatsPrefs`) live in App state for the open recording and are not saved.
 * **Not covered by tests:** real chart sizes (jsdom has no layout; tests fix `clientWidth` at 800).
 

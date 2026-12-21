@@ -58,7 +58,7 @@ import { captureCacheId, withAlignment, type CapturePlayback } from "@/desktop/c
 import type { RadarAlignment } from "@/desktop/types"
 import { useCaptureAudioView } from "@/desktop/use-capture-audio-view"
 import { useCoverage, useOnlineSectors } from "@/hooks/use-online-sectors"
-import { useOccupancy } from "@/hooks/use-statistics"
+import { useAirportMovements, useOccupancy } from "@/hooks/use-statistics"
 import { DEFAULT_STATS_PREFS, StatisticsView, type StatsPrefs } from "@/components/stats/StatisticsView"
 import { useCaptureLibrary } from "@/desktop/use-capture-library"
 import { useDesktopBridge } from "@/desktop/use-desktop-bridge"
@@ -460,6 +460,7 @@ export default function App() {
   const coverage = useCoverage(controllerPresence, settings.onlineSectors || statisticsWanted)
   const onlineSectors = useOnlineSectors(coverage, settings.onlineSectors, time, settings.sectorLevel, sectorState)
   const occupancy = useOccupancy(analysisSession, coverage, sectorState, statisticsWanted)
+  const airportMovements = useAirportMovements(analysisSession, detectedMovements, coverage.coverage)
   const detectedPosition = useMemo(() => recordedPositionFor(airspace, session), [airspace, session])
   // Older versions saved an explicit undefined for Whole session; preserve that choice too.
   const positionId = !Object.hasOwn(prefs, "separationScope") ? detectedPosition
@@ -1223,8 +1224,11 @@ export default function App() {
               session={analysisSession ?? session}
               occupancy={occupancy}
               coverage={coverage}
+              movements={airportMovements}
+              sectorLoading={sectorState.sectorLoading || !sepInputsReady}
               prefs={statsPrefs}
               onPrefs={patchStats}
+              onOpenLibrary={() => setLibraryOpen(true)}
             />
           )}
           {view === "final" &&

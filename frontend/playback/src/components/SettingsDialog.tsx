@@ -237,7 +237,7 @@ export function SettingsDialog({ open, onOpenChange, section, onSectionChange, s
   // The sections are a column beside the content from sm up, and a strip above it on phones.
   const wide = useMediaQuery("(min-width: 640px)")
   // Opened from a menu or dialog that has closed since: focus goes back to the toolbar's Settings button, not the page.
-  const focusReturn = useDialogFocusReturn("[data-settings-trigger]")
+  const focusReturn = useDialogFocusReturn(open, "[data-settings-trigger]")
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent

@@ -45,17 +45,21 @@ export function useFocusReturn(rootRef: RefObject<HTMLElement | null>, fallback:
  * Modal dialog focus return for a dialog opened without a Dialog.Trigger: Radix would give focus to the trigger, and
  * with none it lands on the page. Spread the result on DialogContent: focus goes back to the element that had it when
  * the dialog opened, or to `fallback` when that has gone since (a menu item, or a button in a dialog that closed).
+ * Opened with nothing focused (a shortcut key), focus stays on the page, so Space still plays instead of pressing a
+ * button the dialog moved focus to.
  */
-export function useDialogFocusReturn(fallback: string) {
+export function useDialogFocusReturn(open: boolean, fallback: string) {
   const opener = useRef<HTMLElement | null>(null)
+  const wasOpen = useRef(false)
+  // Captured while rendering the opening update, before React commits it: a button in a dialog that closes in the same
+  // update (Settings → Keyboard shortcuts) is still in the page and still focused then.
+  if (open && !wasOpen.current) opener.current = captureFocus()
+  wasOpen.current = open
   return {
-    // Fires before Radix moves focus into the dialog, so the opener still has it.
-    onOpenAutoFocus: () => {
-      opener.current = captureFocus()
-    },
     onCloseAutoFocus: (e: Event) => {
       const prev = opener.current
       opener.current = null
+      if (!prev) return
       if (restoreFocus(prev, fallback)) e.preventDefault()
     },
   }

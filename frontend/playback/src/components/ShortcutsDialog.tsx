@@ -34,7 +34,7 @@ interface ShortcutsDialogProps {
 
 export function ShortcutsDialog({ open, onOpenChange, onWelcome, characterKeys = true, onOpenSettings }: ShortcutsDialogProps) {
   // Opened from Settings, whose button is gone once Settings closes: focus goes back to the toolbar's Settings button.
-  const focusReturn = useDialogFocusReturn("[data-settings-trigger]")
+  const focusReturn = useDialogFocusReturn(open, "[data-settings-trigger]")
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm" {...focusReturn}>

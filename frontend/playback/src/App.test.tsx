@@ -406,6 +406,25 @@ describe("App", () => {
     expect(within(features).getByRole("button", { name: "Settings" })).toHaveFocus()
   })
 
+  it("leaves focus on the page after the shortcuts list opened by key closes, so Space still plays", async () => {
+    const user = userEvent.setup()
+    importRecording.mockResolvedValueOnce(makeSession())
+    renderApp()
+    await chooseFile(user)
+    await screen.findByRole("toolbar", { name: "Map features" })
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    await user.keyboard("?")
+    expect(await screen.findByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull())
+    // Give Radix's focus return (on a timer) its turn before checking where focus went.
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.getByRole("button", { name: "Settings" })).not.toHaveFocus()
+    await user.keyboard(" ")
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull()
+  })
+
   it("Ctrl-click adds aircraft to the separation selection without changing the card; Esc in the window clears it", async () => {
     const user = userEvent.setup()
     importRecording.mockResolvedValueOnce(makeSession())

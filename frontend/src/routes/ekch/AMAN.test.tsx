@@ -523,6 +523,22 @@ describe("AMAN route authorization", () => {
     expect(storeState.sendAMANCommand).toHaveBeenCalledExactlyOnceWith({type: "aman.expedite_flight", callsign: "SAS123"});
   });
 
+  it.each([["Insert Closure","Closure"],["Extra Flight","Extra Flight"]])("carries the target to %s without sending a command", (menu,tab) => {
+    storeState.amanState = {
+      ...authoritativeState([{callsign:"SAS123", lifecycle_state:"stable", runway_group_id:"ARRIVAL-22L",
+        slot:{revision:1,time:"2026-07-22T20:43:50.000Z",runway_group_id:"ARRIVAL-22L"}}]),
+      runway_groups:[{id:"ARRIVAL-04L"},{id:"ARRIVAL-22L"}],
+    };
+    render(<AMAN />);
+    fireEvent.click(screen.getByRole("button",{name:"Open actions"}));
+    fireEvent.click(screen.getByRole("button",{name:menu}));
+    expect(screen.getByRole("dialog",{name:"Runway management"})).toBeVisible();
+    expect(screen.getByRole("button",{name:tab,pressed:true})).toBeVisible();
+    expect(screen.getByLabelText("Runway")).toHaveValue("ARRIVAL-22L");
+    expect(screen.getByLabelText("After aircraft")).toHaveValue("SAS123");
+    expect(storeState.sendAMANCommand).not.toHaveBeenCalled();
+  });
+
   it("opens the compact GAP workflow from the target action menu", () => {
     storeState.amanFMPAuthority = true;
     storeState.amanState = {

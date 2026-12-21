@@ -88,7 +88,7 @@ func (s *Service) displaceFlightsFromRunwayClosure(state *aman.AirportState, gro
 		}
 		affected[flight.Callsign] = closureDisplacement{Callsign: flight.Callsign,
 			Previous:         gapOpportunity{Time: flight.Slot.Time, RunwayGroupID: groupID, Sequence: flight.Slot.Sequence},
-			ProtectionReason: gapProtectionReason(flight)}
+			ProtectionReason: flight.SlotProtectionReason(state.Airport)}
 	}
 	if len(affected) == 0 {
 		return nil, nil, nil

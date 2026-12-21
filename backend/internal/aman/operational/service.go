@@ -2862,7 +2862,7 @@ func sequenceInputWithAircraft(state aman.AirportState, config terminal.Configur
 			exitedTMA = containment == aman.TMAOutside && (flight.TMAEntry.HasBeenInside || flight.TMAEntry.FreezeTriggered || flight.FreezeReason == aman.FreezeTMA)
 		}
 		listed := flight.OnHoldingList(state.Airport)
-		protectedHold := listed && holdingSlotProtected(flight)
+		protectedHold := flight.HoldingListSlotProtected(state.Airport)
 		input.Flights = append(input.Flights, sequence.Flight{
 			Callsign: flight.Callsign, RunwayGroupID: *flight.SelectedRunwayGroup, State: flight.State, OperationalTETA: teta,
 			DemandArrivalAt:    aman.SequenceDemandArrivalAt(flight),
@@ -2953,8 +2953,7 @@ func sequenceEligible(flight aman.AMANFlight) bool {
 }
 
 func retainedTimingUnavailable(flight aman.AMANFlight) bool {
-	return flight.PredictionFailureReason != nil || flight.DataStatus == aman.DataStale || flight.DataStatus == aman.DataDisconnected || flight.Prediction == nil || !flight.Prediction.Publishable ||
-		flight.Lifecycle != nil && flight.Lifecycle.Absence != nil
+	return flight.RetainedTimingUnavailable()
 }
 
 func holdingSlotProtected(flight aman.AMANFlight) bool {
@@ -3460,11 +3459,7 @@ func applyPreliminaryPrediction(flight *aman.AMANFlight, observation aman.Flight
 }
 
 func isPreliminaryPrediction(value *aman.Prediction) bool {
-	if value == nil {
-		return false
-	}
-	return strings.HasPrefix(value.ModelVersion, "aman-planned-") ||
-		strings.HasPrefix(value.ModelVersion, "aman-airborne-")
+	return value.IsPreliminary()
 }
 
 func lifecycleState(config lifecycle.Config, flight aman.AMANFlight, teta, now time.Time) aman.FlightState {

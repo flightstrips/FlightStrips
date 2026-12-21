@@ -15,6 +15,41 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func TestAMANSlotProtectionForRunwayPreview(t *testing.T) {
+	state := goldenAMANState()
+	flight := state.Flights[0]
+	flight.State, flight.FreezeReason = aman.StateUnstable, aman.FreezeNone
+	order := 1
+	check := func(want string) {
+		t.Helper()
+		state.Flights[0] = flight
+		event, err := NewAMANStateEvent(state, aman.EffectiveAuthoritative, goldenAMANHealth())
+		require.NoError(t, err)
+		require.Equal(t, want, event.Data.Flights[0].SlotProtectionReason)
+	}
+	check("none")
+	flight.DataStatus = aman.DataStale
+	check("retained_timing")
+	flight.DataStatus = aman.DataFresh
+	flight.LatestObservation = &aman.FlightObservation{
+		Callsign: flight.Callsign, Origin: "ESSA", Destination: state.Airport, SourceStatus: aman.DataFresh, ReconciledAt: state.GeneratedAt,
+	}
+	flight.HoldingClearance = &aman.HoldingClearance{HoldType: aman.HoldingClearanceEnroute, Hold: "ROSBI", ObservedAt: state.GeneratedAt}
+	check("holding")
+	flight.HoldingClearance = nil
+	flight.ManualPosition = &aman.ManualSequencePosition{AfterCallsign: "SAS456"}
+	check("manual_order")
+	flight.ManualPosition = nil
+	flight.ManualOrder = &order
+	check("manual_order")
+	flight.State = aman.StateStable
+	check("stable")
+	flight.FreezeReason = aman.FreezeManual
+	flight.FrozenAt, flight.FrozenSlot = &state.GeneratedAt, flight.Slot
+	flight.FrozenOperationalTETA = &flight.Prediction.OperationalTETA
+	check("manual")
+}
+
 func TestAMANAssignedSTARIsIndependentOfFamilyAndHold(t *testing.T) {
 	state := goldenAMANState()
 	flight := state.Flights[0]
@@ -30,6 +65,20 @@ func TestAMANAssignedSTARIsIndependentOfFamilyAndHold(t *testing.T) {
 	mapped, err = mapAMANFlight(state.GeneratedAt, flight)
 	require.NoError(t, err)
 	require.Nil(t, mapped.AssignedSTAR)
+}
+
+func TestAMANOnlyPublishesFutureRateChangesInSchedule(t *testing.T) {
+	state := goldenAMANState()
+	later := state.GeneratedAt.Add(time.Hour)
+	state.RunwayGroups[0].RateSchedule = []aman.RunwayGroupRatePoint{
+		{EffectiveAt: state.GeneratedAt, ArrivalsPerHour: 30},
+		{EffectiveAt: later, ArrivalsPerHour: 24},
+	}
+	event, err := NewAMANStateEvent(state, aman.EffectiveAuthoritative, goldenAMANHealth())
+	require.NoError(t, err)
+	at, err := aman.FormatTime(later)
+	require.NoError(t, err)
+	require.Equal(t, []AMANScheduledRate{{EffectiveAt: at, ArrivalsPerHour: 24}}, event.Data.RunwayGroups[0].ScheduledRates)
 }
 
 func TestAMANStateEventMatchesSharedV1Golden(t *testing.T) {

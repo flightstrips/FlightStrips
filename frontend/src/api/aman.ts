@@ -321,6 +321,7 @@ export interface AMANFlight {
   /** Provisional release used in guidance, separate from the calculated EAT. */
   approach_release_forecast_time?: string;
   freeze_reason: AMANFreezeReason;
+  slot_protection_reason?: string;
   frozen_at: string | null;
   confidence: AMANConfidence | null;
   provenance: AMANProvenance | null;
@@ -402,6 +403,7 @@ export interface AMANQueueOffer {
 }
 
 export interface AMANRunwayGroup {
+  scheduled_rates?: {effective_at: string; arrivals_per_hour: number}[];
   id: string;
   selected?: boolean;
   selection_schedule?: string[];
@@ -720,6 +722,7 @@ function isFlight(value: unknown): value is AMANFlight {
     && (value.approach_release_forecast_time === undefined || isTimestamp(value.approach_release_forecast_time))
     && (value.approach_absorption_seconds === undefined || isNonNegativeInteger(value.approach_absorption_seconds))
     && isString(value.freeze_reason)
+    && (value.slot_protection_reason === undefined || isIdentity(value.slot_protection_reason))
     && freezeReasons.has(value.freeze_reason as AMANFreezeReason) && isNullableTimestamp(value.frozen_at)
     && (value.confidence === null || (isString(value.confidence) && confidences.has(value.confidence as AMANConfidence)))
     && (value.provenance === null || isProvenance(value.provenance)) && isNullableFiniteNumber(value.input_age_seconds)
@@ -753,6 +756,8 @@ function isRunwayGroup(value: unknown): value is AMANRunwayGroup {
     && (value.selection_conflict === undefined || isString(value.selection_conflict))
     && (value.active_rate_per_hour === undefined || (isNonNegativeInteger(value.active_rate_per_hour) && value.active_rate_per_hour > 0))
     && (value.rate_effective_at === undefined || isTimestamp(value.rate_effective_at))
+    && (value.scheduled_rates === undefined || (Array.isArray(value.scheduled_rates) && value.scheduled_rates.every(point =>
+      isObject(point) && isTimestamp(point.effective_at) && isNonNegativeInteger(point.arrivals_per_hour) && point.arrivals_per_hour > 0)))
     && (value.gaps === undefined || (Array.isArray(value.gaps) && value.gaps.every((gap) => isObject(gap)
       && isIdentity(gap.id) && isTimestamp(gap.start) && isTimestamp(gap.end) && Date.parse(gap.start) < Date.parse(gap.end)
       && isIdentity(gap.label) && isTimestamp(gap.created_at) && isIdentity(gap.created_by))))

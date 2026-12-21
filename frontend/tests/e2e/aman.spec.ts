@@ -364,3 +364,41 @@ test("aircraft lookup and feeder ETA edits across clients", async ({page, reques
   await expect.poll(() => state?.flights.find(f => f.callsign==="SAS202")?.feeder_fix_eta_source).not.toBe("manual");
   await expect(observerBrowser.getByText("18:17:00", {exact:true})).toHaveCount(0);
 });
+
+test("reviewed runway GAP across clients and reconnect", async ({page, request, session}, testInfo) => {
+  let state: AMANState | undefined;
+  page.on("websocket", socket => socket.on("framereceived", ({payload}) => {
+    if (typeof payload !== "string") return;
+    const event = JSON.parse(payload);
+    if (event.type === "aman.state") state = event.data;
+  }));
+  await identity(page, backend);
+  await openAMAN(page);
+  await expect.poll(() => state?.technical_health.ready).toBe(true);
+  const manage = async (client: Page) => {
+    await client.getByRole("tab", {name:"Settings"}).click();
+    await client.getByRole("button", {name:"Runway management"}).click();
+    return client.getByRole("dialog", {name:"Runway management"});
+  };
+  expect((await request.post(backend+"/e2e/observer")).ok()).toBe(true);
+  const observer = await session("__TEST_FRONTEND_TOKEN__");
+  await openAMAN(observer);
+  const readOnly = await manage(observer);
+  const dialog = await manage(page);
+  await dialog.getByLabel("Start (UTC)").fill("2026-11-26T19:00");
+  await dialog.getByLabel("End (UTC)").fill("2026-11-26T19:04");
+  await dialog.getByLabel("Operational reason").fill("Departure spacing");
+  await settledRevision(request, () => state?.revision);
+  await testInfo.attach("runway-management", {body: await dialog.screenshot(), contentType:"image/png"});
+  await dialog.getByRole("button", {name:"Review GAP"}).click();
+  await dialog.getByRole("button", {name:"Insert GAP", exact:true}).click();
+  const remove = {name:"Remove GAP Departure spacing"};
+  await expect(dialog.getByRole("button", remove)).toBeEnabled();
+  await expect(readOnly.getByRole("button", remove)).toBeDisabled();
+  await openAMAN(observer);
+  await expect((await manage(observer)).getByRole("button", remove)).toBeDisabled();
+  await settledRevision(request, () => state?.revision);
+  await dialog.getByRole("button", remove).click();
+  await dialog.getByRole("button", {name:"Confirm removal"}).click();
+  await expect(readOnly.getByRole("button", remove)).toHaveCount(0);
+});

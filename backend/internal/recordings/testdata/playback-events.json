@@ -76,6 +76,7 @@
                 "sequence": 3,
                 "time": "2026-07-22T10:18:00.000Z"
               },
+              "slot_protection_reason": "stable",
               "star": "TESPI",
               "star_family": "TESPI",
               "surveillance_fresh": false
@@ -131,6 +132,7 @@
                 }
               ],
               "id": "ARRIVAL-22",
+              "scheduled_rates": [],
               "selected": true,
               "selection_schedule": []
             }

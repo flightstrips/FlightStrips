@@ -259,6 +259,7 @@ type AMANFlight struct {
 	GuidanceTargetTime        *string                   `json:"guidance_target_time,omitempty"`
 	ApproachAbsorptionSeconds *int64                    `json:"approach_absorption_seconds,omitempty"`
 	FreezeReason              AMANFreezeReason          `json:"freeze_reason"`
+	SlotProtectionReason      string                    `json:"slot_protection_reason,omitempty"`
 	FrozenAt                  *string                   `json:"frozen_at"`
 	Confidence                *string                   `json:"confidence"`
 	Provenance                *AMANProvenance           `json:"provenance"`
@@ -340,7 +341,13 @@ type AMANQueueOffer struct {
 	Reason          string   `json:"reason"`
 }
 
+type AMANScheduledRate struct {
+	EffectiveAt     string `json:"effective_at"`
+	ArrivalsPerHour uint32 `json:"arrivals_per_hour"`
+}
+
 type AMANRunwayGroup struct {
+	ScheduledRates       []AMANScheduledRate              `json:"scheduled_rates,omitzero"`
 	ID                   string                           `json:"id"`
 	Selected             bool                             `json:"selected"`
 	SelectionSchedule    []string                         `json:"selection_schedule"`
@@ -488,10 +495,13 @@ func NewAMANStateEvent(state aman.AirportState, effectiveMode aman.EffectiveRoll
 		if mapErr != nil {
 			return AMANStateEvent{}, fmt.Errorf("map AMAN flight %q: %w", flight.Callsign, mapErr)
 		}
+		mapped.SlotProtectionReason = flight.SlotProtectionReason(state.Airport)
 		data.Flights = append(data.Flights, mapped)
 	}
 	for i, group := range state.RunwayGroups {
 		mapped := AMANRunwayGroup{
+			// Publish [] for a known empty schedule. Older publishers omit the field.
+			ScheduledRates: []AMANScheduledRate{},
 			ID: string(group.ID), Selected: group.Selected, SelectionSchedule: make([]string, len(group.SelectionSchedule)),
 			SelectionConflict: group.SelectionConflict, SequenceWarnings: make([]AMANRunwayGroupSequenceWarning, len(group.SequenceWarnings)), Gaps: make([]AMANRunwayGap, 0, len(group.Gaps)), Closures: make([]AMANRunwayClosure, 0, len(group.Closures)), CapacityReservations: make([]AMANCapacityReservation, 0, len(group.CapacityReservations)),
 		}
@@ -539,6 +549,16 @@ func NewAMANStateEvent(state aman.AirportState, effectiveMode aman.EffectiveRoll
 			if err != nil {
 				return AMANStateEvent{}, fmt.Errorf("map AMAN runway group %q selection: %w", group.ID, err)
 			}
+		}
+		for _, point := range group.RateSchedule {
+			if !point.EffectiveAt.After(state.GeneratedAt) {
+				continue
+			}
+			at, formatErr := aman.FormatTime(point.EffectiveAt)
+			if formatErr != nil {
+				return AMANStateEvent{}, fmt.Errorf("map AMAN runway group %q scheduled rate: %w", group.ID, formatErr)
+			}
+			mapped.ScheduledRates = append(mapped.ScheduledRates, AMANScheduledRate{EffectiveAt: at, ArrivalsPerHour: point.ArrivalsPerHour})
 		}
 		if group.ActiveRatePerHour > 0 {
 			rate := group.ActiveRatePerHour

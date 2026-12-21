@@ -29,6 +29,16 @@ function replacement(revision: number, callsign = "SAS123"): AMANStateEvent {
 }
 
 describe("AMAN V1 full replacement contract", () => {
+  it("allows older publishers without a slot protection reason", () => {
+    const event = replacement(8);
+    delete event.data.flights[0].slot_protection_reason;
+    expect(isAMANStateEvent(event)).toBe(true);
+    event.data.flights[0].slot_protection_reason = "manual_order";
+    expect(isAMANStateEvent(event)).toBe(true);
+    event.data.flights[0].slot_protection_reason = "";
+    expect(isAMANStateEvent(event)).toBe(false);
+  });
+
   it("accepts a separate assigned STAR without requiring it from older publishers", () => {
     const event = replacement(8);
     expect(isAMANStateEvent(event)).toBe(true);
@@ -98,6 +108,21 @@ describe("AMAN V1 full replacement contract", () => {
     expect(isAMANStateEvent(event)).toBe(true);
     delete event.data.runway_groups[0].capacity_reservations;
     expect(isAMANStateEvent(event)).toBe(true);
+  });
+
+  it("accepts scheduled rates only with valid UTC times and positive rates", () => {
+    const event = replacement(8);
+    expect(event.data.runway_groups[0].scheduled_rates).toEqual([]);
+    delete event.data.runway_groups[0].scheduled_rates;
+    expect(isAMANStateEvent(event)).toBe(true);
+    const point = {effective_at: event.data.generated_at, arrivals_per_hour: 24};
+    event.data.runway_groups[0].scheduled_rates = [point];
+    expect(isAMANStateEvent(event)).toBe(true);
+    point.arrivals_per_hour = 0;
+    expect(isAMANStateEvent(event)).toBe(false);
+    point.arrivals_per_hour = 24;
+    point.effective_at = "bad";
+    expect(isAMANStateEvent(event)).toBe(false);
   });
 
   it("accepts the shared Go/TypeScript golden fixture", () => {

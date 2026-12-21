@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useMediaQuery } from "@/hooks/use-media-query"
 import { clampGlideDeg, MAX_GLIDE_DEG, MIN_GLIDE_DEG } from "@/lib/glide-path"
 import { clampTransitionAltitude, MAX_TRANSITION_ALTITUDE, MIN_TRANSITION_ALTITUDE } from "@/lib/level"
 import type { SeparationSettings, ViewerSettings } from "@/lib/settings"
@@ -57,6 +58,7 @@ export function NumberField({
   decimals,
   clamp,
   describedBy,
+  ariaLabel,
   onCommit,
 }: {
   id: string
@@ -71,6 +73,8 @@ export function NumberField({
   /** Overrides the min/max clamp (rounding rules of the setting). */
   clamp?: (n: number) => number
   describedBy?: string
+  /** Accessible name when the visible label alone is ambiguous (two "Close margin" fields). */
+  ariaLabel?: string
   onCommit: (v: number) => void
 }) {
   const show = (v: number) => (decimals === undefined ? String(v) : v.toFixed(decimals))
@@ -100,6 +104,7 @@ export function NumberField({
           onBlur={commit}
           onKeyDown={(e) => e.key === "Enter" && commit()}
           aria-describedby={describedBy}
+          aria-label={ariaLabel}
           className="tabular h-8 w-24 text-right font-mono"
         />
         <span className="w-10 text-xs text-muted-foreground">{unit}</span>
@@ -208,8 +213,8 @@ function SeparationSection({ settings: s, onSettings, info }: { settings: Separa
     <Section title="Separation" description="Rules for the automatic scan and the manual separation window. Saved for every recording.">
       <fieldset className="space-y-2">
         <legend className="sr-only">Close margins</legend>
-        <NumberField id="sep-margin-nm" label="Close margin" value={s.marginNm} min={0} max={10} step={0.5} unit="NM" onCommit={(v) => onSettings({ marginNm: v })} />
-        <NumberField id="sep-margin-ft" label="Close margin" value={s.marginFt} min={0} max={2000} step={100} unit="ft" onCommit={(v) => onSettings({ marginFt: v })} />
+        <NumberField id="sep-margin-nm" label="Close margin" ariaLabel="Close margin in NM" value={s.marginNm} min={0} max={10} step={0.5} unit="NM" onCommit={(v) => onSettings({ marginNm: v })} />
+        <NumberField id="sep-margin-ft" label="Close margin" ariaLabel="Close margin in ft" value={s.marginFt} min={0} max={2000} step={100} unit="ft" onCommit={(v) => onSettings({ marginFt: v })} />
         <p className="text-xs text-muted-foreground">Pairs within these margins of the required separation are marked as close.</p>
       </fieldset>
       <fieldset className="space-y-2 border-t pt-3">
@@ -228,15 +233,27 @@ function SeparationSection({ settings: s, onSettings, info }: { settings: Separa
 /** Every preference that is set once and kept: what is used while reviewing stays in the map toolbar's menus. */
 export function SettingsDialog({ open, onOpenChange, section, onSectionChange, settings, onChange, onSeparationChange, finalApproach, glidePathAssumed, onShowShortcuts }: SettingsDialogProps) {
   const ids = useId()
+  // The sections are a column beside the content from sm up, and a strip above it on phones.
+  const wide = useMediaQuery("(min-width: 640px)")
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(36rem,calc(100dvh-2rem))] flex-col gap-0 p-0 sm:max-w-2xl" data-testid="settings-dialog">
+      <DialogContent
+        className="flex max-h-[min(36rem,calc(100dvh-2rem))] flex-col gap-0 p-0 sm:max-w-2xl"
+        data-testid="settings-dialog"
+        onCloseAutoFocus={(e) => {
+          // Opened from a menu that has closed since: return focus to the toolbar's Settings button, not to the page.
+          const trigger = document.querySelector<HTMLElement>("[data-settings-trigger]")
+          if (!trigger) return
+          e.preventDefault()
+          trigger.focus()
+        }}
+      >
         <DialogHeader className="border-b px-5 py-4">
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription className="sr-only">Viewer preferences, saved in this browser.</DialogDescription>
         </DialogHeader>
         <Tabs
-          orientation="vertical"
+          orientation={wide ? "vertical" : "horizontal"}
           value={section}
           onValueChange={(v) => onSectionChange(v as SettingsSection)}
           className="min-h-0 flex-1 flex-col gap-0 sm:flex-row"

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { describe, expect, it, vi } from "vitest"
@@ -56,7 +56,8 @@ describe("Settings dialog", () => {
 
   it("separation: close margins, aerodrome exclusion and its limits", async () => {
     const { user, onSeparationChange } = setup({ section: "separation" })
-    const [nm, ft] = screen.getAllByLabelText("Close margin")
+    const nm = screen.getByLabelText("Close margin in NM")
+    const ft = screen.getByLabelText("Close margin in ft")
     expect(nm).toHaveValue(DEFAULT_SEPARATION.marginNm)
     expect(ft).toHaveValue(DEFAULT_SEPARATION.marginFt)
     await user.clear(ft)
@@ -132,5 +133,30 @@ describe("Settings dialog", () => {
     expect(onChange).toHaveBeenCalledWith({ characterShortcuts: false })
     await user.click(screen.getByRole("button", { name: "Keyboard shortcuts" }))
     expect(onShowShortcuts).toHaveBeenCalled()
+  })
+
+  it("returns focus to the toolbar's Settings button when it was opened from a menu that has gone", async () => {
+    const user = userEvent.setup()
+    function Harness() {
+      const [open, setOpen] = useState(true)
+      return (
+        <>
+          <button data-settings-trigger>Settings</button>
+          <SettingsDialog
+            open={open}
+            onOpenChange={setOpen}
+            section="playback"
+            onSectionChange={() => {}}
+            settings={DEFAULT_SETTINGS}
+            onChange={() => {}}
+            onSeparationChange={() => {}}
+          />
+        </>
+      )
+    }
+    render(<Harness />)
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(screen.getByRole("button", { name: "Settings" })).toHaveFocus()
   })
 })

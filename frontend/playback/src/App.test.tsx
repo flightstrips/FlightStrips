@@ -373,6 +373,31 @@ describe("App", () => {
     expect(ruler).toHaveAttribute("aria-pressed", "false")
   })
 
+  it("opens Settings from the toolbar, at the separation section from the Separation menu and at the keyboard section from the shortcuts", async () => {
+    const user = userEvent.setup()
+    importRecording.mockResolvedValueOnce(makeSession())
+    renderApp()
+    await chooseFile(user)
+    const features = await screen.findByRole("toolbar", { name: "Map features" })
+    await user.click(within(features).getByRole("button", { name: /^Separation/ }))
+    await user.click(screen.getByRole("button", { name: "Separation settings" }))
+    const dialog = await screen.findByRole("dialog", { name: "Settings" })
+    expect(within(dialog).getByRole("tab", { name: "Separation" })).toHaveAttribute("aria-selected", "true")
+    expect(within(dialog).getByRole("switch", { name: "Exclude aerodrome traffic" })).toBeInTheDocument()
+    // A change is saved with the other viewer settings.
+    await user.click(within(dialog).getByRole("switch", { name: "Exclude aerodrome traffic" }))
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("session-viewer:settings:v1") ?? "{}").separation?.excludeAerodrome).toBe(false))
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull())
+    expect(within(features).getByRole("button", { name: "Settings" })).toHaveFocus()
+
+    await user.keyboard("?")
+    await user.click(await screen.findByRole("button", { name: "Keyboard settings" }))
+    const again = await screen.findByRole("dialog", { name: "Settings" })
+    expect(within(again).getByRole("tab", { name: "Keyboard" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull()
+  })
+
   it("Ctrl-click adds aircraft to the separation selection without changing the card; Esc in the window clears it", async () => {
     const user = userEvent.setup()
     importRecording.mockResolvedValueOnce(makeSession())

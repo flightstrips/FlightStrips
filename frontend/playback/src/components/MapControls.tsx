@@ -80,7 +80,7 @@ export function MapControls({ map, measuring, onToggleRuler, settings, onSetting
         {view === "map" && <DisplayMenu settings={settings} onChange={onSettings} procedures={procedureMenu} />}
         {onOpenSettings && (
           <Tip label="Settings" side="bottom">
-            <Button variant="outline" size="icon" aria-label="Settings" onClick={() => onOpenSettings()}>
+            <Button variant="outline" size="icon" aria-label="Settings" data-settings-trigger onClick={() => onOpenSettings()}>
               <Settings />
             </Button>
           </Tip>

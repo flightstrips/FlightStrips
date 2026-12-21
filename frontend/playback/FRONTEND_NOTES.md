@@ -313,7 +313,7 @@ Popover group "Reduced final" (`ReducedFinal` in `SeparationMenuButton`, between
 
 ## Views (map / final approach)
 
-`App` holds `viewMode` (`lib/views.ts`: `"map" | "final"`, not persisted; forced to `"map"` without a session). The view button
+`App` holds `viewMode` (`lib/views.ts`: `"map" | "final" | "stats"`, not persisted; forced to `"map"` without a session). The view button
 (`ViewMenu`) is the first item of the `MapControls` toolbar; `V` cycles (`useHotkeys.cycleView`). Adding a view = a new id in
 `lib/views.ts`, an icon in `ViewMenu`, and a branch next to the final approach one in `App`'s `<main>`.
 
@@ -353,6 +353,28 @@ Popover group "Reduced final" (`ReducedFinal` in `SeparationMenuButton`, between
   * The selected-aircraft card floats top-left on desktop, so the plot is inset by its width while an aircraft is selected
     (the plot rescales). Below 1024 px the card covers the lower part of the view, as it does the map.
   * Not covered by tests: real layout sizes (jsdom has none; the view falls back to 960 x 560).
+
+## Statistics (view)
+
+* **Occupancy** (`stats/occupancy.ts`, pure, tests next to it): `occupancySteps` yields after each bin and
+  `computeOccupancyAsync` runs it in slices of about 12 ms on the main thread (no worker; a 3-hour, 1,300-aircraft
+  recording takes about 4 s with the VATGlasses download). Each bin is sampled every 30 s. An aircraft counts for a
+  position when `controlAt` says the position tracked it, or when it is inside a VATGlasses volume the position owns at
+  that time and level: the first online owner of the volume (VATGlasses priority), runway conditions from the runway
+  in use (`runwayConditionsHold`, region default when the recording has none). Aircraft under 50 kt are never inside
+  airspace. ATIS positions are left out.
+* **Positions:** `positionFirs` groups the picker per FIR. A CTR/FSS callsign prefix is a FIR; any other station
+  belongs to the FIR whose online centre sectors contain its airport (`data/airports.json`) or its own sectors, else
+  to the only FIR seen in its ICAO country, else to the country. `defaultPosition` is the recording's own callsign
+  (the one that tracked longest when there are several), else the busiest position.
+* **Hooks** (`hooks/use-statistics.ts`): `useOccupancy` waits for the VATGlasses coverage when the recording has
+  controller presence, calculates once per input set and keeps the last result of the same session while a live
+  recording recalculates. `useCoverage` (`hooks/use-online-sectors.ts`) loads the coverage once and shares it with the
+  online sectors map layer; it loads while either needs it.
+* **UI** (`components/stats/`): `TimeChart` (scale, pointer and keyboard inspection, click to seek, drag to select a
+  range, tooltip), `charts.tsx` (occupancy bars and legend), `StatisticsView`, `PositionSelect` and
+  `AnimatedNumber`. The view's choices (`StatsPrefs`) live in App state for the open recording and are not saved.
+* **Not covered by tests:** real chart sizes (jsdom has no layout; tests fix `clientWidth` at 800).
 
 ## Desktop edition (frontend)
 

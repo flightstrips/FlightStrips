@@ -660,10 +660,15 @@ describe("App", () => {
     await user.keyboard("{Escape}")
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Library" })).toBeNull())
 
-    // V cycles back to the map.
+    // V cycles on to the statistics, then back to the map.
     await user.click(document.body)
     await user.keyboard("v")
-    await waitFor(() => expect(screen.queryByTestId("final-approach-empty")).toBeNull())
+    expect(await screen.findByTestId("statistics-view")).toBeInTheDocument()
+    expect(screen.queryByTestId("final-approach-empty")).toBeNull()
+    expect(screen.getByTestId("map-layer")).toHaveClass("invisible")
+    await user.click(document.body)
+    await user.keyboard("v")
+    await waitFor(() => expect(screen.queryByTestId("statistics-view")).toBeNull())
     expect(screen.getByTestId("map-layer")).not.toHaveClass("invisible")
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument()
   })

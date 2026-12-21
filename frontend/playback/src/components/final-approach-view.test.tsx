@@ -138,10 +138,12 @@ describe("view and runway menus", () => {
     render(<ViewMenu view="map" onChange={onChange} />)
     await user.click(screen.getByRole("button", { name: "View: Map" }))
     expect(screen.getByRole("menuitemradio", { name: "Map" })).toBeChecked()
+    expect(screen.getByRole("menuitemradio", { name: "Statistics" })).not.toBeChecked()
     await user.click(screen.getByRole("menuitemradio", { name: "Final approach" }))
     expect(onChange).toHaveBeenCalledWith("final")
     expect(nextView("map")).toBe("final")
-    expect(nextView("final")).toBe("map")
+    expect(nextView("final")).toBe("stats")
+    expect(nextView("stats")).toBe("map")
   })
 
   it("picks a runway or goes back to the runway in use", async () => {

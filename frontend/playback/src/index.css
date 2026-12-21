@@ -428,3 +428,56 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Statistics charts. The first two series are blue and orange (DESIGN.md); the rest differ in lightness as well as hue. */
+:root {
+  --stat-assumed: var(--blue);
+  --stat-inside: color-mix(in oklab, var(--blue) 45%, var(--surface));
+  --stat-outside: var(--orange);
+  --stat-3: #7a5cc4;
+  --stat-4: #23806f;
+  --stat-5: #b04670;
+  --stat-6: #8a6a1f;
+}
+.dark {
+  --stat-3: #b49be8;
+  --stat-4: #4ec9b5;
+  --stat-5: #e08aa8;
+  --stat-6: #d9b45c;
+}
+@keyframes stat-grow {
+  from { transform: scaleY(0); }
+}
+@keyframes stat-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes stat-fade {
+  from { opacity: 0; }
+}
+/* Bars rise from the baseline one after another; lines draw from left to right (path length is normalised to 1). */
+.stat-bar {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: stat-grow 560ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.stat-line {
+  stroke-dasharray: 1;
+  animation: stat-draw 900ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+.stat-series {
+  transition: opacity 180ms ease-out;
+}
+.stat-fade {
+  animation: stat-fade 180ms ease-out both;
+}
+.stat-playhead {
+  transition: transform 240ms linear;
+}
+.stat-tooltip {
+  transition: left 90ms ease-out, opacity 120ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stat-bar, .stat-line, .stat-fade { animation: none; }
+  .stat-line { stroke-dasharray: none; }
+}

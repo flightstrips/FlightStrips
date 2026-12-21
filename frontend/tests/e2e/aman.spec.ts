@@ -497,6 +497,9 @@ test("WTC spacing reaches observers and survives reconnect", async ({page, reque
   await testInfo.attach("WTC edit", {body: await editor.screenshot(), contentType: "image/png"});
   await editor.getByRole("button", {name: "Apply spacing"}).click();
   await expect(viewer.getByLabel(pair)).toHaveValue("240");
+  // The editor already displays the draft. Wait for its own server frame
+  // before reading slots, even when the observer receives the update first.
+  await expect.poll(() => current()?.wake_spacing?.seconds[1][1]).toBe(240);
   await expect(editor.getByLabel(pair)).toHaveValue("240");
   const after = sequence(current())!;
   expect(after).toHaveLength(3);
@@ -508,12 +511,14 @@ test("WTC spacing reaches observers and survives reconnect", async ({page, reque
   await openAMAN(observer);
   const restored = await matrix(observer);
   await expect(restored.getByLabel(pair)).toHaveValue("240");
-  expect(sequence(observed())).toEqual(after);
+  await expect.poll(() => sequence(observed())).toEqual(after);
   await testInfo.attach("WTC read-only", {body: await restored.screenshot(), contentType: "image/png"});
   await editor.getByRole("button", {name: "Restore defaults"}).click();
   await settledRevision(request, () => current()?.revision);
   await editor.getByRole("button", {name: "Apply spacing"}).click();
   await expect(restored.getByLabel(pair)).toHaveValue("0");
+  await expect.poll(() => current()?.wake_spacing?.seconds[1][1]).toBe(0);
+  await expect.poll(() => sequence(current())).toEqual(before);
   await expect.poll(() => sequence(observed())).toEqual(before);
 });
 

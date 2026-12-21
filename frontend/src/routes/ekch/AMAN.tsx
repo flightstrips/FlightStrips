@@ -351,7 +351,7 @@ export default function AMAN() {
           </div>
         )}
       />
-      {wakeOpen && managementProps && state?.wake_spacing && <AMANWakeSpacingDialog {...managementProps} spacing={state.wake_spacing} onClose={() => setWakeOpen(false)} />}
+      {wakeOpen && managementProps && state?.wake_spacing && <AMANWakeSpacingDialog {...managementProps} spacing={state.wake_spacing} onCommand={intent => sendCommand(intent, state)} onClose={() => setWakeOpen(false)} />}
       {runwayContext && managementProps && <AMANRunwayManagement {...managementProps} context={runwayContext} onClose={() => setRunwayContext(null)} />}
       {browserOpen && managementProps && <AMANAircraftBrowser {...managementProps} board={boardContext ?? undefined}
         initialCallsign={effectiveSelectedCallsign} onClose={() => setBrowserOpen(false)}

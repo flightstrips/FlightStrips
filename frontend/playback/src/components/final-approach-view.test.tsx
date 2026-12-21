@@ -171,14 +171,15 @@ describe("view and runway menus", () => {
     expect(onChange).toHaveBeenLastCalledWith(null)
   })
 
-  it("keeps the map's own buttons and settings out of the final approach view", async () => {
+  it("keeps the map's own buttons and layers out of the final approach view", async () => {
     const user = userEvent.setup()
+    const onOpenSettings = vi.fn()
     const controls = (view: "map" | "final", glidePathAssumed = true) => (
       <TooltipProvider>
         <MapControls
           map={{ current: null }}
           settings={DEFAULT_SETTINGS}
-          onSettings={onSettings}
+          onSettings={() => {}}
           canFollow={false}
           following={false}
           onToggleFollow={() => {}}
@@ -187,25 +188,29 @@ describe("view and runway menus", () => {
           onViewChange={() => {}}
           finalRunway={{ airports: [{ airport: "EKXX", options: [{ id: "rwy:18", label: "18", runway: "18" }], arrivals: 1 }], current: { airport: "EKXX", id: "rwy:18", label: "18" }, inUse: undefined, following: true, onChange: () => {} }}
           glidePathAssumed={glidePathAssumed}
+          onOpenSettings={onOpenSettings}
         />
       </TooltipProvider>
     )
-    const onSettings = vi.fn()
     const { rerender } = render(controls("map"))
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Layers" })).toBeInTheDocument()
     expect(screen.queryByTestId("final-runway-menu")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Settings" }))
+    expect(onOpenSettings).toHaveBeenLastCalledWith()
 
     rerender(controls("final"))
     expect(screen.queryByRole("button", { name: "Zoom in" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Runway: EKXX 18" })).toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Layers" }))
-    expect(screen.queryByText("Place names")).toBeNull()
-    const angle = screen.getByLabelText("Glide path angle")
-    await user.clear(angle)
-    await user.type(angle, "3.5{Enter}")
-    expect(onSettings).toHaveBeenCalledWith({ glidePathDeg: 3.5 })
-    // With an approach path from the package there is no angle to choose.
+    // Layers lists what the map draws, so the final approach view leaves it out.
+    expect(screen.queryByRole("button", { name: "Layers" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument()
+    // The runway menu says the glide path is assumed and opens its setting.
+    await user.click(screen.getByRole("button", { name: "Runway: EKXX 18" }))
+    await user.click(screen.getByRole("menuitem", { name: /Glide path 3\.0° \(assumed\)/ }))
+    expect(onOpenSettings).toHaveBeenLastCalledWith("final")
+    // With an approach path from the package there is no angle to mention.
     rerender(controls("final", false))
-    expect(screen.queryByLabelText("Glide path angle")).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Runway: EKXX 18" }))
+    expect(screen.queryByRole("menuitem", { name: /Glide path/ })).toBeNull()
   })
 })

@@ -1,10 +1,8 @@
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
-import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
 
-/** `character`: a single-character shortcut that the "Single-key shortcuts" switch turns off. */
+/** `character`: a single-character shortcut that the "Single-key shortcuts" setting turns off. */
 export const SHORTCUTS: { keys: string[]; label: string; character?: boolean }[] = [
   { keys: ["Space"], label: "Play / pause" },
   { keys: ["←", "→"], label: "Back / forward 10 s" },
@@ -27,12 +25,13 @@ interface ShortcutsDialogProps {
   onOpenChange: (open: boolean) => void
   /** Reopen the welcome tour. Hidden when not provided. */
   onWelcome?: () => void
-  /** Single-character shortcuts on. The switch is hidden when no change handler is provided. */
+  /** Single-character shortcuts on: the list leaves them out when off. */
   characterKeys?: boolean
-  onCharacterKeysChange?: (on: boolean) => void
+  /** Open the keyboard section of Settings, where single-key shortcuts are turned on and off. */
+  onOpenSettings?: () => void
 }
 
-export function ShortcutsDialog({ open, onOpenChange, onWelcome, characterKeys = true, onCharacterKeysChange }: ShortcutsDialogProps) {
+export function ShortcutsDialog({ open, onOpenChange, onWelcome, characterKeys = true, onOpenSettings }: ShortcutsDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
@@ -52,20 +51,14 @@ export function ShortcutsDialog({ open, onOpenChange, onWelcome, characterKeys =
             </div>
           ))}
         </dl>
-        {onCharacterKeysChange && (
+        {onOpenSettings && (
           <div className="flex items-center justify-between gap-4 border-t pt-3">
-            <div className="space-y-0.5">
-              <Label htmlFor="character-shortcuts">Single-key shortcuts</Label>
-              <p id="character-shortcuts-hint" className="text-xs text-muted-foreground">
-                Turn off if you use speech input. Space, arrows and Esc keep working.
-              </p>
-            </div>
-            <Switch
-              id="character-shortcuts"
-              aria-describedby="character-shortcuts-hint"
-              checked={characterKeys}
-              onCheckedChange={onCharacterKeysChange}
-            />
+            <p className="text-xs text-muted-foreground">
+              {characterKeys ? "Single-key shortcuts can be turned off in Settings, for example for speech input." : "Single-key shortcuts are off."}
+            </p>
+            <Button variant="outline" size="sm" className="shrink-0" onClick={onOpenSettings}>
+              Keyboard settings
+            </Button>
           </div>
         )}
         {onWelcome && (

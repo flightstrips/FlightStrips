@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { ChartColumnStacked, Crosshair, Maximize, Minus, Plus, Ruler, Rows3 } from "lucide-react"
+import { ChartColumnStacked, Crosshair, Maximize, Minus, Plus, Ruler, Rows3, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Slider } from "@/components/ui/slider"
@@ -9,6 +9,7 @@ import { DisplayMenu, type HoldsMenu, type ProcedureMenu } from "@/components/Di
 import type { MapHandle } from "@/components/MapView"
 import { HoldsMenuButton, type HoldsUiProps } from "@/components/HoldsMenuButton"
 import { SeparationMenuButton, type SeparationUiProps } from "@/components/SeparationMenuButton"
+import type { SettingsSection } from "@/components/SettingsDialog"
 import { FinalRunwayMenu, ViewMenu, type FinalRunwayMenuProps } from "@/components/ViewMenu"
 import type { ViewerSettings } from "@/lib/settings"
 import type { ViewMode } from "@/lib/views"
@@ -34,18 +35,20 @@ interface MapControlsProps {
   onViewChange?: (view: ViewMode) => void
   /** Runway choice of the final approach view; shown while that view is open. */
   finalRunway?: FinalRunwayMenuProps
-  /** The approach on screen has no approach path in the sector package: Layers offers the glide path angle to draw. */
+  /** The approach on screen has no approach path in the sector package: the runway menu says the glide path angle is assumed. */
   glidePathAssumed?: boolean
   stripBoard?: { visible: boolean; toggle: () => void }
   /** The floating occupancy window; absent = no button (no recording open, or the Statistics view is showing). */
   occupancy?: { open: boolean; toggle: () => void }
+  /** Open the Settings dialog, optionally at a section. Absent = no Settings button. */
+  onOpenSettings?: (section?: SettingsSection) => void
 }
 
-function Tip({ label, shortcut, children }: { label: string; shortcut?: string; children: ReactNode }) {
+function Tip({ label, shortcut, side = "left", children }: { label: string; shortcut?: string; side?: "left" | "bottom"; children: ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="left">
+      <TooltipContent side={side}>
         {label}
         {shortcut && <Kbd className="ml-2">{shortcut}</Kbd>}
       </TooltipContent>
@@ -53,14 +56,19 @@ function Tip({ label, shortcut, children }: { label: string; shortcut?: string; 
   )
 }
 
-export function MapControls({ map, measuring, onToggleRuler, settings, onSettings, onlineSectors, canFollow, following, onToggleFollow, onFit, procedureMenu, holdsMenu, holdsUi, separationUi, view = "map", onViewChange, finalRunway, glidePathAssumed, stripBoard, occupancy }: MapControlsProps) {
+export function MapControls({ map, measuring, onToggleRuler, settings, onSettings, onlineSectors, canFollow, following, onToggleFollow, onFit, procedureMenu, holdsMenu, holdsUi, separationUi, view = "map", onViewChange, finalRunway, glidePathAssumed, stripBoard, occupancy, onOpenSettings }: MapControlsProps) {
   return (
     <div className="pointer-events-auto flex flex-col items-end gap-2 [--border:var(--line-strong)]" data-tour="map-controls">
       {/* Features open panels, so they get words; map actions stay as icons below. */}
       <div className="flex flex-wrap justify-end gap-1.5" role="toolbar" aria-label="Map features">
         {stripBoard && <Button variant={stripBoard.visible ? "soft" : "outline"} aria-pressed={stripBoard.visible} onClick={stripBoard.toggle}><Rows3 /><span className="hidden sm:inline">Strip board</span><span className="sr-only sm:hidden">Strip board</span></Button>}
         {onViewChange && <ViewMenu view={view} onChange={onViewChange} />}
-        {view === "final" && finalRunway && <FinalRunwayMenu {...finalRunway} />}
+        {view === "final" && finalRunway && (
+          <FinalRunwayMenu
+            {...finalRunway}
+            glidePath={glidePathAssumed && onOpenSettings ? { deg: settings.glidePathDeg, onEdit: () => onOpenSettings("final") } : undefined}
+          />
+        )}
         {holdsUi && <HoldsMenuButton ui={holdsUi} layer={holdsMenu} />}
         {separationUi && <SeparationMenuButton ui={separationUi} />}
         {occupancy && (
@@ -68,7 +76,15 @@ export function MapControls({ map, measuring, onToggleRuler, settings, onSetting
             <ChartColumnStacked /><span className="hidden sm:inline">Occupancy</span>
           </Button>
         )}
-        <DisplayMenu settings={settings} onChange={onSettings} procedures={procedureMenu} view={view} glidePathAssumed={glidePathAssumed} />
+        {/* Layers lists what the map draws, so the other views leave it out. */}
+        {view === "map" && <DisplayMenu settings={settings} onChange={onSettings} procedures={procedureMenu} />}
+        {onOpenSettings && (
+          <Tip label="Settings" side="bottom">
+            <Button variant="outline" size="icon" aria-label="Settings" onClick={() => onOpenSettings()}>
+              <Settings />
+            </Button>
+          </Tip>
+        )}
       </div>
       {view === "map" && settings.onlineSectors && onlineSectors && (
         <div className="w-48 max-w-full rounded-xl border border-line-strong bg-card px-3 py-2 text-xs text-card-foreground">

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -69,13 +70,15 @@ export interface FinalRunwayMenuProps {
   following: boolean
   /** null = follow the runway in use. */
   onChange: (choice: RunwayChoice | null) => void
+  /** The approach on screen is drawn at an assumed glide path angle; the item opens its setting. */
+  glidePath?: { deg: number; onEdit: () => void }
 }
 
 const IN_USE = "in-use"
 const key = (c: RunwayChoice) => `${c.airport}/${c.id}`
 
 /** Which runway the final approach view shows. Sits next to the view button while that view is open. */
-export function FinalRunwayMenu({ airports, current, inUse, following, onChange }: FinalRunwayMenuProps) {
+export function FinalRunwayMenu({ airports, current, inUse, following, onChange, glidePath }: FinalRunwayMenuProps) {
   if (airports.length === 0) return null
   const value = following || !current ? IN_USE : key(current)
   return (
@@ -111,6 +114,17 @@ export function FinalRunwayMenu({ airports, current, inUse, following, onChange 
             </Fragment>
           ))}
         </DropdownMenuRadioGroup>
+        {glidePath && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={glidePath.onEdit} className="flex-col items-start gap-0.5">
+              <span>
+                Glide path <span className="tabular font-mono">{glidePath.deg.toFixed(1)}°</span> (assumed)…
+              </span>
+              <span className="text-xs text-muted-foreground">The sector package has no approach path for this runway.</span>
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

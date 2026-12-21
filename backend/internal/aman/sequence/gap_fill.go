@@ -36,17 +36,17 @@ func canFillHoldingGap(policy preparedPolicy, entries []allocatedEntry, older al
 		trailing != nil && trailing.time.Sub(candidate) < requiredGap(policy, older.flight, trailing.flight, trailing.time)
 }
 
-// Fill unused capacity between arrivals, including by advancing the next
-// aircraft in place. Prefer holding aircraft, then existing sequence order.
+// Fill unused capacity at the head of the queue and between arrivals.
+// Prefer holding aircraft, then existing sequence order.
 func fillSequenceGaps(policy preparedPolicy, entries []allocatedEntry, at time.Time) []allocatedEntry {
 	entries = slices.Clone(entries)
 	moved := make(map[aman.Callsign]bool)
 	for len(moved) < len(entries) {
 		filled := false
-		for gap := 0; gap+1 < len(entries) && !filled; gap++ {
+		for gap := -1; gap+1 < len(entries) && !filled; gap++ {
 			trailing := entries[gap+1]
 			end := len(entries)
-			if !policy.AllowCrossFeederOvertake {
+			if gap < 0 || !policy.AllowCrossFeederOvertake {
 				end = gap + 2
 			}
 			for _, index := range gapFillCandidateOrder(entries[:end], gap+1) {
@@ -86,14 +86,20 @@ func fillSequenceGaps(policy preparedPolicy, entries []allocatedEntry, at time.T
 	return entries
 }
 
+// gap indexes the leading arrival, or -1 for a vacancy before the first arrival.
 func gapFillLowerBound(policy preparedPolicy, entries []allocatedEntry, gap, index int, at time.Time) (time.Time, bool) {
 	flight := entries[index].flight
-	usePhysical := flight.UsePhysicalTimeForGaps && flight.ReleaseRank == nil
-	if index == gap+1 && !usePhysical {
+	next := gap + 1
+	slot := flight.committedReservation()
+	advanced := slot != nil && policy.firstVacancy > 0 && slot.Sequence > policy.firstVacancy && slot.Sequence > index+1
+	// A ranked holder can take a vacated position in order. Placement still
+	// enforces preceding release times, including unequal transit times.
+	usePhysical := flight.UsePhysicalTimeForGaps && (flight.ReleaseRank == nil || index == next && advanced)
+	if index == next && !usePhysical {
 		// In-order compaction at the operational ETA is handled separately.
 		return time.Time{}, false
 	}
-	if index > gap+1 && index+1 < len(entries) && !adjacentValid(policy, entries[index-1], entries[index+1]) {
+	if index > next && index+1 < len(entries) && !adjacentValid(policy, entries[index-1], entries[index+1]) {
 		// Moving this aircraft must leave valid wake and STAR spacing at its old slot.
 		return time.Time{}, false
 	}
@@ -107,7 +113,10 @@ func gapFillLowerBound(policy preparedPolicy, entries []allocatedEntry, gap, ind
 	if flight.SlotNotBefore != nil && flight.SlotNotBefore.After(lower) {
 		lower = *flight.SlotNotBefore
 	}
-	for _, crossed := range entries[gap+1 : index] {
+	if gap < 0 {
+		return lower, index == 0 && policy.firstVacancy == 1 && advanced && lower.Before(entries[0].time)
+	}
+	for _, crossed := range entries[next:index] {
 		if !canPassForGap(flight, crossed.flight) {
 			// A reservation that cannot be crossed can still have usable space after it.
 			if boundary := crossed.time.Add(time.Nanosecond); boundary.After(lower) {
@@ -124,7 +133,7 @@ func gapFillLowerBound(policy preparedPolicy, entries []allocatedEntry, gap, ind
 	if boundary := leading.time.Add(requiredGap(policy, leading.flight, flight, lower)); boundary.After(lower) {
 		lower = policy.limitToNextRateChange(lower, boundary)
 	}
-	return lower, lower.Before(entries[gap+1].time)
+	return lower, lower.Before(entries[next].time)
 }
 
 func gapFillEligible(flight preparedFlight) bool {

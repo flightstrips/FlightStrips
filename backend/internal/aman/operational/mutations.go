@@ -72,6 +72,7 @@ func (s *Service) MoveFlight(auth aman.CommandContext, command aman.MoveFlightCo
 		if err != nil {
 			return sequence.CommandChange{}, err
 		}
+		s.interleaveAfterReorder(state, &decision, command.Callsign, auth)
 		return s.movedSequenceChange(s.applyDecision(state, decision), decision, nil, "move_flight", command.Callsign, nil)
 	}, nil
 }

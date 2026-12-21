@@ -698,6 +698,68 @@ func TestCrossSTARGapFillingPreservesOperationalConstraints(t *testing.T) {
 	}
 }
 
+func TestFirstArrivalRequiresVacancyToAdvanceOnPhysicalTime(t *testing.T) {
+	input, at := starGapInput()
+	input.Flights = input.Flights[:1]
+	first := &input.Flights[0]
+	ready := at.Add(6 * time.Minute)
+	first.UsePhysicalTimeForGaps, first.PromotionNotBefore = true, &ready
+	result, promotions, err := sequence.GenerateWithVacancyPromotions(input, nil, at)
+	require.NoError(t, err)
+	require.Empty(t, promotions)
+	require.Equal(t, first.CurrentSlot.Time, entryFor(t, result, first.Callsign).Time)
+}
+
+func TestRankedHolderAdvancesInPlaceAfterRemoval(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		transit, want time.Duration
+	}{
+		{"reachable", 8 * time.Minute, 12 * time.Minute},
+		{"limited by earlier release", 14 * time.Minute, 14 * time.Minute},
+		{"cannot release before leader", 18 * time.Minute, 18 * time.Minute},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			input, at := starGapInput()
+			// The second arrival has left the sequence. Release times, not
+			// landing times, determine priority between these two holds.
+			input.Flights = append(input.Flights[:1], input.Flights[2])
+			lead, held := &input.Flights[0], &input.Flights[1]
+			first, second := 1, 2
+			lead.ReleaseRank, lead.HoldingTransit = &first, 10*time.Minute
+			held.ReleaseRank, held.HoldingTransit = &second, test.transit
+			held.UsePhysicalTimeForGaps = true
+			ready := at.Add(12 * time.Minute)
+			held.PromotionNotBefore = &ready
+			result, _, err := sequence.GenerateWithVacancyPromotions(input, nil, at.Add(-time.Minute))
+			require.NoError(t, err)
+			require.False(t, result.HasConflicts())
+			require.Equal(t, lead.CurrentSlot.Time, entryFor(t, result, lead.Callsign).Time)
+			require.Equal(t, at.Add(test.want), entryFor(t, result, held.Callsign).Time)
+		})
+	}
+}
+
+func TestFirstVacancyPreservesReleaseRankWhenEarlierReleaseLandsLater(t *testing.T) {
+	input, at := starGapInput()
+	input.Flights = input.Flights[1:]
+	short, long := &input.Flights[0], &input.Flights[1]
+	first, second := 1, 2
+	long.ReleaseRank, long.HoldingTransit = &first, 12*time.Minute
+	short.ReleaseRank, short.HoldingTransit = &second, 6*time.Minute
+	short.ActiveHoldingSince, short.UsePhysicalTimeForGaps = &at, true
+	ready := at.Add(10 * time.Minute)
+	short.PromotionNotBefore = &ready
+
+	result, _, err := sequence.GenerateWithVacancyPromotions(input, nil, at)
+	require.NoError(t, err)
+	require.False(t, result.HasConflicts())
+	require.Equal(t, long.CurrentSlot.Time, entryFor(t, result, long.Callsign).Time)
+	// Both may release at +6 from independent holds. An earlier landing for
+	// the short transit would release the second holder ahead of the first.
+	require.Equal(t, at.Add(12*time.Minute), entryFor(t, result, short.Callsign).Time)
+}
+
 func TestRebuiltHoldingFillsGapOnlyWhenReleaseOrderRemainsValid(t *testing.T) {
 	for _, transit := range []time.Duration{8 * time.Minute, 10 * time.Minute} {
 		t.Run(transit.String(), func(t *testing.T) {

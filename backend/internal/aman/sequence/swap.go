@@ -2,7 +2,6 @@ package sequence
 
 import (
 	"slices"
-	"sort"
 
 	"FlightStrips/internal/aman"
 )
@@ -34,25 +33,10 @@ func ApplySwap(input Input, command aman.SwapFlightsCommand) (Decision, error) {
 	if !swapFreezeAllowed(first.FreezeReason) || !swapFreezeAllowed(second.FreezeReason) {
 		return Decision{}, invalidTransition("swap cannot override manual or TMA freezes")
 	}
-	current, err := Generate(working)
+	order, err := swapOrder(working, first.RunwayGroupID)
 	if err != nil {
-		return Decision{}, err
+		return Decision{}, invalidTransition("swap cannot determine the runway order: " + err.Error())
 	}
-	order := groupOrder(current, first.RunwayGroupID)
-	// The operator swaps the displayed, committed positions. A fresh automatic
-	// candidate may already differ because predictions changed in the meantime.
-	// Keep uncommitted new arrivals after the existing sequence.
-	sort.SliceStable(order, func(i, j int) bool {
-		a := working.Flights[flightIndex(working.Flights, order[i])].CurrentSlot
-		b := working.Flights[flightIndex(working.Flights, order[j])].CurrentSlot
-		if a == nil || b == nil {
-			return a != nil && b == nil
-		}
-		if !a.Time.Equal(b.Time) {
-			return a.Time.Before(b.Time)
-		}
-		return a.Sequence < b.Sequence
-	})
 	from, to := slices.Index(order, first.Callsign), slices.Index(order, second.Callsign)
 	if from < 0 || to < 0 || first.CurrentSlot == nil || second.CurrentSlot == nil {
 		return Decision{}, invalidTransition("swap requires two committed sequence positions")
@@ -67,6 +51,47 @@ func ApplySwap(input Input, command aman.SwapFlightsCommand) (Decision, error) {
 	}
 	retainSwapPositions(&working, input, order, first.Callsign, second.Callsign)
 	return Decision{Input: working, Candidate: candidate, Changed: true}, nil
+}
+
+// A changed estimate can make the old order infeasible even when the swap
+// resolves it. Use the displayed positions for every committed arrival.
+func swapOrder(input Input, group aman.RunwayGroupID) ([]aman.Callsign, error) {
+	policies, groups, err := prepareInput(input)
+	if err != nil {
+		return nil, err
+	}
+	flights := groups[group]
+	order := make([]aman.Callsign, 0, len(flights))
+	for _, entry := range committedHoldingSlotEntries(flights) {
+		order = append(order, entry.flight.Callsign)
+	}
+	var pending []preparedFlight
+	for _, f := range flights {
+		if f.CurrentSlot == nil && f.State != aman.StateLanded && f.State != aman.StateRemoved {
+			pending = append(pending, f)
+		}
+	}
+	if len(pending) == 0 {
+		return order, nil
+	}
+	if len(pending) == 1 {
+		return append(order, pending[0].Callsign), nil
+	}
+	// If the old sequence is blocked, optimize the new arrivals separately.
+	// Only their relative order is used. generateReorder checks the full proposal.
+	entries, _, err := generateGroup(policies[group], flights, nil)
+	if err != nil {
+		entries, _, err = generateGroup(policies[group], pending, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, entry := range entries {
+		if entry.flight.CurrentSlot == nil {
+			order = append(order, entry.flight.Callsign)
+		}
+	}
+	return order, nil
 }
 
 func swapFreezeAllowed(reason aman.FreezeReason) bool {

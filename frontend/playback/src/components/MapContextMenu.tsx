@@ -32,7 +32,8 @@ interface MapContextMenuProps {
 
 /** Right-click menu on the map: a shortcut to the traffic options of Layers (trail lines, leader lines, the level-off arc and aircraft labels). */
 export function MapContextMenu({ point, onClose, settings, onChange, onOpenLayers }: MapContextMenuProps) {
-  // Layers opens once this menu has closed and stopped moving focus back to the map.
+  // Layers opens only once this menu has finished closing, so the menu's own focus return cannot pull focus out of the
+  // popover. A safeguard: Radix returns focus to the trigger, which here is a span that cannot take it.
   const openLayers = useRef(false)
   const trail = TRAIL_OPTIONS.find((o) => o.value === settings.trailSeconds)?.label ?? "Off"
   const label = LABEL_OPTIONS.find((o) => o.value === settings.labels)?.label ?? "Off"

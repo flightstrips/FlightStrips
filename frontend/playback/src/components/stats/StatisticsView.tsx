@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { ChartColumn, ChevronLeft, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
@@ -54,6 +54,8 @@ export interface StatisticsViewProps {
   prefs: StatsPrefs
   onPrefs: (patch: Partial<StatsPrefs>) => void
   onOpenLibrary: () => void
+  /** Above 0 when opened from the occupancy window: focus moves to the position picker, or the view while it waits. */
+  focusToken?: number
 }
 
 /** The position shown: the chosen one while it exists, else the default. */
@@ -138,8 +140,15 @@ function rangeOccupancy(result: OccupancyResult, position: PositionOccupancy, ra
   return { peak, assumed: assumed.size }
 }
 
-export function StatisticsView({ engine, session, occupancy, coverage, movements, sectorLoading, prefs, onPrefs, onOpenLibrary }: StatisticsViewProps) {
+export function StatisticsView({ engine, session, occupancy, coverage, movements, sectorLoading, prefs, onPrefs, onOpenLibrary, focusToken = 0 }: StatisticsViewProps) {
   const time = useThrottledTime(engine, 250)
+  const rootRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (focusToken <= 0) return
+    const root = rootRef.current
+    const picker = root?.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Position"]')
+    ;(picker && !picker.disabled ? picker : root)?.focus({ preventScroll: true })
+  }, [focusToken])
   const [hover, setHover] = useState<ChartHover | null>(null)
   const [page, setPage] = useState(0)
   const [pageSize, setPageSize] = useState<number>(POSITIONS_PAGE_SIZES[0])
@@ -263,7 +272,7 @@ export function StatisticsView({ engine, session, occupancy, coverage, movements
   )
 
   return (
-    <div className="absolute inset-0 overflow-y-auto bg-background outline-none" data-testid="statistics-view" tabIndex={-1}>
+    <div ref={rootRef} className="absolute inset-0 overflow-y-auto bg-background outline-none" data-testid="statistics-view" tabIndex={-1}>
       <div className="mx-auto flex max-w-[1500px] flex-col gap-3.5 px-4 pt-[6.5rem] pb-6 sm:px-5 sm:pt-14 lg:pr-5">
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="flex items-center gap-2 text-[15px] font-[550]"><ChartColumn className="size-4 text-muted-foreground" aria-hidden="true" />Statistics</h1>

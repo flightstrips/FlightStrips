@@ -190,6 +190,8 @@ export default function App() {
   /** Floating occupancy window over the map, and a counter that moves focus into it when opened from the toolbar. */
   const [occupancyOpen, setOccupancyOpen] = useState(false)
   const [occupancyFocus, setOccupancyFocus] = useState(0)
+  /** Bumped when the occupancy window opens the statistics view: focus moves into the view. */
+  const [statsFocus, setStatsFocus] = useState(0)
   /** Statistics view choices; they belong to the recording that is open. */
   const [statsState, setStatsState] = useState<{ id?: string; prefs: StatsPrefs }>({ prefs: DEFAULT_STATS_PREFS })
   const sepSetRef = useRef<string[]>([])
@@ -463,8 +465,10 @@ export default function App() {
   }, [sessionKey])
   const statisticsWanted = !!session && (viewMode === "stats" || occupancyOpen)
   // The window unmounts in the statistics view; coming back must not pull focus into it again.
+  // Likewise a later visit to the statistics view (V, the view menu) leaves focus where it is.
   useEffect(() => {
     if (viewMode === "stats") setOccupancyFocus(0)
+    else setStatsFocus(0)
   }, [viewMode])
   const coverage = useCoverage(controllerPresence, settings.onlineSectors || statisticsWanted)
   const onlineSectors = useOnlineSectors(coverage, settings.onlineSectors, time, settings.sectorLevel, sectorState)
@@ -1239,6 +1243,7 @@ export default function App() {
               prefs={statsPrefs}
               onPrefs={patchStats}
               onOpenLibrary={() => setLibraryOpen(true)}
+              focusToken={statsFocus}
             />
           )}
           {view === "final" &&
@@ -1429,15 +1434,10 @@ export default function App() {
           onPositionChange={(position) => patchStats({ position })}
           onClose={() => setOccupancyOpen(false)}
           onOpenStatistics={() => {
+            // The window and its toolbar button go away: the view takes focus when it mounts.
             setOccupancyOpen(false)
+            setStatsFocus((n) => n + 1)
             setViewMode("stats")
-            // The window and its toolbar button are gone: focus goes to the view's position picker, or the view itself
-            // while the picker waits for the occupancy result.
-            requestAnimationFrame(() => {
-              const view = document.querySelector<HTMLElement>('[data-testid="statistics-view"]')
-              const picker = view?.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="Position"]')
-              ;(picker && !picker.disabled ? picker : view)?.focus({ preventScroll: true })
-            })
           }}
           focusToken={occupancyFocus}
         />

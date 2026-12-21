@@ -303,6 +303,18 @@ describe("statistics view", () => {
     expect(screen.getByRole("heading", { name: /Occupancy · EKCH_W_APP/ })).toBeInTheDocument()
   })
 
+  it("takes focus on mount only for a focus token, on the picker or on the view while the picker waits", () => {
+    const props = { engine: makeEngine(), session, coverage: coverageState, movements, sectorLoading: false, prefs: DEFAULT_STATS_PREFS, onPrefs: () => {}, onOpenLibrary: () => {} }
+    const { unmount } = render(<StatisticsView {...props} occupancy={occupancy} focusToken={1} />)
+    expect(screen.getByRole("combobox", { name: "Position" })).toHaveFocus()
+    unmount()
+    const calculating = render(<StatisticsView {...props} occupancy={{ waitingForSectors: false, progress: 0.5 }} focusToken={1} />)
+    expect(screen.getByTestId("statistics-view")).toHaveFocus()
+    calculating.unmount()
+    render(<StatisticsView {...props} occupancy={occupancy} />)
+    expect(document.body).toHaveFocus()
+  })
+
   it("lists positions with their totals and switches the chart from a row", async () => {
     const user = userEvent.setup()
     render(<View engine={makeEngine()} />)

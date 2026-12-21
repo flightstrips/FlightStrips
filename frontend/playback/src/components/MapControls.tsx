@@ -66,8 +66,9 @@ export function MapControls({ map, measuring, onToggleRuler, settings, onSetting
   const bounds = useRef<HTMLDivElement>(null)
   const row = useRef<HTMLDivElement>(null)
   const labels = useToolbarFit(row, bounds)
-  // Hairlines split the groups while any label shows; icons only, the row may wrap and a hairline would start a line.
-  const group = "flex items-center gap-1.5 border-l border-line-strong pl-1.5 first:border-l-0 first:pl-0 group-data-[labels=none]/toolbar:border-l-0 group-data-[labels=none]/toolbar:pl-0"
+  // Hairlines split the groups while any label shows. Icons only, the row may wrap: the groups dissolve so the buttons
+  // wrap one by one (two lines on a phone instead of a group per line), and no hairline can start a line.
+  const group = "flex items-center gap-1.5 border-l border-line-strong pl-1.5 first:border-l-0 first:pl-0 group-data-[labels=none]/toolbar:contents"
   return (
     // The space the toolbar may take: what the map leaves it, at least half the map. Clicks pass through to the map;
     // only the controls themselves take them.

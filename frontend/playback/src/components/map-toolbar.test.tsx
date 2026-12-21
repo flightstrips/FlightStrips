@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { act, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { MapControls } from "@/components/MapControls"
@@ -124,6 +124,39 @@ describe("map toolbar", () => {
     wrapsAt = ["all", "view"]
     renderToolbar()
     expect(toolbar()).toHaveAttribute("data-labels", "none")
+  })
+
+  it("drops labels when the toolbar gets too narrow and brings them back when there is room again", () => {
+    let wrapsAt: string[] = []
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.toolbarGroup === "display" && wrapsAt.includes(this.parentElement?.dataset.labels ?? "") ? 40 : 0
+    })
+    const callbacks: ResizeObserverCallback[] = []
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          callbacks.push(cb)
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    const resize = () => act(() => callbacks.forEach((cb) => cb([], {} as ResizeObserver)))
+    renderToolbar()
+    const toolbar = screen.getByRole("toolbar", { name: "Map features" })
+    expect(toolbar).toHaveAttribute("data-labels", "all")
+    wrapsAt = ["all"]
+    resize()
+    expect(toolbar).toHaveAttribute("data-labels", "view")
+    wrapsAt = ["all", "view"]
+    resize()
+    expect(toolbar).toHaveAttribute("data-labels", "none")
+    wrapsAt = []
+    resize()
+    expect(toolbar).toHaveAttribute("data-labels", "all")
+    vi.unstubAllGlobals()
   })
 
   it("keeps every button's name and count when the labels are hidden", () => {

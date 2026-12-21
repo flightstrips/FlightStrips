@@ -10,10 +10,13 @@ export const PANEL_LABEL_CLASS = "hidden group-data-[labels=all]/toolbar:inline"
 /** Labels of the view switch and Layers: the last to give way. */
 export const VIEW_LABEL_CLASS = "hidden group-data-[labels=all]/toolbar:inline group-data-[labels=view]/toolbar:inline"
 
-/** True when every group of the row sits on the first line. */
+/** True when no group of the row sits below the first line (a pixel of height difference does not count as wrapping). */
 function fitsOneLine(row: HTMLElement) {
   const groups = Array.from(row.children) as HTMLElement[]
-  return groups.every((g) => g.offsetTop === groups[0].offsetTop)
+  const first = groups[0]
+  if (!first) return true
+  const nextLine = first.offsetTop + Math.max(first.offsetHeight, 1)
+  return groups.every((g) => g.offsetTop < nextLine)
 }
 
 /**
@@ -28,6 +31,9 @@ export function useToolbarFit(rowRef: RefObject<HTMLElement | null>, boundsRef: 
     const row = rowRef.current
     if (!row) return
     const measure = () => {
+      // Every label showing and the row fits: nothing to try. Skipping the trial here also spares the browser the
+      // (harmless) "ResizeObserver loop" notice that trying stages inside the callback raises when the row is resized.
+      if (row.dataset.labels === "all" && fitsOneLine(row)) return
       // Try each stage on the element itself: layout is read synchronously, and only the result goes through React.
       let pick: ToolbarLabels = "none"
       for (const stage of STAGES) {

@@ -46,22 +46,18 @@ func prioritizeHeldAircraft(policy preparedPolicy, entries []allocatedEntry) []a
 			i = min(end+1, len(entries)-1)
 			continue
 		}
-		// In a tight A/B/A sequence an adjacent exchange would put both A
-		// arrivals together. Try the preceding A slot across ordinary traffic,
-		// keeping B in place and preserving the STAR at every landing time.
-		family := entries[i+1].flight.STARFamily
-		if family == "" || family == incoming.STARFamily || holdingPriority(incoming) != 0 {
-			continue
-		}
+		// An adjacent swap can put two arrivals on the same STAR together.
+		// Try earlier reachable slots across lower-priority traffic, leaving
+		// the intervening arrivals in place regardless of STAR mix.
+		advanced := &entries[i+1].flight
 		for earlier := i - 1; earlier >= 0; earlier-- {
 			other := &entries[earlier].flight
-			if !holdingExchangeEligible(other) || holdingPriority(other) != 0 {
+			if !holdingExchangeEligible(other) || holdingPriority(other) >= holdingPriority(advanced) ||
+				entries[earlier].time.Before(*advanced.PromotionNotBefore) {
 				break
 			}
-			if other.STARFamily == family {
-				if exchangeHoldingSlots(policy, entries, trial, others, earlier, i+1, i+1) {
-					i = min(i+2, len(entries)-1)
-				}
+			if exchangeHoldingSlots(policy, entries, trial, others, earlier, i+1, i+1) {
+				i = min(i+2, len(entries)-1)
 				break
 			}
 		}
@@ -92,6 +88,9 @@ func exchangeHoldingSlots(policy preparedPolicy, entries, trial, others []alloca
 		target = i
 	}
 	trial[last] = incoming
+	if !holdingExchangeSpacingValid(policy, trial, first, last) {
+		return false
+	}
 	if next == last && !stableExchangePreservesHoldingGaps(policy, trial, first, last, &entries[first], &entries[last]) {
 		return false
 	}
@@ -100,11 +99,18 @@ func exchangeHoldingSlots(policy preparedPolicy, entries, trial, others []alloca
 		// Delaying the inbound also tightens its followers' release bounds,
 		// including frozen reservations that later repair cannot move.
 		moved := index == first || index >= next && index <= last
-		if !moved && !HoldingPrecedes(incoming.flight.Flight, candidate.flight.Flight) {
-			continue
-		}
-		if moved && candidate.reason != ReasonRateWTC && !stableExchangeSpacingValid(policy, trial, index) {
-			return false
+		if !moved {
+			if index < next {
+				// Do not let an unchanged arrival pass its same-STAR leader
+				// or violate the advanced holder's release bound.
+				if automaticSTARPrecedes(&incoming.flight, &candidate.flight) ||
+					candidate.time.Before(holdingPlacementNotBefore(policy, trial, &candidate.flight, candidate.time, index)) {
+					return false
+				}
+			}
+			if !HoldingPrecedes(incoming.flight.Flight, candidate.flight.Flight) {
+				continue
+			}
 		}
 		others = append(others[:0], trial[:index]...)
 		others = append(others, trial[index+1:]...)
@@ -118,6 +124,28 @@ func exchangeHoldingSlots(policy preparedPolicy, entries, trial, others []alloca
 		}
 		entries[i] = trial[i]
 		noteOperation(&entries[i].flight, "holding_priority_exchange")
+	}
+	return true
+}
+
+// Final validation skips movable arrivals. Recheck the protected pairs
+// spanning the exchange, including neighbors exposed by a vacated slot.
+func holdingExchangeSpacingValid(policy preparedPolicy, trial []allocatedEntry, first, last int) bool {
+	previous := first - 1
+	for previous >= 0 && trial[previous].reason == ReasonRateWTC {
+		previous--
+	}
+	for i := first; i < len(trial); i++ {
+		if trial[i].reason == ReasonRateWTC {
+			continue
+		}
+		if previous >= 0 && !adjacentValid(policy, trial[previous], trial[i]) {
+			return false
+		}
+		if i > last {
+			break
+		}
+		previous = i
 	}
 	return true
 }

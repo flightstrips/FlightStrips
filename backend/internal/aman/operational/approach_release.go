@@ -191,7 +191,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		if f.Prediction != nil && f.Prediction.Publishable && fresh {
 			if f.Slot != nil && populateApproachReleaseTiming(f, &traffic, at) {
 				traffic.FeederTransit = holdingToFeederTransit(f, *f.Prediction, s.deps.Terminal)
-				traffic.NewHoldingEpisode = held && f.HoldingStack != nil && f.HoldingStack.Confirmed && f.HoldingStack.HoldingID == traffic.HoldingID && (f.ApproachRelease == nil || f.ApproachRelease.HoldingID != traffic.HoldingID || f.ApproachRelease.ReleasedAt != nil && f.HoldingStack.FirstObservedAt.After(*f.ApproachRelease.ReleasedAt))
+				traffic.NewHoldingEpisode = held && newApproachReleaseEpisode(f, &traffic)
 				traffic.Episode = fmt.Sprintf("%s/%s", traffic.HoldingID, traffic.EntryAt.UTC().Format(time.RFC3339Nano))
 				if r := f.ApproachRelease; r != nil && r.HoldingID == traffic.HoldingID && !traffic.NewHoldingEpisode {
 					traffic.Episode = r.Episode
@@ -307,6 +307,25 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		applyHoldingFeederTiming(state.Authoritative, f, &p, r.FeederTransit)
 	}
 	return result.WakeConflicts
+}
+
+func newApproachReleaseEpisode(f aman.AMANFlight, t *release.Traffic) bool {
+	r := f.ApproachRelease
+	// A nearby stack can survive cancellation or be reacquired on a later
+	// lap. Only a new observed entry after withdrawal of an established hold
+	// can supersede an overdue release without downstream route evidence.
+	if r != nil && r.HoldingID == t.HoldingID && r.HoldingReentryAfter != nil && !retainedTimingUnavailable(f) {
+		e := aman.ActiveHoldingEpisode(f)
+		if e != nil && e.Fix == f.HoldingClearance.Hold && (e.Source == "near_fix" || e.Source == "fix_crossing") &&
+			e.StartedAt.After(*r.HoldingReentryAfter) &&
+			e.StartedAt.After(r.ReleaseAt) && (r.ReleasedAt == nil || e.StartedAt.After(*r.ReleasedAt)) {
+			t.EntryAt = maxTime(t.EntryAt, *e.StartedAt)
+			return true
+		}
+	}
+	stack := f.HoldingStack
+	return stack != nil && stack.Confirmed && stack.HoldingID == t.HoldingID &&
+		(r == nil || r.HoldingID != t.HoldingID || r.ReleasedAt != nil && stack.FirstObservedAt.After(*r.ReleasedAt))
 }
 
 func observedPastReservedHold(f aman.AMANFlight, r aman.ApproachReleaseReservation) bool {

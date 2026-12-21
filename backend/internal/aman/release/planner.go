@@ -150,6 +150,10 @@ func cloneReservation(r *aman.ApproachReleaseReservation) *aman.ApproachReleaseR
 		transit := *r.FeederTransit
 		copy.FeederTransit = &transit
 	}
+	if r.HoldingReentryAfter != nil {
+		at := *r.HoldingReentryAfter
+		copy.HoldingReentryAfter = &at
+	}
 	if r.ReleasedAt != nil {
 		at := *r.ReleasedAt
 		copy.ReleasedAt = &at

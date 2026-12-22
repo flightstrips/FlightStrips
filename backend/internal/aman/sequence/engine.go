@@ -59,6 +59,7 @@ type Policy struct {
 	UnknownSeparation        time.Duration
 	SameSTARSpacing          SameSTARSpacing
 	retainRankedReleases     bool
+	BalanceHoldsAt           time.Time `json:"-"`
 }
 
 // SameSTARSpacing applies an additional grid gap between flights using the
@@ -721,6 +722,11 @@ func generateGroup(policy preparedPolicy, flights []preparedFlight, promotions m
 	allocated = optimizeMovableOrder(policy, entries, ordered, allocated)
 	allocated = optimizeStableSameSTAR(policy, allocated)
 	allocated = prioritizeHeldAircraft(policy, allocated)
+	// The automatic refresh supplies a time and completes vacancy planning
+	// first. Never spend the controller interleaving delay allowance here.
+	if promotions != nil && !policy.BalanceHoldsAt.IsZero() && policy.AllowCrossFeederOvertake {
+		balanceOccupiedHolds(policy, allocated)
+	}
 	// Validate protected spacing against the final slot order: a Stable
 	// exchange can resolve a conflict present in the captured reservations.
 	previousProtected := -1

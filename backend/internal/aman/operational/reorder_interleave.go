@@ -3,6 +3,7 @@ package operational
 import (
 	"FlightStrips/internal/aman"
 	"FlightStrips/internal/aman/sequence"
+	"time"
 )
 
 func (s *Service) swapAndInterleave(state aman.AirportState, auth aman.CommandContext, command aman.SwapFlightsCommand) (sequence.Decision, error) {
@@ -13,19 +14,29 @@ func (s *Service) swapAndInterleave(state aman.AirportState, auth aman.CommandCo
 	return decision, err
 }
 
-// Check the pre-command release plan before refreshing any holdings. Older
-// snapshots can carry an imminent published release without a reservation.
 func (s *Service) interleaveAfterReorder(state aman.AirportState, decision *sequence.Decision, target aman.Callsign, auth aman.CommandContext) {
+	at := s.prepareReorderTiming(state, decision, auth)
+	decision.InterleaveAfterReorder(target, at)
+}
+
+// A release can fall due while waiting for the airport lock. Older snapshots
+// can carry an imminent published release without a reservation.
+func (s *Service) prepareReorderTiming(state aman.AirportState, decision *sequence.Decision, auth aman.CommandContext) time.Time {
+	at := maxTime(auth.ReceivedAt, s.holdingPlanTime(state))
 	for i := range decision.Input.Flights {
 		f := &decision.Input.Flights[i]
-		if !f.UsePhysicalTimeForGaps {
+		index := flightIndex(state.Flights, f.Callsign)
+		if index < 0 {
+			f.UsePhysicalTimeForGaps = false
 			continue
 		}
-		index := flightIndex(state.Flights, f.Callsign)
-		if index < 0 || s.captureLegacyApproachRelease(state.Flights[index], state.Airport, auth.ReceivedAt).ApproachRelease != nil {
+		if r := s.captureLegacyApproachRelease(state.Flights[index], state.Airport, at).ApproachRelease; r != nil {
 			f.UsePhysicalTimeForGaps = false
+			if r.HoldingID == f.HoldingQueueID {
+				f.HoldingReleaseAt = &r.ReleaseAt
+			}
 		}
-		f.AllowSuperstableRespace = auth.HasFMPAuthority() && f.CurrentSlot != nil && f.CurrentSlot.Time.After(auth.ReceivedAt)
+		f.AllowSuperstableRespace = auth.HasFMPAuthority() && f.CurrentSlot != nil && f.CurrentSlot.Time.After(at)
 	}
-	decision.InterleaveAfterReorder(target, auth.ReceivedAt)
+	return at
 }

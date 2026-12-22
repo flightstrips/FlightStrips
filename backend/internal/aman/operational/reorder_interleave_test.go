@@ -124,3 +124,75 @@ func TestReorderInterleavesAfterHeavy(t *testing.T) {
 		})
 	}
 }
+
+func TestMoveRecoversExcessHoldingDelayBeforePublication(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	svc, state, observation := fallbackFixture(t, now)
+	svc.deps.Terminal.ApproachRelease = &aman.ApproachReleasePolicy{Enabled: true, TargetBuffer: 10, TaperStart: 6, MaxAdvanceSeconds: 600, LookaheadSeconds: 120}
+	group := &state.RunwayGroups[0]
+	group.ActiveRatePerHour, group.RateSchedule[0].ArrivalsPerHour = 44, 44
+	group.SameSTARSpacing = &aman.SameSTARSpacingPolicy{Enabled: true, ActivationRatePerHour: 4, MinimumEmptySlots: 1}
+	start := now.Add(25 * time.Minute)
+	transit := 15 * time.Minute
+	entered := now.Add(-time.Minute)
+	for i, id := range []string{"HOLD1", "HOLD2", "MOVE"} {
+		at := start.Add([]time.Duration{0, 284, 448}[i] * time.Second)
+		f := gapCommandFlight(id, group.ID, at, i+1, aman.StateStable, aman.FreezeNone)
+		o := observation
+		o.Callsign, o.WakeCategory = id, stringPointer("M")
+		f.LatestObservation = &o
+		f.SelectedSTARFamily = f.SelectedFeeder
+		f.Prediction.GeneratedAt, f.Prediction.InputObservedAt = now, now
+		f.Prediction.RawTETA = now.Add(transit)
+		f.UpdatedAt = now
+		if i < 2 {
+			f.SelectedHolding = stringPointer("STACK")
+			f.HoldingClearance = &aman.HoldingClearance{HoldType: aman.HoldingClearanceEnroute, Hold: "FIX", ObservedAt: entered}
+			f.HoldingStack = &aman.HoldingStackState{HoldingID: "STACK", Confirmed: true, ConsecutiveObservations: 3, CandidateObservedAt: now, FirstObservedAt: entered}
+			f.Prediction.HoldingFixETA = &now
+		}
+		state.Flights = append(state.Flights, f)
+	}
+	svc.refreshHoldingPlans(&state)
+	repo := &memoryRepository{has: true, state: state}
+	publisher := &recordingPublisher{}
+	actions := recomputeActions(t, svc, repo, publisher, now)
+	command := aman.MoveFlightCommand{
+		Metadata:      aman.CommandMetadata{CommandID: "move", ExpectedRevision: state.Revision},
+		RunwayGroupID: group.ID, Callsign: "MOVE", BeforeCallsign: &state.Flights[0].Callsign,
+	}
+	_, err := actions.MoveFlight(t.Context(), closureAuth(now), command)
+	require.NoError(t, err)
+	require.Len(t, publisher.states, 1)
+	require.Len(t, repo.commits, 1)
+	for _, updated := range []aman.AirportState{publisher.states[0], cloneGapState(t, repo.state)} {
+		event, err := frontend.NewAMANStateEvent(updated, aman.EffectiveAuthoritative, aman.TechnicalHealth{DesiredMode: updated.Mode, EffectiveMode: aman.EffectiveAuthoritative})
+		require.NoError(t, err)
+		require.Len(t, event.Data.Flights, 3)
+		releases := make(map[string]*string)
+		for _, published := range event.Data.Flights {
+			releases[published.Callsign] = published.ApproachReleaseTime
+		}
+		for i, id := range []string{"MOVE", "HOLD1", "HOLD2"} {
+			f := stateFlight(t, updated, id)
+			want := start.Add(time.Duration(i) * 164 * time.Second)
+			require.Equal(t, i+1, f.Slot.Sequence)
+			require.Equal(t, want, f.Slot.Time)
+			if i > 0 {
+				require.NotNil(t, releases[id])
+				require.Equal(t, want.Add(-transit).Format("2006-01-02T15:04:05.000Z"), *releases[id])
+			}
+		}
+	}
+
+	// With the same receipt time but a later planning clock, the original
+	// recovery would backdate release. Allow only the remaining slack.
+	plannedAt := now.Add(13 * time.Minute)
+	svc.deps.Now = func() time.Time { return plannedAt }
+	apply, err := svc.MoveFlight(closureAuth(now), command)
+	require.NoError(t, err)
+	change, err := apply(state)
+	require.NoError(t, err)
+	first := stateFlight(t, change.State, "HOLD1")
+	require.Equal(t, plannedAt.Add(time.Second), first.Prediction.HoldingPlan.ApproachReleaseTime)
+}

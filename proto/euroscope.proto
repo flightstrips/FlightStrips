@@ -71,6 +71,7 @@ enum EventType {
   EVENT_VACS_REQUEST = 60;
   EVENT_VACS_RESULT = 61;
   EVENT_PRIVATE_MESSAGE_RESULT = 62;
+  EVENT_RUNWAY_OCCUPANCY = 63;
 }
 
 // Every websocket frame contains exactly one event. Using a oneof makes the
@@ -152,6 +153,7 @@ message Envelope {
     VacsRequestEvent vacs_request = 60;
     VacsResultEvent vacs_result = 61;
     PrivateMessageResultEvent private_message_result = 62;
+    RunwayOccupancyEvent runway_occupancy = 63;
   }
 }
 
@@ -547,6 +549,19 @@ message FrequencyMessageResultEvent {
 }
 
 // Session metadata; updating this must not trigger an operational sync.
+// One strip on a runway. The runway is empty when the strip has none.
+message RunwayOccupant {
+  string callsign = 1;
+  string runway = 2;
+}
+
+// Complete replacement of the strips on the airport's runways. Only sent for
+// airports whose workflow tracks them, also when there are none.
+message RunwayOccupancyEvent {
+  string airport = 1;
+  repeated RunwayOccupant occupants = 2;
+}
+
 message MasterInfoEvent {
   string master_callsign = 1;
 }

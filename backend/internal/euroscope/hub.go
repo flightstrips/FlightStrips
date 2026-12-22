@@ -363,6 +363,7 @@ func (hub *Hub) OnRegister(client *Client) {
 	hub.adjustAirportClientCount(client.airport, identity.observer, 1)
 	hub.sendInitialAMANGainLoss(client)
 	hub.sendInitialAMANHoldingEAT(client)
+	go hub.sendInitialRunwayOccupancy(client)
 	// Start recording if in record mode and not already recording this session
 	if config.IsRecordMode() && !hub.IsRecording(client.session) {
 		err := hub.StartRecording(client.session, client.airport, "LIVE", "Auto-recorded session")
@@ -1139,6 +1140,11 @@ func (hub *Hub) broadcastMasterInfo(session int32) {
 	for client := range hub.clients {
 		if client.session == session {
 			client.Enqueue(euroscope.MasterInfoEvent{MasterCallsign: callsign})
+			// A plugin drops what it receives between an election and its
+			// master info, so repeat the runway occupancy after it.
+			if election.occupancy != nil {
+				client.Enqueue(election.occupancy)
+			}
 		}
 	}
 	election.gate.RUnlock()

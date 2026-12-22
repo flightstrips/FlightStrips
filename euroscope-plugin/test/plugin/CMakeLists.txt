@@ -43,6 +43,7 @@ set(ALL_FILES
 
         # Runway
         runway/RunwayServiceTest.cpp
+        runway/RunwayOccupancyShareTest.cpp
 
         # Controller
         controller/ControllerServiceTest.cpp

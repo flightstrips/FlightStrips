@@ -1119,6 +1119,7 @@ func (hub *Hub) sendStripUpdate(ctx context.Context, session int32, callsign str
 	if err != nil {
 		return
 	}
+	hub.reportRunwayOccupancy(session, callsign, strip)
 	if pendingDisconnect && strip.BoardState == nil {
 		return
 	}
@@ -1165,6 +1166,14 @@ func (hub *Hub) sendStripUpdate(ctx context.Context, session int32, callsign str
 	}
 
 	publish(internalMessage{session: session, message: event})
+}
+
+// reportRunwayOccupancy tells the EuroScope hub that a strip changed, or is gone
+// when strip is nil, so that it can update the plugins that show occupied runways.
+func (hub *Hub) reportRunwayOccupancy(session int32, callsign string, strip *internalModels.Strip) {
+	if reporter, ok := hub.server.GetEuroscopeHub().(runwayOccupancyReporter); ok {
+		reporter.StripRunwayOccupancyChanged(session, callsign, strip)
+	}
 }
 
 func (hub *Hub) makeClxValidationContext(session int32) clx.Context {
@@ -1367,6 +1376,7 @@ func (hub *Hub) SendBulkBayEvent(session int32, bay string, strips []frontend.Bu
 }
 
 func (hub *Hub) SendAircraftDisconnect(session int32, callsign string) {
+	hub.reportRunwayOccupancy(session, callsign, nil)
 	event := frontend.AircraftDisconnectEvent{
 		Callsign: callsign,
 	}

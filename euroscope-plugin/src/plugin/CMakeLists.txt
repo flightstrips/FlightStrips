@@ -98,6 +98,8 @@ set(src__flightplan
 source_group("src\\flightplan" FILES ${src__flightplan})
 
 set(src__runway
+        runway/RunwayOccupancyShare.cpp
+        runway/RunwayOccupancyShare.h
         runway/RunwayService.cpp
         runway/RunwayService.h)
 source_group("src\\runway" FILES ${src__runway})

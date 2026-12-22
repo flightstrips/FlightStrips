@@ -390,6 +390,16 @@ func (h radis) restore(c Context, _ StripRestoration) (Decision, error) {
 	return Decision{Visibility: &StripVisibility{Visible: true}}, nil
 }
 
+// occupiesRunway follows the RUNWAY bay. A departure has left the runway once it
+// has an ATD, even while its strip is still there. A circuit flight uses the same
+// strip to land, so its ATD does not tell whether it is back on the runway.
+func (h radis) occupiesRunway(s Snapshot) bool {
+	if s.Bay != "RUNWAY" || s.RemovedAt != nil {
+		return false
+	}
+	return s.Origin != h.airport || s.Destination == h.airport || strings.TrimSpace(s.Annotations.ATD) == ""
+}
+
 // RADIS requests a departure squawk until the flight has departed: it has no
 // ATD and has not climbed to the automatic ATD height.
 func (h radis) departureSquawk(r DepartureSquawk) bool {

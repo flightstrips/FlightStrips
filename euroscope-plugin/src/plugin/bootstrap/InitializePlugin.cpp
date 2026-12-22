@@ -25,6 +25,7 @@
 #include "handlers/EkytApproachTrackingHandler.h"
 #include "handlers/GroundTagReleaseHandler.h"
 #include "handlers/AircraftSelectionHandler.h"
+#include "runway/RunwayOccupancyShare.h"
 #include "messages/MessageService.h"
 #include "runway/RunwayService.h"
 #include "tag_items/CdmStateHandler.h"
@@ -258,6 +259,14 @@ namespace FlightStrips {
             this->container->standService, this->container->routeService, this->container->runwayService);
         this->container->messageHandlers->RegisterHandler(this->container->messageService);
         this->container->timedEventHandlers->RegisterHandler(this->container->messageService);
+        const auto runwayOccupancyShare = std::make_shared<runway::RunwayOccupancyShare>(
+            [weakWebSocket = std::weak_ptr(this->container->webSocketService)] {
+                const auto webSocket = weakWebSocket.lock();
+                return webSocket && webSocket->IsConnected();
+            });
+        this->container->messageHandlers->RegisterHandler(runwayOccupancyShare);
+        this->container->connectionEventHandlers->RegisterHandler(runwayOccupancyShare);
+        this->container->timedEventHandlers->RegisterHandler(runwayOccupancyShare);
         this->container->authenticationEventHandlers->RegisterHandler(this->container->webSocketService);
         this->container->timedEventHandlers->RegisterHandler(
             std::make_shared<handlers::AircraftSelectionHandler>(this->container->plugin, this->container->webSocketService));

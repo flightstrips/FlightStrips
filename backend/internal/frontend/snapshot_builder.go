@@ -69,6 +69,10 @@ type pendingEuroscopeStripChecker interface {
 	IsAircraftDisconnectPending(session int32, callsign string) bool
 }
 
+type runwayOccupancyReporter interface {
+	StripRunwayOccupancyChanged(session int32, callsign string, strip *internalModels.Strip)
+}
+
 func NewSnapshotBuilder(deps SnapshotBuilderDependencies) *SnapshotBuilder {
 	return &SnapshotBuilder{
 		airports:               deps.Airports,

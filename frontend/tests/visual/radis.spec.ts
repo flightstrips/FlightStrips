@@ -433,6 +433,10 @@ for (const [name, flight] of [
     expect(text.y + text.height).toBeLessThanOrEqual(box.y + box.height);
     expect(text.x).toBeGreaterThanOrEqual(mark.x + mark.width - 0.5);
     expect(text.x + text.width).toBeLessThanOrEqual(box.x + box.width);
+    if (name === "departure with an RFL") {
+      const rfl = (await cell.getByText("F070", {exact: true}).boundingBox())!;
+      expect(rfl.y + rfl.height).toBeLessThanOrEqual(text.y);
+    }
   };
   await onBottomRow(page);
   await onBottomRow(peer);

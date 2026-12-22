@@ -314,21 +314,21 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 	return result.WakeConflicts
 }
 
-// If stream constraints prevent an imminent replacement, retry through
-// the planner. The next refresh must not treat a declined forecast as
-// a legacy commitment, even after a restart.
+// Once the planner retires an old admission, only it can accept the
+// replacement. A missing forecast, a freeze or a later slot can delay that
+// decision without turning the next forecast into a legacy commitment.
 func updateReentryAdmission(f *aman.AMANFlight, fact release.Traffic, horizon time.Time) {
 	e := aman.ActiveHoldingEpisode(*f)
-	orderConflict := f.Prediction != nil && f.Prediction.HoldingPlanBlockedBy != nil
-	replacing := fact.NewHoldingEpisode && (fact.Eligible || orderConflict) && fact.Reservation != nil && fact.Reservation.HoldingReentryAfter != nil
+	replacing := fact.NewHoldingEpisode && fact.Reservation != nil && fact.Reservation.HoldingReentryAfter != nil
 	if e == nil || !e.PendingApproachAdmission && !replacing {
 		return
 	}
 	episode := *e
-	episode.PendingApproachAdmission = f.ApproachRelease == nil && !fact.BaselineReleaseAt.After(horizon)
+	episode.PendingApproachAdmission = f.ApproachRelease == nil
 	f.HoldingEpisode = &episode
-	// Ordering conflicts retain the calculated EAT alongside the warning.
-	if episode.PendingApproachAdmission && !orderConflict && f.Prediction != nil && f.Prediction.HoldingPlan != nil {
+	// Keep distant forecasts and the advisory EAT alongside an order warning.
+	if episode.PendingApproachAdmission && f.Prediction != nil && f.Prediction.HoldingPlanBlockedBy == nil &&
+		f.Prediction.HoldingPlan != nil && !f.Prediction.HoldingPlan.ApproachReleaseTime.After(horizon) {
 		p := *f.Prediction
 		p.HoldingPlan = nil
 		f.Prediction = &p

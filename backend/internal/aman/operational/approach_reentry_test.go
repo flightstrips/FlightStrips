@@ -122,10 +122,26 @@ func TestApproachReleaseAfterHoldingReentry(t *testing.T) {
 		require.Empty(t, filtered.ReleaseBuffer.BlockedReasons)
 	})
 
-	for _, conflict := range []string{"stream spacing", "holding order"} {
+	t.Run("manual freeze at reentry", func(t *testing.T) {
+		trial := cloneGapState(t, reentry)
+		trial.Flights[0].FreezeReason = aman.FreezeManual
+		trial.Flights[0].Slot.Time = now.Add(13 * time.Minute)
+		for range 2 {
+			svc.refreshHoldingPlans(&trial)
+			require.Nil(t, trial.Flights[0].ApproachRelease)
+			require.Zero(t, trial.ReleaseBuffer.Projected())
+			trial = cloneGapState(t, trial)
+		}
+		trial.Flights[0].FreezeReason = aman.FreezeNone
+		svc.refreshHoldingPlans(&trial)
+		require.Equal(t, now, trial.Flights[0].ApproachRelease.ReleaseAt)
+		require.False(t, trial.Flights[0].HoldingEpisode.PendingApproachAdmission)
+	})
+
+	for _, conflict := range []string{"stream spacing", "holding order", "initially no forecast", "outside lookahead"} {
 		t.Run("declined replacement for "+conflict, func(t *testing.T) {
 			trial := cloneGapState(t, reentry)
-			trial.Flights[0].Slot.Time = now.Add(12*time.Minute + 30*time.Second)
+			imminent := now.Add(12*time.Minute + 30*time.Second)
 			if conflict == "holding order" {
 				trial.Flights[0].HoldingStack.FirstObservedAt = *trial.Flights[0].HoldingEpisode.StartedAt
 			}
@@ -135,8 +151,22 @@ func TestApproachReleaseAfterHoldingReentry(t *testing.T) {
 			leader.ApproachRelease.ReleaseAt = now
 			leader.LatestObservation.Surveillance.ObservedAt = &now
 			trial.Flights = append(trial.Flights, leader)
+			if conflict == "initially no forecast" {
+				svc.refreshHoldingPlans(&trial)
+				require.Nil(t, trial.Flights[0].Prediction.HoldingPlan)
+				require.Nil(t, trial.Flights[0].ApproachRelease)
+				trial = cloneGapState(t, trial)
+			}
 			// The leader's accepted release leaves too little stream spacing.
-			for range 2 {
+			for i := range 2 {
+				if conflict == "outside lookahead" && i == 1 {
+					trial.Flights[0].Slot.Time = now.Add(35 * time.Minute)
+					svc.refreshHoldingPlans(&trial)
+					require.Nil(t, trial.Flights[0].ApproachRelease)
+					require.NotNil(t, aman.HoldingEAT(trial.Flights[0]))
+					trial = cloneGapState(t, trial)
+				}
+				trial.Flights[0].Slot.Time = imminent
 				svc.refreshHoldingPlans(&trial)
 				require.Equal(t, now, trial.Flights[1].ApproachRelease.ReleaseAt)
 				require.Nil(t, trial.Flights[0].ApproachRelease)
@@ -152,6 +182,7 @@ func TestApproachReleaseAfterHoldingReentry(t *testing.T) {
 			trial.Flights[0].Slot.Time = now.Add(14 * time.Minute)
 			svc.refreshHoldingPlans(&trial)
 			require.Equal(t, now.Add(90*time.Second), trial.Flights[0].ApproachRelease.ReleaseAt)
+			require.False(t, trial.Flights[0].HoldingEpisode.PendingApproachAdmission)
 			require.Equal(t, 2, trial.ReleaseBuffer.Projected())
 		})
 	}

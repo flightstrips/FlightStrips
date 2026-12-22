@@ -78,7 +78,7 @@ func runwayOccupancyHub(t *testing.T) (*Hub, *runwayStrips, func(cid string) *Cl
 	strips := &runwayStrips{rows: map[string]models.Strip{}}
 	hub := &Hub{server: &testutil.MockServer{StripRepoVal: &testutil.MockStripRepository{ListFn: strips.list}}, clients: map[*Client]bool{}, done: make(chan struct{})}
 	connect := func(cid string) *Client {
-		client := startQueuedTestClient(&Client{send: make(chan events.OutgoingMessage, 32), closed: make(chan struct{}), workflow: bound, session: 42, airport: "EKBI", user: shared.NewAuthenticatedUser(cid, 0, nil)})
+		client := startQueuedTestClient(&Client{send: make(chan events.OutgoingMessage, 64), closed: make(chan struct{}), workflow: bound, session: 42, airport: "EKBI", user: shared.NewAuthenticatedUser(cid, 0, nil)})
 		hub.clientsMu.Lock()
 		hub.clients[client] = true
 		hub.clientsMu.Unlock()

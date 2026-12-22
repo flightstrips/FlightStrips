@@ -144,6 +144,28 @@ func TestFrontendStripUpdateService_RunwayChangePersistsSelectedRunway(t *testin
 	assert.Equal(t, callsign, publisher.callsign)
 }
 
+func TestFrontendStripUpdateService_RunwayChangePublishesBoardStripAfterTheWrite(t *testing.T) {
+	oldRunway, newRunway := "08L", "08R"
+	publisher := &recordingStripUpdatePublisher{}
+	publishedBefore := -1
+	store := &stripUpdateStoreFake{
+		getByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
+			return &models.Strip{Callsign: "SAS123", Session: 7, Bay: "RUNWAY", Runway: &oldRunway, BoardState: &models.StripBoardState{}}, nil
+		},
+		updateRunwayFn: func(context.Context, int32, string, *string, *int32) (int64, error) {
+			publishedBefore = publisher.calls
+			return 1, nil
+		},
+		appendControllerModifiedFieldFn: func(context.Context, int32, string, string) error { return nil },
+	}
+	service := NewFrontendStripUpdateService(store, nil, &testutil.MockEuroscopeHub{}, nil, nil, nil, nil, publisher)
+
+	err := service.handleRunwayUpdate(t.Context(), FrontendStripUpdateRequest{Session: 7, Cid: "123456", Event: frontendEvents.UpdateStripDataEvent{Callsign: "SAS123", Runway: &newRunway}}, &models.Strip{Callsign: "SAS123", Bay: "RUNWAY", Runway: &oldRunway, BoardState: &models.StripBoardState{}})
+	require.NoError(t, err)
+	require.Zero(t, publishedBefore)
+	require.Equal(t, 1, publisher.calls)
+}
+
 func TestFrontendStripUpdateService_EobtChangeTriggersCdmRecalculation(t *testing.T) {
 	ctx := context.Background()
 	const session = int32(7)

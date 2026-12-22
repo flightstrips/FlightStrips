@@ -6493,7 +6493,6 @@ func (x *FrequencyMessageResultEvent) GetAppliedActions() int32 {
 	return 0
 }
 
-// Session metadata; updating this must not trigger an operational sync.
 // One strip on a runway. The runway is empty when the strip has none.
 type RunwayOccupant struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -6601,6 +6600,7 @@ func (x *RunwayOccupancyEvent) GetOccupants() []*RunwayOccupant {
 	return nil
 }
 
+// Session metadata; updating this must not trigger an operational sync.
 type MasterInfoEvent struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	MasterCallsign string                 `protobuf:"bytes,1,opt,name=master_callsign,json=masterCallsign,proto3" json:"master_callsign,omitempty"`

@@ -29,8 +29,10 @@ type Client struct {
 
 	privateMessageResults atomic.Bool
 
-	announced         atomic.Bool
-	roleEligible      atomic.Bool
+	announced    atomic.Bool
+	roleEligible atomic.Bool
+	// occupancySent is set once this client was sent runway occupancy.
+	occupancySent     atomic.Bool
 	executionMu       sync.Mutex
 	executions        map[string]commandExecution
 	registered        chan struct{}

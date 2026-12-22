@@ -548,7 +548,6 @@ message FrequencyMessageResultEvent {
   int32 applied_actions = 5;
 }
 
-// Session metadata; updating this must not trigger an operational sync.
 // One strip on a runway. The runway is empty when the strip has none.
 message RunwayOccupant {
   string callsign = 1;
@@ -562,6 +561,7 @@ message RunwayOccupancyEvent {
   repeated RunwayOccupant occupants = 2;
 }
 
+// Session metadata; updating this must not trigger an operational sync.
 message MasterInfoEvent {
   string master_callsign = 1;
 }

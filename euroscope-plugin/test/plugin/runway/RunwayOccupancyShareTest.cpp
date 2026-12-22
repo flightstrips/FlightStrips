@@ -1,4 +1,5 @@
 #include "runway/RunwayOccupancyShare.h"
+#include "websocket/MembershipState.h"
 #include "websocket/generated/proto/euroscope.pb.h"
 
 #include <windows.h>
@@ -95,6 +96,31 @@ TEST(RunwayOccupancyShareTest, ClearsWhenTheConnectionOrMembershipEnds) {
     EXPECT_EQ(Shared(), "EKYT\nEKYT 08L SAS123\n");
     share.MembershipRemoved("EKYT", "member");
     EXPECT_EQ(Shared(), "");
+}
+
+// The backend repeats the occupancy after master info for this reason.
+TEST(RunwayOccupancyShareTest, IsOnlyAcceptedFromANewElectionAfterItsMasterInfo) {
+    FlightStrips::websocket::MembershipState state;
+    wire::Envelope master;
+    auto* context = master.mutable_context();
+    context->set_instance_id("instance");
+    context->set_transport_generation(1);
+    context->set_membership_id("member");
+    context->set_generation(1);
+    context->set_session_id(42);
+    context->set_airport("EKYT");
+    context->set_environment("LIVE");
+    context->set_master_epoch(1);
+    master.mutable_master_info();
+    ASSERT_TRUE(state.Accept(master, "instance", 1, "LIVE"));
+
+    context->set_master_epoch(2);
+    wire::Envelope occupancy;
+    *occupancy.mutable_context() = *context;
+    occupancy.mutable_runway_occupancy()->set_airport("EKYT");
+    EXPECT_FALSE(state.Accept(occupancy, "instance", 1, "LIVE"));
+    ASSERT_TRUE(state.Accept(master, "instance", 1, "LIVE"));
+    EXPECT_TRUE(state.Accept(occupancy, "instance", 1, "LIVE"));
 }
 
 TEST(RunwayOccupancyShareTest, IgnoresWhatAReaderCouldMisread) {

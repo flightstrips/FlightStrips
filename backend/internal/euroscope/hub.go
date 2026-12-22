@@ -1141,8 +1141,9 @@ func (hub *Hub) broadcastMasterInfo(session int32) {
 		if client.session == session {
 			client.Enqueue(euroscope.MasterInfoEvent{MasterCallsign: callsign})
 			// A plugin drops what it receives between an election and its
-			// master info, so repeat the runway occupancy after it.
-			if election.occupancy != nil {
+			// master info, so repeat the runway occupancy after it. A new
+			// client reads the strips first: this may be from before it.
+			if election.occupancy != nil && client.occupancySent.Load() {
 				client.Enqueue(election.occupancy)
 			}
 		}

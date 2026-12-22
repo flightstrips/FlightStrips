@@ -192,6 +192,56 @@ func TestRunwayOccupancyRetriesUntilTheStripsCanBeRead(t *testing.T) {
 	<-done
 }
 
+func TestRunwayOccupancyRetriesAStripThatLeftTheRunway(t *testing.T) {
+	hub, strips, connect := runwayOccupancyHub(t)
+	client := connect("tower")
+	strips.put("SAS1", "RUNWAY", "09", "")
+	hub.sendInitialRunwayOccupancy(client)
+	nextOccupancy(t, client)
+	reads := strips.reads()
+
+	left := strips.put("SAS1", "ACTIVE", "09", "")
+	strips.setError(errors.New("database unavailable"))
+	hub.StripRunwayOccupancyChanged(42, "SAS1", left)
+	require.Eventually(t, func() bool { return strips.reads() == reads+1 }, 5*time.Second, 5*time.Millisecond)
+	strips.setError(nil)
+	require.Empty(t, nextOccupancy(t, client))
+}
+
+func TestRegisteringSendsCurrentRunwayOccupancyOnly(t *testing.T) {
+	hub, strips, connect := runwayOccupancyHub(t)
+	first := connect("tower")
+	strips.put("SAS1", "RUNWAY", "09", "")
+	hub.sendInitialRunwayOccupancy(first)
+	nextOccupancy(t, first)
+
+	// Nobody is told of a change while no plugin is connected.
+	hub.clientsMu.Lock()
+	delete(hub.clients, first)
+	hub.clientsMu.Unlock()
+	hub.StripRunwayOccupancyChanged(42, "SAS1", strips.put("SAS1", "ACTIVE", "09", ""))
+	hub.StripRunwayOccupancyChanged(42, "SAS2", strips.put("SAS2", "RUNWAY", "27", ""))
+
+	second := connect("approach")
+	second.observer = true
+	hub.OnRegister(second)
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case message := <-second.send:
+			event, ok := message.(*es.RunwayOccupancyEvent)
+			if !ok {
+				continue
+			}
+			require.Len(t, event.Occupants, 1)
+			require.Equal(t, "SAS2", event.Occupants[0].Callsign)
+			return
+		case <-deadline:
+			t.Fatal("no runway occupancy received after registering")
+		}
+	}
+}
+
 func TestRunwayOccupancyIsRepeatedAfterMasterInfo(t *testing.T) {
 	hub, strips, connect := runwayOccupancyHub(t)
 	client := connect("tower")

@@ -14,7 +14,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const runwayOccupancyRetryDelay = 2 * time.Second
+const (
+	runwayOccupancyRetryDelay  = 2 * time.Second
+	runwayOccupancyReadTimeout = 10 * time.Second
+)
 
 // StripRunwayOccupancyChanged publishes the strips on the runways if this strip's
 // part in them changed. A nil strip is gone. It returns at once: callers may hold
@@ -26,17 +29,32 @@ func (hub *Hub) StripRunwayOccupancyChanged(session int32, callsign string, stri
 	}
 	occupant := runwayOccupantOf(client.workflow, strip)
 	go func() {
-		election := hub.election(session)
-		election.occupancyMu.Lock()
-		defer election.occupancyMu.Unlock()
-		// Compared only now, so that a publication under way counts.
-		if hub.publishedRunwayOccupant(election, callsign, occupant) {
-			return
-		}
-		if err := hub.publishRunwayOccupancyLocked(election, client, nil); err != nil {
+		// A strip that left the runway may not change again, so keep trying.
+		for client != nil {
+			err := hub.publishStripRunwayOccupancy(client, callsign, occupant)
+			if err == nil {
+				return
+			}
 			slog.Error("Failed to publish runway occupancy", slog.Int("session", int(session)), slog.Any("error", err))
+			select {
+			case <-hub.done:
+				return
+			case <-time.After(runwayOccupancyRetryDelay):
+			}
+			client = hub.runwayOccupancyClient(session)
 		}
 	}()
+}
+
+func (hub *Hub) publishStripRunwayOccupancy(source *Client, callsign string, occupant *euroscope.RunwayOccupant) error {
+	election := hub.election(source.session)
+	election.occupancyMu.Lock()
+	defer election.occupancyMu.Unlock()
+	// Compared only now, so that a publication under way counts.
+	if hub.publishedRunwayOccupant(election, callsign, occupant) {
+		return nil
+	}
+	return hub.publishRunwayOccupancyLocked(election, source, nil)
 }
 
 // sendInitialRunwayOccupancy gives a new connection the current state, retrying
@@ -67,7 +85,9 @@ func (hub *Hub) sendInitialRunwayOccupancy(client *Client) {
 // publishRunwayOccupancyLocked reads the strips and sends them to the session if
 // they changed, and to added in any case. The caller holds occupancyMu.
 func (hub *Hub) publishRunwayOccupancyLocked(election *sessionElection, source, added *Client) error {
-	strips, err := hub.server.GetStripRepository().List(context.Background(), source.session)
+	ctx, cancel := context.WithTimeout(context.Background(), runwayOccupancyReadTimeout)
+	defer cancel()
+	strips, err := hub.server.GetStripRepository().List(ctx, source.session)
 	if err != nil {
 		return err
 	}
@@ -87,6 +107,7 @@ func (hub *Hub) publishRunwayOccupancyLocked(election *sessionElection, source, 
 	election.occupancy = event
 	for _, client := range hub.clientsSnapshot() {
 		if client.session == source.session && (changed || client == added) {
+			client.occupancySent.Store(true)
 			client.Enqueue(event)
 		}
 	}

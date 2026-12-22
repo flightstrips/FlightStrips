@@ -119,7 +119,13 @@ func (s *Service) captureHoldingReleaseBasis(ctx context.Context, flight *aman.A
 func holdingPlanForFlight(flight aman.AMANFlight, prediction aman.Prediction) *aman.HoldingPlan {
 	basis := activeHoldingReleaseBasis(flight)
 	if basis == nil {
-		return holdingPlan(prediction, flight.Slot)
+		plan := holdingPlan(prediction, flight.Slot)
+		// A filtered forecast can predate an observed crossing. Publishing a
+		// release before entry would reserve it again on the next refresh.
+		if e := aman.ActiveHoldingEpisode(flight); plan != nil && e != nil && !plan.ApproachReleaseTime.After(*e.StartedAt) {
+			return nil
+		}
+		return plan
 	}
 	if !prediction.Publishable || flight.Slot == nil || flight.Slot.RunwayGroupID != basis.RunwayGroupID {
 		return nil

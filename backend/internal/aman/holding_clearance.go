@@ -120,10 +120,18 @@ func (flight *AMANFlight) ReplaceHoldingClearanceAt(clearance *HoldingClearance,
 			flight.PendingHoldingLevel = &PendingHoldingLevel{Previous: original, ChangedAt: at}
 		}
 	}
-	if active(flight.HoldingClearance) && clearance != nil && (!active(clearance) || clearance.Hold != flight.HoldingClearance.Hold) {
+	if active(prior) && clearance != nil && (!active(clearance) || clearance.Hold != prior.Hold) {
+		episode := ActiveHoldingEpisode(*flight)
 		EndHoldingEpisode(flight, clearance.ObservedAt)
+		if r := flight.ApproachRelease; r != nil && episode != nil && episode.HoldingID == r.HoldingID &&
+			episode.Fix == prior.Hold && flight.HoldingEpisode.EndedAt != nil {
+			flight.markHoldingReentryAfter(clearance.ObservedAt)
+		}
 	}
 	if active(clearance) {
+		if r := flight.ApproachRelease; r != nil && r.HoldingReentryAfter != nil && (!active(prior) || prior.Hold != clearance.Hold) {
+			flight.markHoldingReentryAfter(clearance.ObservedAt)
+		}
 		flight.HoldingClearanceCanceledAt = nil
 	} else if active(flight.HoldingClearance) && clearance != nil && !clearance.ObservedAt.IsZero() {
 		at := clearance.ObservedAt
@@ -143,6 +151,20 @@ func (flight *AMANFlight) ReplaceHoldingClearanceAt(clearance *HoldingClearance,
 		}
 	}
 	flight.HoldingClearance = clearance
+}
+
+// A delayed strip update can replay a cached fix observation. Neither that
+// observation nor one made while unlisted proves a return to the hold.
+func (flight *AMANFlight) markHoldingReentryAfter(at time.Time) {
+	r := *flight.ApproachRelease
+	if r.HoldingReentryAfter != nil && r.HoldingReentryAfter.After(at) {
+		at = *r.HoldingReentryAfter
+	}
+	if e := flight.HoldingEpisode; e != nil && e.LastObservation != nil && e.LastObservation.ObservedAt != nil && e.LastObservation.ObservedAt.After(at) {
+		at = *e.LastObservation.ObservedAt
+	}
+	r.HoldingReentryAfter = &at
+	flight.ApproachRelease = &r
 }
 
 func sameHoldingLevel(a, b *int32) bool {

@@ -31,6 +31,9 @@ func (s *Service) captureLegacyApproachRelease(f aman.AMANFlight, airport string
 	}
 	p := f.Prediction.HoldingPlan
 	prior := f.ApproachRelease
+	if e := aman.ActiveHoldingEpisode(f); prior == nil && e != nil && e.PendingApproachAdmission {
+		return f
+	}
 	if prior != nil && (prior.FeederTransit != nil || prior.HoldingID != *f.SelectedHolding ||
 		prior.FeederFix != *f.SelectedFeederFix || !prior.ReleaseAt.Equal(p.ApproachReleaseTime)) {
 		return f
@@ -191,7 +194,7 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		if f.Prediction != nil && f.Prediction.Publishable && fresh {
 			if f.Slot != nil && populateApproachReleaseTiming(f, &traffic, at) {
 				traffic.FeederTransit = holdingToFeederTransit(f, *f.Prediction, s.deps.Terminal)
-				traffic.NewHoldingEpisode = held && f.HoldingStack != nil && f.HoldingStack.Confirmed && f.HoldingStack.HoldingID == traffic.HoldingID && (f.ApproachRelease == nil || f.ApproachRelease.HoldingID != traffic.HoldingID || f.ApproachRelease.ReleasedAt != nil && f.HoldingStack.FirstObservedAt.After(*f.ApproachRelease.ReleasedAt))
+				traffic.NewHoldingEpisode = held && newApproachReleaseEpisode(f, &traffic)
 				traffic.Episode = fmt.Sprintf("%s/%s", traffic.HoldingID, traffic.EntryAt.UTC().Format(time.RFC3339Nano))
 				if r := f.ApproachRelease; r != nil && r.HoldingID == traffic.HoldingID && !traffic.NewHoldingEpisode {
 					traffic.Episode = r.Episode
@@ -221,7 +224,9 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 						input.BlockedReason = reason
 					}
 				}
-				if p := f.Prediction.HoldingPlan; f.ApproachRelease == nil && p != nil && held && !p.ApproachReleaseTime.After(horizon) && traffic.Eligible && !traffic.Unknown {
+				episode := aman.ActiveHoldingEpisode(f)
+				if p := f.Prediction.HoldingPlan; f.ApproachRelease == nil && p != nil && held && !p.ApproachReleaseTime.After(horizon) && traffic.Eligible && !traffic.Unknown &&
+					(episode == nil || !episode.PendingApproachAdmission) {
 					traffic.Reservation = &aman.ApproachReleaseReservation{Episode: traffic.Episode, HoldingID: traffic.HoldingID,
 						STARFamily: traffic.STARFamily, FeederFix: traffic.FeederFix, RunwayGroupID: traffic.RunwayGroupID,
 						HoldingEntryAt: traffic.EntryAt, ReleaseAt: p.ApproachReleaseTime, Transit: traffic.Transit, FeederTransit: traffic.FeederTransit,
@@ -270,9 +275,10 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 	guidance := release.GuidancePlans(input)
 	for i := range state.Flights {
 		f := &state.Flights[i]
+		fact := facts[f.Callsign]
 		f.ApproachRelease = decisions[f.Callsign]
+		updateReentryAdmission(f, fact, horizon)
 		if p, ok := guidance[f.Callsign]; ok && f.ApproachRelease == nil && f.Prediction != nil && !f.Prediction.GeneratedAt.IsZero() {
-			fact := facts[f.Callsign]
 			f.ApproachGuidance = &aman.ApproachGuidancePlan{HoldingID: fact.HoldingID, RunwayGroupID: fact.RunwayGroupID,
 				RouteDigest: fact.RouteDigest, SlotAt: f.Slot.Time, PredictionAt: f.Prediction.GeneratedAt, Plan: p}
 		}
@@ -281,7 +287,6 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 			retainedTimingUnavailable(*f) {
 			continue
 		}
-		fact := facts[f.Callsign]
 		if f.Prediction.HoldingPlan == nil && (fact.Released || r.ReleasedAt != nil) {
 			continue
 		}
@@ -307,6 +312,51 @@ func (s *Service) refreshApproachReleases(state *aman.AirportState, at time.Time
 		applyHoldingFeederTiming(state.Authoritative, f, &p, r.FeederTransit)
 	}
 	return result.WakeConflicts
+}
+
+// Once the planner retires an old admission, only it can accept the
+// replacement. A missing forecast, a freeze or a later slot can delay that
+// decision without turning the next forecast into a legacy commitment.
+func updateReentryAdmission(f *aman.AMANFlight, fact release.Traffic, horizon time.Time) {
+	e := aman.ActiveHoldingEpisode(*f)
+	replacing := fact.NewHoldingEpisode && fact.Reservation != nil && fact.Reservation.HoldingReentryAfter != nil
+	if e == nil || !e.PendingApproachAdmission && !replacing {
+		return
+	}
+	episode := *e
+	episode.PendingApproachAdmission = f.ApproachRelease == nil
+	f.HoldingEpisode = &episode
+	// Keep distant forecasts and the advisory EAT alongside an order warning.
+	if episode.PendingApproachAdmission && f.Prediction != nil && f.Prediction.HoldingPlanBlockedBy == nil &&
+		f.Prediction.HoldingPlan != nil && !f.Prediction.HoldingPlan.ApproachReleaseTime.After(horizon) {
+		p := *f.Prediction
+		p.HoldingPlan = nil
+		f.Prediction = &p
+		clearInactiveHoldingFeederETA(f)
+	}
+}
+
+func newApproachReleaseEpisode(f aman.AMANFlight, t *release.Traffic) bool {
+	r := f.ApproachRelease
+	e := aman.ActiveHoldingEpisode(f)
+	if r == nil && e != nil && e.PendingApproachAdmission {
+		t.EntryAt = maxTime(t.EntryAt, *e.StartedAt)
+		return true
+	}
+	// A nearby stack can survive cancellation or be reacquired on a later
+	// lap. Only a new observed entry after withdrawal of an established hold
+	// can supersede an overdue release without downstream route evidence.
+	if r != nil && r.HoldingID == t.HoldingID && r.HoldingReentryAfter != nil && !retainedTimingUnavailable(f) {
+		if e != nil && e.Fix == f.HoldingClearance.Hold && (e.Source == "near_fix" || e.Source == "fix_crossing") &&
+			e.StartedAt.After(*r.HoldingReentryAfter) &&
+			e.StartedAt.After(r.ReleaseAt) && (r.ReleasedAt == nil || e.StartedAt.After(*r.ReleasedAt)) {
+			t.EntryAt = maxTime(t.EntryAt, *e.StartedAt)
+			return true
+		}
+	}
+	stack := f.HoldingStack
+	return stack != nil && stack.Confirmed && stack.HoldingID == t.HoldingID &&
+		(r == nil || r.HoldingID != t.HoldingID || r.ReleasedAt != nil && stack.FirstObservedAt.After(*r.ReleasedAt))
 }
 
 func observedPastReservedHold(f aman.AMANFlight, r aman.ApproachReleaseReservation) bool {

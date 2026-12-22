@@ -57,6 +57,9 @@ type ApproachReleaseReservation struct {
 	AdditionalApproachTime time.Duration
 	RouteDigest            string
 	PolicyVersion          string
+	// Set only when a clearance ends an observed hold. A replacement entry
+	// must be newer than the old observations and the renewed clearance.
+	HoldingReentryAfter *time.Time `json:",omitempty"`
 }
 
 // ApproachGuidancePlan is a replaceable preview, never an admission or EAT.
@@ -106,6 +109,11 @@ func (r ApproachReleaseReservation) Validate() error {
 		}
 		if !r.ReleaseAt.After(r.HoldingEntryAt) {
 			return invalid("reservation release precedes holding entry")
+		}
+	}
+	if r.HoldingReentryAfter != nil {
+		if err := requireUTCTime("reservation holding reentry boundary", *r.HoldingReentryAfter); err != nil {
+			return err
 		}
 	}
 	if r.ReleasedAt != nil {

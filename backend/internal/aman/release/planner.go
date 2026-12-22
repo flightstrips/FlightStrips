@@ -150,6 +150,10 @@ func cloneReservation(r *aman.ApproachReleaseReservation) *aman.ApproachReleaseR
 		transit := *r.FeederTransit
 		copy.FeederTransit = &transit
 	}
+	if r.HoldingReentryAfter != nil {
+		at := *r.HoldingReentryAfter
+		copy.HoldingReentryAfter = &at
+	}
 	if r.ReleasedAt != nil {
 		at := *r.ReleasedAt
 		copy.ReleasedAt = &at
@@ -422,6 +426,9 @@ func plan(input Input, previewHorizon time.Duration) Result {
 				Episode: flight.Episode, HoldingID: flight.HoldingID, STARFamily: flight.STARFamily, FeederFix: flight.FeederFix,
 				RunwayGroupID: flight.RunwayGroupID, HoldingEntryAt: flight.EntryAt, ReleaseAt: at, Transit: flight.Transit, AdditionalApproachTime: advance,
 				FeederTransit: flight.FeederTransit, RouteDigest: flight.RouteDigest, PolicyVersion: PolicyVersion,
+			}
+			if existing != nil && existing.Episode == flight.Episode {
+				reservations[flight.Callsign].HoldingReentryAfter = existing.HoldingReentryAfter
 			}
 			if !countedReservation(existing) {
 				if flight.Incoming {

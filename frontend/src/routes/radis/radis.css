@@ -75,9 +75,7 @@
 .radis-requested-altitude { position: absolute; top: 0; left: .6cqw; display: flex; flex-direction: column; line-height: 1; }
 .radis-requested-altitude small { font-size: .643em; line-height: 1.35; font-weight: 400; }
 .radis-requested-altitude strong { font-weight: 400; line-height: 1; }
-.radis-cleared-altitude, .radis-arrival-altitude { position: absolute; left: .6cqw; line-height: 1; }
-.radis-cleared-altitude { left: calc(.6cqw + var(--radis-rules-mark-width)); bottom: var(--radis-rules-row-bottom); line-height: var(--radis-rules-row-height); }
-.radis-arrival-altitude { top: .2cqw; }
+.radis-cleared-altitude { position: absolute; left: calc(.6cqw + var(--radis-rules-mark-width)); bottom: var(--radis-rules-row-bottom); line-height: var(--radis-rules-row-height); }
 .radis-flight-rules { position: absolute; bottom: var(--radis-rules-row-bottom); left: .6cqw; width: var(--radis-rules-mark-width); height: var(--radis-rules-row-height); text-align: left; font-size: .857em; line-height: 1; }
 .radis-times { display: flex; min-width: 0; }
 .radis-direction { position: relative; color: black; }

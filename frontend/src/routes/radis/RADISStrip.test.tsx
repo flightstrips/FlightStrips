@@ -191,6 +191,17 @@ it("gives an arrival the flight plan and the POINT map instead of the clearance 
   expect(edit).toHaveBeenLastCalledWith("sid", "SID", "ALS1B");
 });
 
+it.each([
+  ["arrival", {origin: "EHAM", destination: "EKBI"}, false],
+  ["departure without an RFL", {requested_altitude: 0}, false],
+  ["departure with an RFL", {}, true],
+  ["local flight", {destination: "EKBI", requested_altitude: 0}, false],
+] as const)("writes the cleared altitude on the bottom row of a strip: %s", (_, overrides, rfl) => {
+  render(<RADISStripPreview strip={departure({cleared_altitude: 3000, ...overrides})}/>);
+  expect(screen.getByText("A030")).toHaveClass("radis-cleared-altitude");
+  expect(screen.queryByText("RFL") !== null).toBe(rfl);
+});
+
 it("keeps manual squawk entry on the strip itself", () => {
   state.readOnly = false;
   const edit = vi.fn();

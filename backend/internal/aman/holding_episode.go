@@ -17,6 +17,8 @@ type HoldingEpisode struct {
 	PendingSource   string
 	LastObservation *SurveillanceFact
 	EndedAt         *time.Time
+	// A declined replacement is not a legacy admission on the next refresh.
+	PendingApproachAdmission bool `json:",omitempty"`
 }
 
 type HoldingReleaseReservation struct {

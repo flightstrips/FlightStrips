@@ -23,6 +23,21 @@ func fixture(n int) Input {
 	return in
 }
 
+func TestAdvancingOfferRetainsHoldingReentryBoundary(t *testing.T) {
+	in := fixture(1)
+	f := &in.Traffic[0]
+	boundary := in.At.Add(-10 * time.Second)
+	f.BaselineReleaseAt = in.At.Add(10 * time.Minute)
+	f.Reservation = &aman.ApproachReleaseReservation{
+		Episode: f.Episode, HoldingID: f.HoldingID, ReleaseAt: in.At.Add(2 * time.Minute),
+		HoldingReentryAfter: &boundary,
+	}
+	advanced := Plan(in).Decisions[0].Reservation
+	require.Equal(t, in.At, advanced.ReleaseAt)
+	require.Equal(t, &boundary, advanced.HoldingReentryAfter)
+	require.NotSame(t, &boundary, advanced.HoldingReentryAfter)
+}
+
 func TestSeparateManualPairsOnlyExchangeTheirOwnQueuePositions(t *testing.T) {
 	in := fixture(4)
 	for i, f := range []int{0, 2, 1, 3} {

@@ -427,6 +427,9 @@ func plan(input Input, previewHorizon time.Duration) Result {
 				RunwayGroupID: flight.RunwayGroupID, HoldingEntryAt: flight.EntryAt, ReleaseAt: at, Transit: flight.Transit, AdditionalApproachTime: advance,
 				FeederTransit: flight.FeederTransit, RouteDigest: flight.RouteDigest, PolicyVersion: PolicyVersion,
 			}
+			if existing != nil && existing.Episode == flight.Episode {
+				reservations[flight.Callsign].HoldingReentryAfter = existing.HoldingReentryAfter
+			}
 			if !countedReservation(existing) {
 				if flight.Incoming {
 					result.Buffer.Incoming--

@@ -122,6 +122,40 @@ func TestApproachReleaseAfterHoldingReentry(t *testing.T) {
 		require.Empty(t, filtered.ReleaseBuffer.BlockedReasons)
 	})
 
+	for _, conflict := range []string{"stream spacing", "holding order"} {
+		t.Run("declined replacement for "+conflict, func(t *testing.T) {
+			trial := cloneGapState(t, reentry)
+			trial.Flights[0].Slot.Time = now.Add(12*time.Minute + 30*time.Second)
+			if conflict == "holding order" {
+				trial.Flights[0].HoldingStack.FirstObservedAt = *trial.Flights[0].HoldingEpisode.StartedAt
+			}
+			leader := cloneGapState(t, original).Flights[0]
+			leader.Callsign = "LEADER"
+			leader.Slot.Time = now.Add(12 * time.Minute)
+			leader.ApproachRelease.ReleaseAt = now
+			leader.LatestObservation.Surveillance.ObservedAt = &now
+			trial.Flights = append(trial.Flights, leader)
+			// The leader's accepted release leaves too little stream spacing.
+			for range 2 {
+				svc.refreshHoldingPlans(&trial)
+				require.Equal(t, now, trial.Flights[1].ApproachRelease.ReleaseAt)
+				require.Nil(t, trial.Flights[0].ApproachRelease)
+				if conflict == "holding order" {
+					require.Equal(t, &leader.Callsign, trial.Flights[0].Prediction.HoldingPlanBlockedBy)
+					require.NotNil(t, aman.HoldingEAT(trial.Flights[0]))
+				} else {
+					require.Nil(t, aman.HoldingEAT(trial.Flights[0]))
+				}
+				require.Equal(t, 1, trial.ReleaseBuffer.Projected())
+				trial = cloneGapState(t, trial)
+			}
+			trial.Flights[0].Slot.Time = now.Add(14 * time.Minute)
+			svc.refreshHoldingPlans(&trial)
+			require.Equal(t, now.Add(90*time.Second), trial.Flights[0].ApproachRelease.ReleaseAt)
+			require.Equal(t, 2, trial.ReleaseBuffer.Projected())
+		})
+	}
+
 	// Moving the landing target later makes a new plan feasible.
 	f.Slot.Time = f.Slot.Time.Add(20 * time.Minute)
 	svc.refreshHoldingPlans(&state)

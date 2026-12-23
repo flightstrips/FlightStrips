@@ -207,18 +207,6 @@ coverage:
     - EKCH_GW_TWR
     - EKCH_GE_TWR
   - id: responsibility-008
-    name: TW
-    name_priority: 50
-    active:
-    - '12'
-    region:
-    - TOWER_WEST
-    providers:
-    - EKCH_D_TWR
-    - EKCH_A_TWR
-    - EKCH_GW_TWR
-    - EKCH_GE_TWR
-  - id: responsibility-009
     name: TE
     name_priority: 50
     active:
@@ -231,7 +219,7 @@ coverage:
     - EKCH_A_TWR
     - EKCH_GW_TWR
     - EKCH_GE_TWR
-  - id: responsibility-010
+  - id: responsibility-009
     name: TW
     name_priority: 50
     active:
@@ -244,10 +232,11 @@ coverage:
     - EKCH_D_TWR
     - EKCH_GW_TWR
     - EKCH_GE_TWR
-  - id: responsibility-011
+  - id: responsibility-010
     name: TE
     name_priority: 50
     active:
+    - '12'
     - '30'
     region:
     - TOWER_12_EAST
@@ -256,11 +245,12 @@ coverage:
     - EKCH_D_TWR
     - EKCH_GW_TWR
     - EKCH_GE_TWR
-  - id: responsibility-012
+  - id: responsibility-011
     name: GW
     key: GWD
     name_priority: 40
     active:
+    - '12'
     - '30'
     region:
     - GROUND_12_30_WEST
@@ -273,11 +263,12 @@ coverage:
     - EKCH_GE_TWR
     - EKCH_D_TWR
     - EKCH_A_TWR
-  - id: responsibility-013
+  - id: responsibility-012
     name: GW
     key: GWA
     name_priority: 40
     active:
+    - '12'
     - '30'
     region:
     - GROUND_12_30_WEST
@@ -290,7 +281,7 @@ coverage:
     - EKCH_GE_TWR
     - EKCH_D_TWR
     - EKCH_A_TWR
-  - id: responsibility-014
+  - id: responsibility-013
     name: TE
     name_priority: 50
     active:
@@ -304,7 +295,7 @@ coverage:
     - EKCH_D_TWR
     - EKCH_GW_TWR
     - EKCH_GE_TWR
-  - id: responsibility-015
+  - id: responsibility-014
     name: TW
     name_priority: 50
     active:
@@ -318,7 +309,7 @@ coverage:
     - EKCH_A_TWR
     - EKCH_GW_TWR
     - EKCH_GE_TWR
-  - id: responsibility-016
+  - id: responsibility-015
     name: GW
     key: GWD
     name_priority: 40
@@ -336,12 +327,30 @@ coverage:
     - EKCH_GE_TWR
     - EKCH_D_TWR
     - EKCH_A_TWR
-  - id: responsibility-017
+  - id: responsibility-016
     name: GW
     key: GWA
     name_priority: 40
     active:
     - '30'
+    - 22R
+    require_all: true
+    region:
+    - GROUND_12_30_WEST
+    constraints:
+      departure: false
+      arrival: true
+    providers:
+    - EKCH_GW_TWR
+    - EKCH_GE_TWR
+    - EKCH_D_TWR
+    - EKCH_A_TWR
+  - id: responsibility-017
+    name: GW
+    key: GWA
+    name_priority: 40
+    active:
+    - '12'
     - 22R
     require_all: true
     region:
@@ -570,7 +579,7 @@ routing:
     path:
     - SQ
     - AD
-    - TW
+    - TE
   - id: ground-route-007
     name: East and South stands to runway 22R
     forRunway: 22R
@@ -800,7 +809,7 @@ routing:
     - GW
     - AD
     - GE
-    - TW
+    - TE
   - id: ground-route-017
     name: West stand to runway 22L
     forRunway: 22L
@@ -829,7 +838,7 @@ routing:
     path:
     - SQ
     - GW
-    - TW
+    - TE
   - id: ground-route-019
     name: Runway 30 to cargo
     forStandRanges:
@@ -1384,6 +1393,13 @@ view:
       - EKCH_D_TWR
       offline: []
       layout: TWTE
+    - active:
+      - '12'
+      - '30'
+      online:
+      - EKCH_D_TWR
+      offline: []
+      layout: TWTE
     - online: []
       offline:
       - EKCH_D_TWR
@@ -1404,6 +1420,13 @@ view:
     - active:
       - 04L
       - 04R
+      online:
+      - EKCH_A_TWR
+      offline: []
+      layout: TWTE
+    - active:
+      - '12'
+      - '30'
       online:
       - EKCH_A_TWR
       offline: []
@@ -1846,7 +1869,7 @@ validation:
         - B4
 provenance:
 - path: backend/config/ekch.yaml
-  sha256: 72efe5d63505b4778539fcca73d7406673ec0cdffb75da170390a2ecd99dd019
+  sha256: 315880ad7e20e765394c042497205224ff78abd290c89a542090f923bbc21210
 - path: backend/internal/shared/bays.go
   sha256: eef7c0322f60384bfd560237ff5fc2998a9de4bd80a510180be4e0810dcf104d
 - path: backend/internal/euroscope/hub.go

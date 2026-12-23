@@ -411,17 +411,6 @@ sectors:
       - "EKCH_GW_TWR"
       - "EKCH_GE_TWR"
 
-  # Tower West for runway 12
-  - name: TW
-    name_priority: 50
-    active: ["12"]
-    region: [TOWER_WEST]
-    owner:
-      - "EKCH_D_TWR"
-      - "EKCH_A_TWR"
-      - "EKCH_GW_TWR"
-      - "EKCH_GE_TWR"
-
   # Towers 04s
   - name: TE
     name_priority: 50
@@ -442,10 +431,10 @@ sectors:
       - "EKCH_GW_TWR"
       - "EKCH_GE_TWR"
 
-  # Towers 30
+  # Runway 12/30 belongs to TE. TW is only in use alongside 22R departures.
   - name: TE
     name_priority: 50
-    active: ["30"]
+    active: ["12", "30"]
     region: [TOWER_12_EAST]
     owner:
       - "EKCH_A_TWR"
@@ -455,7 +444,7 @@ sectors:
   - name: GW
     key: GWD
     name_priority: 40
-    active: ["30"]
+    active: ["12", "30"]
     region: [GROUND_12_30_WEST, TOWER_WEST]
     constraints:
       departure: true
@@ -468,7 +457,7 @@ sectors:
   - name: GW
     key: GWA
     name_priority: 40
-    active: ["30"]
+    active: ["12", "30"]
     region: [GROUND_12_30_WEST, TOWER_WEST]
     constraints:
       departure: false
@@ -518,6 +507,22 @@ sectors:
     key: GWA
     name_priority: 40
     active: ["30", "22R"]
+    require_all: true
+    region: [GROUND_12_30_WEST]
+    constraints:
+      departure: false
+      arrival: true
+    owner:
+      - "EKCH_GW_TWR"
+      - "EKCH_GE_TWR"
+      - "EKCH_D_TWR"
+      - "EKCH_A_TWR"
+
+  # Arrival ground west for 12/22R, matching 30/22R
+  - name: GW
+    key: GWA
+    name_priority: 40
+    active: ["12", "22R"]
     require_all: true
     region: [GROUND_12_30_WEST]
     constraints:
@@ -629,7 +634,7 @@ routes:
     forRunway: "12"
     forStandRanges: *north_stands
     active: ["12"]
-    path: [SQ, AD, TW]
+    path: [SQ, AD, TE]
 
   - name: East and South stands to runway 22R
     forRunway: 22R
@@ -699,7 +704,7 @@ routes:
     forRunway: "30"
     forStandRanges: *west_stands
     active: ["30"]
-    path: [SQ, GW, AD, GE, TW]
+    path: [SQ, GW, AD, GE, TE]
   - name: West stand to runway 22L
     forRunway: 22L
     forStandRanges: *west_stands
@@ -709,7 +714,7 @@ routes:
     forRunway: "12"
     forStandRanges: *west_stands
     active: ["12"]
-    path: [SQ, GW, TW]
+    path: [SQ, GW, TE]
 
   # Arrival paths are selected from destination stand and arrival runway.
   - name: Runway 30 to cargo
@@ -1001,6 +1006,10 @@ layouts:
       online: [EKCH_D_TWR]
       offline: []
       layout: TWTE
+    - active: ["12", "30"]
+      online: [EKCH_D_TWR]
+      offline: []
+      layout: TWTE
     - online: []
       offline: [EKCH_D_TWR]
       layout: TWTE
@@ -1014,6 +1023,10 @@ layouts:
       offline: []
       layout: TWTE
     - active: [04L, 04R]
+      online: [EKCH_A_TWR]
+      offline: []
+      layout: TWTE
+    - active: ["12", "30"]
       online: [EKCH_A_TWR]
       offline: []
       layout: TWTE

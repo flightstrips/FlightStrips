@@ -205,7 +205,8 @@ func resolveConfiguredRouteSector(identifier string, strip *models.Strip, sessio
 // used while resolving a strip's route. Departures are pathing-specific: when
 // a strip's assigned runway differs from the session configuration, its own
 // runway is the effective active runway for route selection and sector lookup.
-// Arrival routing continues to use the session's active arrival runways.
+// Arrivals use the session's active arrival runways for sector lookup; their
+// route is selected with arrivalRouteRunwaysForStrip.
 func routeActiveRunwaysForStrip(strip *models.Strip, session *models.Session, isArrival bool) []string {
 	if session == nil {
 		return nil
@@ -217,6 +218,30 @@ func routeActiveRunwaysForStrip(strip *models.Strip, session *models.Session, is
 		return session.ActiveRunways.DepartureRunways
 	}
 	return []string{strings.TrimSpace(*strip.Runway)}
+}
+
+// arrivalRouteRunwaysForStrip returns the runways used to select an arrival's
+// ground route. The assigned runway decides which tower receives the aircraft.
+// The session's arrival runways apply when no runway is assigned, or when the
+// receiving tower for the assigned runway has no owner in this configuration.
+//
+// Sector ownership and display frequencies follow the session configuration, so
+// they keep using routeActiveRunwaysForStrip.
+func arrivalRouteRunwaysForStrip(strip *models.Strip, session *models.Session, ownership routeOwnership) []string {
+	active := session.ActiveRunways.ArrivalRunways
+	runway := strings.ToUpper(strings.TrimSpace(sharedValue(strip.Runway)))
+	if runway == "" || len(active) == 0 {
+		return active
+	}
+	assigned := []string{runway}
+	towerSector, ok := config.GetArrivalTowerSector(assigned)
+	if !ok {
+		return active
+	}
+	if _, owned := ownership.sectorToOwner[normalizeRouteSectorRef(towerSector)]; !owned {
+		return active
+	}
+	return assigned
 }
 
 func ownerCarriesFrequency(owner string, frequency string, coverage map[string]map[string]struct{}) bool {

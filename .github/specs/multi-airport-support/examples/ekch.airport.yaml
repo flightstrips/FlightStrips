@@ -1054,11 +1054,11 @@ routing:
     - 04L
     - 22R
     path:
-    - TE
     - TW
+    - TE
     - GWA
     owner_overrides:
-      TW: TE
+      TE: TW
   - id: ground-route-033
     name: Runway 22R to rest
     forStandRanges:
@@ -1137,6 +1137,30 @@ routing:
     - GE
     - GWA
     - AA
+  - id: ground-route-036
+    name: Ground east to W1 for runway 22L/04R
+    forStandRanges:
+    - W1
+    active:
+    - 22L
+    - 04R
+    path:
+    - GE
+    - GWA
+    owner_overrides:
+      GE: GWA
+  - id: ground-route-037
+    name: Ground east to W1 for runway 04L/22R
+    forStandRanges:
+    - W1
+    active:
+    - 04L
+    - 22R
+    path:
+    - GE
+    - GWA
+    owner_overrides:
+      GE: GWA
   airborne:
   - name: K_DEP
     default: true
@@ -1846,7 +1870,7 @@ validation:
         - B4
 provenance:
 - path: backend/config/ekch.yaml
-  sha256: 61f65ed70b42cad4467a13ad5ac1396a9a2c790edf5bcd0e109aabaffa6005f3
+  sha256: 504c2f82b44dcf73c156b26fd95e3b9ec98749c9b36c581f17fd424b1adc1838
 - path: backend/internal/shared/bays.go
   sha256: eef7c0322f60384bfd560237ff5fc2998a9de4bd80a510180be4e0810dcf104d
 - path: backend/internal/euroscope/hub.go

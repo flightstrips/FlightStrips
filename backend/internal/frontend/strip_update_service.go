@@ -5,6 +5,7 @@ import (
 	frontendEvents "FlightStrips/pkg/events/frontend"
 	"context"
 	"errors"
+	"log/slog"
 	"regexp"
 	"strings"
 
@@ -32,6 +33,10 @@ type frontendStripUpdateStandUpdater interface {
 	UpdateStand(ctx context.Context, session int32, callsign string, stand string) error
 }
 
+type frontendStripUpdateRouteRecalculator interface {
+	UpdateRouteForStripContext(ctx context.Context, callsign string, session int32, sendUpdate bool) error
+}
+
 type frontendStripUpdateEuroscopeSender interface {
 	SendRoute(session int32, cid string, callsign string, route string)
 	SendAircraftInfoAndRemarks(session int32, cid string, callsign string, aircraftType string, remarks string)
@@ -54,6 +59,7 @@ type FrontendStripUpdateService struct {
 	pdcReevaluator       pdcInvalidValidationStripReevaluator
 	departureReevaluator departureValidationStripReevaluator
 	stripUpdatePublisher frontendStripUpdatePublisher
+	routeRecalculator    frontendStripUpdateRouteRecalculator
 }
 
 func NewFrontendStripUpdateService(
@@ -65,6 +71,7 @@ func NewFrontendStripUpdateService(
 	pdcReevaluator pdcInvalidValidationStripReevaluator,
 	departureReevaluator departureValidationStripReevaluator,
 	stripUpdatePublisher frontendStripUpdatePublisher,
+	routeRecalculator frontendStripUpdateRouteRecalculator,
 ) *FrontendStripUpdateService {
 	return &FrontendStripUpdateService{
 		stripRepo:            stripRepo,
@@ -75,6 +82,7 @@ func NewFrontendStripUpdateService(
 		pdcReevaluator:       pdcReevaluator,
 		departureReevaluator: departureReevaluator,
 		stripUpdatePublisher: stripUpdatePublisher,
+		routeRecalculator:    routeRecalculator,
 	}
 }
 
@@ -295,6 +303,18 @@ func (s *FrontendStripUpdateService) handleRunwayUpdate(ctx context.Context, req
 	}
 	if err := s.stripRepo.AppendControllerModifiedField(ctx, req.Session, req.Event.Callsign, "runway"); err != nil {
 		return err
+	}
+	if s.routeRecalculator != nil {
+		// An earlier field in this message may have cached the strip with its old runway.
+		if state := shared.GetWebsocketMessageState(ctx); state != nil {
+			if cached := state.ExistingStrips[strings.ToUpper(strings.TrimSpace(req.Event.Callsign))]; cached != nil {
+				runway := *req.Event.Runway
+				cached.Runway = &runway
+			}
+		}
+		if err := s.routeRecalculator.UpdateRouteForStripContext(ctx, req.Event.Callsign, req.Session, true); err != nil {
+			slog.ErrorContext(ctx, "Error updating route after runway assignment", slog.String("callsign", req.Event.Callsign), slog.Any("error", err))
+		}
 	}
 	if shared.IsRunwayBay(strip.Bay) {
 		shared.PublishStripUpdate(ctx, s.stripUpdatePublisher, req.Session, req.Event.Callsign)

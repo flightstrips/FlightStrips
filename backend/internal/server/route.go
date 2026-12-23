@@ -619,6 +619,8 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 	}
 
 	var route config.ResolvedRoute
+	ownership := buildRouteOwnership(owners)
+	arrivalRunways := arrivalRouteRunwaysForStrip(strip, session, ownership)
 
 	if !isArrival {
 		var success bool
@@ -662,7 +664,7 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 	} else if strip.Stand == nil || *strip.Stand == "" {
 		// No stand yet: use the receiving tower sector so the strip always has
 		// at least the tower controller as its next owner.
-		towerSector, ok := config.GetArrivalTowerSector(session.ActiveRunways.ArrivalRunways)
+		towerSector, ok := config.GetArrivalTowerSector(arrivalRunways)
 		if !ok {
 			if len(session.ActiveRunways.ArrivalRunways) == 0 {
 				slog.Debug("Skipping arrival route recalculation until arrival runways are configured",
@@ -685,7 +687,7 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 			// Arrival is still airborne (outside known ground regions) but already has
 			// a stand assigned. Use the receiving tower sector as the start of the
 			// stand route so the route can still continue onward to apron/ground.
-			towerSector, ok := config.GetArrivalTowerSector(session.ActiveRunways.ArrivalRunways)
+			towerSector, ok := config.GetArrivalTowerSector(arrivalRunways)
 			if !ok {
 				slog.Warn("Skipping arrival route recalculation because no arrival tower sector is configured for airborne fallback",
 					slog.Int("session", int(session.ID)),
@@ -701,7 +703,7 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 				slog.String("tower_sector", towerSector))
 
 			var success bool
-			route, success = config.ComputeToStand(session.ActiveRunways.ArrivalRunways, towerSector, currentStand)
+			route, success = config.ComputeToStand(arrivalRunways, towerSector, currentStand)
 			if !success {
 				slog.Warn("Arrival route recalculation could not build full route from tower fallback start; using tower-only fallback",
 					slog.Int("session", int(session.ID)),
@@ -722,7 +724,12 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 			// Use only arrival runways to select the correct arrival route.
 			// Mixing in departure runways can cause the wrong cargo route to match.
 			var success bool
-			route, success = config.ComputeToStand(session.ActiveRunways.ArrivalRunways, sector, helpers.ValueOrDefault(strip.Stand))
+			route, success = config.ComputeToStand(arrivalRunways, sector, helpers.ValueOrDefault(strip.Stand))
+			if !success {
+				// The aircraft can be in a sector that its own runway's route does
+				// not pass through. The session's routes may still cover it.
+				route, success = config.ComputeToStand(session.ActiveRunways.ArrivalRunways, sector, helpers.ValueOrDefault(strip.Stand))
+			}
 
 			if !success {
 				runway := helpers.ValueOrDefault(strip.Runway)
@@ -736,7 +743,7 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 
 				// Fall back to the tower sector so arrivals always have at least
 				// the receiving tower controller, even when the full route fails.
-				if towerSector, ok := config.GetArrivalTowerSector(session.ActiveRunways.ArrivalRunways); ok {
+				if towerSector, ok := config.GetArrivalTowerSector(arrivalRunways); ok {
 					route = config.ResolvedRoute{Path: []string{towerSector}}
 				} else {
 					return computedRouteState{}, false, nil
@@ -744,8 +751,6 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 			}
 		}
 	}
-
-	ownership := buildRouteOwnership(owners)
 
 	stages := make([]resolvedRouteStage, 0, len(route.Path)+1)
 	for _, sector := range route.Path {
@@ -863,7 +868,7 @@ func resolveRouteStage(
 		return resolvedRouteStage{
 			Identifier: sector,
 			Owner:      owner,
-			Display:    buildRouteNextDisplay(strip, session, sector, owner, radio.coverage[vatsim.NormalizeFrequency(owner)], isArrival),
+			Display:    buildRouteNextDisplay(strip, session, overrideTarget, owner, radio.coverage[vatsim.NormalizeFrequency(owner)], isArrival),
 		}, true
 	}
 

@@ -1072,18 +1072,23 @@ func TestEKCHArrivalRoute_CargoAtGroundEastHasNoFollowingHandover(t *testing.T) 
 	}
 }
 
-func TestEKCHArrivalRoute_W1UsesTEThenGWAChainAcrossRunwayGroups(t *testing.T) {
+func TestEKCHArrivalRoute_W1UsesLandingTowerThenGWAChain(t *testing.T) {
 
 	testCases := []struct {
 		name          string
 		active        []string
 		currentSector string
 		expectedPath  []string
+		landingTower  string
+		crossedTower  string
 	}{
-		{name: "22L from TE", active: []string{"22L"}, currentSector: "TE", expectedPath: []string{"TE", "TW", "GWA"}},
-		{name: "22L from TW", active: []string{"22L"}, currentSector: "TW", expectedPath: []string{"TW", "GWA"}},
-		{name: "04L from TE", active: []string{"04L"}, currentSector: "TE", expectedPath: []string{"TE", "TW", "GWA"}},
-		{name: "30 from TE", active: []string{"30"}, currentSector: "TE", expectedPath: []string{"TE", "TW", "GWA"}},
+		{name: "22L from TE", active: []string{"22L"}, currentSector: "TE", expectedPath: []string{"TE", "TW", "GWA"}, landingTower: "TE", crossedTower: "TW"},
+		{name: "22L from TW", active: []string{"22L"}, currentSector: "TW", expectedPath: []string{"TW", "GWA"}, landingTower: "TE", crossedTower: "TW"},
+		{name: "04R from TE", active: []string{"04R"}, currentSector: "TE", expectedPath: []string{"TE", "TW", "GWA"}, landingTower: "TE", crossedTower: "TW"},
+		{name: "22R from TW", active: []string{"22R"}, currentSector: "TW", expectedPath: []string{"TW", "TE", "GWA"}, landingTower: "TW", crossedTower: "TE"},
+		{name: "04L from TW", active: []string{"04L"}, currentSector: "TW", expectedPath: []string{"TW", "TE", "GWA"}, landingTower: "TW", crossedTower: "TE"},
+		{name: "04L from TE", active: []string{"04L"}, currentSector: "TE", expectedPath: []string{"TE", "GWA"}, landingTower: "TW", crossedTower: "TE"},
+		{name: "30 from TE", active: []string{"30"}, currentSector: "TE", expectedPath: []string{"TE", "TW", "GWA"}, landingTower: "TE", crossedTower: "TW"},
 	}
 
 	for _, tc := range testCases {
@@ -1092,7 +1097,7 @@ func TestEKCHArrivalRoute_W1UsesTEThenGWAChainAcrossRunwayGroups(t *testing.T) {
 			route, ok := config.ComputeToStand(tc.active, tc.currentSector, "W1")
 			require.True(t, ok)
 			assert.Equal(t, tc.expectedPath, route.Path)
-			assert.Equal(t, "TE", route.OwnerOverrides["TW"])
+			assert.Equal(t, tc.landingTower, route.OwnerOverrides[tc.crossedTower])
 			_, hasGWAOverride := route.OwnerOverrides["GWA"]
 			assert.False(t, hasGWAOverride)
 		})

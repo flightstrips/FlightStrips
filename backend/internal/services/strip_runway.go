@@ -190,6 +190,12 @@ func (s *StripService) PropagateRunwayChange(ctx context.Context, session int32,
 			continue
 		}
 
+		// Several arrival runways can be active at once. Keep an arrival on its
+		// assigned runway while that runway is still in use.
+		if isArrival && slices.Contains(newList, currentRunway) {
+			continue
+		}
+
 		newRunway := newList[0]
 		if newRunway == currentRunway {
 			continue

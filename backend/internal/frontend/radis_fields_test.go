@@ -25,7 +25,7 @@ func TestStripFieldEditUseOwnPluginAndRejectMissingFlightStaleOrDisconnectedBind
 		return true, nil
 	}}
 	sender := &recordingStripUpdateEuroscopeSender{}
-	s := NewFrontendStripUpdateService(repo, nil, sender, nil, nil, nil, nil, nil)
+	s := NewFrontendStripUpdateService(repo, nil, sender, nil, nil, nil, nil, nil, nil)
 	b := &testutil.MockCommandBinding{SessionID: 7, CIDValue: "OWN"}
 	ctx, err := shared.WithHumanCommand(t.Context(), b)
 	require.NoError(t, err)
@@ -76,7 +76,7 @@ func TestRADISConflictingFieldRequestsConsumeRevisionBeforePluginEcho(t *testing
 		current.Version++
 		return true, nil
 	}}
-	service := NewFrontendStripUpdateService(store, nil, &recordingStripUpdateEuroscopeSender{}, nil, nil, nil, nil, nil)
+	service := NewFrontendStripUpdateService(store, nil, &recordingStripUpdateEuroscopeSender{}, nil, nil, nil, nil, nil, nil)
 	one := &testutil.MockCommandBinding{SessionID: 7, CIDValue: "ONE"}
 	two := &testutil.MockCommandBinding{SessionID: 7, CIDValue: "TWO"}
 	oneCtx, err := shared.WithHumanCommand(t.Context(), one)

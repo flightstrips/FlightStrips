@@ -1131,6 +1131,40 @@ func TestPropagateRunwayChange_UpdatesMatchingDepartureStrips(t *testing.T) {
 	assert.NotContains(t, updatedCallsigns, "SAS3", "SAS3 is an arrival, departure runway list doesn't apply")
 }
 
+func TestPropagateRunwayChange_KeepsArrivalsOnRunwaysStillActive(t *testing.T) {
+	const airport = "EKCH"
+	for _, test := range []struct {
+		name     string
+		old, new []string
+		want     map[string]string
+	}{
+		{"arrival runways unchanged", []string{"22L", "22R"}, []string{"22L", "22R"}, map[string]string{}},
+		{"runway added first", []string{"22L"}, []string{"22R", "22L"}, map[string]string{}},
+		{"runway removed", []string{"22L", "22R"}, []string{"22L"}, map[string]string{"RIGHT": "22L"}},
+		{"direction changed", []string{"22L", "22R"}, []string{"04L"}, map[string]string{"LEFT": "04L", "RIGHT": "04L"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			left, right := "22L", "22R"
+			updated := map[string]string{}
+			svc := newWorkflowTestService(&testutil.MockStripRepository{
+				ListFn: func(context.Context, int32) ([]*models.Strip, error) {
+					return []*models.Strip{
+						{Callsign: "LEFT", Origin: "EGLL", Destination: airport, Runway: &left},
+						{Callsign: "RIGHT", Origin: "EGLL", Destination: airport, Runway: &right},
+					}, nil
+				},
+				UpdateRunwayFn: func(_ context.Context, _ int32, callsign string, runway *string, _ *int32) (int64, error) {
+					updated[callsign] = *runway
+					return 1, nil
+				},
+			})
+			require.NoError(t, svc.PropagateRunwayChange(context.Background(), 1, airport,
+				pkgModels.ActiveRunways{ArrivalRunways: test.old}, pkgModels.ActiveRunways{ArrivalRunways: test.new}))
+			assert.Equal(t, test.want, updated)
+		})
+	}
+}
+
 func TestPropagateRunwayChange_NoNewRunways_SkipsUpdate(t *testing.T) {
 	ctx := context.Background()
 	oldRunway := "22L"

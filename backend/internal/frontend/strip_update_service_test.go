@@ -124,6 +124,7 @@ func TestFrontendStripUpdateService_RunwayChangePersistsSelectedRunway(t *testin
 		nil,
 		nil,
 		publisher,
+		nil,
 	)
 
 	err := service.UpdateStrip(ctx, FrontendStripUpdateRequest{
@@ -196,6 +197,7 @@ func TestFrontendStripUpdateService_EobtChangeTriggersCdmRecalculation(t *testin
 		nil,
 		nil,
 		publisher,
+		nil,
 	)
 
 	err := service.UpdateStrip(ctx, FrontendStripUpdateRequest{
@@ -254,6 +256,7 @@ func TestFrontendStripUpdateService_OwnerCanUpdateRemarksAndAircraftInfo(t *test
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 
 	err := service.UpdateStrip(ctx, FrontendStripUpdateRequest{
@@ -298,6 +301,7 @@ func TestFrontendStripUpdateService_NonOwnerCannotUpdateRemarksOrAircraftInfo(t 
 		stripRepo,
 		nil,
 		&testutil.MockEuroscopeHub{},
+		nil,
 		nil,
 		nil,
 		nil,
@@ -362,6 +366,7 @@ func TestFrontendStripUpdateService_RunwayChangeReevaluatesDepartureValidation(t
 				return nil
 			},
 		},
+		nil,
 		nil,
 	)
 
@@ -442,6 +447,7 @@ func TestFrontendStripUpdateService_SidChangeReevaluatesPdcInvalidValidationUsin
 		},
 		nil,
 		nil,
+		nil,
 	)
 
 	err := service.UpdateStrip(ctx, FrontendStripUpdateRequest{
@@ -507,6 +513,7 @@ func TestFrontendStripUpdateService_StandChangeTriggersUpdateStand(t *testing.T)
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 
 	err := service.UpdateStrip(ctx, FrontendStripUpdateRequest{
@@ -554,6 +561,7 @@ func TestFrontendStripUpdateService_ValueMatchedRunwayAltitudeAndHeadingAreNoOps
 		stripRepo,
 		nil,
 		sender,
+		nil,
 		nil,
 		nil,
 		nil,
@@ -609,6 +617,7 @@ func TestFrontendStripUpdateService_NilStoredAltitudeAndHeadingStillForwardExpli
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 
 	err := service.UpdateStrip(ctx, FrontendStripUpdateRequest{
@@ -625,4 +634,55 @@ func TestFrontendStripUpdateService_NilStoredAltitudeAndHeadingStillForwardExpli
 	assert.Equal(t, []int32{0}, sender.clearedAltitudes)
 	assert.Equal(t, []int32{0}, sender.headings)
 	assert.Equal(t, []string{"cleared_altitude", "heading"}, markedFields)
+}
+
+type routeRecalculatorFunc func(ctx context.Context, callsign string, session int32, sendUpdate bool) error
+
+func (f routeRecalculatorFunc) UpdateRouteForStripContext(ctx context.Context, callsign string, session int32, sendUpdate bool) error {
+	return f(ctx, callsign, session, sendUpdate)
+}
+
+func TestFrontendStripUpdateService_RunwayChangeRecalculatesRouteWithNewRunway(t *testing.T) {
+	const session = int32(7)
+	const callsign = "SAS123"
+	storedRunway := "22L"
+	selectedRunway := "22R"
+	cachedRunway := "22L"
+	state := &shared.WebsocketMessageState{ExistingStrips: map[string]*models.Strip{
+		callsign: {Callsign: callsign, Session: session, Runway: &cachedRunway},
+	}}
+	ctx := shared.WithWebsocketMessageState(context.Background(), state)
+
+	stripRepo := &stripUpdateStoreFake{
+		getByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
+			runway := storedRunway
+			return &models.Strip{Callsign: callsign, Session: session, Destination: "EKCH", Runway: &runway}, nil
+		},
+		updateRunwayFn: func(_ context.Context, _ int32, _ string, runway *string, _ *int32) (int64, error) {
+			storedRunway = *runway
+			return 1, nil
+		},
+		appendControllerModifiedFieldFn: func(context.Context, int32, string, string) error { return nil },
+	}
+	recalculations := 0
+	service := NewFrontendStripUpdateService(stripRepo, nil, &testutil.MockEuroscopeHub{}, nil, nil, nil, nil, nil,
+		routeRecalculatorFunc(func(ctx context.Context, gotCallsign string, gotSession int32, sendUpdate bool) error {
+			recalculations++
+			assert.Equal(t, callsign, gotCallsign)
+			assert.Equal(t, session, gotSession)
+			assert.True(t, sendUpdate, "all clients must receive the new next owner")
+			assert.Equal(t, selectedRunway, storedRunway, "the runway must be stored before the route is recalculated")
+			assert.Equal(t, selectedRunway, *shared.GetWebsocketMessageState(ctx).ExistingStrips[callsign].Runway)
+			return nil
+		}))
+	update := FrontendStripUpdateRequest{
+		Session: session, Cid: "123456", Position: "EKCH_A_TWR",
+		Event: frontendEvents.UpdateStripDataEvent{Callsign: callsign, Runway: &selectedRunway},
+	}
+
+	require.NoError(t, service.UpdateStrip(ctx, update))
+	assert.Equal(t, 1, recalculations)
+
+	require.NoError(t, service.UpdateStrip(ctx, update))
+	assert.Equal(t, 1, recalculations, "an unchanged runway must not recalculate the route")
 }

@@ -631,10 +631,11 @@ func TestResolveClearedStripOwnerUsesOperationalRadioState(t *testing.T) {
 			"121.730": {Position: "121.730", Sector: []string{"SQ", "AD"}},
 		},
 	})
-	for _, test := range []struct{ name, callsign, stand, want string }{
-		{"delivery coverage overrides inherited SQ", "EKCH_CL_DEL", "A12", "119.905"},
-		{"observer is not planner coverage", "EKCH_OBS", "A12", "121.730"},
-		{"unknown stand leaves ownership unresolved", "EKCH_CL_DEL", "Z999", ""},
+	for _, test := range []struct{ name, callsign, stand, runway, want string }{
+		{"delivery coverage overrides inherited SQ", "EKCH_CL_DEL", "A12", "22R", "119.905"},
+		{"observer is not planner coverage", "EKCH_OBS", "A12", "22R", "121.730"},
+		{"unknown stand leaves ownership unresolved", "EKCH_CL_DEL", "Z999", "22R", ""},
+		{"assigned runway outside the active configuration", "EKCH_CL_DEL", "A12", "04R", "119.905"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := &Server{workflows: testWorkflows,controllerRepo: &testutil.MockControllerRepository{
@@ -642,7 +643,7 @@ func TestResolveClearedStripOwnerUsesOperationalRadioState(t *testing.T) {
 					return []*models.Controller{{Callsign: test.callsign, Position: "119.905", Observer: test.callsign == "EKCH_OBS"}}, nil
 				},
 			}}
-			strip := &models.Strip{Origin: "EKCH", Destination: "ENGM", Stand: handoverStringPtr(test.stand), Runway: handoverStringPtr("22R")}
+			strip := &models.Strip{Origin: "EKCH", Destination: "ENGM", Stand: handoverStringPtr(test.stand), Runway: handoverStringPtr(test.runway)}
 			owner, resolved, err := s.ResolveClearedStripOwnerContext(ctx, strip, 42)
 			require.NoError(t, err)
 			assert.Equal(t, test.want, owner)

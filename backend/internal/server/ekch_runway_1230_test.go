@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"FlightStrips/internal/config"
 	"FlightStrips/internal/models"
+	"FlightStrips/internal/testutil"
 	pkgModels "FlightStrips/pkg/models"
 
 	"github.com/stretchr/testify/assert"
@@ -137,4 +139,145 @@ func TestEKCHRunway1230StripsReachTE(t *testing.T) {
 			})
 		}
 	}
+}
+
+// Runway 12/30 is a taxiway unless it is used for landing. East stands then
+// reach 22R via the apron, which only adds APRON DEP to their route.
+func TestEKCHEastDeparturesTo22RAvoidLandingRunway1230(t *testing.T) {
+	north := []string{"SQ", "AD", "GW", "TW"}
+	ground := []string{"SQ", "GE", "GW", "TW"}
+	apron := []string{"SQ", "GE", "AD", "GW", "TW"}
+	west := []string{"SQ", "GW", "TW"}
+	tests := []struct {
+		landing []string
+		want    map[string][]string
+	}{
+		{[]string{"22L"}, map[string][]string{"A12": north, "G120": ground, "G15": ground, "262": ground, "W1": west}},
+		{[]string{"22R"}, map[string][]string{"A12": north, "G120": ground, "G15": ground, "262": ground, "W1": west}},
+		{[]string{"12"}, map[string][]string{"A12": north, "G120": apron, "G15": apron, "262": ground, "W1": west}},
+		{[]string{"30"}, map[string][]string{"A12": north, "G120": apron, "G15": apron, "262": ground, "W1": west}},
+	}
+	for _, test := range tests {
+		for stand, want := range test.want {
+			t.Run("landing "+test.landing[0]+" from "+stand, func(t *testing.T) {
+				session := &models.Session{Airport: "EKCH", ActiveRunways: pkgModels.ActiveRunways{
+					ArrivalRunways: test.landing, DepartureRunways: []string{"22R"},
+				}}
+				owners := ekchSectorOwners(ekchPositions(t, "EKCH_SP_GND", "EKCH_AD_GND", "EKCH_GE_TWR", "EKCH_GW_TWR", "EKCH_D_TWR", "EKCH_A_TWR"), session.ActiveRunways.GetAllActiveRunways())
+				strip := &models.Strip{Origin: "EKCH", Destination: "ESSA", Runway: handoverStringPtr("22R"), Stand: handoverStringPtr(stand)}
+
+				state, updated, err := computeRouteStateForStrip(strip, session, owners, routeRadioState{})
+
+				require.NoError(t, err)
+				require.True(t, updated)
+				assert.Equal(t, want, state.RouteSectors)
+				positions := map[string]string{"SQ": "EKCH_SP_GND", "AD": "EKCH_AD_GND", "GE": "EKCH_GE_TWR", "GW": "EKCH_GW_TWR", "TW": "EKCH_D_TWR"}
+				wantOwners := make([]string, 0, len(want))
+				for _, sector := range want {
+					wantOwners = append(wantOwners, frequencyForPosition(t, positions[sector]))
+				}
+				assert.Equal(t, wantOwners, state.NextOwners)
+			})
+		}
+	}
+}
+
+func TestEKCHDeparturesToOtherRunwaysIgnoreTheLandingRunway(t *testing.T) {
+	for _, stand := range []string{"A12", "G120", "262", "W1"} {
+		for _, runway := range []string{"04L", "04R", "12", "22L", "30"} {
+			want, ok := config.ComputeDepartureRoute([]string{runway}, stand, runway)
+			require.True(t, ok)
+			for _, landing := range []string{"04L", "04R", "12", "22L", "22R", "30"} {
+				session := &models.Session{Airport: "EKCH", ActiveRunways: pkgModels.ActiveRunways{
+					ArrivalRunways: []string{landing}, DepartureRunways: []string{runway},
+				}}
+				strip := &models.Strip{Origin: "EKCH", Destination: "ESSA", Runway: handoverStringPtr(runway), Stand: handoverStringPtr(stand)}
+				state, _, err := computeRouteStateForStrip(strip, session, nil, routeRadioState{})
+				require.NoError(t, err)
+				assert.Equal(t, want.Path, state.RouteSectors, "%s to %s while landing %s", stand, runway, landing)
+			}
+		}
+	}
+}
+
+// Without a separate ground west, ground east works the strip both before and
+// after APRON DEP. Each owner must see the remaining steps, not a repeated one.
+func TestEKCHEastDepartureViaApronWithCombinedGround(t *testing.T) {
+	session := &models.Session{Airport: "EKCH", ActiveRunways: pkgModels.ActiveRunways{
+		ArrivalRunways: []string{"30"}, DepartureRunways: []string{"22R"},
+	}}
+	owners := ekchSectorOwners(ekchPositions(t, "EKCH_SP_GND", "EKCH_AD_GND", "EKCH_GE_TWR", "EKCH_D_TWR", "EKCH_A_TWR"), session.ActiveRunways.GetAllActiveRunways())
+	planner := frequencyForPosition(t, "EKCH_SP_GND")
+	apron := frequencyForPosition(t, "EKCH_AD_GND")
+	ground := frequencyForPosition(t, "EKCH_GE_TWR")
+	tower := frequencyForPosition(t, "EKCH_D_TWR")
+	tests := []struct {
+		name     string
+		owner    string
+		previous []string
+		want     []string
+	}{
+		{"before the first handover", planner, nil, []string{ground, apron, ground, tower}},
+		{"ground east", ground, []string{planner}, []string{apron, ground, tower}},
+		{"apron", apron, []string{planner, ground}, []string{ground, tower}},
+		{"ground again", ground, []string{planner, ground, apron}, []string{tower}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			strip := &models.Strip{Origin: "EKCH", Destination: "ESSA", Runway: handoverStringPtr("22R"), Stand: handoverStringPtr("G120"), Owner: &test.owner, PreviousOwners: test.previous}
+			state, updated, err := computeRouteStateForStrip(strip, session, owners, routeRadioState{})
+			require.NoError(t, err)
+			require.True(t, updated)
+			assert.Equal(t, test.want, state.NextOwners)
+		})
+	}
+}
+
+// Another active departure runway must not put a strip on the apron route.
+func TestDepartureRouteRunwaysUseTheStripAndLandingRunways(t *testing.T) {
+	session := &models.Session{Airport: "EKCH", ActiveRunways: pkgModels.ActiveRunways{
+		ArrivalRunways: []string{"22L"}, DepartureRunways: []string{"22R", "30"},
+	}}
+	strip := &models.Strip{Origin: "EKCH", Destination: "ESSA", Runway: handoverStringPtr("22R"), Stand: handoverStringPtr("G120")}
+
+	runways := departureRouteRunways(strip, session)
+
+	assert.Equal(t, []string{"22R", "22L"}, runways)
+	route, ok := config.ComputeDepartureRoute(runways, "G120", "22R")
+	require.True(t, ok)
+	assert.Equal(t, []string{"SQ", "GE", "GW", "TW"}, route.Path)
+	assert.Equal(t, []string{"22R", "30"}, session.ActiveRunways.DepartureRunways)
+}
+
+func TestLandingRunwayChangePublishesEastDepartureRoute(t *testing.T) {
+	session := &models.Session{ID: 42, Airport: "EKCH", ActiveRunways: pkgModels.ActiveRunways{
+		ArrivalRunways: []string{"22L"}, DepartureRunways: []string{"22R"},
+	}}
+	strip := &models.Strip{Callsign: "SAS123", Session: 42, Origin: "EKCH", Destination: "ESSA", Runway: handoverStringPtr("22R"), Stand: handoverStringPtr("G120")}
+	positions := ekchPositions(t, "EKCH_SP_GND", "EKCH_AD_GND", "EKCH_GE_TWR", "EKCH_GW_TWR", "EKCH_D_TWR", "EKCH_A_TWR")
+	frontendHub := &testutil.MockFrontendHub{}
+	srv := &Server{
+		workflows:   testWorkflows,
+		frontendHub: frontendHub,
+		stripRepo: &testutil.MockStripRepository{
+			ListFn:          func(context.Context, int32) ([]*models.Strip, error) { return []*models.Strip{strip}, nil },
+			SetRouteStateFn: func(context.Context, int32, string, []string, *models.NextDisplay, []string) error { return nil },
+		},
+		sessionRepo: &testutil.MockSessionRepository{
+			GetByIDFn: func(context.Context, int32) (*models.Session, error) { return session, nil },
+		},
+		sectorRepo: &testutil.MockSectorOwnerRepository{
+			ListBySessionFn: func(context.Context, int32) ([]*models.SectorOwner, error) {
+				return ekchSectorOwners(positions, session.ActiveRunways.GetAllActiveRunways()), nil
+			},
+		},
+	}
+
+	require.NoError(t, srv.UpdateRoutesForSession(42, true))
+	session.ActiveRunways.ArrivalRunways = []string{"30"}
+	require.NoError(t, srv.UpdateRoutesForSession(42, true))
+
+	require.Len(t, frontendHub.OwnersUpdates, 2)
+	assert.Equal(t, []string{"SQ", "GE", "GW", "TW"}, frontendHub.OwnersUpdates[0].RouteSectors)
+	assert.Equal(t, []string{"SQ", "GE", "AD", "GW", "TW"}, frontendHub.OwnersUpdates[1].RouteSectors)
 }

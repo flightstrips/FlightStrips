@@ -32,7 +32,7 @@ Strips live in **bays** that are **ACTIVE** or **LOCKED**. Use **REQ** where the
 
 Startup → Push back (TWR) via pushback map → TWY DEP (TWR) / De-ice A as needed. TWY DEP (TWR) and apron TWY DEP-LWR stay in sync.
 
-The complete departure route contains GE or GW followed by **TW** for 22R/04L and **TE** for 04R/22L/12/30. TWY DEP SI creates pending coordination to that next logical step. The actionable target is the primary carrying its frequency.
+The complete departure route contains GE or GW followed by **TW** for 22R/04L and **TE** for 04R/22L/12/30. While landing **12** or **30**, G-stand departures to **22R** taxi via the apron: GE → AD → GW → TW. TWY DEP SI creates pending coordination to that next logical step. The actionable target is the primary carrying its frequency.
 
 When a departure moves from RWY DEP to AIRBORNE above 200 ft AGL, Flight Strips attempts to initiate coordination and an EuroScope handoff to the SID's available departure or approach controller. Ownership remains with the sending controller until the handoff is accepted. An existing coordination is not replaced.
 

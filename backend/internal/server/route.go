@@ -554,11 +554,6 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 	currentOwner := helpers.ValueOrDefault(strip.Owner)
 	currentStand := helpers.ValueOrDefault(strip.Stand)
 	currentRunway := helpers.ValueOrDefault(strip.Runway)
-	// A strip can retain an assigned departure runway after the session has
-	// switched runway configuration. Route selection must follow the aircraft's
-	// runway in that case; the session's actual runway state remains available
-	// to the separate runway/PDC validations.
-	activeRunways := routeActiveRunwaysForStrip(strip, session, isArrival)
 
 	slog.Debug("Recalculating strip route",
 		slog.Int("session", int(session.ID)),
@@ -621,15 +616,16 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 	var route config.ResolvedRoute
 
 	if !isArrival {
+		departureRunways := departureRouteRunways(strip, session)
 		var success bool
 		route, success = config.ComputeDepartureRoute(
-			activeRunways,
+			departureRunways,
 			currentStand,
 			currentRunway,
 		)
 		if !success {
 			_, _, routeDiagnostics := config.ComputeDepartureRouteWithDiagnostics(
-				activeRunways,
+				departureRunways,
 				currentStand,
 				currentRunway,
 			)
@@ -646,7 +642,7 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 				slog.String("owner", currentOwner),
 				slog.String("runway", currentRunway),
 				slog.String("stand", currentStand),
-				slog.Any("active_runways", activeRunways),
+				slog.Any("active_runways", departureRunways),
 				slog.Any("active_departure_runways", session.ActiveRunways.DepartureRunways),
 				slog.Any("active_arrival_runways", session.ActiveRunways.ArrivalRunways),
 				slog.Any("runway_status", session.ActiveRunways.RunwayStatus),

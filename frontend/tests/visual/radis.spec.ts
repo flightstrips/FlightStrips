@@ -406,6 +406,45 @@ test("in ACTIVE the ALT box edits the cleared altitude on the ground and in the 
   await expect(page.getByRole("textbox", {name: "Cleared altitude (feet)", exact: true})).toBeVisible();
 });
 
+for (const [name, flight] of [
+  ["arrival", {origin: "EHAM", destination: "EKBI"}],
+  ["departure without an RFL", {requested_altitude: 0}],
+  ["departure with an RFL", {}],
+  ["local flight", {destination: "EKBI", requested_altitude: 0}],
+] as const) test(`the cleared altitude is written on the bottom row: ${name}`, async ({context}, info) => {
+  const server = await setup(context, true, 3000);
+  const board = server.boards.get(1)!;
+  Object.assign(board, {bay: "ACTIVE", cleared_altitude: 0, flight_rules: "I", ...flight});
+  board.board_state.annotations.vfr = true; // V is the wider flight-rules mark.
+  const page = await context.newPage(), peer = await context.newPage();
+  const open = async (p: typeof page) => {
+    await p.goto("/visual-tests/airport-session-preview.html");
+    await p.getByRole("button", {name: "EKBI", exact: true}).click();
+  };
+  await Promise.all([page, peer].map(open));
+  await page.getByRole("button", {name: "ALT FT SAME123", exact: true}).click();
+  await page.getByRole("button", {name: "3000", exact: true}).click();
+  const onBottomRow = async (p: typeof page) => {
+    const cell = p.getByRole("button", {name: "ALT FT SAME123", exact: true});
+    const cleared = cell.getByText("A030", {exact: true});
+    await expect(cleared).toBeVisible();
+    const [box, text, mark] = await Promise.all([cell, cleared, p.getByRole("button", {name: "VFR mark SAME123", exact: true})].map(async l => (await l.boundingBox())!));
+    expect(text.y).toBeGreaterThan(box.y + box.height / 2);
+    expect(text.y + text.height).toBeLessThanOrEqual(box.y + box.height);
+    expect(text.x).toBeGreaterThanOrEqual(mark.x + mark.width - 0.5);
+    expect(text.x + text.width).toBeLessThanOrEqual(box.x + box.width);
+    if (name === "departure with an RFL") {
+      const rfl = (await cell.getByText("F070", {exact: true}).boundingBox())!;
+      expect(rfl.y + rfl.height).toBeLessThanOrEqual(text.y);
+    }
+  };
+  await onBottomRow(page);
+  await onBottomRow(peer);
+  await peer.reload();
+  await onBottomRow(peer);
+  await page.getByTestId("radis-strip-SAME123").screenshot({path: info.outputPath("radis-cleared-altitude.png")});
+});
+
 test("in ACTIVE the ALT box stays disabled on the ground without a EuroScope flight plan", async ({context}) => {
   const server = await setup(context);
   Object.assign(server.boards.get(1)!, {bay: "ACTIVE", has_fp: false});

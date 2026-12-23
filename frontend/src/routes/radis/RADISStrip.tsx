@@ -162,7 +162,7 @@ function RADISStripPaper({strip, open, edit, taxi, sortable}: {
     <StripCell borderColor={border} className="radis-altitude-cell">
       <button type="button" className="radis-altitude-button" aria-label={`ALT FT ${strip.callsign}`} disabled={readOnly || (verticalClearance && !strip.has_fp)} onClick={verticalClearance ? editAltitude : () => open?.()}>
         {dep && !!strip.requested_altitude && <span className="radis-requested-altitude">{!vfr && <small>RFL</small>}<strong>{paperAltitude(strip.requested_altitude, transitionAltitude)}</strong></span>}
-        {!!strip.cleared_altitude && <strong className={dep && strip.requested_altitude ? "radis-cleared-altitude" : "radis-arrival-altitude"}>{paperAltitude(strip.cleared_altitude, transitionAltitude)}</strong>}
+        {!!strip.cleared_altitude && <strong className="radis-cleared-altitude">{paperAltitude(strip.cleared_altitude, transitionAltitude)}</strong>}
       </button>
       <button type="button" className="radis-flight-rules" aria-label={`VFR mark ${strip.callsign}`} aria-pressed={!!a?.vfr} disabled={readOnly} onClick={() => annotate(strip.callsign, "vfr", "", !a?.vfr)}>{vfr ? "V" : dep ? strip.flight_rules?.slice(0, 1) : ""}</button>
     </StripCell>

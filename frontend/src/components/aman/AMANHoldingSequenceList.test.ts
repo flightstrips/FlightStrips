@@ -52,8 +52,33 @@ describe("holding sequence moves", () => {
     expect(row).not.toHaveClass("bg-[#5174b8]");
   });
 
+  it.each([-60, -15, 0, 60, null])("shows the accepted feeder EAT before clearance with guidance %s", gain => {
+    const flight = {...flights[0], gain_loss_seconds: gain, holding_fix_eta: "2026-07-22T10:10:00Z",
+      feeder_eat: {fix: "TNO", time: "2026-07-22T10:14:15Z"}};
+    render(createElement(AMANHoldingSequenceList, {flights: [flight], onCommand: vi.fn()}));
+    expect(screen.getByTitle("EAT (UTC)")).toHaveTextContent("10:14");
+    if (gain === -60) expect(screen.getByLabelText("A sequence position 1")).toHaveTextContent("L01");
+    if (gain === 60) expect(screen.getByLabelText("A sequence position 1")).toHaveTextContent("G01");
+  });
+
+  it("updates and withdraws the crossing without substituting the forecast", () => {
+    const arrival = {...flights[0], gain_loss_seconds: -60, holding_fix_eta: "2026-07-22T10:10:00Z",
+      approach_release_forecast_time: "2026-07-22T10:11:00Z"};
+    const sequence = (flight: AMANFlight) => createElement(AMANHoldingSequenceList, {flights: [flight], onCommand: vi.fn()});
+    const planned = {...arrival, feeder_eat: {fix: "TNO", time: "2026-07-22T10:14:15Z"}};
+    const view = render(sequence(arrival));
+    expect(screen.getByTitle("Holding-fix ETA (UTC)")).toHaveTextContent("10:10");
+    view.rerender(sequence(planned));
+    expect(screen.getByTitle("EAT (UTC)")).toHaveTextContent("10:14");
+    view.rerender(sequence({...planned, feeder_eat: {fix: "TNO", time: "2026-07-22T10:15:15Z"}}));
+    expect(screen.getByTitle("EAT (UTC)")).toHaveTextContent("10:15");
+    view.rerender(sequence({...arrival, gain_loss_seconds: 60, feeder_eat: null}));
+    expect(screen.getByTitle("Holding-fix ETA (UTC)")).toHaveTextContent("10:10");
+  });
+
   it("keeps a missing EAT distinct from an inbound holding-fix ETA", () => {
-    const arrivals = flights.map(f => ({...f, holding_fix_eta: "2026-07-22T10:10:00Z"}));
+    const arrivals = flights.map(f => ({...f, holding_fix_eta: "2026-07-22T10:10:00Z",
+      feeder_eat: f.callsign === "C" ? undefined : {fix: "TNO", time: "2026-07-22T10:14:15Z"}}));
     render(createElement(AMANHoldingSequenceList, {flights: arrivals, onCommand: vi.fn(), eats: {A: null, B: "2026-07-22T10:21:15Z"}}));
     expect(screen.getByLabelText("A sequence position 1")).toHaveTextContent("EAT unavailable");
     expect(screen.getByLabelText("B sequence position 2")).toHaveTextContent("10:21");

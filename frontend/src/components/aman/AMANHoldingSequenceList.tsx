@@ -80,8 +80,10 @@ export function AMANHoldingSequenceList({flights, eats = {}, disabled = false, t
         const isSelected = selected === flight.callsign;
         const gainLoss = flight.gain_loss_seconds;
         const holding = Object.hasOwn(eats, flight.callsign);
-        const time = formatEAT(holding ? eats[flight.callsign] : flight.holding_fix_eta);
-        const timeLabel = holding ? "EAT" : "Holding-fix ETA";
+        const eat = holding ? eats[flight.callsign] : flight.feeder_eat?.time;
+        const showEAT = holding || eat != null;
+        const time = formatEAT(showEAT ? eat : flight.holding_fix_eta);
+        const timeLabel = showEAT ? "EAT" : "Holding-fix ETA";
         const tmaProtected = flight.freeze_reason === "tma";
         const unavailableTimeLabel = `${tmaProtected ? "TMA entry protection; " : ""}${timeLabel} unavailable`;
         return (

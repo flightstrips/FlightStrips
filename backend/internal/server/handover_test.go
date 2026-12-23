@@ -154,7 +154,7 @@ func TestEkchCompleteDeparturePaths(t *testing.T) {
 		{"A12", "04R", []string{"SQ", "AD", "GW", "TE"}},
 		{"A12", "30", []string{"SQ", "AD", "GW", "TE"}},
 		{"A12", "22L", []string{"SQ", "AD", "TE"}},
-		{"A12", "12", []string{"SQ", "AD", "TW"}},
+		{"A12", "12", []string{"SQ", "AD", "TE"}},
 		{"G120", "22R", []string{"SQ", "GE", "GW", "TW"}},
 		{"G120", "04L", []string{"SQ", "GE", "GW", "TW"}},
 		{"G120", "04R", []string{"SQ", "GE", "TE"}},
@@ -164,9 +164,9 @@ func TestEkchCompleteDeparturePaths(t *testing.T) {
 		{"W1", "22R", []string{"SQ", "GW", "TW"}},
 		{"W1", "04L", []string{"SQ", "GW", "TW"}},
 		{"W1", "04R", []string{"SQ", "GW", "TE"}},
-		{"W1", "30", []string{"SQ", "GW", "AD", "GE", "TW"}},
+		{"W1", "30", []string{"SQ", "GW", "AD", "GE", "TE"}},
 		{"W1", "22L", []string{"SQ", "GW", "AD", "TE"}},
-		{"W1", "12", []string{"SQ", "GW", "TW"}},
+		{"W1", "12", []string{"SQ", "GW", "TE"}},
 	}
 
 	for _, test := range tests {

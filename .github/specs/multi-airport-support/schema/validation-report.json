@@ -7,7 +7,7 @@
   ],
   "ekch_roundtrip": {
     "source": "backend/config/ekch.yaml",
-    "source_sha256": "61f65ed70b42cad4467a13ad5ac1396a9a2c790edf5bcd0e109aabaffa6005f3",
+    "source_sha256": "72efe5d63505b4778539fcca73d7406673ec0cdffb75da170390a2ecd99dd019",
     "all_top_level_settings_preserved": [
       "airborne_altitude_agl",
       "airborne_fallback_layout",

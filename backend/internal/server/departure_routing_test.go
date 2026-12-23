@@ -3,6 +3,7 @@ package server
 import (
 	"FlightStrips/internal/config"
 	"FlightStrips/internal/models"
+	pkgModels "FlightStrips/pkg/models"
 	"slices"
 	"testing"
 
@@ -180,4 +181,42 @@ func departureRoutingCoverage(session *models.Session, coverage []config.Control
 		owners = append(owners, o)
 	}
 	return owners, radio
+}
+
+// The final tower follows the runway, so the last handover must reach the
+// position staffing that tower when both towers are online.
+func TestEKCHDepartureHandoversReachTheRunwayTower(t *testing.T) {
+	const sq, ad, ge, gw = "121.905", "121.730", "121.830", "118.580"
+	tests := []struct {
+		stand, runway, te, tw string
+		want                  []string
+	}{
+		{"G120", "22R", "118.105", "119.355", []string{sq, ge, gw, "119.355"}},
+		{"262", "22R", "118.105", "119.355", []string{sq, ge, gw, "119.355"}},
+		{"G120", "04L", "119.355", "118.105", []string{sq, ge, gw, "118.105"}},
+		{"W1", "04R", "119.355", "118.105", []string{sq, gw, "119.355"}},
+		{"W1", "22L", "118.105", "119.355", []string{sq, gw, ad, "118.105"}},
+	}
+	for _, test := range tests {
+		t.Run(test.stand+" "+test.runway, func(t *testing.T) {
+			owners := []*models.SectorOwner{
+				{Sector: []string{"SQ"}, Position: sq},
+				{Sector: []string{"AD"}, Position: ad},
+				{Sector: []string{"GE"}, Position: ge},
+				{Sector: []string{"GWD"}, Position: gw},
+				{Sector: []string{"TE"}, Position: test.te},
+				{Sector: []string{"TW"}, Position: test.tw},
+			}
+			session := &models.Session{Airport: "EKCH", ActiveRunways: pkgModels.ActiveRunways{
+				ArrivalRunways: []string{test.runway}, DepartureRunways: []string{test.runway},
+			}}
+			strip := &models.Strip{Origin: "EKCH", Destination: "ESSA", Runway: handoverStringPtr(test.runway), Stand: handoverStringPtr(test.stand)}
+
+			state, updated, err := computeRouteStateForStrip(strip, session, owners, routeRadioState{})
+
+			require.NoError(t, err)
+			require.True(t, updated)
+			assert.Equal(t, test.want, state.NextOwners)
+		})
+	}
 }

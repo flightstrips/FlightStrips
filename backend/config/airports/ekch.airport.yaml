@@ -602,7 +602,7 @@ routing:
     - SQ
     - GE
     - GW
-    - TE
+    - TW
   - id: ground-route-008
     name: East and South stands to runway 04L
     forRunway: 04L
@@ -631,7 +631,7 @@ routing:
     - SQ
     - GE
     - GW
-    - TE
+    - TW
   - id: ground-route-009
     name: East and South stands to runway 04R
     forRunway: 04R
@@ -787,7 +787,7 @@ routing:
     path:
     - SQ
     - GW
-    - TW
+    - TE
   - id: ground-route-016
     name: West stand to runway 30
     forRunway: '30'
@@ -818,7 +818,7 @@ routing:
     - SQ
     - GW
     - AD
-    - TW
+    - TE
   - id: ground-route-018
     name: West stand to runway 12
     forRunway: '12'
@@ -1881,7 +1881,7 @@ validation:
         - B4
 provenance:
 - path: backend/config/ekch.yaml
-  sha256: 61f65ed70b42cad4467a13ad5ac1396a9a2c790edf5bcd0e109aabaffa6005f3
+  sha256: 72efe5d63505b4778539fcca73d7406673ec0cdffb75da170390a2ecd99dd019
 - path: backend/internal/shared/bays.go
   sha256: eef7c0322f60384bfd560237ff5fc2998a9de4bd80a510180be4e0810dcf104d
 - path: backend/internal/euroscope/hub.go

@@ -4,6 +4,8 @@
 
 namespace FlightStrips::graphics {
     namespace {
+        constexpr int HoldGuidanceHeight = 18;
+
         std::string FormatCount(const int n) {
             if (n < 1000) return std::to_string(n);
             if (n < 1000000) return std::format("{:.1f}K", n / 1000.0);
@@ -12,7 +14,7 @@ namespace FlightStrips::graphics {
     }
 
     int CalculateInfoPanelContentHeight(const InfoPanelData& data) {
-        int contentHeight = 83 + (data.sessionSelectable ? 28 : 16) + 25 + 5 + 16 + 66;
+        int contentHeight = 83 + (data.sessionSelectable ? 28 : 16) + 25 + 5 + 16 + 66 + HoldGuidanceHeight;
         if (data.showStats) {
             if (data.connected) {
                 contentHeight += 39;
@@ -218,6 +220,17 @@ namespace FlightStrips::graphics {
 
         DrawVacsPanel(screen, graphics, colors, menubar.left, y, false, data.vacsEnabled, data.vacsMiniPreference, data.vacsView);
         y += 66;
+
+        const RECT holdRow = {left, y, right, y + HoldGuidanceHeight};
+        const RECT checkbox = {left, y + 4, left + 9, y + 13};
+        graphics.DrawRect(colors.buttonPen.get(), checkbox);
+        if (data.continuousHoldGuidance) graphics.DrawXButton(colors.buttonPen.get(), checkbox);
+        graphics.DrawString("G/L throughout hold", {left + 14, y, right, holdRow.bottom},
+                            colors.whiteBrush.get(), Gdiplus::StringAlignmentNear);
+        if (screen) screen->AddScreenObject(InfoScreenObjectIds::ContinuousHoldGuidance, "", holdRow, false,
+                                            "Show AMAN G/L even when holding loss exceeds four minutes.");
+        y += HoldGuidanceHeight;
+
         const RECT vacsStatsToggleRect = {left, y, right, y + 14};
         if (screen) screen->AddScreenObject(InfoScreenObjectIds::StatsToggle, "", vacsStatsToggleRect, false, nullptr);
         graphics.DrawString(data.showStats ? "Stats  [-]" : "Stats  [+]",

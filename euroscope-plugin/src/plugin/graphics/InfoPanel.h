@@ -24,6 +24,7 @@ namespace FlightStrips::graphics {
         std::optional<int> delaySeconds;
         websocket::Stats stats{};
         bool showStats{true};
+        bool continuousHoldGuidance{false};
         vacs::View vacsView{};
         bool vacsEnabled{false};
         bool vacsMiniPreference{false};

@@ -47,9 +47,11 @@ namespace FlightStrips::TagItems {
                                              MembershipLookup membershipForAirport,
                                              std::function<std::string()> currentAirport,
                                              std::function<std::string()> currentControllerCallsign,
-                                             CallsignAirportMap allowedCallsigns)
+                                             CallsignAirportMap allowedCallsigns,
+                                             std::function<bool()> continuousHoldGuidance)
         : store_(std::move(store)), membershipForAirport_(std::move(membershipForAirport)), currentAirport_(std::move(currentAirport)),
-          currentControllerCallsign_(std::move(currentControllerCallsign)), allowedCallsigns_(std::move(allowedCallsigns)) {}
+          currentControllerCallsign_(std::move(currentControllerCallsign)), allowedCallsigns_(std::move(allowedCallsigns)),
+          continuousHoldGuidance_(std::move(continuousHoldGuidance)) {}
 
     void AMANGainLossHandler::Handle(EuroScopePlugIn::CFlightPlan flightPlan, EuroScopePlugIn::CRadarTarget,
                                      int, int, char sItemString[16], int* pColorCode,
@@ -69,7 +71,7 @@ namespace FlightStrips::TagItems {
             allowedCallsigns_, membership.has_value(), snapshot, callsign, destination, currentAirport,
             holding, flightPlan.IsValid() && flightPlan.GetTrackingControllerIsMe(),
             currentControllerCallsign_ ? currentControllerCallsign_() : std::string{},
-            flightPlan.IsValid() ? flightPlan.GetSectorEntryMinutes() : -1);
+            flightPlan.IsValid() ? flightPlan.GetSectorEntryMinutes() : -1, holding && continuousHoldGuidance_());
         sItemString[0] = '\0';
         if (presentation.text.empty()) return;
         std::snprintf(sItemString, 16, "%s", presentation.text.c_str());
@@ -93,7 +95,7 @@ namespace FlightStrips::TagItems {
                                       const std::string& currentAirport,
                                       const bool holding, const bool trackedByMe,
                                       const std::string& currentControllerCallsign,
-                                      const int sectorEntryMinutes) -> AMANGainLossPresentation {
+                                      const int sectorEntryMinutes, const bool continuousHoldGuidance) -> AMANGainLossPresentation {
         const auto controllerCallsign = Normalize(currentControllerCallsign);
         const auto normalizedAirport = Normalize(currentAirport);
         if (controllerCallsign.empty() || normalizedAirport.empty() || Normalize(destination) != normalizedAirport) {
@@ -120,7 +122,7 @@ namespace FlightStrips::TagItems {
         // Older backends only publish ordinary guidance. Apply the hold
         // threshold in seconds before rounding the displayed minutes.
         const auto seconds = holding && guidance.landingSeconds ? guidance.landingSeconds : guidance.seconds;
-        if (!seconds || (holding && *seconds < -4 * 60)) return unavailable;
+        if (!seconds || (holding && !continuousHoldGuidance && *seconds < -4 * 60)) return unavailable;
         // Retention alone does not change the colour; only interrupted or
         // stale data does. Current retained predictions use normal guidance.
         return {Format(*seconds), connected && guidance.dataStatus == "fresh"

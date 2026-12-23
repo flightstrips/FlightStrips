@@ -23,7 +23,7 @@ TEST(VacsPanelTest, MiniConnectedHasWidePeerAndEnd) {
 }
 TEST(VacsPanelTest, ExpandedSectionAndTotalHeightMatchContract) {
     graphics::InfoPanelData data; data.sessionSelectable = true; data.connected = true;
-    EXPECT_EQ(15 + graphics::CalculateInfoPanelContentHeight(data), 293);
+    EXPECT_EQ(15 + graphics::CalculateInfoPanelContentHeight(data), 311);
     const auto layout = graphics::CalculateVacsLayout(0, 0, false, data.vacsView);
     EXPECT_EQ(layout.enabled.left, 123); EXPECT_EQ(layout.checkbox.top, 18);
     EXPECT_EQ(layout.status.top, 30); EXPECT_EQ(layout.buttons[0].rect.bottom, 62);
@@ -74,6 +74,7 @@ TEST(VacsPanelTest, RenderNativeScalePreviewsWithActualEuroScopeFont) {
                 graphics::Graphics painter;
                 graphics::Colors colors;
                 painter.SetHandle(dc);
+                EXPECT_EQ(painter.FitStringToWidth("G/L throughout hold", {19, 0, 155, 18}), "G/L throughout hold");
                 EXPECT_EQ(painter.FitStringToWidth("Answer", {0, 0, 46, 14}, true), "Answer");
                 EXPECT_EQ(painter.FitStringToWidth("Reject", {0, 0, 47, 14}, true), "Reject");
                 for (const auto state : {vacs::State::Incoming, vacs::State::Outgoing, vacs::State::Connecting, vacs::State::Connected}) {
@@ -102,6 +103,9 @@ TEST(VacsPanelTest, RenderNativeScalePreviewsWithActualEuroScopeFont) {
             SelectObject(dc, previous); DeleteObject(bitmap); DeleteDC(dc);
         };
         render(L"native-preview/expanded.png", false);
+        data.continuousHoldGuidance = true;
+        render(L"native-preview/expanded-hold-guidance.png", false);
+        data.continuousHoldGuidance = false;
         render(L"native-preview/mini-ready.png", true);
         data.vacsMiniPreference = false; render(L"native-preview/mini-header.png", true); data.vacsMiniPreference = true;
         data.vacsView = {vacs::State::Incoming, "EKDK_UC_CTR (2)", "EKDK_UC_CTR (2)", "Two waiting", "incoming", false, true, 2};

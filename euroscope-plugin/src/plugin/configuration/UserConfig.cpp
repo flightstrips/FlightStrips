@@ -6,6 +6,15 @@
 
 namespace FlightStrips {
 namespace configuration {
+    bool UserConfig::GetContinuousHoldGuidance() {
+        return ini["aman"]["continuous_hold_guidance"] | false;
+    }
+
+    void UserConfig::SetContinuousHoldGuidance(bool enabled) {
+        ini["aman"]["continuous_hold_guidance"] = enabled;
+        save();
+    }
+
     bool UserConfig::GetVacsEnabled() { return ini["vacs"]["enabled"] | false; }
     bool UserConfig::GetVacsShowInMinimized() { return ini["vacs"]["show_in_minimized"] | false; }
     std::string UserConfig::GetVacsHost() { return ini["vacs"]["host"] | "localhost"; }

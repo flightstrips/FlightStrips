@@ -21,7 +21,8 @@ namespace FlightStrips::TagItems {
         AMANGainLossHandler(std::shared_ptr<aman::AMANGainLossStore> store, MembershipLookup membershipForAirport,
                             std::function<std::string()> currentAirport,
                             std::function<std::string()> currentControllerCallsign,
-                            CallsignAirportMap allowedCallsigns);
+                            CallsignAirportMap allowedCallsigns,
+                            std::function<bool()> continuousHoldGuidance);
 
         void Handle(EuroScopePlugIn::CFlightPlan FlightPlan, EuroScopePlugIn::CRadarTarget RadarTarget,
                     int ItemCode, int TagData, char sItemString[16], int* pColorCode,
@@ -34,7 +35,7 @@ namespace FlightStrips::TagItems {
             const std::string& callsign, const std::string& destination,
             const std::string& currentAirport, bool holding = false, bool trackedByMe = true,
             const std::string& currentControllerCallsign = "",
-            int sectorEntryMinutes = -1);
+            int sectorEntryMinutes = -1, bool continuousHoldGuidance = false);
 
     private:
         std::shared_ptr<aman::AMANGainLossStore> store_;
@@ -42,5 +43,6 @@ namespace FlightStrips::TagItems {
         std::function<std::string()> currentAirport_;
         std::function<std::string()> currentControllerCallsign_;
         CallsignAirportMap allowedCallsigns_;
+        std::function<bool()> continuousHoldGuidance_;
     };
 }

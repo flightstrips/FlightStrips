@@ -10,6 +10,7 @@
 #include "tag_items/AMANGainLossHandler.h"
 #include "tag_items/VacsNextSectorHandler.h"
 #include "configuration/AppConfig.h"
+#include "configuration/UserConfig.h"
 #include "plugin/FlightStripsPlugin.h"
 #include "filesystem/FileSystem.h"
 #include "stands/StandsBootstrapper.h"
@@ -118,7 +119,8 @@ namespace FlightStrips {
                 const auto controller = plugin->ControllerMyself();
                 return controller.IsValid() ? std::string(controller.GetCallsign()) : std::string{};
             },
-            this->container->appConfig->GetAMANGainLossCallsigns());
+            this->container->appConfig->GetAMANGainLossCallsigns(),
+            [config = this->container->userConfig] { return config->GetContinuousHoldGuidance(); });
         this->container->tagItemHandlers->RegisterHandler(
             this->container->amanGainLossHandler, TAG_ITEM_AMAN_GAIN_LOSS);
         const auto weakVacsService = std::weak_ptr<vacs::VacsService>(this->container->vacsService);

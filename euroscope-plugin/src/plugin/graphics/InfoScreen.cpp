@@ -106,6 +106,7 @@ namespace FlightStrips::graphics {
         data.delaySeconds = service ? service->GetDelaySecondsRemaining() : std::nullopt;
         data.stats = service ? service->GetStats() : websocket::Stats{};
         data.showStats = showStats_;
+        data.continuousHoldGuidance = userConfig->GetContinuousHoldGuidance();
         if (vacsService_) {
             data.vacsView = vacsService_->GetView();
             data.vacsEnabled = vacsService_->Enabled();
@@ -287,6 +288,12 @@ namespace FlightStrips::graphics {
             if (const auto ws = webSocketService.lock()) {
                 ws->Reconnect();
             }
+            RequestRefresh();
+            return true;
+        }
+
+        if (objectType == InfoScreenObjectIds::ContinuousHoldGuidance) {
+            userConfig->SetContinuousHoldGuidance(!userConfig->GetContinuousHoldGuidance());
             RequestRefresh();
             return true;
         }

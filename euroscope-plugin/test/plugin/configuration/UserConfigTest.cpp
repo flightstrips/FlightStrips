@@ -191,3 +191,18 @@ TEST_F(UserConfigRoundTripTest, SetPreferSweatboxSession_False_RoundTrips) {
     UserConfig cfg2(tmpPath);
     EXPECT_FALSE(cfg2.GetPreferSweatboxSession());
 }
+
+TEST_F(UserConfigRoundTripTest, ContinuousHoldGuidanceDefaultsOffAndPersistsBothChoices) {
+    UserConfig(tmpPath).SetPreferSweatboxSession(true);
+    UserConfig existing(tmpPath);
+    EXPECT_FALSE(existing.GetContinuousHoldGuidance());
+    existing.SetContinuousHoldGuidance(true);
+
+    UserConfig reopened(tmpPath);
+    EXPECT_TRUE(reopened.GetContinuousHoldGuidance());
+    reopened.SetContinuousHoldGuidance(false);
+
+    UserConfig restored(tmpPath);
+    EXPECT_FALSE(restored.GetContinuousHoldGuidance());
+    EXPECT_TRUE(restored.GetPreferSweatboxSession());
+}

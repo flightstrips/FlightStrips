@@ -9,6 +9,7 @@ namespace FlightStrips::graphics::InfoScreenObjectIds {
     inline constexpr int SessionLiveButton = 6;
     inline constexpr int SessionSweatboxButton = 7;
     inline constexpr int OpenAppButton = 8;
+    inline constexpr int ContinuousHoldGuidance = 9;
     inline constexpr int VacsEnabled = 30;
     inline constexpr int VacsMiniPreference = 31;
     inline constexpr int VacsStatus = 32;

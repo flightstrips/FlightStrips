@@ -213,6 +213,11 @@ func TestPostgresDeleteTakesOnlyTheOwnerOutOfChunks(t *testing.T) {
 	}
 	require.True(t, stored("PRIVATE"))
 	require.NoError(t, store.Delete(ctx, "1234567", recordingID))
+	// Not reachable from the moment it is deleted, before the chunk changes.
+	storeRecording(t, pool, "55555555-5555-4555-8555-555555555555", "1234567", "EKCH_A_APP", base, base+35)
+	require.Empty(t, activity("1234567", "55555555-5555-4555-8555-555555555555"))
+	require.Equal(t, []string{"S45", "S70"}, activity("1234567", overlapping))
+	require.NoError(t, store.scrubChunks(ctx, 0))
 	// Nobody else could replay it, so its content is gone.
 	require.False(t, stored("PRIVATE"))
 	require.Equal(t, []string{"S45", "S70"}, activity("1234567", overlapping))
@@ -326,9 +331,113 @@ func TestPostgresDeletionAndCompactionDoNotRace(t *testing.T) {
 	require.NoError(t, store.Delete(ctx, "1234567", recordingID))
 	require.NoError(t, <-done)
 	compactAll(t, store, 20)
+	require.NoError(t, store.scrubChunks(ctx, 0))
+	require.Zero(t, countRows(t, pool, "controller_activity_chunks WHERE needs_scrub"))
 	var left, other int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT COALESCE(sum(event_count) FILTER (WHERE owner_cid='1234567'),0),COALESCE(sum(event_count) FILTER (WHERE owner_cid='7654321'),0) FROM controller_activity_chunk_viewers`).Scan(&left, &other))
 	require.Zero(t, left)
 	require.Equal(t, 300, other)
 	require.Zero(t, countRows(t, pool, "controller_activity_journal"))
+}
+
+func TestPostgresCompactionBoundsChunkSize(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	base := time.Now().Add(-72 * time.Hour).UnixMilli()
+	// 30 distinct changes of 1 MB, in one batch by row count.
+	_, err := pool.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data)
+        SELECT '1234567','EKCH_A_APP',$1::bigint+g,jsonb_build_object('type','strip_update','state',jsonb_build_object('callsign',g::text,'x',repeat(md5(g::text),32768))) FROM generate_series(1,30) g`, base)
+	require.NoError(t, err)
+	require.Equal(t, 30, compactAll(t, store, journalCompactRows))
+	var largest, events int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT max(raw_bytes),sum(event_count) FROM controller_activity_chunks`).Scan(&largest, &events))
+	require.Equal(t, 30, events)
+	require.LessOrEqual(t, largest, chunkTargetBytes+(1<<20))
+	require.GreaterOrEqual(t, countRows(t, pool, "controller_activity_chunks"), 4)
+}
+
+func TestPostgresCompactionPassesOverARowItCannotStore(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	base := time.Now().Add(-72 * time.Hour).UnixMilli()
+	publish(t, pool, base, "strip_update", "A", viewerA)
+	_, err := pool.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data)
+        VALUES('1234567','EKCH_A_APP',$1,jsonb_build_object('x',repeat('x',70000000)))`, base+1)
+	require.NoError(t, err)
+	for i := range int64(20) {
+		publish(t, pool, base+2+i, "strip_update", "B", viewerA)
+	}
+	require.Equal(t, 21, compactAll(t, store, 100))
+	require.Equal(t, 1, countRows(t, pool, "controller_activity_journal"))
+}
+
+func TestPostgresCompactionSharesCopiesWithoutATransaction(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	base := time.Now().Add(-72 * time.Hour).UnixMilli()
+	for i := range int64(10) {
+		publish(t, pool, base+i, "strip_update", "S", viewerA, viewerB, "1111111/EKCH_DEL")
+	}
+	_, err := pool.Exec(ctx, `UPDATE controller_activity_journal SET xact=NULL`)
+	require.NoError(t, err)
+	require.Equal(t, 30, compactAll(t, store, journalCompactRows))
+	var events int
+	var unknown bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT sum(event_count),bool_and(max_xact IS NULL) FROM controller_activity_chunks`).Scan(&events, &unknown))
+	require.Equal(t, 10, events)
+	require.True(t, unknown)
+}
+
+// Reads during compaction return every change once, in order.
+func TestPostgresReadsDuringCompactionAreComplete(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	base := time.Now().Add(-72 * time.Hour).UnixMilli()
+	storeRecording(t, pool, recordingID, "1234567", "EKCH_A_APP", base, base+1000)
+	var want []string
+	for i := range int64(200) {
+		want = append(want, fmt.Sprintf("S%03d", i))
+		publish(t, pool, base+i, "strip_update", want[i], viewerA, viewerB)
+	}
+	settle(t, pool)
+	done := make(chan error, 1)
+	go func() {
+		_, err := store.compactJournal(ctx, 10, 0)
+		done <- err
+	}()
+	for running := true; running; {
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+			running = false
+		default:
+		}
+		download, err := store.Download(ctx, "1234567", recordingID)
+		require.NoError(t, err)
+		require.Equal(t, want, labels(download.Events))
+	}
+	require.Zero(t, countRows(t, pool, "controller_activity_journal"))
+}
+
+func TestPostgresCompactionShrinksABusySessionTenfold(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	base := time.Now().Add(-72 * time.Hour).UnixMilli()
+	// 12 controllers; each change repeats a list of 60 assignments, one of
+	// them different, like the stand list does.
+	_, err := pool.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data)
+        SELECT (1000000+v)::text,'EKCH_'||v,$1::bigint+c.g,c.data FROM (
+            SELECT g,(SELECT jsonb_build_object('type','stand_status_snapshot','state',jsonb_agg(jsonb_build_object('stand',s,'callsign',md5(s::text),'version',(g+s)/60,'eta',md5(((g+s)/60*100+s)::text)))) FROM generate_series(1,60) s) AS data
+            FROM generate_series(1,400) g) c, generate_series(1,12) v`, base)
+	require.NoError(t, err)
+	var before, after int64
+	require.NoError(t, pool.QueryRow(ctx, `SELECT pg_total_relation_size('controller_activity_journal')`).Scan(&before))
+	require.Equal(t, 4800, compactAll(t, store, journalCompactRows))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT pg_total_relation_size('controller_activity_chunks')+pg_total_relation_size('controller_activity_chunk_viewers')`).Scan(&after))
+	require.Less(t, after*10, before)
 }

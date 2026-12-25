@@ -5,9 +5,11 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -19,9 +21,13 @@ const (
 	journalSettleTime = 6 * time.Hour
 	// journalForceTime compacts a batch that never fills on a quiet network.
 	journalForceTime = 48 * time.Hour
-	// journalCompactRows bounds one compaction transaction. With a dozen
-	// controllers online it holds a few hundred distinct changes.
+	// journalCompactRows bounds one batch in rows. With a dozen controllers
+	// online it holds a few hundred distinct changes. chunkTargetBytes bounds
+	// their content, so a batch of large changes stays small in memory.
 	journalCompactRows = 5000
+	// journalMaxSkips ends a pass when more rows than this cannot be stored:
+	// the fault is then not in single rows.
+	journalMaxSkips = 10
 	// journalChunkSpan bounds the time one batch covers, so an event's offset
 	// inside its chunk always fits an integer.
 	journalChunkSpan = 24 * time.Hour
@@ -78,11 +84,15 @@ func lockJournalChunks(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 
-// RunJournalCompaction moves settled activity into shared chunks until ctx ends.
+// RunJournalCompaction moves settled activity into shared chunks, and drops
+// deleted activity from them, until ctx ends.
 func (s *Store) RunJournalCompaction(ctx context.Context) {
 	ticker := time.NewTicker(journalCompactInterval)
 	defer ticker.Stop()
 	for {
+		if err := s.scrubChunks(ctx, journalCompactPause); err != nil && ctx.Err() == nil {
+			slog.ErrorContext(ctx, "Failed to drop deleted activity from chunks", "error", err)
+		}
 		moved, err := s.compactJournal(ctx, journalCompactRows, journalCompactPause)
 		if err != nil && ctx.Err() == nil {
 			slog.ErrorContext(ctx, "Failed to compact recorded activity", "moved_rows", moved, "error", err)
@@ -97,18 +107,36 @@ func (s *Store) RunJournalCompaction(ctx context.Context) {
 	}
 }
 
-// compactJournal runs batches until no full or overdue batch is left.
+// compactJournal runs batches until no full or overdue batch is left. A failing
+// batch is retried with fewer rows, down to the row that causes it, which stays
+// in the journal and is passed over: it must not block everything after it.
 func (s *Store) compactJournal(ctx context.Context, batchRows int, pause time.Duration) (int, error) {
-	total := 0
-	after := int64(0)
+	total, skipped := 0, 0
+	after, limit := int64(0), batchRows
 	for {
-		moved, last, err := s.compactJournalBatch(ctx, after, batchRows)
-		total += moved
-		if err != nil || moved == 0 {
+		moved, last, err := s.compactJournalBatch(ctx, after, limit)
+		switch {
+		case ctx.Err() != nil:
+			return total, ctx.Err()
+		case err != nil && limit > 1:
+			slog.WarnContext(ctx, "Retrying activity compaction with a smaller batch", "after", after, "rows", limit, "error", err)
+			limit = max(1, limit/16)
+		case err != nil && last > after && skipped < journalMaxSkips:
+			slog.ErrorContext(ctx, "Left an activity row in the journal: it cannot be compacted", "id", last, "error", err)
+			skipped++
+			after = last
+		case err != nil:
 			return total, err
+		case moved == 0:
+			return total, nil
+		default:
+			total += moved
+			// Continue behind the rows just removed instead of scanning over
+			// them. Aim for the rows that fit a chunk: reading many more large
+			// rows than one batch can take would be wasted work.
+			after = last
+			limit = min(batchRows, max(2*moved, 2))
 		}
-		// Continue behind the rows just removed instead of scanning over them.
-		after = last
 		select {
 		case <-ctx.Done():
 			return total, ctx.Err()
@@ -121,14 +149,16 @@ func (s *Store) compactJournal(ctx context.Context, batchRows int, pause time.Du
 type journalCopy struct {
 	id, at   int64
 	viewer   journalViewer
-	xact     string
+	xact     uint64 // 0 when unknown
 	hash     int64
+	size     int
 	callsign string
 	snapshot bool
 }
 
 // compactJournalBatch moves up to limit settled rows with an id above after
-// into chunks, in one transaction. It returns how many it moved and the last id.
+// into one chunk, in one transaction. It returns how many it moved and the last
+// id it handled, also on an error once the rows are known.
 func (s *Store) compactJournalBatch(ctx context.Context, after int64, limit int) (int, int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -143,7 +173,7 @@ func (s *Store) compactJournalBatch(ctx context.Context, after int64, limit int)
 	now := s.clock()
 	// Only rows older than every running transaction move: a live reader has
 	// either received them or is told to start over (see liveJournal).
-	rows, err := tx.Query(ctx, `SELECT id,happened_at,owner_cid,controller_callsign,COALESCE(xact::text,''),jsonb_hash_extended(data,0),
+	rows, err := tx.Query(ctx, `SELECT id,happened_at,owner_cid,controller_callsign,COALESCE(xact::text,'0'),jsonb_hash_extended(data,0),octet_length(data::text),
         COALESCE(data->'state'->>'callsign',''),COALESCE(data->>'type'='board_snapshot',false)
         FROM controller_activity_journal
         WHERE id>$1 AND happened_at<$2 AND (xact IS NULL OR xact<pg_snapshot_xmin(pg_current_snapshot()))
@@ -152,91 +182,105 @@ func (s *Store) compactJournalBatch(ctx context.Context, after int64, limit int)
 		return 0, after, err
 	}
 	copies, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (c journalCopy, err error) {
-		err = row.Scan(&c.id, &c.at, &c.viewer.owner, &c.viewer.callsign, &c.xact, &c.hash, &c.callsign, &c.snapshot)
+		var xact string
+		if err = row.Scan(&c.id, &c.at, &c.viewer.owner, &c.viewer.callsign, &xact, &c.hash, &c.size, &c.callsign, &c.snapshot); err != nil {
+			return c, err
+		}
+		c.xact, err = strconv.ParseUint(xact, 10, 64)
 		return c, err
 	})
 	if err != nil || len(copies) == 0 {
 		return 0, after, err
 	}
-	full := len(copies) == limit
-	first, last := copies[0].at, copies[0].at
-	for i, c := range copies {
-		low, high := min(first, c.at), max(last, c.at)
-		if high-low > journalChunkSpan.Milliseconds() {
-			copies, full = copies[:i], true
-			break
-		}
-		first, last = low, high
-	}
-	if !full && first > now.Add(-journalForceTime).UnixMilli() {
-		// Wait for more: a small chunk compresses poorly.
-		return 0, after, nil
-	}
-	events, viewers := shareCopies(copies)
-	if err = loadSharedData(ctx, tx, events); err != nil {
-		return 0, after, err
-	}
-	var maxXact *string
+	events, viewers, taken := shareCopies(copies)
+	full := taken == limit || taken < len(copies)
+	copies = copies[:taken]
+	last := copies[taken-1].id
+	oldest := copies[0].at
+	var maxXact uint64
 	ids := make([]int64, len(copies))
 	for i, c := range copies {
 		ids[i] = c.id
+		oldest = min(oldest, c.at)
+		maxXact = max(maxXact, c.xact)
 	}
-	if err = tx.QueryRow(ctx, `SELECT max(xact)::text FROM controller_activity_journal WHERE id=ANY($1)`, ids).Scan(&maxXact); err != nil {
-		return 0, after, err
+	if !full && oldest > now.Add(-journalForceTime).UnixMilli() {
+		// Wait for more: a small chunk compresses poorly.
+		return 0, after, nil
 	}
-	for start := 0; start < len(events); {
-		end, size := start, 0
-		for end < len(events) && (end == start || size+len(events[end].Data) <= chunkTargetBytes) {
-			size += len(events[end].Data)
-			end++
-		}
-		if err = insertSharedChunk(ctx, tx, events[start:end], viewers, maxXact); err != nil {
-			return 0, after, err
-		}
-		start = end
+	if err = loadSharedData(ctx, tx, events); err != nil {
+		return 0, last, err
+	}
+	// Compress before the first write: from then on this transaction holds
+	// back journal rows from live reads until it commits.
+	blob, rawBytes, err := encodeSharedEvents(events)
+	if err != nil {
+		return 0, last, err
+	}
+	if err = insertSharedChunk(ctx, tx, events, viewers, maxXact, blob, rawBytes); err != nil {
+		return 0, last, err
 	}
 	removed, err := tx.Exec(ctx, `DELETE FROM controller_activity_journal WHERE id=ANY($1)`, ids)
 	if err != nil {
-		return 0, after, err
+		return 0, last, err
 	}
 	if removed.RowsAffected() != int64(len(ids)) {
-		return 0, after, fmt.Errorf("journal changed during compaction: removed %d of %d rows", removed.RowsAffected(), len(ids))
+		return 0, last, fmt.Errorf("journal changed during compaction: removed %d of %d rows", removed.RowsAffected(), len(ids))
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return 0, after, err
+		return 0, last, err
 	}
-	return len(ids), ids[len(ids)-1], nil
+	return len(ids), last, nil
 }
 
-// shareCopies merges the copies one publication wrote for several controllers.
-// Rows are copies only when the same transaction wrote the same content for the
-// same time, to different controllers: a change repeated for one controller
-// stays a separate event.
-func shareCopies(copies []journalCopy) ([]sharedEvent, []journalViewer) {
+// shareCopies merges the copies one publication wrote for several controllers
+// and returns how many leading rows fit one chunk. Rows are copies only when
+// the same transaction wrote the same content for the same time, to different
+// controllers: a change repeated for one controller stays a separate event.
+// Rows without a known transaction must also follow each other directly.
+func shareCopies(copies []journalCopy) (events []sharedEvent, viewers []journalViewer, taken int) {
 	type key struct {
-		xact     string
+		xact     uint64
 		at, hash int64
+		size     int
+	}
+	type position struct {
+		event  int
+		lastID int64
 	}
 	numbers := map[journalViewer]int{}
-	latest := map[key]int{}
-	var events []sharedEvent
-	var viewers []journalViewer
-	for _, c := range copies {
+	latest := map[key]position{}
+	first, last, bytes := copies[0].at, copies[0].at, 0
+	for i, c := range copies {
+		low, high := min(first, c.at), max(last, c.at)
+		if high-low > journalChunkSpan.Milliseconds() {
+			return events, viewers, i
+		}
 		number, known := numbers[c.viewer]
 		if !known {
 			number = len(viewers)
+		}
+		k := key{c.xact, c.at, c.hash, c.size}
+		p, found := latest[k]
+		shared := found && (c.xact != 0 || p.lastID == c.id-1) && !slices.Contains(events[p.event].Viewers, number)
+		if !shared && i > 0 && bytes+c.size > chunkTargetBytes {
+			return events, viewers, i
+		}
+		first, last = low, high
+		if !known {
 			numbers[c.viewer] = number
 			viewers = append(viewers, c.viewer)
 		}
-		k := key{c.xact, c.at, c.hash}
-		if i, ok := latest[k]; ok && c.xact != "" && !slices.Contains(events[i].Viewers, number) {
-			events[i].Viewers = append(events[i].Viewers, number)
+		if shared {
+			events[p.event].Viewers = append(events[p.event].Viewers, number)
+			latest[k] = position{p.event, c.id}
 			continue
 		}
-		latest[k] = len(events)
+		bytes += c.size
+		latest[k] = position{len(events), c.id}
 		events = append(events, sharedEvent{ID: c.id, Time: c.at, Callsign: c.callsign, Snapshot: c.snapshot, Viewers: []int{number}})
 	}
-	return events, viewers
+	return events, viewers, len(copies)
 }
 
 // loadSharedData reads the content of each event once, from its first copy.
@@ -271,14 +315,10 @@ func loadSharedData(ctx context.Context, tx pgx.Tx, events []sharedEvent) error 
 	return nil
 }
 
-func insertSharedChunk(ctx context.Context, tx pgx.Tx, events []sharedEvent, viewers []journalViewer, maxXact *string) error {
-	blob, rawBytes, err := encodeSharedEvents(events)
-	if err != nil {
-		return err
-	}
+func insertSharedChunk(ctx context.Context, tx pgx.Tx, events []sharedEvent, viewers []journalViewer, maxXact uint64, blob []byte, rawBytes int) error {
 	var id int64
-	if err = tx.QueryRow(ctx, `INSERT INTO controller_activity_chunks(max_xact,event_count,raw_bytes,events) VALUES($1::text::xid8,$2,$3,$4) RETURNING id`,
-		maxXact, len(events), rawBytes, blob).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO controller_activity_chunks(max_xact,event_count,raw_bytes,events) VALUES(NULLIF($1,'0')::xid8,$2,$3,$4) RETURNING id`,
+		strconv.FormatUint(maxXact, 10), len(events), rawBytes, blob).Scan(&id); err != nil {
 		return err
 	}
 	times := make([][]int64, len(viewers))
@@ -292,7 +332,7 @@ func insertSharedChunk(ctx context.Context, tx pgx.Tx, events []sharedEvent, vie
 			continue
 		}
 		first, last, offsets := timeOffsets(times[number])
-		if _, err = tx.Exec(ctx, `INSERT INTO controller_activity_chunk_viewers(chunk_id,viewer,owner_cid,controller_callsign,first_at,last_at,event_count,offsets)
+		if _, err := tx.Exec(ctx, `INSERT INTO controller_activity_chunk_viewers(chunk_id,viewer,owner_cid,controller_callsign,first_at,last_at,event_count,offsets)
             VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, id, number, viewer.owner, viewer.callsign, first, last, len(offsets), offsets); err != nil {
 			return err
 		}
@@ -316,14 +356,15 @@ func chunkedActivity(ctx context.Context, tx pgx.Tx, owner, callsign string, fro
 	type part struct {
 		chunk, firstAt int64
 		viewer         int
+		offsets        []int32
 	}
-	rows, err := tx.Query(ctx, `SELECT chunk_id,first_at,viewer FROM controller_activity_chunk_viewers
+	rows, err := tx.Query(ctx, `SELECT chunk_id,first_at,viewer,offsets FROM controller_activity_chunk_viewers
         WHERE owner_cid=$1 AND controller_callsign=$2 AND last_at>=$3 AND first_at<=$4 ORDER BY first_at,chunk_id`, owner, callsign, from, to)
 	if err != nil {
 		return nil, err
 	}
 	parts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p part, err error) {
-		err = row.Scan(&p.chunk, &p.firstAt, &p.viewer)
+		err = row.Scan(&p.chunk, &p.firstAt, &p.viewer, &p.offsets)
 		return p, err
 	})
 	if err != nil {
@@ -345,8 +386,11 @@ func chunkedActivity(ctx context.Context, tx pgx.Tx, owner, callsign string, fro
 		if err != nil {
 			return nil, err
 		}
+		// The viewer's stored times decide what is still visible: a deletion
+		// takes effect there before the chunk itself is rewritten.
+		visible := visibleTimes(p.firstAt, p.offsets)
 		for _, e := range events {
-			if e.Time >= from && e.Time <= to && slices.Contains(e.Viewers, p.viewer) {
+			if e.Time >= from && e.Time <= to && visible[e.Time] && slices.Contains(e.Viewers, p.viewer) {
 				result = append(result, journalRow{time: e.Time, callsign: e.Callsign, data: e.Data, snapshot: e.Snapshot, id: e.ID})
 			}
 		}
@@ -355,13 +399,22 @@ func chunkedActivity(ctx context.Context, tx pgx.Tx, owner, callsign string, fro
 	return result, nil
 }
 
+func visibleTimes(firstAt int64, offsets []int32) map[int64]bool {
+	visible := make(map[int64]bool, len(offsets))
+	for _, offset := range offsets {
+		visible[firstAt+int64(offset)] = true
+	}
+	return visible
+}
+
 func compareJournalRows(a, b journalRow) int {
 	return cmp.Or(cmp.Compare(a.time, b.time), cmp.Compare(a.id, b.id))
 }
 
 // deleteChunkedActivity takes the owner out of compacted activity in
 // [started, end] that no other remaining recording of the callsign covers.
-// Events nobody may replay any more are dropped from the chunk.
+// It takes effect at once, but leaves the chunks as they are: rewriting all of
+// a long session would outlast the request. scrubChunks does that afterwards.
 func deleteChunkedActivity(ctx context.Context, tx pgx.Tx, owner, callsign, recordingID string, started, end int64) error {
 	type interval struct{ from, to int64 }
 	rows, err := tx.Query(ctx, `SELECT started_at,COALESCE(ended_at,captured_through) FROM controller_recordings
@@ -381,74 +434,135 @@ func deleteChunkedActivity(ctx context.Context, tx pgx.Tx, owner, callsign, reco
 		return at >= started && at <= end && !slices.ContainsFunc(kept, func(i interval) bool { return at >= i.from && at <= i.to })
 	}
 	type part struct {
-		chunk  int64
-		viewer int
+		chunk, firstAt int64
+		viewer         int
+		offsets        []int32
 	}
-	rows, err = tx.Query(ctx, `SELECT chunk_id,viewer FROM controller_activity_chunk_viewers
+	rows, err = tx.Query(ctx, `SELECT chunk_id,first_at,viewer,offsets FROM controller_activity_chunk_viewers
         WHERE owner_cid=$1 AND controller_callsign=$2 AND last_at>=$3 AND first_at<=$4 ORDER BY chunk_id`, owner, callsign, started, end)
 	if err != nil {
 		return err
 	}
 	parts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p part, err error) {
-		err = row.Scan(&p.chunk, &p.viewer)
+		err = row.Scan(&p.chunk, &p.firstAt, &p.viewer, &p.offsets)
 		return p, err
 	})
 	if err != nil {
 		return err
 	}
+	var touched []int64
+	batch := &pgx.Batch{}
 	for _, p := range parts {
-		if err = removeChunkViewer(ctx, tx, p.chunk, p.viewer, remove); err != nil {
-			return err
+		var times []int64
+		for _, offset := range p.offsets {
+			if at := p.firstAt + int64(offset); !remove(at) {
+				times = append(times, at)
+			}
 		}
+		if len(times) == len(p.offsets) {
+			continue
+		}
+		touched = append(touched, p.chunk)
+		if len(times) == 0 {
+			batch.Queue(`DELETE FROM controller_activity_chunk_viewers WHERE chunk_id=$1 AND viewer=$2`, p.chunk, p.viewer)
+			continue
+		}
+		first, last, offsets := timeOffsets(times)
+		batch.Queue(`UPDATE controller_activity_chunk_viewers SET first_at=$3,last_at=$4,event_count=$5,offsets=$6 WHERE chunk_id=$1 AND viewer=$2`,
+			p.chunk, p.viewer, first, last, len(offsets), offsets)
 	}
-	return nil
+	if len(touched) == 0 {
+		return nil
+	}
+	batch.Queue(`DELETE FROM controller_activity_chunks k WHERE id=ANY($1) AND NOT EXISTS(SELECT 1 FROM controller_activity_chunk_viewers v WHERE v.chunk_id=k.id)`, touched)
+	batch.Queue(`UPDATE controller_activity_chunks SET needs_scrub=true WHERE id=ANY($1)`, touched)
+	return tx.SendBatch(ctx, batch).Close()
 }
 
-func removeChunkViewer(ctx context.Context, tx pgx.Tx, chunk int64, viewer int, remove func(int64) bool) error {
+// scrubChunks rewrites chunks after deletions, one transaction each, so that
+// changes no controller may replay any more leave the database. A chunk that
+// fails is passed over until the next pass.
+func (s *Store) scrubChunks(ctx context.Context, pause time.Duration) error {
+	var failures []error
+	for after := int64(0); ; {
+		id, err := s.scrubNextChunk(ctx, after)
+		if err != nil {
+			failures = append(failures, err)
+		}
+		if id <= after || len(failures) > journalMaxSkips {
+			return errors.Join(failures...)
+		}
+		after = id
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(pause):
+		}
+	}
+}
+
+// scrubNextChunk rewrites the first marked chunk with an id above after, and
+// returns its id, or after when none is left.
+func (s *Store) scrubNextChunk(ctx context.Context, after int64) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return after, err
+	}
+	defer tx.Rollback(ctx)
+	if err = lockJournalChunks(ctx, tx); err != nil {
+		return after, err
+	}
+	var id int64
 	var blob []byte
-	if err := tx.QueryRow(ctx, `SELECT events FROM controller_activity_chunks WHERE id=$1`, chunk).Scan(&blob); err != nil {
-		return err
+	err = tx.QueryRow(ctx, `SELECT id,events FROM controller_activity_chunks WHERE needs_scrub AND id>$1 ORDER BY id LIMIT 1`, after).Scan(&id, &blob)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return after, nil
+	}
+	if err != nil {
+		return after, err
+	}
+	fail := func(err error) (int64, error) { return id, fmt.Errorf("activity chunk %d: %w", id, err) }
+	rows, err := tx.Query(ctx, `SELECT viewer,first_at,offsets FROM controller_activity_chunk_viewers WHERE chunk_id=$1`, id)
+	if err != nil {
+		return fail(err)
+	}
+	visible := map[int]map[int64]bool{}
+	for rows.Next() {
+		var viewer int
+		var firstAt int64
+		var offsets []int32
+		if err = rows.Scan(&viewer, &firstAt, &offsets); err != nil {
+			rows.Close()
+			return fail(err)
+		}
+		visible[viewer] = visibleTimes(firstAt, offsets)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return fail(err)
 	}
 	events, err := decodeSharedEvents(blob)
 	if err != nil {
-		return err
+		return fail(err)
 	}
-	var times []int64
-	changed := false
 	remaining := events[:0]
 	for _, e := range events {
-		if i := slices.Index(e.Viewers, viewer); i >= 0 {
-			if remove(e.Time) {
-				changed = true
-				e.Viewers = slices.Delete(e.Viewers, i, i+1)
-			} else {
-				times = append(times, e.Time)
-			}
-		}
+		e.Viewers = slices.DeleteFunc(e.Viewers, func(viewer int) bool { return !visible[viewer][e.Time] })
 		if len(e.Viewers) > 0 {
 			remaining = append(remaining, e)
 		}
 	}
-	if !changed {
-		return nil
-	}
-	if len(remaining) == 0 {
-		_, err = tx.Exec(ctx, `DELETE FROM controller_activity_chunks WHERE id=$1`, chunk)
-		return err
-	}
 	blob, rawBytes, err := encodeSharedEvents(remaining)
 	if err != nil {
-		return err
+		return fail(err)
 	}
-	if _, err = tx.Exec(ctx, `UPDATE controller_activity_chunks SET event_count=$2,raw_bytes=$3,events=$4 WHERE id=$1`, chunk, len(remaining), rawBytes, blob); err != nil {
-		return err
+	if _, err = tx.Exec(ctx, `UPDATE controller_activity_chunks SET event_count=$2,raw_bytes=$3,events=$4,needs_scrub=false WHERE id=$1`, id, len(remaining), rawBytes, blob); err != nil {
+		return fail(err)
 	}
-	if len(times) == 0 {
-		_, err = tx.Exec(ctx, `DELETE FROM controller_activity_chunk_viewers WHERE chunk_id=$1 AND viewer=$2`, chunk, viewer)
-		return err
+	if err = tx.Commit(ctx); err != nil {
+		return fail(err)
 	}
-	first, last, offsets := timeOffsets(times)
-	_, err = tx.Exec(ctx, `UPDATE controller_activity_chunk_viewers SET first_at=$3,last_at=$4,event_count=$5,offsets=$6 WHERE chunk_id=$1 AND viewer=$2`,
-		chunk, viewer, first, last, len(offsets), offsets)
-	return err
+	return id, nil
 }

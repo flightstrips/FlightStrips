@@ -309,24 +309,32 @@ older than six hours into `controller_activity_chunks` (migration 0076). A chunk
 holds each change once, zstd-compressed together with its neighbours, and
 `controller_activity_chunk_viewers` lists who may replay which part of it. Copies are
 merged only when one transaction wrote the same content for the same time to
-different controllers. A batch that is not full waits for more activity, up to 48
-hours. Each batch is one transaction: a reader sees its rows either in the journal
-or in a chunk, never in both.
+different controllers. A chunk holds about 8 MB of uncompressed activity; a batch that
+is not full waits for more, up to 48 hours. Each batch is one transaction: a reader
+sees its rows either in the journal or in a chunk, never in both. While a batch
+writes, live reads hold back new activity as they do for any open transaction, usually
+for well under a second. A row that cannot be stored stays in the journal, still
+playable, and is logged.
 
 Downloads, live reads and the listing's event counts combine both places. Chunks
 never leave the server; only the events listed for the recording's owner and callsign
-are returned. Deleting a recording rewrites the chunks it touches without that
-controller, and drops changes no other controller may replay. Deletion and compaction
-take the same advisory lock, so a deletion can wait a few seconds for a running batch.
+are returned. Deleting a recording takes the controller out of the viewer rows at once,
+so the activity is no longer reachable. The next pass, normally within ten minutes,
+rewrites the marked chunks and drops the changes no other controller may replay.
+Deletion and compaction take the same advisory lock, so a deletion can wait a few
+seconds for a running batch.
 A live cursor that may still be owed late rows that have since been moved is answered
 with 409, like any cursor that no longer matches.
 
 A backend from before migration 0076 replays only what is still in the journal. After
 a rollback, older sessions keep their radar but show no FlightStrips activity until
-the newer backend runs again. Nothing is lost.
+the newer backend runs again; the activity itself is kept. The older backend's delete
+does not reach chunks, so a recording deleted during a rollback leaves its compacted
+activity stored, and visible to the same controller in another recording that covers
+the same time. Avoid deleting recordings until the newer backend runs again.
 
 An existing journal is worked through in the background after the first deploy, at
-roughly an hour per ten million rows. PostgreSQL reuses the freed space but does not
+roughly 75 minutes per ten million rows, longer when changes are large. PostgreSQL reuses the freed space but does not
 return it to the operating system. To shrink the files once the backlog is done, run
 `VACUUM FULL controller_activity_journal` outside busy hours. It blocks the journal
 while it runs, so activity recorded in that time is lost after the archiver's 5 s limit,

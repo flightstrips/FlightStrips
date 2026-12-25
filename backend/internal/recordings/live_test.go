@@ -125,7 +125,7 @@ func settle(t *testing.T, pool *pgxpool.Pool) {
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		var passed bool
-		require.NoError(t, pool.QueryRow(context.Background(), `SELECT pg_snapshot_xmin(pg_current_snapshot()) > coalesce((SELECT max(xact) FROM controller_activity_journal), '0'::xid8)`).Scan(&passed))
+		require.NoError(t, pool.QueryRow(context.Background(), `SELECT pg_snapshot_xmin(pg_current_snapshot()) > coalesce((SELECT xact FROM controller_activity_journal WHERE xact IS NOT NULL ORDER BY xact DESC LIMIT 1), '0'::xid8)`).Scan(&passed))
 		if passed {
 			return
 		}

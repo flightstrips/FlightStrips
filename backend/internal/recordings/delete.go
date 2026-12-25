@@ -44,6 +44,11 @@ func (s *Store) Delete(ctx context.Context, owner, id string) error {
 	if err = lockRecordingID(ctx, tx, id); err != nil {
 		return err
 	}
+	// Wait for a running compaction before the row lock below gives this
+	// transaction an id, which would hold back live reads meanwhile.
+	if err = lockJournalChunks(ctx, tx); err != nil {
+		return err
+	}
 	var source, callsign string
 	var started, end int64
 	var open bool
@@ -58,9 +63,6 @@ func (s *Store) Delete(ctx context.Context, owner, id string) error {
 		end = max(end, time.Now().UnixMilli())
 	}
 	if source == "plugin" {
-		if err = lockJournalChunks(ctx, tx); err != nil {
-			return err
-		}
 		if err = deleteChunkedActivity(ctx, tx, owner, callsign, id, started, end); err != nil {
 			return err
 		}

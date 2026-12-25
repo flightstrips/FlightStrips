@@ -9,12 +9,16 @@ CREATE TABLE controller_activity_chunks (
     max_xact xid8,
     event_count integer NOT NULL,
     raw_bytes integer NOT NULL,
+    -- A deletion took a viewer out; the events still have to be rewritten.
+    needs_scrub boolean NOT NULL DEFAULT false,
     events bytea NOT NULL
 );
 -- Already compressed: store out of line without a second pglz attempt.
 ALTER TABLE controller_activity_chunks ALTER COLUMN events SET STORAGE EXTERNAL;
+CREATE INDEX controller_activity_chunks_scrub ON controller_activity_chunks(id) WHERE needs_scrub;
 
 -- Who may replay which part of a chunk. Events inside a chunk refer to viewer.
+-- A deletion updates these rows at once; they decide what a reader may see.
 CREATE TABLE controller_activity_chunk_viewers (
     chunk_id bigint NOT NULL REFERENCES controller_activity_chunks(id) ON DELETE CASCADE,
     viewer integer NOT NULL,

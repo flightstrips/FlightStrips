@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react"
+import { useLayoutEffect, useRef, type ReactNode } from "react"
 import { ChartColumnStacked, Crosshair, Maximize, Minus, Plus, Ruler, Rows3, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
@@ -50,6 +50,8 @@ interface MapControlsProps {
   onOpenSettings?: (section?: SettingsSection) => void
   /** Sign-in state, last in the row; absent where sign-in is not configured. */
   account?: ReactNode
+  /** Height of the toolbar row, for the views it floats over: wrapped, it takes several lines. */
+  onToolbarHeight?: (height: number) => void
   /** A sign-in problem, under the row. */
   accountNotice?: ReactNode
 }
@@ -66,10 +68,19 @@ function Tip({ label, shortcut, side = "left", children }: { label: string; shor
   )
 }
 
-export function MapControls({ map, measuring, onToggleRuler, settings, onSettings, onlineSectors, canFollow, following, onToggleFollow, onFit, procedureMenu, holdsMenu, airspaceMenu, layersOpen, onLayersOpenChange, holdsUi, separationUi, view = "map", onViewChange, finalRunway, glidePathAssumed, stripBoard, occupancy, onOpenSettings, account, accountNotice }: MapControlsProps) {
+export function MapControls({ map, measuring, onToggleRuler, settings, onSettings, onlineSectors, canFollow, following, onToggleFollow, onFit, procedureMenu, holdsMenu, airspaceMenu, layersOpen, onLayersOpenChange, holdsUi, separationUi, view = "map", onViewChange, finalRunway, glidePathAssumed, stripBoard, occupancy, onOpenSettings, account, accountNotice, onToolbarHeight }: MapControlsProps) {
   const bounds = useRef<HTMLDivElement>(null)
   const row = useRef<HTMLDivElement>(null)
   const labels = useToolbarFit(row, bounds)
+  useLayoutEffect(() => {
+    const el = row.current
+    if (!el || !onToolbarHeight) return
+    const report = () => onToolbarHeight(el.offsetHeight)
+    report()
+    const observer = new ResizeObserver(report)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [onToolbarHeight])
   // Hairlines split the groups while any label shows. Icons only, the row may wrap: the groups dissolve so the buttons
   // wrap one by one (two lines on a phone instead of a group per line), and no hairline can start a line.
   const group = "flex items-center gap-1.5 border-l border-line-strong pl-1.5 first:border-l-0 first:pl-0 group-data-[labels=none]/toolbar:contents"

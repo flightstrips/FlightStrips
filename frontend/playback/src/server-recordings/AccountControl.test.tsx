@@ -55,10 +55,31 @@ describe("account control", () => {
     expect(auth.value.login).toHaveBeenCalledOnce()
   })
 
-  it("offers no new sign-in when signing out failed", () => {
-    auth.value = signedOut({ accountKey: "user-a", name: "Mette Example", error: "Sign-out could not finish." })
+  it("puts a failure away, and shows it again when it happens again", async () => {
+    auth.value = signedOut({ error: "VATSIM sign-in could not start." })
+    const { rerender } = show()
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    expect(screen.queryByRole("alert")).toBeNull()
+    const again = (error: string | null) => { auth.value = signedOut({ error }); rerender(<><AccountControl /><AccountError /></>) }
+    again(null)
+    again("VATSIM sign-in could not start.")
+    expect(screen.getByRole("alert")).toBeInTheDocument()
+  })
+
+  it("does not offer sign-in while signing out", () => {
+    auth.value = signedOut({ signingOut: true })
     show()
-    expect(screen.getByRole("alert")).toHaveTextContent("Sign-out could not finish.")
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Signing out…" })).toBeDisabled()
+    expect(screen.getByRole("status")).toHaveTextContent("Signing out…")
+  })
+
+  it("tries signing out again when it failed, instead of signing in", async () => {
+    auth.value = signedOut({ signingOut: true, error: "Sign-out could not finish." })
+    show()
+    expect(screen.queryByRole("button", { name: "Sign in with VATSIM" })).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }))
+    expect(auth.value.logout).toHaveBeenCalledTimes(2)
+    expect(auth.value.login).not.toHaveBeenCalled()
   })
 })

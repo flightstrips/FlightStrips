@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { useEscapeGuard } from "@/components/escape-guard"
 import { formatClock, formatCount, formatDuration } from "@/lib/format"
 import { useRecordingAuth } from "./auth"
+import { SignInButton } from "./SignInButton"
 import { SIGN_IN_EXPIRED } from "./errors"
 import type { ServerLibraryApi } from "./use-server-library"
 import { ServerUpload } from "./ServerUpload"
@@ -17,10 +18,8 @@ export function ServerLibraryEntry({ onOpenLibrary }: { onOpenLibrary: () => voi
     <div className="space-y-2 border-t pt-4">
       <h3 className="text-[13.5px] font-medium">FlightStrips sessions</h3>
       <p className="text-xs text-muted-foreground">Radar traffic and strip activity saved automatically by your plugin.</p>
-      <Button size="sm" variant="outline" disabled={auth.loading} onClick={auth.accountKey ? onOpenLibrary : () => void auth.login()}>
-        {auth.loading ? <Loader2 className="animate-spin" /> : <LogIn />}
-        {auth.loading ? "Checking sign-in…" : auth.accountKey ? "View my server sessions" : "Sign in with VATSIM"}
-      </Button>
+      {auth.accountKey ? <Button size="sm" variant="outline" onClick={onOpenLibrary}><LogIn /> View my server sessions</Button>
+        : <SignInButton size="sm" variant="outline" />}
       {auth.error && <p role="alert" className="text-xs text-destructive">{auth.error}</p>}
     </div>
   )

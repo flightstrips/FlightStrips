@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { MapControls } from "@/components/MapControls"
+import type { ReactNode } from "react"
 import { ViewSwitch } from "@/components/ViewMenu"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import type { HoldsModel } from "@/hooks/use-holds"
@@ -10,7 +11,7 @@ import type { ViewMode } from "@/lib/views"
 
 const holds = { status: "ready", definitions: [], snapshots: [], summaries: [] } as unknown as HoldsModel
 
-function renderToolbar(over: { view?: ViewMode; stripsVisible?: boolean; onViewChange?: (v: ViewMode) => void; toggleStrips?: () => void } = {}) {
+function renderToolbar(over: { view?: ViewMode; stripsVisible?: boolean; onViewChange?: (v: ViewMode) => void; toggleStrips?: () => void; account?: ReactNode } = {}) {
   return render(
     <TooltipProvider>
       <MapControls
@@ -37,6 +38,7 @@ function renderToolbar(over: { view?: ViewMode; stripsVisible?: boolean; onViewC
           onClearSet: () => {},
         }}
         onOpenSettings={() => {}}
+        account={over.account}
       />
     </TooltipProvider>,
   )
@@ -61,6 +63,22 @@ describe("map toolbar", () => {
     expect(hasChevron(strips)).toBe(false)
     expect(hasChevron(within(toolbar).getByRole("button", { name: "Settings" }))).toBe(false)
     for (const radio of within(toolbar).getAllByRole("radio")) expect(hasChevron(radio)).toBe(false)
+  })
+
+  it.each(["map", "final", "stats"] as const)("ends with the account in the %s view, and has no such group without one", (view) => {
+    const { unmount } = renderToolbar({ view, account: <button>Account</button> })
+    const groups = within(screen.getByRole("toolbar", { name: "Map features" })).getAllByRole("group")
+    expect(within(groups.at(-1)!).getByRole("button", { name: "Account" })).toBeInTheDocument()
+    unmount()
+    renderToolbar({ view })
+    expect(screen.queryByRole("group", { name: "Account" })).toBeNull()
+  })
+
+  it("tells the views how tall the toolbar is", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(112)
+    const onToolbarHeight = vi.fn()
+    render(<TooltipProvider><MapControls map={{ current: null }} settings={DEFAULT_SETTINGS} onSettings={() => {}} canFollow={false} following={false} onToggleFollow={() => {}} onFit={() => {}} onToolbarHeight={onToolbarHeight} /></TooltipProvider>)
+    expect(onToolbarHeight).toHaveBeenLastCalledWith(112)
   })
 
   it("shows the strip board as pressed while it is open", async () => {

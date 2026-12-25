@@ -1,28 +1,23 @@
-import { CircleUserRound, Loader2, LogIn, LogOut } from "lucide-react"
+import { useState } from "react"
+import { CircleUserRound, LogOut, X } from "lucide-react"
 import { MenuChevron } from "@/components/MenuChevron"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { VIEW_LABEL_CLASS } from "@/hooks/use-toolbar-fit"
+import { cn } from "@/lib/utils"
 import { useRecordingAuth } from "./auth"
+import { SignInButton } from "./SignInButton"
 
 /** Sign-in state on the main screen: sign in, or who is signed in. Nothing where sign-in is not configured. */
 export function AccountControl() {
   const auth = useRecordingAuth()
   if (!auth.configured) return null
-  if (auth.loading) {
-    return <Button variant="outline" disabled aria-busy="true"><Loader2 className="motion-safe:animate-spin" /> Checking sign-in…</Button>
-  }
-  if (!auth.accountKey) {
-    return (
-      <Button onClick={() => void auth.login()} aria-label="Sign in with VATSIM">
-        <LogIn /> <span>Sign in<span className="hidden group-data-[labels=all]/toolbar:inline"> with VATSIM</span></span>
-      </Button>
-    )
-  }
+  if (auth.loading || !auth.accountKey) return <SignInButton inToolbar />
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" aria-label={`Account: signed in as ${auth.name}`} title={auth.name ?? undefined}>
-          <CircleUserRound /> <span className="max-w-28 truncate sm:max-w-40">{auth.name}</span>
+          <CircleUserRound /> <span className={cn("max-w-28 truncate sm:max-w-40", VIEW_LABEL_CLASS)}>{auth.name}</span>
           <MenuChevron />
         </Button>
       </DropdownMenuTrigger>
@@ -38,14 +33,20 @@ export function AccountControl() {
   )
 }
 
-/** A failed sign-in, shown under the control that started it. */
+/** A failed sign-in or sign-out, shown under the control that started it. */
 export function AccountError() {
   const auth = useRecordingAuth()
-  if (!auth.error) return null
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  // The same failure after another try is news again.
+  if (dismissed !== null && dismissed !== auth.error) setDismissed(null)
+  if (!auth.error || dismissed === auth.error) return null
   return (
-    <div role="alert" className="max-w-72 space-y-2 rounded-xl border border-line-strong bg-card px-3 py-2 text-xs text-destructive">
-      <p>{auth.error}</p>
-      {!auth.accountKey && <Button size="xs" variant="outline" onClick={() => void auth.login()}>Try again</Button>}
+    <div role="alert" className="flex max-w-72 items-start gap-2 rounded-xl border border-line-strong bg-card py-2 pr-2 pl-3 text-xs text-destructive">
+      <div className="min-w-0 flex-1 space-y-2">
+        <p>{auth.error}</p>
+        <Button size="xs" variant="outline" onClick={() => void (auth.signingOut ? auth.logout() : auth.login())}>Try again</Button>
+      </div>
+      <Button size="icon-xs" variant="ghost" aria-label="Dismiss" onClick={() => setDismissed(auth.error)}><X /></Button>
     </div>
   )
 }

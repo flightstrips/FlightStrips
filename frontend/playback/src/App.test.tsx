@@ -144,6 +144,18 @@ describe("App", () => {
     } finally { fetch.mockRestore() }
   })
 
+  it("shows a failed sign-in once: in the start panel, or under the toolbar while a session is open", async () => {
+    recordingAuth.value = { ...recordingAuth.value, configured: true, error: "VATSIM sign-in did not finish." }
+    importRecording.mockResolvedValueOnce(makeSession())
+    renderApp()
+    expect(within(await screen.findByTestId("map-empty-state")).getByRole("alert")).toHaveTextContent("did not finish")
+    expect(screen.getAllByRole("alert")).toHaveLength(1)
+    await chooseFile(userEvent.setup())
+    await waitFor(() => expect(screen.queryByTestId("map-empty-state")).toBeNull())
+    expect(screen.getByRole("alert")).toHaveTextContent("did not finish")
+    expect(within(screen.getByRole("group", { name: "Account" })).getByRole("button", { name: "Sign in with VATSIM" })).toBeInTheDocument()
+  })
+
   it("follows a session still being recorded, keeps a controller's own position, and settles when it ends", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -473,10 +485,14 @@ describe("App", () => {
     await chooseFile(user)
     expect(await screen.findByText("Not saved: storage is full")).toBeInTheDocument()
     expect(screen.getByText(/stays open/)).toBeInTheDocument()
+    // Signing in would leave the page and lose it, so the browser asks first.
+    const leaves = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))
+    expect(leaves()).toBe(false)
     store.saveError = null
     await user.click(screen.getByRole("button", { name: "Retry saving" }))
     await waitFor(() => expect(store.sessions.has("sess-1")).toBe(true))
     await waitFor(() => expect(screen.queryByText("Not saved: storage is full")).toBeNull())
+    expect(leaves()).toBe(true)
   })
 
   it("opens a saved session from the library and deletes only after confirmation", async () => {

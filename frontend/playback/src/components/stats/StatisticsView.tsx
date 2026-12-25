@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from "react"
 import { ChartColumn, ChevronLeft, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
@@ -44,6 +44,8 @@ const KINDS: Record<StatsPrefs["movements"], MovementKind[]> = { arrival: ["arri
 const KIND_NOUN: Record<StatsPrefs["movements"], string> = { arrival: "arrivals", departure: "departures", both: "movements" }
 
 export interface StatisticsViewProps {
+  /** Height of the toolbar that floats over the view; it may wrap to more lines than the view leaves room for. */
+  toolbarHeight?: number
   engine: PlaybackEngine
   session: Session
   occupancy: OccupancyState
@@ -140,7 +142,7 @@ function rangeOccupancy(result: OccupancyResult, position: PositionOccupancy, ra
   return { peak, assumed: assumed.size }
 }
 
-export function StatisticsView({ engine, session, occupancy, coverage, movements, sectorLoading, prefs, onPrefs, onOpenLibrary, focusToken = 0 }: StatisticsViewProps) {
+export function StatisticsView({ engine, session, occupancy, coverage, movements, sectorLoading, prefs, onPrefs, onOpenLibrary, focusToken = 0, toolbarHeight = 0 }: StatisticsViewProps) {
   const time = useThrottledTime(engine, 250)
   const rootRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -273,7 +275,7 @@ export function StatisticsView({ engine, session, occupancy, coverage, movements
 
   return (
     <div ref={rootRef} className="absolute inset-0 overflow-y-auto bg-background outline-none" data-testid="statistics-view" tabIndex={-1}>
-      <div className="mx-auto flex max-w-[1500px] flex-col gap-3.5 px-4 pt-[6.5rem] pb-6 sm:px-5 sm:pt-14 lg:pr-5">
+      <div className="mx-auto flex max-w-[1500px] flex-col gap-3.5 px-4 pt-[max(6.5rem,var(--toolbar-clear))] pb-6 sm:px-5 sm:pt-[max(3.5rem,var(--toolbar-clear))] lg:pr-5" style={{ "--toolbar-clear": `${toolbarHeight + 20}px` } as CSSProperties}>
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="flex items-center gap-2 text-[15px] font-[550]"><ChartColumn className="size-4 text-muted-foreground" aria-hidden="true" />Statistics</h1>
           <span className="h-5 w-px bg-border" aria-hidden="true" />

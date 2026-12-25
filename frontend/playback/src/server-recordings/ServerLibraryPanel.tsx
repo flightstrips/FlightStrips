@@ -94,7 +94,7 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
       ) : !auth.accountKey ? (
         <>
           <p className="text-sm text-muted-foreground">Sign in to replay the radar traffic and strip activity your FlightStrips plugin saved to the server.</p>
-          <Button size="sm" onClick={() => void auth.login()}><LogIn /> Sign in with VATSIM</Button>
+          <SignInButton size="sm" />
         </>
       ) : (
         <>

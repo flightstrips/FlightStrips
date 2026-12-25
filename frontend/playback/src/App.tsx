@@ -919,7 +919,7 @@ export default function App() {
             void requestPersistOnce()
           } else {
             toast.error(`Imported “${imported.name}” but it could not be saved: ${result.status === "failed" ? result.message : "unknown error"}`, {
-              action: { label: "Open", onClick: () => openSession(imported, false) },
+              action: { label: "Open", onClick: () => { openSession(imported, false); setSaveState(result) } },
             })
           }
         })()

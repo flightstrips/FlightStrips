@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type PropsWithChildren } from "react"
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react"
 import { Auth0Provider, useAuth0 } from "@auth0/auth0-react"
 import { desktopAvailable } from "@/desktop/bridge"
 import { initAnalytics } from "@/lib/analytics"
@@ -38,6 +38,9 @@ const config = {
   connection: (runtimeConfig.connection || import.meta.env.VITE_FLIGHTSTRIPS_AUTH_CONNECTION || "").trim(),
 }
 
+/** Leaving for the sign-out page takes no longer than this, unless the controller chose to stay. */
+export const SIGN_OUT_LEAVE_MS = 5_000
+
 function AuthenticatedRecordings({ children }: PropsWithChildren) {
   const { isLoading, isAuthenticated, user, error, loginWithRedirect, logout, getAccessTokenSilently } = useAuth0()
   const [signingOut, setSigningOut] = useState(false)
@@ -46,11 +49,18 @@ function AuthenticatedRecordings({ children }: PropsWithChildren) {
     setActionError(null)
     try { await loginWithRedirect() } catch { setActionError("VATSIM sign-in could not start. Try signing in again.") }
   }, [loginWithRedirect])
+  const leaving = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(leaving.current), [])
   const signOut = useCallback(async () => {
+    const failed = () => setActionError("Sign-out could not finish. Close this tab to clear the open recording.")
+    window.clearTimeout(leaving.current)
     setSigningOut(true)
     setActionError(null)
-    try { await logout({ logoutParams: { returnTo: window.location.origin + window.location.pathname } }) }
-    catch { setActionError("Sign-out could not finish. Close this tab to clear the open recording.") }
+    try {
+      await logout({ logoutParams: { returnTo: window.location.origin + window.location.pathname } })
+      // Still here after that: the browser asked about an unsaved recording and the controller stayed.
+      leaving.current = window.setTimeout(failed, SIGN_OUT_LEAVE_MS)
+    } catch { failed() }
   }, [logout])
   // Auth0 cleans the address only after a successful sign-in; left there, a reload would fail the same way again.
   useEffect(() => {

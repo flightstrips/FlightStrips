@@ -608,6 +608,24 @@ describe("App", () => {
     expect(await screen.findByTitle("imported_log")).toBeInTheDocument()
   })
 
+  it("says an import is not saved when it is opened after its save failed in the background", async () => {
+    const user = userEvent.setup()
+    store.sessions.set("old", makeSession({ id: "old", name: "earlier_log" }))
+    let finish!: (s: Session) => void
+    importRecording.mockImplementationOnce(() => new Promise((res) => (finish = res)))
+    renderApp()
+    await chooseFile(user)
+    await user.click(await screen.findByRole("button", { name: "Open earlier_log" }))
+    await screen.findByTitle("earlier_log")
+    store.saveError = new DOMException("full", "QuotaExceededError")
+    finish(makeSession({ id: "new", name: "imported_log" }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    const [, opts] = toast.error.mock.calls.at(-1)!
+    act(() => (opts as { action: { onClick: () => void } }).action.onClick())
+    expect(await screen.findByText("Not saved: storage is full")).toBeInTheDocument()
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false)
+  })
+
   it("reopens the session that was open last time, and forgets it once deleted", async () => {
     const user = userEvent.setup()
     store.sessions.set("older", makeSession({ id: "older", name: "older_log" }))

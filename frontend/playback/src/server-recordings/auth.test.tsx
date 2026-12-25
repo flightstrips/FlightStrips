@@ -63,6 +63,20 @@ describe("VATSIM recording sign-in", () => {
     expect(screen.getByText("signing out")).toBeInTheDocument()
   })
 
+  it("offers sign-out again when the page is still here, as after staying to keep an unsaved recording", async () => {
+    vi.useFakeTimers()
+    try {
+      await setup()
+      await act(async () => screen.getByRole("button", { name: "Logout" }).click())
+      expect(screen.queryByRole("alert")).toBeNull()
+      act(() => { vi.advanceTimersByTime(5_000) })
+      expect(screen.getByRole("alert")).toHaveTextContent("Sign-out could not finish")
+      expect(screen.getByText("signing out")).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("drops a failed sign-in from the address, so a reload does not repeat it", async () => {
     window.history.replaceState({}, "", "/?error=access_denied&state=abc")
     sdk.error = new Error("access_denied")

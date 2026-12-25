@@ -180,7 +180,8 @@ After restoring a dump into a new cluster, journal rows keep transaction ids
 from the old cluster, which may be ahead of the new one: run
 `UPDATE controller_activity_journal SET xact = NULL` and
 `UPDATE controller_activity_chunks SET max_xact = NULL` after the restore, so live reads
-treat them as long committed, and open sessions followed live again.
+treat them as long committed, and open sessions followed live again. Run `ANALYZE`
+after a restore as well.
 
 Pages are ordered like the download within themselves (time, snapshot first, then
 journal id); across pages, late rows come after earlier pages. The player places late activity at its recorded time, and the
@@ -334,7 +335,7 @@ activity stored, and visible to the same controller in another recording that co
 the same time. Avoid deleting recordings until the newer backend runs again.
 
 An existing journal is worked through in the background after the first deploy, at
-roughly 75 minutes per ten million rows, longer when changes are large. PostgreSQL reuses the freed space but does not
+one to several hours per ten million rows, depending on their size. PostgreSQL reuses the freed space but does not
 return it to the operating system. To shrink the files once the backlog is done, run
 `VACUUM FULL controller_activity_journal` outside busy hours. It blocks the journal
 while it runs, so activity recorded in that time is lost after the archiver's 5 s limit,

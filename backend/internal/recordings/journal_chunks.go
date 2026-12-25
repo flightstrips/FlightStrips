@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -85,20 +86,34 @@ func lockJournalChunks(ctx context.Context, tx pgx.Tx) error {
 }
 
 // RunJournalCompaction moves settled activity into shared chunks, and drops
-// deleted activity from them, until ctx ends.
+// deleted activity from them, until ctx ends. The two run side by side: a large
+// backlog must not keep deleted activity stored until it is worked through.
 func (s *Store) RunJournalCompaction(ctx context.Context) {
-	ticker := time.NewTicker(journalCompactInterval)
-	defer ticker.Stop()
-	for {
-		if err := s.scrubChunks(ctx, journalCompactPause); err != nil && ctx.Err() == nil {
-			slog.ErrorContext(ctx, "Failed to drop deleted activity from chunks", "error", err)
-		}
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	workers.Go(func() {
+		repeat(ctx, journalCompactInterval, func() {
+			if err := s.scrubChunks(ctx, journalCompactPause); err != nil && ctx.Err() == nil {
+				slog.ErrorContext(ctx, "Failed to drop deleted activity from chunks", "error", err)
+			}
+		})
+	})
+	repeat(ctx, journalCompactInterval, func() {
 		moved, err := s.compactJournal(ctx, journalCompactRows, journalCompactPause)
 		if err != nil && ctx.Err() == nil {
 			slog.ErrorContext(ctx, "Failed to compact recorded activity", "moved_rows", moved, "error", err)
 		} else if moved > 0 {
 			slog.InfoContext(ctx, "Compacted recorded activity", "moved_rows", moved)
 		}
+	})
+}
+
+// repeat runs work now and then at every interval until ctx ends.
+func repeat(ctx context.Context, interval time.Duration, work func()) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		work()
 		select {
 		case <-ctx.Done():
 			return
@@ -124,7 +139,8 @@ func (s *Store) compactJournal(ctx context.Context, batchRows int, pause time.Du
 		case err != nil && last > after && skipped < journalMaxSkips:
 			slog.ErrorContext(ctx, "Left an activity row in the journal: it cannot be compacted", "id", last, "error", err)
 			skipped++
-			after = last
+			// Back to full batches, so the rows behind it still wait for one.
+			after, limit = last, batchRows
 		case err != nil:
 			return total, err
 		case moved == 0:
@@ -173,11 +189,14 @@ func (s *Store) compactJournalBatch(ctx context.Context, after int64, limit int)
 	now := s.clock()
 	// Only rows older than every running transaction move: a live reader has
 	// either received them or is told to start over (see liveJournal).
+	// The inner query picks the rows first: hashing reads each row's whole
+	// content, which a plan that sorts would otherwise do for every row.
 	rows, err := tx.Query(ctx, `SELECT id,happened_at,owner_cid,controller_callsign,COALESCE(xact::text,'0'),jsonb_hash_extended(data,0),octet_length(data::text),
         COALESCE(data->'state'->>'callsign',''),COALESCE(data->>'type'='board_snapshot',false)
-        FROM controller_activity_journal
-        WHERE id>$1 AND happened_at<$2 AND (xact IS NULL OR xact<pg_snapshot_xmin(pg_current_snapshot()))
-        ORDER BY id LIMIT $3`, after, now.Add(-journalSettleTime).UnixMilli(), limit)
+        FROM (SELECT id,happened_at,owner_cid,controller_callsign,xact,data FROM controller_activity_journal
+            WHERE id>$1 AND happened_at<$2 AND (xact IS NULL OR xact<pg_snapshot_xmin(pg_current_snapshot()))
+            ORDER BY id LIMIT $3) picked
+        ORDER BY id`, after, now.Add(-journalSettleTime).UnixMilli(), limit)
 	if err != nil {
 		return 0, after, err
 	}

@@ -371,6 +371,12 @@ func TestPostgresCompactionPassesOverARowItCannotStore(t *testing.T) {
 	}
 	require.Equal(t, 21, compactAll(t, store, 100))
 	require.Equal(t, 1, countRows(t, pool, "controller_activity_journal"))
+
+	// Settled activity behind it still waits for a full batch.
+	for i := range int64(20) {
+		publish(t, pool, time.Now().Add(-10*time.Hour).UnixMilli()+i, "strip_update", "C", viewerA)
+	}
+	require.Zero(t, compactAll(t, store, 100))
 }
 
 func TestPostgresCompactionSharesCopiesWithoutATransaction(t *testing.T) {

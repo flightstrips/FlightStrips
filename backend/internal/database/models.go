@@ -245,6 +245,26 @@ type Controller struct {
 	Observer          bool
 }
 
+type ControllerActivityChunk struct {
+	ID         int64
+	MaxXact    interface{}
+	EventCount int32
+	RawBytes   int32
+	NeedsScrub bool
+	Events     []byte
+}
+
+type ControllerActivityChunkViewer struct {
+	ChunkID            int64
+	Viewer             int32
+	OwnerCid           string
+	ControllerCallsign string
+	FirstAt            int64
+	LastAt             int64
+	EventCount         int32
+	Offsets            []int32
+}
+
 type ControllerActivityJournal struct {
 	ID                 int64
 	OwnerCid           string

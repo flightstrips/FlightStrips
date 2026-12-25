@@ -29,22 +29,16 @@ type Archive interface {
 	Live(context.Context, string, string, string) (LivePage, error)
 }
 type API struct {
-	auth      shared.AuthenticationService
-	store     Archive
-	reviewers map[string]struct{}
+	auth  shared.AuthenticationService
+	store Archive
 	// followed holds the reviewer, owner and recording of every shared live
 	// read this process has served, so each is logged once at info level.
 	followed sync.Map
 }
 
-// NewAPI serves the recording archive. Reviewers are the CIDs that may ask
-// controllers for read access to their recordings; none disables it.
-func NewAPI(auth shared.AuthenticationService, store Archive, reviewers ...string) *API {
-	listed := make(map[string]struct{}, len(reviewers))
-	for _, cid := range reviewers {
-		listed[cid] = struct{}{}
-	}
-	return &API{auth: auth, store: store, reviewers: listed}
+// NewAPI serves the recording archive.
+func NewAPI(auth shared.AuthenticationService, store Archive) *API {
+	return &API{auth: auth, store: store}
 }
 func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /recordings", a.list)

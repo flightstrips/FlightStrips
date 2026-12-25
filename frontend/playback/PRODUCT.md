@@ -29,7 +29,7 @@ desktop, usually with the recording already on disk, and want an answer quickly,
 * Reuse the actual FlightStrips board and recorded configuration for passive historical replay, with deterministic
   forward/backward seeking and isolated recorded airports. Playback never operates a live session.
 * Explicit server upload of external controllers' radar logs, with a chosen UTC date. Radar-only logs do not invent strip history.
-* Shared sessions: a controller approves another controller's request for read access and chooses how many hours or
+* Shared sessions: any signed-in controller can ask for another controller's sessions. The owner approves the request for read access and chooses how many hours or
   days it lasts (at most 90 days). The server ends it.
 * Statistics view for a session: occupancy per controller position (aircraft it assumed and aircraft inside its
   VATGlasses sectors), with peaks and totals for the whole recording or a selected time range.
@@ -44,13 +44,13 @@ desktop, usually with the recording already on disk, and want an answer quickly,
 2. **Honest states.** An unconfigured basemap, a failed import, a full disk and a vanished saved session each
    say what happened and what to do. Nothing pretends to work.
 3. **Local and private.** Imported files stay on the device. Server recordings are restricted to their controller's
-   authenticated account, stay in memory while viewed, and are cleared on sign-out.
+   authenticated account and the controllers they approve, stay in memory while viewed, and are cleared on sign-out.
 4. **Fast under load.** A 234 MB recording (≈1,300 aircraft) imports in ≈15 s and plays at 20× with the clock
    kept out of React.
 
 ## Non-goals
 
-Live VATSIM/network data, multi-user sharing, editing recordings, general analytics dashboards beyond the session
+Live VATSIM/network data, public or group sharing, editing recordings, general analytics dashboards beyond the session
 statistics, sector/airspace overlays, exporting video.
 
 ## Success looks like

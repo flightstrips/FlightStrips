@@ -32,7 +32,7 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
   // always offers "Sign in again".
   const errors = [...new Set([auth.error, library.error, library.actionError].filter((message): message is string => !!message))]
   const access = useRecordingAccess(auth.configured)
-  // Another controller's sessions, shared with this reviewer: read-only.
+  // Another controller's sessions, shared with this one: read-only.
   const shared = library.owner
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const trashButtons = useRef(new Map<string, HTMLButtonElement>())
@@ -107,7 +107,7 @@ export function ServerLibraryPanel({ library, onOpen, onDeleted }: { library: Se
             <Button size="xs" variant="outline" onClick={() => view(null)}><ArrowLeft /> My sessions</Button>
           ) : (
             <p className="text-xs text-muted-foreground">
-              {access.overview?.enabled ? "Only you and reviewers you approve can access these sessions." : "Only you can access these sessions."}
+              Only you and controllers you approve can access these sessions.
             </p>
           )}
           {!shared && <AccessRequests access={access} onChange={focusAfterChange} />}

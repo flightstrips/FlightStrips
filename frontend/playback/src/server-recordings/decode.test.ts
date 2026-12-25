@@ -160,10 +160,15 @@ describe("FlightStrips recording conversion", () => {
 
 describe("access overview", () => {
   const entry = { cid: "2222222", status: "approved", requestedAt: start, decidedAt: start, active: true }
-  const overview = (status: unknown) => ({ enabled: true, isReviewer: false, incoming: [{ ...entry, status }], outgoing: [] })
+  const overview = (status: unknown) => ({ incoming: [{ ...entry, status }], outgoing: [] })
 
   it("reads a status given as a string", () => {
     expect(decodeAccessOverview(overview("approved")).incoming[0].status).toBe("approved")
+  })
+
+  it("ignores the reviewer flags kept for older players", () => {
+    const flagged = { ...overview("approved"), enabled: false, isReviewer: false }
+    expect(decodeAccessOverview(flagged)).toEqual({ incoming: [{ cid: "2222222", status: "approved", requestedAt: start, decidedAt: start, expiresAt: null, expired: false }], outgoing: [] })
   })
 
   it("reads when access ends, and accepts a server from before time limits", () => {

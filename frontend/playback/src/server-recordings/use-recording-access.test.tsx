@@ -8,7 +8,7 @@ import { useRecordingAccess } from "./use-recording-access"
 import { SIGN_IN_EXPIRED } from "./errors"
 
 const at = Date.UTC(2026, 11, 15, 12)
-const overview = { enabled: true, isReviewer: true, incoming: [{ cid: "2222222", status: "pending", requestedAt: at, decidedAt: null, active: true, expiresAt: null, expired: false }], outgoing: [] }
+const overview = { incoming: [{ cid: "2222222", status: "pending", requestedAt: at, decidedAt: null, expiresAt: null, expired: false }], outgoing: [] }
 const response = (data: unknown, status = 200) => new Response(data === undefined ? null : JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } })
 
 const deferred = <T,>() => {
@@ -45,7 +45,7 @@ describe("session sharing", () => {
   })
 
   it("rejects an unreadable overview", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response({ ...overview, incoming: [{ cid: "abc", status: "pending", requestedAt: at, decidedAt: null, active: true }] })))
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response({ ...overview, incoming: [{ cid: "abc", status: "pending", requestedAt: at, decidedAt: null }] })))
     const { result } = renderHook(() => useRecordingAccess(true))
     await waitFor(() => expect(result.current.loadError).toBe("The server returned unreadable access details."))
   })
@@ -77,10 +77,10 @@ describe("session sharing", () => {
     const { result } = renderHook(() => useRecordingAccess(true))
     await waitFor(() => expect(result.current.overview).not.toBeNull())
     await act(async () => { expect(await result.current.request("1111111")).toBe(false) })
-    expect(result.current.actionError).toBe("Your VATSIM account is not allowed to review other controllers' sessions.")
+    expect(result.current.actionError).toBe("Your VATSIM account cannot request access to other controllers' sessions.")
     expect(result.current.actionList).toBe("outgoing")
     await act(async () => { expect(await result.current.decide("2222222", "approved")).toBe(false) })
-    expect(result.current.actionError).toBe("This CID can no longer review sessions, or the request was already decided.")
+    expect(result.current.actionError).toBe("This request was already decided.")
     expect(result.current.actionList).toBe("requests")
     expect(result.current.notice).toBeNull()
   })
@@ -100,7 +100,7 @@ describe("session sharing", () => {
   })
 
   it("revokes without a request time and refuses a decision on a request sent again since", async () => {
-    const grant = { cid: "4444444", status: "approved", requestedAt: at, decidedAt: at, active: true }
+    const grant = { cid: "4444444", status: "approved", requestedAt: at, decidedAt: at }
     const fetch = vi.fn().mockImplementation(async (url: string, init: RequestInit) => {
       if (!init.method) return response({ ...overview, incoming: [...overview.incoming, grant] })
       return url.endsWith("/2222222") ? response("access request changed: the reviewer sent a new request", 409) : response(undefined, 204)
@@ -119,7 +119,7 @@ describe("session sharing", () => {
     ["declined", "CID 1111111 declined your request. Ask again to reopen it."],
     ["revoked", "CID 1111111 revoked your access. Ask again to reopen your request."],
   ] as const)("says a request was not reopened when the owner %s it meanwhile", async (status, notice) => {
-    const outgoing = [{ cid: "1111111", status: "pending", requestedAt: at, decidedAt: null, active: true }]
+    const outgoing = [{ cid: "1111111", status: "pending", requestedAt: at, decidedAt: null }]
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method ? response({ status, created: false }) : response({ ...overview, outgoing })))
     const { result } = renderHook(() => useRecordingAccess(true))
     await waitFor(() => expect(result.current.overview).not.toBeNull())
@@ -228,22 +228,13 @@ describe("session sharing", () => {
     expect(result.current.busyCid).toBeNull()
   })
 
-  it("reads an older server's overview as enabled and the flag when present", async () => {
-    const { enabled: _enabled, ...older } = overview
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(older)).mockResolvedValueOnce(response({ ...overview, enabled: false })))
-    const { result } = renderHook(() => useRecordingAccess(true))
-    await waitFor(() => expect(result.current.overview?.enabled).toBe(true))
-    await act(async () => { await result.current.refresh() })
-    expect(result.current.overview?.enabled).toBe(false)
-  })
-
   it.each([
     ["a new request", undefined, "pending", "Request sent to CID 1111111."],
     ["a request already waiting", "pending", "pending", "Request to CID 1111111 is already pending."],
     ["a controller who already shares", "approved", "approved", "CID 1111111 already shares their sessions with you."],
     ["asking again after a decline", "declined", "pending", "Request sent to CID 1111111."],
   ] as const)("confirms %s from an older server by what the reviewer saw", async (_case, before, answer, notice) => {
-    const outgoing = before ? [{ cid: "1111111", status: before, requestedAt: at, decidedAt: before === "pending" ? null : at, active: true }] : []
+    const outgoing = before ? [{ cid: "1111111", status: before, requestedAt: at, decidedAt: before === "pending" ? null : at }] : []
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method ? response({ status: answer }) : response({ ...overview, outgoing })))
     const { result } = renderHook(() => useRecordingAccess(true))
     await waitFor(() => expect(result.current.overview).not.toBeNull())
@@ -258,7 +249,7 @@ describe("session sharing", () => {
     ["a request sent elsewhere since", undefined, { status: "pending", created: false }, "Request to CID 1111111 is already pending."],
     ["a request approved since", "pending", { status: "approved", created: false }, "CID 1111111 already shares their sessions with you."],
   ] as const)("confirms %s by what the server says it did", async (_case, before, answer, notice) => {
-    const outgoing = before ? [{ cid: "1111111", status: before, requestedAt: at, decidedAt: null, active: true }] : []
+    const outgoing = before ? [{ cid: "1111111", status: before, requestedAt: at, decidedAt: null }] : []
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method ? response(answer) : response({ ...overview, outgoing })))
     const { result } = renderHook(() => useRecordingAccess(true))
     await waitFor(() => expect(result.current.overview).not.toBeNull())
@@ -270,7 +261,7 @@ describe("session sharing", () => {
     ["approved", "You no longer have access to CID 1111111's sessions."],
     ["declined", "Removed CID 1111111."],
   ] as const)("confirms withdrawing a pending request the owner has since %s by what the server removed", async (removed, notice) => {
-    const outgoing = [{ cid: "1111111", status: "pending", requestedAt: at, decidedAt: null, active: true }]
+    const outgoing = [{ cid: "1111111", status: "pending", requestedAt: at, decidedAt: null }]
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method ? response({ status: removed }) : response({ ...overview, outgoing })))
     const { result } = renderHook(() => useRecordingAccess(true))
     await waitFor(() => expect(result.current.overview).not.toBeNull())
@@ -282,7 +273,7 @@ describe("session sharing", () => {
     ["pending", "Could not withdraw the request. Try again."],
     ["approved", "Could not remove the entry. Try again."],
   ] as const)("explains a failed withdrawal of a %s entry", async (status, message) => {
-    const outgoing = [{ cid: "1111111", status, requestedAt: at, decidedAt: status === "pending" ? null : at, active: true }]
+    const outgoing = [{ cid: "1111111", status, requestedAt: at, decidedAt: status === "pending" ? null : at }]
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
       // A failure without a message of its own gets the action's wording.
       if (init.method) throw new Error("")
@@ -301,7 +292,7 @@ describe("session sharing", () => {
     ["declined", "Removed CID 1111111."],
     ["revoked", "Removed CID 1111111."],
   ] as const)("confirms withdrawing a %s entry in its own words", async (status, notice) => {
-    const outgoing = [{ cid: "1111111", status, requestedAt: at, decidedAt: status === "pending" ? null : at, active: true }]
+    const outgoing = [{ cid: "1111111", status, requestedAt: at, decidedAt: status === "pending" ? null : at }]
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method ? response(undefined, 204) : response({ ...overview, outgoing })))
     const { result } = renderHook(() => useRecordingAccess(true))
     await waitFor(() => expect(result.current.overview).not.toBeNull())

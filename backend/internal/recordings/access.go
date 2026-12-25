@@ -3,18 +3,15 @@ package recordings
 import (
 	"context"
 	"errors"
-	"fmt"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
-// Reviewer access: a CID listed in RECORDING_REVIEWER_CIDS asks a controller
-// for read access to their recordings and the controller decides. Access needs
-// an approved grant that has not expired and the reviewer still being listed.
-// The owner sets how long a grant lasts. The list is read at startup, so removing a CID ends its access, approvals included, once the
-// backend restarts with the new list; stored grants are left untouched.
+// Shared access: any signed-in controller, the reviewer, asks another
+// controller, the owner, for read access to their recordings and the owner
+// decides. Only an approved grant that has not expired gives access, and the
+// owner sets how long it lasts.
 
 const (
 	AccessPending  = "pending"
@@ -99,23 +96,6 @@ func ValidCID(value string) bool {
 	return true
 }
 
-// ParseReviewerCIDs reads a comma or whitespace separated CID list.
-func ParseReviewerCIDs(value string) ([]string, error) {
-	fields := strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == ';' })
-	seen := map[string]bool{}
-	var cids []string
-	for _, field := range fields {
-		if !ValidCID(field) {
-			return nil, fmt.Errorf("RECORDING_REVIEWER_CIDS: %q is not a VATSIM CID", field)
-		}
-		if !seen[field] {
-			seen[field] = true
-			cids = append(cids, field)
-		}
-	}
-	return cids, nil
-}
-
 // expiredGrant matches an approved row that no longer gives access. A grant
 // without an end, as a replica from before time limits writes it, counts too.
 const expiredGrant = `(status='approved' AND (expires_at IS NULL OR expires_at<=now()))`
@@ -126,9 +106,8 @@ const effectiveStatus = `CASE WHEN ` + expiredGrant + ` THEN 'revoked' ELSE stat
 
 // RequestAccess records a reviewer's request. A declined, revoked or expired
 // one becomes pending again; a pending or approved one is left as it is. Changed
-// reports whether the stored status moved. Reviewers are trusted staff, so a
-// declined reviewer may ask again without a cooldown; the owner can decline
-// again.
+// reports whether the stored status moved. A declined
+// reviewer may ask again without a cooldown; the owner can decline again.
 func (s *Store) RequestAccess(ctx context.Context, owner, reviewer string) (status string, changed bool, err error) {
 	if owner == reviewer {
 		return "", false, ErrInvalid
@@ -247,8 +226,7 @@ func (s *Store) AccessGrants(ctx context.Context, cid string) ([]AccessGrant, er
 }
 
 // HasAccess reports whether the owner's approval of the reviewer still stands.
-// It is read on every request, so access ends when it expires. Callers must also
-// check that the reviewer is still listed.
+// It is read on every request, so access ends when it expires.
 func (s *Store) HasAccess(ctx context.Context, owner, reviewer string) (bool, error) {
 	var approved bool
 	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_recording_access WHERE owner_cid=$1 AND reviewer_cid=$2 AND status='approved' AND expires_at>now())`, owner, reviewer).Scan(&approved)

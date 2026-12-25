@@ -12,8 +12,8 @@ type accessEntry struct {
 	Status      string `json:"status"`
 	RequestedAt int64  `json:"requestedAt"`
 	DecidedAt   *int64 `json:"decidedAt"`
-	// Active is false when the reviewer is no longer listed: the grant gives
-	// no access until they are listed again.
+	// Active is always true. Players from before access was open to every
+	// controller require it.
 	Active bool `json:"active"`
 	// ExpiresAt is when approved access ends, or ended.
 	ExpiresAt *int64 `json:"expiresAt"`
@@ -22,26 +22,21 @@ type accessEntry struct {
 	Expired bool `json:"expired"`
 }
 
-func newAccessEntry(cid string, grant AccessGrant, active bool) accessEntry {
+func newAccessEntry(cid string, grant AccessGrant) accessEntry {
 	status := grant.Status
 	if grant.Expired {
 		status = AccessRevoked
 	}
-	return accessEntry{CID: cid, Status: status, RequestedAt: grant.RequestedAt, DecidedAt: grant.DecidedAt, Active: active, ExpiresAt: grant.ExpiresAt, Expired: grant.Expired}
+	return accessEntry{CID: cid, Status: status, RequestedAt: grant.RequestedAt, DecidedAt: grant.DecidedAt, Active: true, ExpiresAt: grant.ExpiresAt, Expired: grant.Expired}
 }
 
 type accessOverview struct {
-	// Enabled is false when no reviewers are listed: nobody can request
-	// access, though owners still see grants they can revoke.
+	// Enabled and IsReviewer are always true: every signed-in controller can
+	// ask for access. Older players hide the request form without them.
 	Enabled    bool          `json:"enabled"`
 	IsReviewer bool          `json:"isReviewer"`
 	Incoming   []accessEntry `json:"incoming"`
 	Outgoing   []accessEntry `json:"outgoing"`
-}
-
-func (a *API) isReviewer(cid string) bool {
-	_, listed := a.reviewers[cid]
-	return listed
 }
 
 func (a *API) accessStore(w http.ResponseWriter) (AccessArchive, bool) {
@@ -54,7 +49,7 @@ func (a *API) accessStore(w http.ResponseWriter) (AccessArchive, bool) {
 
 // reader resolves whose recordings a request reads. Without an owner
 // parameter, or with the caller's own CID, it is the caller. Another owner
-// needs the caller to be listed and approved by that owner.
+// needs that owner's current approval.
 func (a *API) reader(w http.ResponseWriter, r *http.Request, deniedStatus int) (caller, owner string, ok bool) {
 	caller, ok = a.owner(w, r)
 	if !ok {
@@ -79,7 +74,7 @@ func (a *API) reader(w http.ResponseWriter, r *http.Request, deniedStatus int) (
 	}
 	owner = values[0]
 	access, ok := a.store.(AccessArchive)
-	if !ok || !a.isReviewer(caller) {
+	if !ok {
 		deny(w, deniedStatus)
 		return "", "", false
 	}
@@ -132,18 +127,16 @@ func (a *API) accessOverview(w http.ResponseWriter, r *http.Request) {
 	if apiError(w, err) {
 		return
 	}
-	overview := accessOverview{Enabled: len(a.reviewers) > 0, IsReviewer: a.isReviewer(cid), Incoming: []accessEntry{}, Outgoing: []accessEntry{}}
+	overview := accessOverview{Enabled: true, IsReviewer: true, Incoming: []accessEntry{}, Outgoing: []accessEntry{}}
 	for _, grant := range grants {
 		if grant.OwnerCID == cid {
-			active := a.isReviewer(grant.ReviewerCID)
 			// Owners see what still needs a decision and who can see their
-			// sessions; declined, revoked and expired rows are history. A pending
-			// request from a reviewer who is no longer listed cannot be approved.
-			if (grant.Status == AccessApproved && !grant.Expired) || (grant.Status == AccessPending && active) {
-				overview.Incoming = append(overview.Incoming, newAccessEntry(grant.ReviewerCID, grant, active))
+			// sessions; declined, revoked and expired rows are history.
+			if (grant.Status == AccessApproved && !grant.Expired) || grant.Status == AccessPending {
+				overview.Incoming = append(overview.Incoming, newAccessEntry(grant.ReviewerCID, grant))
 			}
 		} else {
-			overview.Outgoing = append(overview.Outgoing, newAccessEntry(grant.OwnerCID, grant, overview.IsReviewer))
+			overview.Outgoing = append(overview.Outgoing, newAccessEntry(grant.OwnerCID, grant))
 		}
 	}
 	_ = json.NewEncoder(w).Encode(overview)
@@ -161,10 +154,6 @@ func (a *API) requestAccess(w http.ResponseWriter, r *http.Request) {
 	owner := r.PathValue("owner")
 	if !ValidCID(owner) {
 		http.Error(w, "invalid CID", 400)
-		return
-	}
-	if !a.isReviewer(reviewer) {
-		http.Error(w, "your VATSIM account is not allowed to review other controllers' sessions", 403)
 		return
 	}
 	if owner == reviewer {
@@ -252,10 +241,6 @@ func (a *API) decideAccess(w http.ResponseWriter, r *http.Request) {
 	case AccessApproved, AccessDeclined:
 		if decision.RequestedAt == nil {
 			http.Error(w, "invalid decision: requestedAt is required", 400)
-			return
-		}
-		if decision.Status == AccessApproved && !a.isReviewer(reviewer) {
-			http.Error(w, "this CID is no longer allowed to review sessions", 409)
 			return
 		}
 	case AccessRevoked:

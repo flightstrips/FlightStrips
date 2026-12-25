@@ -70,16 +70,11 @@ Read-only rollout verification found that the existing policy authorizes the
 former ESplayback origin but rejects the new playback origin. Update that policy
 before activating the prepared hostname route.
 
-`RECORDING_REVIEWER_CIDS` lists the VATSIM CIDs that may ask controllers for
-read access to their recordings, separated by commas or spaces. The backend
-refuses to start if an entry is not a CID. Leave it empty to turn reviewer access
-off. The backend reads the list when it starts, so a change takes effect with
-the redeploy that applies it: once the backend restarts without a CID, that
-reviewer's access ends, including sessions controllers had already approved.
-During a rolling deploy, replicas still running keep the old list until they are
-replaced. The controllers' stored approvals stay, so listing the CID again
-restores the access they approved. In production the variable belongs in the
-infrastructure stack.
+Every controller who signs in can ask another controller for read access to their
+recordings; the owner alone decides. No server setting limits this.
+`RECORDING_REVIEWER_CIDS` from earlier versions is ignored and can be removed from
+the infrastructure stack. Remove it only once no replica runs a version that reads
+it: there, an empty list turns shared access off.
 
 ## Consumer API (bearer authentication)
 
@@ -301,26 +296,24 @@ plugin checkpoint covers them; they never extend a recording into another login.
 Legacy incomplete
 `session_snapshot` events cannot reconstruct a board and are labelled unavailable.
 
-## Reviewer access
+## Shared access
 
-A listed reviewer asks a controller for access, the controller decides, and the
-reviewer then reads that controller's recordings. The controller sets how long
+Any signed-in controller, here the reviewer, asks another controller for access.
+That controller, the owner, decides, and the reviewer then reads that controller's recordings. The controller sets how long
 an approval lasts, from 1 hour to 90 days. Reading needs an approved grant that
-has not expired and the reviewer still being listed; both are checked on every
+has not expired, which is checked on every
 read, so a live follow stops at its next poll after access ends. A complete
 session already open in the browser stays on screen until it is closed. Reviewers never append, import or
 delete another controller's recordings. Each reviewer download, and the first
 read of each live follow, is logged with the reviewer, owner and recording id.
 
 - `GET /api/recordings/access` returns `{enabled,isReviewer,incoming,outgoing}`.
-  `enabled` is false when `RECORDING_REVIEWER_CIDS` is empty: nobody can ask
-  for access, though owners still see approved grants they can revoke.
   `incoming` holds the caller's pending requests and approved grants as owner;
   `outgoing` holds every request the caller made as reviewer. Each entry is
   `{cid,status,requestedAt,decidedAt,active,expiresAt,expired}` where `cid` is the other
-  controller, `status` is `pending`, `approved`, `declined` or `revoked`, times
-  are epoch milliseconds and `active` is false when the reviewer is no longer
-  listed. Pending requests from reviewers no longer listed are left out.
+  controller, `status` is `pending`, `approved`, `declined` or `revoked`, and times
+  are epoch milliseconds. `enabled`, `isReviewer` and `active` are always true;
+  players from before access was open to everyone need them.
   `expiresAt` is when approved access ends, or null. Access that ran out leaves
   `incoming`; in `outgoing` it has status `revoked` with `expired` true, so
   players from before time limits still offer to ask again.
@@ -331,14 +324,12 @@ read of each live follow, is logged with the reviewer, owner and recording id.
   expiry) and false when
   it was already pending or approved. If the owner decides between the two
   statements the server uses, `status` can also be `declined` or `revoked` with
-  `created` false: the request was not reopened, and asking again reopens it. Reviewers are trusted, so there is no cooldown
-  after a decline; the owner can decline again. Callers that are not listed get
-  403; their own CID or an invalid CID gets 400.
+  `created` false: the request was not reopened, and asking again reopens it. There is no cooldown
+  after a decline; the owner can decline again. The caller's own CID or an invalid CID gets 400.
 - `DELETE /api/recordings/access/requests/{ownerCid}` withdraws the reviewer's
   request or grant and returns `{status}` with the status the removed entry had
   (200, or 404 if there is none), so the reviewer learns whether the owner had
-  approved it in the meantime. It works even after the reviewer is no longer
-  listed.
+  approved it in the meantime.
 - `PUT /api/recordings/access/grants/{reviewerCid}` with
   `{"status":"approved"|"declined"|"revoked","requestedAt":ms,"duration":{"value":3,"unit":"days"}}`
   records the owner's decision (204). `duration` is only for approvals: a whole
@@ -351,8 +342,7 @@ read of each live follow, is logged with the reviewer, owner and recording id.
   request changed"), leaving the new request pending for the owner to review.
   Revoking applies to approved grants and ignores `requestedAt`; revoking one
   that already expired succeeds and leaves it expired. Any other change
-  returns 409, as does approving a reviewer who is no longer listed. An unknown
-  request returns 404.
+  returns 409. An unknown request returns 404.
 - `GET /api/recordings?owner={ownerCid}` and `GET /api/recordings/{id}?owner={ownerCid}`
   list and download another controller's recordings. Without access the list
   returns 403 and the download 404, the same as a missing recording. A malformed
@@ -364,13 +354,14 @@ read of each live follow, is logged with the reviewer, owner and recording id.
   the cursor: without it every read is 404, the same as a missing recording,
   so a malformed cursor cannot reveal whether a recording exists. Opened from
   another controller's list, the player names that owner on every poll, so a
-  reviewer whose access ends (expired, revoked, or no longer listed once the
-  backend restarts) is stopped by the next poll with "This session is no longer shared
+  reviewer whose access ends (revoked or expired) is stopped by the next poll with "This session is no longer shared
   with you, or CID X deleted it." Switching the library back to the reviewer's
   own sessions does not stop a session already on screen; it keeps following
   under the reviewer's access.
 
-Migration `0076` adds the end time and gives approvals made before it 7 days. An
+Migration `0076` adds the end time and gives approvals made before it 7 days. That
+includes approvals of CIDs that had been taken off the former reviewer list: they
+work again until they end or the owner revokes them. An
 approval without an end time gives no access. During a rolling deploy a replica
 that still runs the previous version writes approvals without an end, or keeps
 the end of an earlier approval of the same reviewer; without one the reviewer has

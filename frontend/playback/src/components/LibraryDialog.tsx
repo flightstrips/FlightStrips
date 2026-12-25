@@ -27,6 +27,7 @@ export interface LibraryDialogProps {
   onPickerHandled?: () => void
   /** Desktop edition only: recordings captured on this computer, listed under the browser's saved sessions. */
   desktopRecordings?: ReactNode
+  /** Browser edition: the way to the sessions stored on the server. */
   serverRecordings?: ReactNode
 }
 

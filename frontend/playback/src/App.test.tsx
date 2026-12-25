@@ -61,6 +61,12 @@ async function openLibrary(user: ReturnType<typeof userEvent.setup>) {
   return await screen.findByRole("dialog", { name: "Library" })
 }
 
+/** The sidebar opens the controller's server sessions in one step, with or without a recording open. */
+async function openMySessions(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(within(await screen.findByRole("group", { name: "Server sessions" })).getByRole("button", { name: "My sessions" }))
+  return await screen.findByRole("dialog", { name: "Server sessions" })
+}
+
 async function chooseFile(user: ReturnType<typeof userEvent.setup>) {
   await user.upload(screen.getByLabelText("Session recording file"), file())
 }
@@ -121,7 +127,7 @@ describe("App", () => {
     } : { recordings: [summary] }), { headers: { "Content-Type": "application/json" } }))
     try {
       const { rerender } = renderApp()
-      await user.click(await screen.findByRole("button", { name: "View my server sessions" }))
+      await openMySessions(user)
       await user.click(await screen.findByRole("button", { name: "Replay Server EKDK_CTR" }))
       expect(await screen.findByRole("button", { name: "Library, current recording Server EKDK_CTR" })).toBeInTheDocument()
       expect(reportPlaybackEvent).toHaveBeenCalledExactlyOnceWith("https://backend.example", "test-token", "plugin", { event: "opened", durationMs: expect.any(Number) })
@@ -141,6 +147,27 @@ describe("App", () => {
       expect(screen.queryByRole("tab", { name: "Activity" })).toBeNull()
       expect(store.sessions.size).toBe(0)
       expect(screen.getByRole("button", { name: "Play" })).toBeDisabled()
+    } finally { fetch.mockRestore() }
+  })
+
+  it("brings a waiting request and the controller's sessions one step away, with the sidebar shown or hidden", async () => {
+    const user = userEvent.setup()
+    recordingAuth.value = { ...recordingAuth.value, configured: true, accountKey: "vatsim|123", name: "Controller", apiUrl: "https://backend.example", getToken: vi.fn(async () => "test-token") }
+    const request = { cid: "2222222", status: "pending", requestedAt: Date.UTC(2026, 11, 14, 18), decidedAt: null, expiresAt: null, expired: false }
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => new Response(JSON.stringify(String(url).endsWith("/access") ? { incoming: [request], outgoing: [] } : { recordings: [] })))
+    try {
+      renderApp()
+      await user.click(await screen.findByRole("button", { name: "1 access request waiting for your answer" }))
+      const dialog = await screen.findByRole("dialog", { name: "Server sessions" })
+      expect(within(dialog).getByRole("tab", { name: "Sharing 1 waiting" })).toHaveAttribute("aria-selected", "true")
+      expect(within(dialog).getByRole("button", { name: "Approve CID 2222222" })).toBeInTheDocument()
+      await user.keyboard("{Escape}")
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Server sessions" })).toBeNull())
+      const toolbar = () => within(screen.getByRole("group", { name: "Account" }))
+      expect(toolbar().queryByRole("button", { name: "My sessions" })).toBeNull()
+      await user.keyboard("b")
+      await user.click(toolbar().getByRole("button", { name: "Other controllers" }))
+      expect(await screen.findByRole("button", { name: "Request access" })).toBeInTheDocument()
     } finally { fetch.mockRestore() }
   })
 
@@ -178,7 +205,7 @@ describe("App", () => {
     })
     try {
       renderApp()
-      await user.click(await screen.findByRole("button", { name: "View my server sessions" }))
+      await openMySessions(user)
       expect(await screen.findByTestId("live-badge")).toBeInTheDocument()
       await user.click(screen.getByRole("button", { name: "Follow Live EKCH_TWR live" }))
       expect(await screen.findByRole("button", { name: "Library, current recording Live EKCH_TWR" })).toBeInTheDocument()
@@ -239,13 +266,14 @@ describe("App", () => {
     })
     try {
       renderApp()
-      await user.click(await screen.findByRole("button", { name: "View my server sessions" }))
+      await openMySessions(user)
       await user.click(await screen.findByRole("button", { name: "Replay Server EKDK_CTR" }))
-      await user.click(await screen.findByRole("button", { name: "Library, current recording Server EKDK_CTR" }))
+      expect(await screen.findByRole("button", { name: "Library, current recording Server EKDK_CTR" })).toBeInTheDocument()
+      await openMySessions(user)
       await user.click(await screen.findByRole("button", { name: "Delete Server EKDK_CTR" }))
       await user.click(screen.getByRole("button", { name: "Delete" }))
       expect(fetch).toHaveBeenCalledWith("https://backend.example/api/recordings/server-1", expect.objectContaining({ method: "DELETE" }))
-      // The library dialog stays open over the app, so look behind it too.
+      // The sessions dialog stays open over the app, so look behind it too.
       await waitFor(() => expect(screen.queryByRole("button", { name: "Library, current recording Server EKDK_CTR", hidden: true })).toBeNull())
       expect(screen.getByRole("button", { name: "Play", hidden: true })).toBeDisabled()
       expect(screen.queryByRole("button", { name: "Replay Server EKDK_CTR", hidden: true })).toBeNull()

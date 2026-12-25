@@ -11,7 +11,7 @@ export function SignInButton({ inToolbar, ...props }: Pick<ComponentProps<typeof
   return (
     <>
       <Button
-        {...props} variant={pending ? "outline" : props.variant} disabled={pending !== null} aria-label={label}
+        {...props} data-account-trigger={inToolbar || undefined} variant={pending ? "outline" : props.variant} disabled={pending !== null} aria-label={label}
         onClick={() => void (auth.signingOut ? auth.logout() : auth.login())}
       >
         {pending ? <Loader2 className="motion-safe:animate-spin" /> : auth.signingOut ? <LogOut /> : <LogIn />}

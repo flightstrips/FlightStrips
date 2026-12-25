@@ -11,7 +11,8 @@ const signedOut = (over: Partial<RecordingAuth> = {}): RecordingAuth => ({
   configured: true, loading: false, accountKey: null, name: null, error: null, apiUrl: "https://backend.example",
   login: vi.fn(async () => {}), logout: vi.fn(async () => {}), getToken: vi.fn(async () => "token"), ...over,
 })
-const show = () => render(<><AccountControl /><AccountError /></>)
+const onOpenServer = vi.fn()
+const show = () => render(<><AccountControl onOpenServer={onOpenServer} /><AccountError /></>)
 
 beforeEach(() => { auth.value = signedOut() })
 
@@ -47,6 +48,14 @@ describe("account control", () => {
     expect(auth.value.logout).toHaveBeenCalledOnce()
   })
 
+  it.each([["My sessions", "mine"], ["Other controllers", "shared"], ["Sharing", "sharing"]])("opens %s from the menu", async (name, section) => {
+    auth.value = signedOut({ accountKey: "user-a", name: "Mette Example" })
+    show()
+    await userEvent.click(screen.getByRole("button", { name: "Account: signed in as Mette Example" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name }))
+    expect(onOpenServer).toHaveBeenLastCalledWith(section)
+  })
+
   it("explains a failed sign-in and tries again", async () => {
     auth.value = signedOut({ error: "VATSIM sign-in did not finish. Try signing in again." })
     show()
@@ -60,7 +69,7 @@ describe("account control", () => {
     const { rerender } = show()
     await userEvent.click(screen.getByRole("button", { name: "Dismiss" }))
     expect(screen.queryByRole("alert")).toBeNull()
-    const again = (error: string | null) => { auth.value = signedOut({ error }); rerender(<><AccountControl /><AccountError /></>) }
+    const again = (error: string | null) => { auth.value = signedOut({ error }); rerender(<><AccountControl onOpenServer={onOpenServer} /><AccountError /></>) }
     again(null)
     again("VATSIM sign-in could not start.")
     expect(screen.getByRole("alert")).toBeInTheDocument()

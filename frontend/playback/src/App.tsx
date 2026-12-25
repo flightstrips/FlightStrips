@@ -101,7 +101,9 @@ import { useResumeSaver } from "@/hooks/use-resume-saver"
 import { useRecordingAuth } from "@/server-recordings/auth"
 import { useServerLibrary } from "@/server-recordings/use-server-library"
 import { AccountControl, AccountError } from "@/server-recordings/AccountControl"
-import { ServerLibraryPanel } from "@/server-recordings/ServerLibraryPanel"
+import { ServerLibraryEntry, ServerSessionButtons, WaitingRequestsButton, type ServerSection } from "@/server-recordings/ServerLibraryPanel"
+import { ServerSessionsDialog } from "@/server-recordings/ServerSessionsDialog"
+import { useRecordingAccess } from "@/server-recordings/use-recording-access"
 import { StripPlayback } from "@/server-recordings/StripPlayback"
 import type { LiveRecordingFeed } from "@/server-recordings/live"
 import { useLiveThrottle } from "@/hooks/use-live-throttle"
@@ -241,7 +243,10 @@ export default function App() {
 
   const library = useLibrary(() => setStorageKey((k) => k + 1))
   const recordingAuth = useRecordingAuth()
-  const serverLibrary = useServerLibrary(libraryOpen || !session)
+  /** The part of the server sessions dialog on screen; null while it is closed. */
+  const [serverSection, setServerSection] = useState<ServerSection | null>(null)
+  const serverLibrary = useServerLibrary(serverSection !== null || !session)
+  const recordingAccess = useRecordingAccess(recordingAuth.configured)
 
   // --- desktop edition (Tauri only; every value below is inert in the browser) ----------
   /** null in the browser: nothing below calls native code, renders recording UI, or loads the Tauri API. */
@@ -790,6 +795,7 @@ export default function App() {
       setTab("traffic")
       setSheetOpen(false)
       setLibraryOpen(false)
+      setServerSection(null)
     },
     [controller, engine, holdWindows, resumeSaver, stopLiveFeed],
   )
@@ -838,6 +844,15 @@ export default function App() {
     }
   }, [controller, engine])
 
+  /** Always starts at the controller's own list or requests, not at another controller's sessions left open. */
+  const { view: viewServerSessions } = serverLibrary
+  const { refresh: refreshAccess } = recordingAccess
+  const openServer = useCallback((section: ServerSection) => {
+    viewServerSessions(null)
+    if (section !== "mine") void refreshAccess()
+    setLibraryOpen(false)
+    setServerSection(section)
+  }, [viewServerSessions, refreshAccess])
   const openServerRecording = useCallback(async (id: string) => {
     const epoch = epochRef.current
     // An interrupted recording may resume (the plugin reconnects), so it is followed too, less often. One that saved
@@ -1191,6 +1206,7 @@ export default function App() {
         setSheetOpen(false)
         setLibraryOpen(true)
       }}
+      serverSessions={<ServerSessionButtons placement="sidebar" onOpenServer={(section) => { setSheetOpen(false); openServer(section) }} />}
       onCollapse={isDesktop ? toggleSidebar : undefined}
       tab={tab}
       onTabChange={setTab}
@@ -1381,7 +1397,13 @@ export default function App() {
                 } : undefined}
                 onOpenSettings={openSettings}
                 onToolbarHeight={setToolbarHeight}
-                account={recordingAuth.configured ? <AccountControl /> : undefined}
+                account={recordingAuth.configured ? (
+                  <>
+                    {isDesktop && sidebarCollapsed && <ServerSessionButtons placement="toolbar" onOpenServer={openServer} />}
+                    <WaitingRequestsButton access={recordingAccess} onOpenServer={openServer} />
+                    <AccountControl onOpenServer={openServer} />
+                  </>
+                ) : undefined}
                 // While the start panel is up, it shows this itself.
                 accountNotice={session || ruler ? <AccountError /> : undefined}
               />
@@ -1417,7 +1439,7 @@ export default function App() {
                   importer={importer}
                   onOpenSaved={(id) => void openSaved(id)}
                   onOpenLibrary={() => setLibraryOpen(true)}
-                  onOpenServerLibrary={() => { serverLibrary.view(null); setLibraryOpen(true) }}
+                  onOpenServer={openServer}
                   pickerRequested={!libraryOpen && pickerRequested}
                   onPickerHandled={handlePickerHandled}
                 />
@@ -1502,7 +1524,7 @@ export default function App() {
         autoPersist={autoPersist}
         pickerRequested={libraryOpen && pickerRequested}
         onPickerHandled={handlePickerHandled}
-        serverRecordings={<ServerLibraryPanel library={serverLibrary} onOpen={(id) => void openServerRecording(id)} onDeleted={onDeletedServerRecording} />}
+        serverRecordings={<ServerLibraryEntry className="border-t-0 pt-0" onOpenServer={openServer} />}
         desktopRecordings={
           bridge ? (
             <CaptureLibrary
@@ -1514,6 +1536,14 @@ export default function App() {
             />
           ) : undefined
         }
+      />
+      <ServerSessionsDialog
+        section={serverSection}
+        onSectionChange={setServerSection}
+        library={serverLibrary}
+        access={recordingAccess}
+        onOpen={(id) => void openServerRecording(id)}
+        onDeleted={onDeletedServerRecording}
       />
       {bridge && (
         <>
@@ -1566,7 +1596,7 @@ export default function App() {
         tab={tab}
         onTabChange={setTab}
         onOpenRecording={openWelcomeRecording}
-        onOpenServerLibrary={() => { setWelcome("closed"); serverLibrary.view(null); setLibraryOpen(true) }}
+        onOpenServer={(section) => { setWelcome("closed"); openServer(section) }}
         onTourStart={() => setSheetOpen(false)}
       />
       <DropOverlay active={dragging} />

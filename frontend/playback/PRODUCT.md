@@ -30,7 +30,8 @@ desktop, usually with the recording already on disk, and want an answer quickly,
   forward/backward seeking and isolated recorded airports. Playback never operates a live session.
 * Explicit server upload of external controllers' radar logs, with a chosen UTC date. Radar-only logs do not invent strip history.
 * Shared sessions: any signed-in controller can ask for another controller's sessions. The owner approves the request
-  for read access and chooses how many hours or days it lasts (at most 90 days). The server ends it.
+  for read access and chooses how many hours or days it lasts (at most 90 days). The server ends it. The main screen
+  shows the owner when a request is waiting.
 * Statistics view for a session: occupancy per controller position (aircraft it assumed and aircraft inside its
   VATGlasses sectors), with peaks and totals for the whole recording or a selected time range.
 * Airport throughput in the statistics view: accumulated arrivals and departures and an operational rate per hour

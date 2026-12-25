@@ -171,7 +171,8 @@ func (s *Store) WithdrawAccess(ctx context.Context, owner, reviewer string) (sta
 // the request time the owner saw, in Unix milliseconds as the overview reports
 // it. A request sent again since then has a newer time, so the decision is
 // refused with ErrAccessChanged instead of applying to it. Lifetime is how
-// long an approval lasts from now; other decisions ignore it.
+// long an approval lasts from now; other decisions ignore it. Revoking a grant
+// that already expired succeeds and leaves it recorded as expired.
 func (s *Store) DecideAccess(ctx context.Context, owner, reviewer, status string, requestedAt *int64, lifetime time.Duration) error {
 	var from string
 	var seconds *float64
@@ -193,16 +194,21 @@ func (s *Store) DecideAccess(ctx context.Context, owner, reviewer, status string
 	// floor() matches time.UnixMilli, which the overview uses for requestedAt.
 	tag, err := s.pool.Exec(ctx, `UPDATE controller_recording_access SET status=$3,decided_at=now(),expires_at=now()+make_interval(secs=>$6::double precision)
         WHERE owner_cid=$1 AND reviewer_cid=$2 AND status=$4
-        AND ($5::bigint IS NULL OR floor(extract(epoch FROM requested_at)*1000)::bigint=$5)`, owner, reviewer, status, from, requestedAt, seconds)
+        AND ($5::bigint IS NULL OR floor(extract(epoch FROM requested_at)*1000)::bigint=$5)
+        AND NOT `+expiredGrant, owner, reviewer, status, from, requestedAt, seconds)
 	if err != nil || tag.RowsAffected() == 1 {
 		return err
 	}
 	var current string
 	var requested int64
-	err = s.pool.QueryRow(ctx, `SELECT status,floor(extract(epoch FROM requested_at)*1000)::bigint FROM controller_recording_access
-        WHERE owner_cid=$1 AND reviewer_cid=$2`, owner, reviewer).Scan(&current, &requested)
+	var expired bool
+	err = s.pool.QueryRow(ctx, `SELECT status,floor(extract(epoch FROM requested_at)*1000)::bigint,`+expiredGrant+` FROM controller_recording_access
+        WHERE owner_cid=$1 AND reviewer_cid=$2`, owner, reviewer).Scan(&current, &requested, &expired)
 	if err != nil {
 		return err
+	}
+	if status == AccessRevoked && expired {
+		return nil
 	}
 	if current == from && requestedAt != nil && requested != *requestedAt {
 		return ErrAccessChanged

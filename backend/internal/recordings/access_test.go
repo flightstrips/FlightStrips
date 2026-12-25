@@ -182,6 +182,11 @@ func TestPostgresAccessExpires(t *testing.T) {
 	require.True(t, outgoing.Expired)
 	require.NotNil(t, outgoing.ExpiresAt)
 
+	// An owner's page from before it ran out can still revoke it: nothing is
+	// left to end, and the reviewer still sees that it expired.
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, `{"status":"revoked"}`).Code)
+	require.Equal(t, outgoing, overview(accessReviewer).Outgoing[0])
+
 	// Ask again after it ran out; the new approval has its own end.
 	requested = ask()
 	require.Equal(t, 204, approve(requested, `,"duration":{"value":90,"unit":"days"}`).Code)

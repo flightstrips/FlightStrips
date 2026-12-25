@@ -222,10 +222,11 @@ export function AccessPanel({ access, onView, viewDisabled = false, shownErrors 
               {overview.outgoing.map((entry, index) => (
                 <li key={entry.cid} className={row}>
                   {entry.status === "approved" ? (
-                    <button type="button" disabled={viewDisabled} className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline disabled:no-underline disabled:opacity-60" onClick={() => onView(entry.cid)} aria-label={`Open sessions of CID ${entry.cid}`}>
+                    <button type="button" disabled={viewDisabled} className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline disabled:no-underline disabled:opacity-60" onClick={() => onView(entry.cid)} aria-label={`Open sessions of CID ${entry.cid}`}
+                      aria-describedby={entry.expiresAt !== null ? `${inputId}-until-${entry.cid}` : undefined}>
                       <span className="tabular min-w-0 flex-1 truncate">
                         CID {entry.cid}
-                        {entry.expiresAt !== null && <span className="block text-xs text-muted-foreground">Until {formatDateTime(entry.expiresAt)}</span>}
+                        {entry.expiresAt !== null && <span id={`${inputId}-until-${entry.cid}`} className="block text-xs text-muted-foreground">Until {formatDateTime(entry.expiresAt)}</span>}
                       </span>
                       <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     </button>

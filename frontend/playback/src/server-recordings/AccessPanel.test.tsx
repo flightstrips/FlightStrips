@@ -81,12 +81,14 @@ describe("controller's own sessions", () => {
     const until = formatDateTime(expiresAt)
     render(<AccessPanel onView={vi.fn()} access={access({
       enabled: true, isReviewer: true, incoming: [entry("2222222", "approved", true, { expiresAt })],
-      outgoing: [entry("1111111", "approved", true, { expiresAt }), entry("7777777", "revoked", true, { expiresAt, expired: true })],
+      outgoing: [entry("1111111", "approved", true, { expiresAt }), entry("7777777", "revoked", true, { expiresAt, expired: true }), entry("8888888", "revoked", true, { expired: true })],
     })} />)
     expect(screen.getByRole("list", { name: "Who can see my sessions" })).toHaveTextContent(`Until ${until}`)
     const outgoing = screen.getByRole("list", { name: "Your access requests" })
     expect(outgoing).toHaveTextContent(`CID 1111111Until ${until}`)
+    expect(screen.getByRole("button", { name: "Open sessions of CID 1111111" })).toHaveAccessibleDescription(`Until ${until}`)
     expect(outgoing).toHaveTextContent(`CID 7777777 · Expired ${until}`)
+    expect(outgoing).toHaveTextContent(/CID 8888888 · Expired(?! Dec)/)
     expect(screen.getByRole("button", { name: "Ask again: CID 7777777" })).toBeEnabled()
   })
 

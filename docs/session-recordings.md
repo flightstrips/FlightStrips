@@ -342,13 +342,14 @@ read of each live follow, is logged with the reviewer, owner and recording id.
   `{"status":"approved"|"declined"|"revoked","requestedAt":ms,"duration":{"value":3,"unit":"days"}}`
   records the owner's decision (204). `duration` is only for approvals: a whole
   number of `hours` (1-2160) or `days` (1-90, 24 hours each), counted from the
-  approval. Anything else is a 400. An approval without it, from a player opened
-  before time limits were released, lasts 1 day. Approving and declining apply to pending requests and
-  need `requestedAt`, the request time from the owner's overview (400 without
+  approval. Anything else is a 400. An approval without it (or with `null`), from
+  a player opened before time limits were released, lasts 1 day. Approving and
+  declining apply to pending requests and need `requestedAt`, the request time from the owner's overview (400 without
   it). If the reviewer withdrew and asked again since the owner loaded the
   overview, the times differ and the decision is refused with 409 ("access
   request changed"), leaving the new request pending for the owner to review.
-  Revoking applies to approved grants and ignores `requestedAt`. Any other change
+  Revoking applies to approved grants and ignores `requestedAt`; revoking one
+  that already expired succeeds and leaves it expired. Any other change
   returns 409, as does approving a reviewer who is no longer listed. An unknown
   request returns 404.
 - `GET /api/recordings?owner={ownerCid}` and `GET /api/recordings/{id}?owner={ownerCid}`
@@ -370,8 +371,11 @@ read of each live follow, is logged with the reviewer, owner and recording id.
 
 Migration `0076` adds the end time and gives approvals made before it 7 days. An
 approval without an end time gives no access. During a rolling deploy a replica
-that still runs the previous version writes such approvals, and the reviewer has
-to ask again. It also keeps ignoring end times until it is replaced.
+that still runs the previous version writes approvals without an end, or keeps
+the end of an earlier approval of the same reviewer; without one the reviewer has
+to ask again. It also keeps ignoring end times until it is replaced, and refuses
+approvals from the updated player, so finish releasing the backend before the
+player.
 
 ## External uploads
 

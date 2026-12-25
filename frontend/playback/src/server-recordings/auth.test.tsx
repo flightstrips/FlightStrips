@@ -70,7 +70,12 @@ describe("VATSIM recording sign-in", () => {
       await act(async () => screen.getByRole("button", { name: "Logout" }).click())
       expect(screen.queryByRole("alert")).toBeNull()
       act(() => { vi.advanceTimersByTime(5_000) })
-      expect(screen.getByRole("alert")).toHaveTextContent("Sign-out could not finish")
+      expect(screen.getByRole("alert")).toHaveTextContent("Sign-out did not finish: this page is still open.")
+      await act(async () => screen.getByRole("button", { name: "Logout" }).click())
+      expect(sdk.logout).toHaveBeenCalledTimes(2)
+      expect(screen.queryByRole("alert")).toBeNull()
+      act(() => { vi.advanceTimersByTime(5_000) })
+      expect(screen.getByRole("alert")).toBeInTheDocument()
       expect(screen.getByText("signing out")).toBeInTheDocument()
     } finally {
       vi.useRealTimers()

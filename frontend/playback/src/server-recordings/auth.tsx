@@ -38,7 +38,7 @@ const config = {
   connection: (runtimeConfig.connection || import.meta.env.VITE_FLIGHTSTRIPS_AUTH_CONNECTION || "").trim(),
 }
 
-/** Leaving for the sign-out page takes no longer than this, unless the controller chose to stay. */
+/** Leaving for the sign-out page normally takes less than this, unless the controller chose to stay. */
 export const SIGN_OUT_LEAVE_MS = 5_000
 
 function AuthenticatedRecordings({ children }: PropsWithChildren) {
@@ -52,15 +52,14 @@ function AuthenticatedRecordings({ children }: PropsWithChildren) {
   const leaving = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(leaving.current), [])
   const signOut = useCallback(async () => {
-    const failed = () => setActionError("Sign-out could not finish. Close this tab to clear the open recording.")
     window.clearTimeout(leaving.current)
     setSigningOut(true)
     setActionError(null)
     try {
       await logout({ logoutParams: { returnTo: window.location.origin + window.location.pathname } })
       // Still here after that: the browser asked about an unsaved recording and the controller stayed.
-      leaving.current = window.setTimeout(failed, SIGN_OUT_LEAVE_MS)
-    } catch { failed() }
+      leaving.current = window.setTimeout(() => setActionError("Sign-out did not finish: this page is still open. Save the recording if you need it, then sign out again."), SIGN_OUT_LEAVE_MS)
+    } catch { setActionError("Sign-out could not finish. Close this tab to clear the open recording.") }
   }, [logout])
   // Auth0 cleans the address only after a successful sign-in; left there, a reload would fail the same way again.
   useEffect(() => {

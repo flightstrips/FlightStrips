@@ -414,7 +414,7 @@ describe("live feed", () => {
     await vi.advanceTimersByTimeAsync(LIVE_POLL_MS)
     expect(onUpdate.mock.calls[0][0].name).toBe("EKCH_TWR · CID 7654321")
     expect(onUpdate.mock.calls[0][0].serverRecording.ownerCid).toBe("7654321")
-    // The owner stops sharing (or the reviewer is delisted): the server answers 404, as for a deleted recording.
+    // The owner stops sharing (or the access expires): the server answers 404, as for a deleted recording.
     fetchMock.mockImplementationOnce(() => respond("not found", 404))
     await vi.advanceTimersByTimeAsync(LIVE_POLL_MS)
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([

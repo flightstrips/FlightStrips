@@ -74,7 +74,11 @@ Every controller who signs in can ask another controller for read access to thei
 recordings; the owner alone decides. No server setting limits this.
 `RECORDING_REVIEWER_CIDS` from earlier versions is ignored and can be removed from
 the infrastructure stack. Remove it only once no replica runs a version that reads
-it: there, an empty list turns shared access off.
+it: there, an empty list turns shared access off. Until every replica is replaced,
+the old ones keep enforcing the list, so requests, lists and live follows of
+controllers who are not on it succeed or fail depending on the replica.
+
+The server does not limit how many controllers someone asks or how often.
 
 ## Consumer API (bearer authentication)
 
@@ -324,8 +328,9 @@ read of each live follow, is logged with the reviewer, owner and recording id.
   expiry) and false when
   it was already pending or approved. If the owner decides between the two
   statements the server uses, `status` can also be `declined` or `revoked` with
-  `created` false: the request was not reopened, and asking again reopens it. There is no cooldown
-  after a decline; the owner can decline again. The caller's own CID or an invalid CID gets 400.
+  `created` false: the request was not reopened, and asking again reopens it. There is no
+  cooldown after a decline; the owner can decline again. The caller's own CID or
+  an invalid CID gets 400.
 - `DELETE /api/recordings/access/requests/{ownerCid}` withdraws the reviewer's
   request or grant and returns `{status}` with the status the removed entry had
   (200, or 404 if there is none), so the reviewer learns whether the owner had

@@ -281,6 +281,7 @@ func TestPostgresReviewerAccessLifecycle(t *testing.T) {
 	overview = decodeOverview(t, call("GET", "/recordings/access", accessReviewer, ""))
 	require.True(t, overview.IsReviewer)
 	require.Len(t, overview.Outgoing, 1)
+	require.True(t, overview.Outgoing[0].Active)
 	require.Equal(t, accessOwner, overview.Outgoing[0].CID)
 
 	// Decide: only the owner of the request can, with a valid decision.
@@ -591,4 +592,5 @@ func TestAPIOwnCIDBypassesCIDFormat(t *testing.T) {
 	// Test-mode accounts are not VATSIM CIDs; naming yourself still reads your own archive.
 	require.Equal(t, 200, accessRequest(t, store, "GET", "/recordings?owner=test-cid", "test-cid", "").Code)
 	require.Equal(t, "test-cid", store.owner)
+	require.Equal(t, 403, accessRequest(t, store, "POST", "/recordings/access/requests/"+accessOwner, "test-cid", "").Code)
 }

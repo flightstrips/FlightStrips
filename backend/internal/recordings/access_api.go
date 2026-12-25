@@ -147,6 +147,12 @@ func (a *API) requestAccess(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Test-mode accounts are not CIDs: the owner could neither read nor decide
+	// their request.
+	if !ValidCID(reviewer) {
+		http.Error(w, "only a VATSIM CID can request access", http.StatusForbidden)
+		return
+	}
 	access, ok := a.accessStore(w)
 	if !ok {
 		return

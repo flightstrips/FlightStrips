@@ -117,7 +117,8 @@ goes inside this class; anything that is a control stays outside it. Map layer c
   view (segmented control, plus the runway menu in the final view) | panels (*Strip board*, *Holds*, *Separation*,
   *Occupancy*) | display (*Layers*, the gear). A panel toggle such as *Strip board* or *Occupancy* shows a pressed
   (`soft`) state and has no chevron; a button that opens a menu or popover ends in a chevron; the gear opens the
-  Settings dialog. *Separation* has its own icon (`UnfoldHorizontal`, also on the aircraft card and traffic rows); the
+  Settings dialog. The account control is always last, where server sign-in is configured: the ink pill *Sign in with
+  VATSIM*, or the controller's name with a menu to sign out. A failed sign-in shows in a card under the row. *Separation* has its own icon (`UnfoldHorizontal`, also on the aircraft card and traffic rows); the
   ruler belongs to the distance ruler in the icon column. Labels give way to icons as soon as the row would wrap,
   measured, so the runway menu, count badges and a docked strip board all count: the panel labels go first, then the
   view and *Layers* labels with the hairlines; the buttons wrap only after that. Map actions stay as an icon column

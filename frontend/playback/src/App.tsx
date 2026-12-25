@@ -100,6 +100,7 @@ import { loadResume, loadResumeSpeed, removeResume, type MapCamera } from "@/lib
 import { useResumeSaver } from "@/hooks/use-resume-saver"
 import { useRecordingAuth } from "@/server-recordings/auth"
 import { useServerLibrary } from "@/server-recordings/use-server-library"
+import { AccountControl, AccountError } from "@/server-recordings/AccountControl"
 import { ServerLibraryPanel } from "@/server-recordings/ServerLibraryPanel"
 import { StripPlayback } from "@/server-recordings/StripPlayback"
 import type { LiveRecordingFeed } from "@/server-recordings/live"
@@ -1368,6 +1369,8 @@ export default function App() {
                   },
                 } : undefined}
                 onOpenSettings={openSettings}
+                account={recordingAuth.configured ? <AccountControl /> : undefined}
+                accountNotice={<AccountError />}
               />
             </div>
 

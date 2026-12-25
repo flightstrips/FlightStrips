@@ -48,6 +48,10 @@ interface MapControlsProps {
   occupancy?: { open: boolean; toggle: () => void }
   /** Open the Settings dialog, optionally at a section. Absent = no Settings button. */
   onOpenSettings?: (section?: SettingsSection) => void
+  /** Sign-in state, last in the row; absent where sign-in is not configured. */
+  account?: ReactNode
+  /** A sign-in problem, under the row. */
+  accountNotice?: ReactNode
 }
 
 function Tip({ label, shortcut, side = "left", children }: { label: string; shortcut?: string; side?: "left" | "bottom"; children: ReactNode }) {
@@ -62,7 +66,7 @@ function Tip({ label, shortcut, side = "left", children }: { label: string; shor
   )
 }
 
-export function MapControls({ map, measuring, onToggleRuler, settings, onSettings, onlineSectors, canFollow, following, onToggleFollow, onFit, procedureMenu, holdsMenu, airspaceMenu, layersOpen, onLayersOpenChange, holdsUi, separationUi, view = "map", onViewChange, finalRunway, glidePathAssumed, stripBoard, occupancy, onOpenSettings }: MapControlsProps) {
+export function MapControls({ map, measuring, onToggleRuler, settings, onSettings, onlineSectors, canFollow, following, onToggleFollow, onFit, procedureMenu, holdsMenu, airspaceMenu, layersOpen, onLayersOpenChange, holdsUi, separationUi, view = "map", onViewChange, finalRunway, glidePathAssumed, stripBoard, occupancy, onOpenSettings, account, accountNotice }: MapControlsProps) {
   const bounds = useRef<HTMLDivElement>(null)
   const row = useRef<HTMLDivElement>(null)
   const labels = useToolbarFit(row, bounds)
@@ -130,7 +134,9 @@ export function MapControls({ map, measuring, onToggleRuler, settings, onSetting
             </Tip>
           )}
         </div>
+        {account && <div role="group" aria-label="Account" className={group} data-toolbar-group="account">{account}</div>}
       </div>
+      {accountNotice}
       {view === "map" && settings.onlineSectors && onlineSectors && (
         <div className="w-48 max-w-full rounded-xl border border-line-strong bg-card px-3 py-2 text-xs text-card-foreground">
           <div className="flex items-center justify-between gap-2">

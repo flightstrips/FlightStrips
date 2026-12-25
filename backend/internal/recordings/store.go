@@ -216,7 +216,11 @@ func (s *Store) listPage(ctx context.Context, page string, args ...any) ([]Summa
         (SELECT COALESCE(sum(k.event_count),0) FROM controller_recording_chunks k WHERE k.recording_id=r.id) +
         (SELECT count(*) FROM controller_recording_events e WHERE e.recording_id=r.id) +
         (SELECT count(*) FROM controller_activity_journal a WHERE a.owner_cid=r.owner_cid AND a.controller_callsign=r.controller_callsign
-          AND r.source='plugin' AND a.happened_at BETWEEN r.started_at AND COALESCE(r.ended_at,r.captured_through)),r.source
+          AND r.source='plugin' AND a.happened_at BETWEEN r.started_at AND COALESCE(r.ended_at,r.captured_through)) +
+        (SELECT COALESCE(sum(CASE WHEN v.first_at>=r.started_at AND v.last_at<=COALESCE(r.ended_at,r.captured_through) THEN v.event_count
+            ELSE (SELECT count(*) FROM unnest(v.offsets) o WHERE v.first_at+o BETWEEN r.started_at AND COALESCE(r.ended_at,r.captured_through)) END),0)::bigint
+          FROM controller_activity_chunk_viewers v WHERE v.owner_cid=r.owner_cid AND v.controller_callsign=r.controller_callsign
+          AND r.source='plugin' AND v.last_at>=r.started_at AND v.first_at<=COALESCE(r.ended_at,r.captured_through)),r.source
         FROM (`+page+`) r
         ORDER BY r.started_at DESC,r.id`, args...)
 	if err != nil {
@@ -306,27 +310,38 @@ func (s *Store) Download(ctx context.Context, owner, id string) (Download, error
 	if err = rows.Err(); err != nil {
 		return r, err
 	}
-	rows, err = tx.Query(ctx, `SELECT happened_at,COALESCE(data->'state'->>'callsign',''),data,COALESCE(data->>'type'='board_snapshot',false) FROM controller_activity_journal
-        WHERE $4='plugin' AND owner_cid=$1 AND controller_callsign=$2 AND happened_at BETWEEN $3 AND $5 ORDER BY happened_at,id`,
-		owner, r.ControllerCallsign, r.StartedAt, r.Source, capturedThrough)
-	if err != nil {
-		return r, err
-	}
-	for rows.Next() {
-		o := ordered{event: Event{Type: "activity"}, snapshot: 1, from: 1}
-		var snapshot bool
-		if err = rows.Scan(&o.event.Time, &o.event.Callsign, &o.event.Data, &snapshot); err != nil {
-			rows.Close()
+	if r.Source == "plugin" {
+		// Settled activity is in shared chunks, recent activity in the journal.
+		activity, err := chunkedActivity(ctx, tx, owner, r.ControllerCallsign, r.StartedAt, capturedThrough, 0)
+		if err != nil {
 			return r, err
 		}
-		if snapshot {
-			o.snapshot = 0
+		rows, err = tx.Query(ctx, `SELECT happened_at,COALESCE(data->'state'->>'callsign',''),data,COALESCE(data->>'type'='board_snapshot',false),id FROM controller_activity_journal
+        WHERE owner_cid=$1 AND controller_callsign=$2 AND happened_at BETWEEN $3 AND $4`,
+			owner, r.ControllerCallsign, r.StartedAt, capturedThrough)
+		if err != nil {
+			return r, err
 		}
-		merged = append(merged, o)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
-		return r, err
+		for rows.Next() {
+			var row journalRow
+			if err = rows.Scan(&row.time, &row.callsign, &row.data, &row.snapshot, &row.id); err != nil {
+				rows.Close()
+				return r, err
+			}
+			activity = append(activity, row)
+		}
+		rows.Close()
+		if err = rows.Err(); err != nil {
+			return r, err
+		}
+		slices.SortFunc(activity, compareJournalRows)
+		for _, row := range activity {
+			o := ordered{event: Event{Time: row.time, Type: "activity", Callsign: row.callsign, Data: row.data}, snapshot: 1, from: 1}
+			if row.snapshot {
+				o.snapshot = 0
+			}
+			merged = append(merged, o)
+		}
 	}
 	slices.SortStableFunc(merged, func(a, b ordered) int {
 		return cmp.Or(cmp.Compare(a.event.Time, b.event.Time), cmp.Compare(a.snapshot, b.snapshot), cmp.Compare(a.from, b.from))

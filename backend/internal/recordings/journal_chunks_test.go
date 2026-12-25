@@ -447,3 +447,46 @@ func TestPostgresCompactionShrinksABusySessionTenfold(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, `SELECT pg_total_relation_size('controller_activity_chunks')+pg_total_relation_size('controller_activity_chunk_viewers')`).Scan(&after))
 	require.Less(t, after*10, before)
 }
+
+// Compaction and scrubbing both make progress, but never take more than one
+// pool connection between them, also while they wait for another replica.
+func TestPostgresMaintenanceUsesOneConnection(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store := NewStore(pool)
+	base := time.Now().Add(-72 * time.Hour).UnixMilli()
+	storeRecording(t, pool, recordingID, "1234567", "EKCH_A_APP", base, base+50)
+	publish(t, pool, base+10, "strip_update", "DELETED", viewerA, viewerB)
+	require.Equal(t, 2, compactAll(t, store, journalCompactRows))
+	require.NoError(t, store.Delete(ctx, "1234567", recordingID))
+	require.Equal(t, 1, countRows(t, pool, "controller_activity_chunks WHERE needs_scrub"))
+	publish(t, pool, base+20, "strip_update", "BACKLOG", viewerB)
+	settle(t, pool)
+
+	blocker, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer blocker.Rollback(context.Background())
+	require.NoError(t, lockJournalChunks(ctx, blocker))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		store.RunJournalCompaction(ctx)
+	}()
+	// The blocker's connection and one for maintenance.
+	require.Eventually(t, func() bool { return pool.Stat().AcquiredConns() == 2 }, 10*time.Second, 5*time.Millisecond)
+	require.Never(t, func() bool { return pool.Stat().AcquiredConns() > 2 }, 500*time.Millisecond, 5*time.Millisecond)
+
+	require.NoError(t, blocker.Rollback(ctx))
+	require.Eventually(t, func() bool {
+		var left int
+		err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM controller_activity_journal)+(SELECT count(*) FROM controller_activity_chunks WHERE needs_scrub)`).Scan(&left)
+		return err == nil && left == 0
+	}, 20*time.Second, 20*time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("maintenance did not stop")
+	}
+}

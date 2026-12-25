@@ -86,8 +86,8 @@ func lockJournalChunks(ctx context.Context, tx pgx.Tx) error {
 }
 
 // RunJournalCompaction moves settled activity into shared chunks, and drops
-// deleted activity from them, until ctx ends. The two run side by side: a large
-// backlog must not keep deleted activity stored until it is worked through.
+// deleted activity from them, until ctx ends. The two alternate batch by batch: a
+// large backlog must not keep deleted activity stored until it is worked through.
 func (s *Store) RunJournalCompaction(ctx context.Context) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
@@ -176,6 +176,8 @@ type journalCopy struct {
 // into one chunk, in one transaction. It returns how many it moved and the last
 // id it handled, also on an error once the rows are known.
 func (s *Store) compactJournalBatch(ctx context.Context, after int64, limit int) (int, int64, error) {
+	s.maintenance.Lock()
+	defer s.maintenance.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	tx, err := s.pool.Begin(ctx)
@@ -523,6 +525,9 @@ func (s *Store) scrubChunks(ctx context.Context, pause time.Duration) error {
 // scrubNextChunk rewrites the first marked chunk with an id above after, and
 // returns its id, or after when none is left.
 func (s *Store) scrubNextChunk(ctx context.Context, after int64) (int64, error) {
+	// Wait before the timeout starts: a running batch may take longer.
+	s.maintenance.Lock()
+	defer s.maintenance.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	tx, err := s.pool.Begin(ctx)

@@ -327,7 +327,8 @@ read of each live follow, is logged with the reviewer, owner and recording id.
 - `POST /api/recordings/access/requests/{ownerCid}` asks for access and returns
   `{status, created}`. A declined, revoked or expired request becomes pending again;
   pending and approved ones are unchanged. `created` is true when this call made
-  the request pending (new, or renewed after a decline or revoke) and false when
+  the request pending (new, or renewed after a decline, revoke or
+  expiry) and false when
   it was already pending or approved. If the owner decides between the two
   statements the server uses, `status` can also be `declined` or `revoked` with
   `created` false: the request was not reopened, and asking again reopens it. Reviewers are trusted, so there is no cooldown
@@ -363,8 +364,8 @@ read of each live follow, is logged with the reviewer, owner and recording id.
   the cursor: without it every read is 404, the same as a missing recording,
   so a malformed cursor cannot reveal whether a recording exists. Opened from
   another controller's list, the player names that owner on every poll, so a
-  reviewer whose access ends (revoked, or no longer listed once the backend
-  restarts) is stopped by the next poll with "This session is no longer shared
+  reviewer whose access ends (expired, revoked, or no longer listed once the
+  backend restarts) is stopped by the next poll with "This session is no longer shared
   with you, or CID X deleted it." Switching the library back to the reviewer's
   own sessions does not stop a session already on screen; it keeps following
   under the reviewer's access.

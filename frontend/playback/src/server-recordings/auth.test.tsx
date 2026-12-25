@@ -132,6 +132,21 @@ describe("VATSIM recording sign-in", () => {
     await expect(getToken()).rejects.toThrow("Timeout")
   })
 
+  it("never asks Auth0 for a new token in the background", async () => {
+    const { RecordingAuthProvider, useRecordingAuth } = await import("./auth")
+    const { SignInExpiredError } = await import("./errors")
+    let getToken!: (options?: { background?: boolean }) => Promise<string>
+    function Consumer() { getToken = useRecordingAuth().getToken; return null }
+    render(<RecordingAuthProvider><Consumer /></RecordingAuthProvider>)
+    await expect(getToken({ background: true })).resolves.toBe("test-token")
+    expect(sdk.getAccessTokenSilently).toHaveBeenLastCalledWith({ cacheMode: "cache-only" })
+    // With no token held, the SDK answers nothing.
+    sdk.getAccessTokenSilently.mockResolvedValueOnce(undefined as unknown as string)
+    await expect(getToken({ background: true })).rejects.toBeInstanceOf(SignInExpiredError)
+    await getToken()
+    expect(sdk.getAccessTokenSilently).toHaveBeenLastCalledWith(undefined)
+  })
+
   it("keeps the existing app independent of authentication when the server is unconfigured", async () => {
     vi.stubEnv("VITE_FLIGHTSTRIPS_API_URL", "")
     await setup()

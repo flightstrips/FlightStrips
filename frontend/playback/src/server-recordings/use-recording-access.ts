@@ -47,6 +47,8 @@ export function useRecordingAccess(active: boolean) {
   /** Counts loads that reached a result, and the load in flight, so a change waits for a result shown after it. */
   const settled = useRef(0)
   const inflight = useRef<Promise<void> | null>(null)
+  /** The latest load, so a stuck one can be started again the same way. */
+  const latest = useRef({ startedAt: 0, background: false })
 
   useEffect(() => {
     setState({ ...empty, accountKey })
@@ -63,6 +65,7 @@ export function useRecordingAccess(active: boolean) {
     loading.current?.abort()
     const controller = new AbortController()
     loading.current = controller
+    latest.current = { startedAt: Date.now(), background }
     setState((old) => ({ ...(old.accountKey === accountKey ? old : empty), accountKey, ...(background ? {} : { loading: true }) }))
     const done = (update: (old: AccessState) => AccessState) => {
       settled.current++
@@ -70,7 +73,7 @@ export function useRecordingAccess(active: boolean) {
     }
     const run = (async () => {
       try {
-        const token = await getToken()
+        const token = await getToken({ background })
         if (controller.signal.aborted || account.current !== accountKey) return
         const overview = decodeAccessOverview(await fetchRecordingJson(apiUrl, "/access", token, controller.signal))
         if (controller.signal.aborted || account.current !== accountKey) return
@@ -81,7 +84,7 @@ export function useRecordingAccess(active: boolean) {
           done((old) => ({ ...old, loading: false }))
           return
         }
-        // A server without reviewer access answers 404: there is nothing to show.
+        // A server without session sharing answers 404: there is nothing to show.
         if (error instanceof RecordingApiError && error.status === 404) done((old) => ({ ...old, overview: null, loading: false, loaded: true, loadError: null }))
         else done((old) => ({ ...old, loading: false, loadError: recordingErrorMessage(error, "Could not load session sharing. Try again.") }))
       }
@@ -103,17 +106,14 @@ export function useRecordingAccess(active: boolean) {
 
   // Keeps the waiting requests on the main screen current. A change in progress reloads by itself, and a load still
   // running is left alone unless it is stuck.
-  const startedAt = useRef(0)
   useEffect(() => {
     if (!active || !accountKey) return
-    startedAt.current = Date.now()
     const poll = () => {
-      const age = Date.now() - startedAt.current
-      if (document.visibilityState === "hidden" || action.current || (inflight.current && age < 2 * ACCESS_REFRESH_MS)) return
-      startedAt.current = Date.now()
-      void load(true)
+      if (document.visibilityState === "hidden" || action.current) return
+      if (!inflight.current) void load(true)
+      else if (Date.now() - latest.current.startedAt >= 2 * ACCESS_REFRESH_MS) void load(latest.current.background)
     }
-    const onReturn = () => { if (Date.now() - startedAt.current >= FOCUS_REFRESH_MIN_MS) poll() }
+    const onReturn = () => { if (Date.now() - latest.current.startedAt >= FOCUS_REFRESH_MIN_MS) poll() }
     const timer = window.setInterval(poll, ACCESS_REFRESH_MS)
     window.addEventListener("focus", onReturn)
     document.addEventListener("visibilitychange", onReturn)

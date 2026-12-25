@@ -5,7 +5,7 @@ import type { RecordingAuth } from "./auth"
 const auth = vi.hoisted(() => ({ value: {} as RecordingAuth }))
 vi.mock("./auth", () => ({ useRecordingAuth: () => auth.value }))
 import { ACCESS_REFRESH_MS, useRecordingAccess } from "./use-recording-access"
-import { SIGN_IN_EXPIRED } from "./errors"
+import { SIGN_IN_EXPIRED, SignInExpiredError } from "./errors"
 
 const at = Date.UTC(2026, 11, 15, 12)
 const overview = { incoming: [{ cid: "2222222", status: "pending", requestedAt: at, decidedAt: null, expiresAt: null, expired: false }], outgoing: [] }
@@ -384,6 +384,39 @@ describe("session sharing", () => {
       rerender()
       await act(async () => late.resolve(response(overview)))
       expect(result.current.overview).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("uses only a token already held for a poll, and skips it quietly without one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const fetch = vi.fn().mockImplementation(async () => response(overview))
+      vi.stubGlobal("fetch", fetch)
+      const getToken = vi.fn(async (options?: { background?: boolean }) => { if (options?.background) throw new SignInExpiredError(); return "test-token" })
+      auth.value = { ...auth.value, getToken }
+      const { result } = renderHook(() => useRecordingAccess(true))
+      await waitFor(() => expect(result.current.loaded).toBe(true))
+      await act(async () => { await vi.advanceTimersByTimeAsync(ACCESS_REFRESH_MS) })
+      expect(getToken).toHaveBeenLastCalledWith({ background: true })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(result.current).toMatchObject({ overview, loadError: null, loading: false })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("starts a stuck load again as the load the controller is waiting for, and shows when that fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const fetch = vi.fn().mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(response("down", 503))
+      vi.stubGlobal("fetch", fetch)
+      const { result } = renderHook(() => useRecordingAccess(true))
+      await act(async () => { await vi.advanceTimersByTimeAsync(ACCESS_REFRESH_MS) })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(2 * ACCESS_REFRESH_MS) })
+      await waitFor(() => expect(result.current.loadError).not.toBeNull())
     } finally {
       vi.useRealTimers()
     }

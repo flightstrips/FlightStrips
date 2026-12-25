@@ -845,14 +845,16 @@ export default function App() {
   }, [controller, engine])
 
   /** Always starts at the controller's own list or requests, not at another controller's sessions left open. */
-  const { view: viewServerSessions } = serverLibrary
+  const { view: viewServerSessions, cancel: cancelServerOpen, openingId: serverOpeningId } = serverLibrary
   const { refresh: refreshAccess } = recordingAccess
   const openServer = useCallback((section: ServerSection) => {
+    // A session still opening would close the dialog again once it arrives.
+    if (serverOpeningId !== null) cancelServerOpen()
     viewServerSessions(null)
     if (section !== "mine") void refreshAccess()
     setLibraryOpen(false)
     setServerSection(section)
-  }, [viewServerSessions, refreshAccess])
+  }, [viewServerSessions, refreshAccess, serverOpeningId, cancelServerOpen])
   const openServerRecording = useCallback(async (id: string) => {
     const epoch = epochRef.current
     // An interrupted recording may resume (the plugin reconnects), so it is followed too, less often. One that saved

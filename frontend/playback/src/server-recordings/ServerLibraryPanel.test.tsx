@@ -242,6 +242,10 @@ describe("another controller's shared sessions", () => {
     await userEvent.type(search, "e")
     await act(async () => finish(true))
     expect(search).toHaveFocus()
+    // Clearing takes its own button away.
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }))
+    expect(search).toHaveValue("")
+    expect(search).toHaveFocus()
   })
 
   it("gives focus back to what opened the dialog", async () => {

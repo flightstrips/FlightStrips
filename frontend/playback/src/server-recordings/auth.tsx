@@ -16,7 +16,11 @@ export interface RecordingAuth {
   apiUrl: string
   login: () => Promise<void>
   logout: () => Promise<void>
-  getToken: () => Promise<string>
+  /**
+   * In the background only a token already held is used. Asking Auth0 for a new one signs the controller out when its
+   * session has ended, which closes the server recording on screen; that may only follow something they did.
+   */
+  getToken: (options?: { background?: boolean }) => Promise<string>
 }
 
 const unavailable: RecordingAuth = {
@@ -73,9 +77,9 @@ function AuthenticatedRecordings({ children }: PropsWithChildren) {
       window.history.replaceState({}, document.title, window.location.pathname)
     }
   }, [error])
-  const getToken = useCallback(async () => {
+  const getToken = useCallback(async ({ background = false }: { background?: boolean } = {}) => {
     let token: string | undefined
-    try { token = await getAccessTokenSilently() }
+    try { token = await getAccessTokenSilently(background ? { cacheMode: "cache-only" } : undefined) }
     catch (reason) { throw isSignInExpired(reason) ? new SignInExpiredError() : reason }
     if (!token) throw new SignInExpiredError()
     return token

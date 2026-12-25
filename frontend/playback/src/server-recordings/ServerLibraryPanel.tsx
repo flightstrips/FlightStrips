@@ -108,6 +108,7 @@ export function ServerLibraryPanel({ library, access, section, onSectionChange, 
   const trashButtons = useRef(new Map<string, HTMLButtonElement>())
   const keepButton = useRef<HTMLButtonElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
+  const search = useRef<HTMLInputElement>(null)
   const panel = useRef<HTMLElement>(null)
   const [uploading, setUploading] = useState(false)
   const focusAfterChange = useAccessFocus(access, panel, title)
@@ -125,7 +126,8 @@ export function ServerLibraryPanel({ library, access, section, onSectionChange, 
   const closeConfirm = (id: string, removed: boolean) => {
     setConfirmingId(null)
     // Someone who went on to search meanwhile keeps the field.
-    if (removed) { if (!document.activeElement?.closest('[role="search"]')) title.current?.focus() }
+    if (document.activeElement?.closest('[role="search"]')) return
+    if (removed) title.current?.focus()
     else trashButtons.current.get(id)?.focus()
   }
   // Inside the Library dialog, Escape cancels the confirm instead of closing the dialog, and never closes it mid-delete.
@@ -202,15 +204,15 @@ export function ServerLibraryPanel({ library, access, section, onSectionChange, 
         {section === "shared" && !shared && <AccessOutgoing access={access} onView={view} viewDisabled={locked} onChange={focusAfterChange} shownErrors={errors} />}
         {listing && (
           <>
-          {!!recordings?.length && (
+          {(!!recordings?.length || filtering) && (
             <div role="search" aria-label="Find a session" className="flex flex-wrap items-center gap-2">
-              <Input type="search" className="h-8 min-w-40 flex-1" placeholder="Search by name" aria-label="Search by name" value={name} onChange={(event) => filter(event.target.value, day)} />
+              <Input ref={search} type="search" className="h-8 min-w-40 flex-1" placeholder="Search by name" aria-label="Search by name" value={name} onChange={(event) => filter(event.target.value, day)} />
               <Input type="date" className="h-8 w-40" aria-label="UTC date" title="UTC date" value={day} onChange={(event) => filter(name, event.target.value)} />
-              {filtering && <Button size="xs" variant="ghost" onClick={() => filter("", "")}>Clear</Button>}
+              {filtering && <Button size="xs" variant="ghost" onClick={() => { filter("", ""); search.current?.focus() }}>Clear</Button>}
             </div>
           )}
           <p role="status" className="text-xs text-muted-foreground empty:hidden">
-            {filtering && recordings ? `${matches.length} of ${recordings.length} loaded sessions match.${library.hasMore ? " Load older sessions to search further back." : ""}` : ""}
+            {filtering && recordings?.length ? `${matches.length} of ${recordings.length} loaded sessions match.${library.hasMore ? " Load older sessions to search further back." : ""}` : ""}
           </p>
           {recordings === null && library.loading && <p role="status" className="text-sm text-muted-foreground">{shared ? "Loading sessions…" : "Loading your sessions…"}</p>}
           {recordings?.length === 0 && (

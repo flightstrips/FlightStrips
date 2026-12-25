@@ -37,6 +37,10 @@ export interface AccessEntry {
   decidedAt: number | null
   /** False when the reviewer is no longer allowed to review: the grant gives no access. */
   active: boolean
+  /** When approved access ends, or ended; null without an end or from an older server. */
+  expiresAt: number | null
+  /** True when approved access ran out, as opposed to being revoked by the owner. */
+  expired: boolean
 }
 
 export interface AccessOverview {

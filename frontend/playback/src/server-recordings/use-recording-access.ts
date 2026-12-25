@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRecordingAuth } from "./auth"
 import { RecordingApiError, decideAccess, fetchRecordingJson, requestAccess, withdrawAccess, type AccessDecision } from "./api"
+import { describeAccessDuration, type AccessDuration } from "./access-duration"
 import { decodeAccessOverview } from "./decode"
 import { recordingErrorMessage } from "./errors"
 import type { AccessEntry, AccessOverview } from "./types"
@@ -150,12 +151,12 @@ export function useRecordingAccess(active: boolean) {
       before === "pending" ? "Could not withdraw the request. Try again." : "Could not remove the entry. Try again.",
       removedNotice(before))
   }, [apiUrl, run])
-  const decide = useCallback((reviewer: string, status: AccessDecision) => {
+  const decide = useCallback((reviewer: string, status: AccessDecision, duration: AccessDuration | null = null) => {
     // The request the controller is looking at, so a newer one is never decided unseen.
     const requestedAt = overview.current?.incoming.find((entry) => entry.cid === reviewer)?.requestedAt ?? null
     return run(reviewer, status, status === "revoked" ? "grants" : "requests",
-    (token, signal) => decideAccess(apiUrl, reviewer, status, requestedAt, token, signal), "Could not save your decision. Try again.",
-    status === "approved" ? `CID ${reviewer} can now see your sessions.` : status === "declined" ? `Declined CID ${reviewer}.` : `CID ${reviewer} can no longer see your sessions.`)
+    (token, signal) => decideAccess(apiUrl, reviewer, status, requestedAt, duration, token, signal), "Could not save your decision. Try again.",
+    status === "approved" ? `CID ${reviewer} can now see your sessions${duration ? ` for ${describeAccessDuration(duration)}` : ""}.` : status === "declined" ? `Declined CID ${reviewer}.` : `CID ${reviewer} can no longer see your sessions.`)
   }, [apiUrl, run])
 
   const current = state.accountKey === accountKey ? state : { ...empty, accountKey }

@@ -275,6 +275,7 @@ type ControllerRecordingAccess struct {
 	Status      string
 	RequestedAt pgtype.Timestamptz
 	DecidedAt   pgtype.Timestamptz
+	ExpiresAt   pgtype.Timestamptz
 }
 
 type ControllerRecordingBatch struct {

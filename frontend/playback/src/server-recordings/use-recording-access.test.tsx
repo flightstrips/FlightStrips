@@ -8,7 +8,7 @@ import { useRecordingAccess } from "./use-recording-access"
 import { SIGN_IN_EXPIRED } from "./errors"
 
 const at = Date.UTC(2026, 11, 15, 12)
-const overview = { enabled: true, isReviewer: true, incoming: [{ cid: "2222222", status: "pending", requestedAt: at, decidedAt: null, active: true }], outgoing: [] }
+const overview = { enabled: true, isReviewer: true, incoming: [{ cid: "2222222", status: "pending", requestedAt: at, decidedAt: null, active: true, expiresAt: null, expired: false }], outgoing: [] }
 const response = (data: unknown, status = 200) => new Response(data === undefined ? null : JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } })
 
 const deferred = <T,>() => {
@@ -55,9 +55,10 @@ describe("session sharing", () => {
     vi.stubGlobal("fetch", fetch)
     const { result } = renderHook(() => useRecordingAccess(true))
     await waitFor(() => expect(result.current.overview).not.toBeNull())
-    await act(async () => { expect(await result.current.decide("2222222", "approved")).toBe(true) })
+    await act(async () => { expect(await result.current.decide("2222222", "approved", { value: 3, unit: "days" })).toBe(true) })
+    expect(result.current.notice).toBe("CID 2222222 can now see your sessions for 3 days.")
     expect(fetch).toHaveBeenCalledWith("https://backend.example/api/recordings/access/grants/2222222", expect.objectContaining({
-      method: "PUT", body: JSON.stringify({ status: "approved", requestedAt: at }), credentials: "omit", redirect: "error",
+      method: "PUT", body: JSON.stringify({ status: "approved", requestedAt: at, duration: { value: 3, unit: "days" } }), credentials: "omit", redirect: "error",
       headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
     }))
     await act(async () => { expect(await result.current.request("1111111")).toBe(true) })

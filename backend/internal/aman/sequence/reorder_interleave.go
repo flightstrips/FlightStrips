@@ -70,7 +70,7 @@ func (d *Decision) finishReorder(target aman.Callsign, at time.Time, interleave 
 			if !canTimeInterleave(tail.flight) || !fixedTimes && tail.flight.ManualOrder != nil {
 				continue
 			}
-			if trial := interleavePair(policy, entries, i, at, fixedTimes, reserved); trial != nil {
+			if trial := interleavePair(policy, entries, i, at, fixedTimes, reserved, gapFillCandidateOrder(entries, i+2)); trial != nil {
 				entries = trial
 				changed = true
 				for _, e := range entries[i : i+3] {
@@ -213,10 +213,10 @@ func interleaveTime(policy preparedPolicy, lead allocatedEntry, f preparedFlight
 
 // Move only one other stream's first eligible arrival and its new follower.
 // Prefer a fit with no delay. Never cascade into subsequent reservations.
-func interleavePair(policy preparedPolicy, entries []allocatedEntry, gap int, at time.Time, fixedTimes bool, reserved map[aman.Callsign]bool) []allocatedEntry {
+func interleavePair(policy preparedPolicy, entries []allocatedEntry, gap int, at time.Time, fixedTimes bool, reserved map[aman.Callsign]bool, indices []int) []allocatedEntry {
 	tail := entries[gap+1]
 	var best []allocatedEntry
-	for _, index := range gapFillCandidateOrder(entries, gap+2) {
+	for _, index := range indices {
 		filler := entries[index]
 		if filler.flight.ManualOrder != nil || !canTimeInterleave(filler.flight) || linkedToNeighbour(entries, index) {
 			continue
@@ -258,6 +258,9 @@ func interleavePair(policy preparedPolicy, entries []allocatedEntry, gap int, at
 		trial[gap+1] = filler
 		trial[gap+2].time = follow
 		if !validInterleave(policy, entries, trial, gap) {
+			continue
+		}
+		if fixedTimes && !policy.BalanceHoldsAt.IsZero() && !holdingExchangeSpacingValid(policy, trial, gap+1, len(trial)-1) {
 			continue
 		}
 		best = trial

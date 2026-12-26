@@ -313,6 +313,7 @@ type ControllerRecordingChunk struct {
 	RawBytes    int32
 	Callsigns   []string
 	Events      []byte
+	Packed      bool
 }
 
 type ControllerRecordingEvent struct {

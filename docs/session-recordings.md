@@ -342,6 +342,32 @@ while it runs, so activity recorded in that time is lost after the archiver's 5 
 and needs free disk space for the rows that remain. Check progress with
 `SELECT count(*) FROM controller_activity_journal`.
 
+## Packed radar
+
+Radar of sessions from the last 30 days is stored as JSON in compressed chunks. After
+30 days the backend can rewrite it in a packed form, which keeps the text of repeated
+reports once and stores each number as the difference from what the same aircraft's
+previous reports predict. Nothing is rounded: each new chunk is read back and compared
+with the original, byte for byte, before it replaces it. In tests with simulated traffic
+it took a third to a seventh of the space, depending on how many decimals the
+coordinates have, and read back faster than JSON. A session stays in this form until it
+is removed after 365 days. FlightStrips activity is already stored compactly (see
+[Activity storage](#activity-storage)) and does not change.
+
+Packing is off until `RECORDING_PACK_OLD_SESSIONS=true` is set, in production in the
+infrastructure stack. Backends with migration 0077 read both forms, whether or not the
+variable is set. Older ones fail to open a session with packed radar, so first
+deploy this version, and turn packing on only once a rollback past it is ruled out.
+Turning it off again stops the conversion; packed sessions stay readable.
+
+An hourly pass converts up to 25,000 reports per transaction. To see what it saves:
+
+```sql
+SELECT packed, count(*) AS chunks, pg_size_pretty(sum(raw_bytes)) AS as_json,
+       pg_size_pretty(sum(octet_length(events))) AS stored
+FROM controller_recording_chunks GROUP BY packed;
+```
+
 ## Retention
 
 A session recorded by the plugin is kept for 365 days from its end. One that never

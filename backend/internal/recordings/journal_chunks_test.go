@@ -464,6 +464,8 @@ func TestPostgresMaintenanceUsesOneConnection(t *testing.T) {
 	publish(t, pool, base+20, "strip_update", "BACKLOG", viewerB)
 	old := time.Now().Add(-recordingLifetime - time.Hour).UnixMilli()
 	storeRecording(t, pool, otherRecordingID, "7654321", "EKDK_CTR", old, old)
+	storeRadar(t, pool, recordingID, time.Now().Add(-packAfter-time.Hour), simulatedRadar(5, 10, 6))
+	store.SetPackOldRecordings(true)
 	settle(t, pool)
 
 	blocker, err := pool.Begin(ctx)
@@ -482,7 +484,7 @@ func TestPostgresMaintenanceUsesOneConnection(t *testing.T) {
 	require.NoError(t, blocker.Rollback(ctx))
 	require.Eventually(t, func() bool {
 		var left int
-		err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM controller_activity_journal)+(SELECT count(*) FROM controller_activity_chunks WHERE needs_scrub)+(SELECT count(*) FROM controller_recordings)`).Scan(&left)
+		err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM controller_activity_journal)+(SELECT count(*) FROM controller_activity_chunks WHERE needs_scrub)+(SELECT count(*) FROM controller_recordings WHERE owner_cid='7654321')+(SELECT count(*) FROM controller_recording_chunks WHERE NOT packed)`).Scan(&left)
 		return err == nil && left == 0
 	}, 20*time.Second, 20*time.Millisecond)
 	cancel()

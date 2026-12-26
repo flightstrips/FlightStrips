@@ -77,7 +77,15 @@ func splitChunks(events []Event, maxEvents int) ([]chunk, error) {
 }
 
 func newChunk(events []Event, raw []byte) chunk {
-	c := chunk{firstAt: events[0].Time, lastAt: events[0].Time, count: len(events), rawBytes: len(raw), callsigns: []string{}}
+	c := describeEvents(events)
+	c.rawBytes = len(raw)
+	c.blob = chunkEncoder.EncodeAll(raw, make([]byte, 0, len(raw)/8))
+	return c
+}
+
+// describeEvents fills in what a chunk's row says about its events.
+func describeEvents(events []Event) chunk {
+	c := chunk{firstAt: events[0].Time, lastAt: events[0].Time, count: len(events), callsigns: []string{}}
 	for _, e := range events {
 		c.firstAt = min(c.firstAt, e.Time)
 		c.lastAt = max(c.lastAt, e.Time)
@@ -87,14 +95,22 @@ func newChunk(events []Event, raw []byte) chunk {
 	}
 	slices.Sort(c.callsigns)
 	c.callsigns = slices.Compact(c.callsigns)
-	c.blob = chunkEncoder.EncodeAll(raw, make([]byte, 0, len(raw)/8))
 	return c
 }
 
+// encodePackedChunk compresses events in the packed form of older recordings.
+func encodePackedChunk(events []Event) []byte {
+	return chunkEncoder.EncodeAll(append([]byte{packedRadarVersion}, packRadar(events)...), nil)
+}
+
+// decodeChunk reads both forms: a JSON array, or packed radar behind its version.
 func decodeChunk(blob []byte) ([]Event, error) {
 	raw, err := chunkDecoder.DecodeAll(blob, nil)
 	if err != nil {
 		return nil, fmt.Errorf("decompress recording chunk: %w", err)
+	}
+	if len(raw) > 0 && raw[0] == packedRadarVersion {
+		return unpackRadar(raw[1:])
 	}
 	var events []Event
 	if err = json.Unmarshal(raw, &events); err != nil {

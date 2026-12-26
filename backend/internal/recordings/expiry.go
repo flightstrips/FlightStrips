@@ -68,10 +68,12 @@ func (s *Store) expireRecordings(ctx context.Context, pause time.Duration) (remo
 	}
 }
 
-// For an upload, updated_at is the time of the upload. A recording without an end
-// was abandoned at its last checkpoint, but only if no batch arrived since: the
-// checkpoint is the controller's clock, which can be wrong.
-const recordingExpired = `CASE WHEN source='upload' THEN updated_at<$1
+// recordingEndedBefore selects recordings by age: $1 is the limit as a timestamp
+// and $2 the same in milliseconds. For an upload, updated_at is the time of the
+// upload. A recording without an end was abandoned at its last checkpoint, but
+// only if no batch arrived since: the checkpoint is the controller's clock, which
+// can be wrong.
+const recordingEndedBefore = `CASE WHEN source='upload' THEN updated_at<$1
     ELSE COALESCE(ended_at,captured_through)<$2 AND (ended_at IS NOT NULL OR updated_at<$1) END`
 
 func (s *Store) expiredRecordings(ctx context.Context, cutoff time.Time) ([]string, error) {
@@ -79,7 +81,7 @@ func (s *Store) expiredRecordings(ctx context.Context, cutoff time.Time) ([]stri
 	defer s.maintenance.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	rows, err := s.pool.Query(ctx, `SELECT id::text FROM controller_recordings WHERE `+recordingExpired+` ORDER BY started_at,id`, cutoff, cutoff.UnixMilli())
+	rows, err := s.pool.Query(ctx, `SELECT id::text FROM controller_recordings WHERE `+recordingEndedBefore+` ORDER BY started_at,id`, cutoff, cutoff.UnixMilli())
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +105,7 @@ func (s *Store) expireRecording(ctx context.Context, id string, cutoff time.Time
 		return false, err
 	}
 	var owner string
-	err = tx.QueryRow(ctx, `DELETE FROM controller_recordings WHERE id=$3 AND `+recordingExpired+` RETURNING owner_cid`, cutoff, cutoff.UnixMilli(), id).Scan(&owner)
+	err = tx.QueryRow(ctx, `DELETE FROM controller_recordings WHERE id=$3 AND `+recordingEndedBefore+` RETURNING owner_cid`, cutoff, cutoff.UnixMilli(), id).Scan(&owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

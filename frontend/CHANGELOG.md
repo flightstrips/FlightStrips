@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.23.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.22.0...frontend/v2.23.0) (2026-12-26)
+
+
+### Features
+
+* **aman:** let FMP adjust arrival spacing by wake category pair ([#1516](https://github.com/flightstrips/FlightStrips/issues/1516)) ([a67f3b9](https://github.com/flightstrips/FlightStrips/commit/a67f3b9037361c90ac8a4e8320eb279adc59a311)), refs [#1510](https://github.com/flightstrips/FlightStrips/issues/1510)
+* **aman:** preview and publish moves from the main timeline ([#1514](https://github.com/flightstrips/FlightStrips/issues/1514)) ([031ea93](https://github.com/flightstrips/FlightStrips/commit/031ea93901ef2982a3a04fdec7cc51ddc975f9f3))
+* **aman:** publish multiple runway sequence moves together ([#1518](https://github.com/flightstrips/FlightStrips/issues/1518)) ([1d0b625](https://github.com/flightstrips/FlightStrips/commit/1d0b625e4de538d911637211c727b44f3f96e637))
+* **playback:** let every signed-in controller request session access ([#1567](https://github.com/flightstrips/FlightStrips/issues/1567)) ([10d2d23](https://github.com/flightstrips/FlightStrips/commit/10d2d23dd9e42f7d2f09b3e3c9cc177ffaf53175))
+* **playback:** make server sessions and access requests easy to find ([#1569](https://github.com/flightstrips/FlightStrips/issues/1569)) ([c145390](https://github.com/flightstrips/FlightStrips/commit/c145390e85d8fc6ecc80ae5f27f271406b76988b))
+* **playback:** remove recorded sessions after 365 days ([#1574](https://github.com/flightstrips/FlightStrips/issues/1574)) ([d961696](https://github.com/flightstrips/FlightStrips/commit/d9616964694cf203d6a93899567ec13d85c9f565))
+* **playback:** show sign-in and the signed-in controller on the main screen ([#1568](https://github.com/flightstrips/FlightStrips/issues/1568)) ([3adcb66](https://github.com/flightstrips/FlightStrips/commit/3adcb66c4d100c95ad42d5b1d4b71341a1596b74))
+* **playback:** time-limit access to other controllers' sessions ([#1566](https://github.com/flightstrips/FlightStrips/issues/1566)) ([4247d52](https://github.com/flightstrips/FlightStrips/commit/4247d5279b414c0d7efc500cae4b1b69e6ecf0ba))
+
+
+### Bug Fixes
+
+* **aman:** show accepted feeder EAT in the ACC sequence before clearance ([#1542](https://github.com/flightstrips/FlightStrips/issues/1542)) ([cbe4a1d](https://github.com/flightstrips/FlightStrips/commit/cbe4a1d4f3c892e9e936d343fa343789b062bb62))
+* **strip:** hide the TWY placeholder when an inbound taxiway is shown ([#1583](https://github.com/flightstrips/FlightStrips/issues/1583)) ([e73ff5a](https://github.com/flightstrips/FlightStrips/commit/e73ff5a9be0851aa32d1153da4000784a1ec48de))
+* **strip:** write the RADIS cleared altitude on the bottom row of every strip ([#1536](https://github.com/flightstrips/FlightStrips/issues/1536)) ([207c952](https://github.com/flightstrips/FlightStrips/commit/207c95252ab785762ef54c580ad97101b2e47654))
+* **vacs:** show the call and settings buttons in the RADIS command bar ([#1573](https://github.com/flightstrips/FlightStrips/issues/1573)) ([096c3de](https://github.com/flightstrips/FlightStrips/commit/096c3de5d6dbc2362c8875bda5653bc94476ec52))
+
 ## [2.22.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.21.0...frontend/v2.22.0) (2026-12-21)
 
 

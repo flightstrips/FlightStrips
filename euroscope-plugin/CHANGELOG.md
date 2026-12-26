@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.10.0](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.9.4...plugin/v2.10.0) (2026-12-26)
+
+
+### Features
+
+* **aman:** let controllers show gain and loss throughout a hold ([#1543](https://github.com/flightstrips/FlightStrips/issues/1543)) ([64b7fb6](https://github.com/flightstrips/FlightStrips/commit/64b7fb6d6644df45f9fb231289d0e94032cf1fe2))
+
 ## [2.9.4](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.9.3...plugin/v2.9.4) (2026-12-21)
 
 

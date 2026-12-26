@@ -1,5 +1,38 @@
 # Changelog
 
+## [3.21.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.20.0...backend/v3.21.0) (2026-12-26)
+
+
+### Features
+
+* **aman:** let FMP adjust arrival spacing by wake category pair ([#1516](https://github.com/flightstrips/FlightStrips/issues/1516)) ([a67f3b9](https://github.com/flightstrips/FlightStrips/commit/a67f3b9037361c90ac8a4e8320eb279adc59a311)), refs [#1510](https://github.com/flightstrips/FlightStrips/issues/1510)
+* **aman:** publish multiple runway sequence moves together ([#1518](https://github.com/flightstrips/FlightStrips/issues/1518)) ([1d0b625](https://github.com/flightstrips/FlightStrips/commit/1d0b625e4de538d911637211c727b44f3f96e637))
+* **playback:** keep older sessions in cheaper storage ([#1576](https://github.com/flightstrips/FlightStrips/issues/1576)) ([244faca](https://github.com/flightstrips/FlightStrips/commit/244facaee079cc2ad7ef3ea87b06e8ac77839ad6))
+* **playback:** let every signed-in controller request session access ([#1567](https://github.com/flightstrips/FlightStrips/issues/1567)) ([10d2d23](https://github.com/flightstrips/FlightStrips/commit/10d2d23dd9e42f7d2f09b3e3c9cc177ffaf53175))
+* **playback:** remove recorded sessions after 365 days ([#1574](https://github.com/flightstrips/FlightStrips/issues/1574)) ([d961696](https://github.com/flightstrips/FlightStrips/commit/d9616964694cf203d6a93899567ec13d85c9f565))
+* **playback:** time-limit access to other controllers' sessions ([#1566](https://github.com/flightstrips/FlightStrips/issues/1566)) ([4247d52](https://github.com/flightstrips/FlightStrips/commit/4247d5279b414c0d7efc500cae4b1b69e6ecf0ba))
+
+
+### Bug Fixes
+
+* **aman:** accept swaps across unrelated sequence revisions ([#1515](https://github.com/flightstrips/FlightStrips/issues/1515)) ([c649df2](https://github.com/flightstrips/FlightStrips/commit/c649df218d0e06ae4f812e9c9df446fbeb4669a8))
+* **aman:** advance eligible arrivals after aircraft removal ([#1499](https://github.com/flightstrips/FlightStrips/issues/1499)) ([3164a73](https://github.com/flightstrips/FlightStrips/commit/3164a73350a9715423d0b12d1b0e8e5833a5be82)), refs [#1495](https://github.com/flightstrips/FlightStrips/issues/1495)
+* **aman:** advance established hold leads into unused landing intervals ([#1530](https://github.com/flightstrips/FlightStrips/issues/1530)) ([dc59861](https://github.com/flightstrips/FlightStrips/commit/dc5986192cadafde719dd062b9ec5293ab3bb873))
+* **aman:** allow arrival rate increases when the existing order is blocked ([#1504](https://github.com/flightstrips/FlightStrips/issues/1504)) ([052c4e3](https://github.com/flightstrips/FlightStrips/commit/052c4e3d7412ea872b604293571e6c51356f5052)), refs [#1503](https://github.com/flightstrips/FlightStrips/issues/1503)
+* **aman:** allow feasible swaps when the current order cannot be recalculated ([#1498](https://github.com/flightstrips/FlightStrips/issues/1498)) ([b8c4780](https://github.com/flightstrips/FlightStrips/commit/b8c4780d77a624c60d16382f400e8a6f9f7c05e1)), refs [#1493](https://github.com/flightstrips/FlightStrips/issues/1493)
+* **aman:** alternate STARs after controller moves with up to 30 seconds of extra spacing ([#1501](https://github.com/flightstrips/FlightStrips/issues/1501)) ([1942ad7](https://github.com/flightstrips/FlightStrips/commit/1942ad7cfa8d3604feb06b1d544c91838b1b13bf)), refs [#1494](https://github.com/flightstrips/FlightStrips/issues/1494)
+* **aman:** fill reachable gaps across previously ordered arrivals ([#1528](https://github.com/flightstrips/FlightStrips/issues/1528)) ([def24f2](https://github.com/flightstrips/FlightStrips/commit/def24f235a61240a284a05dd144c0c3b93aa6153))
+* **aman:** keep unrelated arrivals movable after a go-around ([#1497](https://github.com/flightstrips/FlightStrips/issues/1497)) ([a891559](https://github.com/flightstrips/FlightStrips/commit/a8915591949b0016c4f49bbc4f17a975069df0dd)), refs [#1492](https://github.com/flightstrips/FlightStrips/issues/1492)
+* **aman:** limit avoidable hold release delays after controller edits ([#1527](https://github.com/flightstrips/FlightStrips/issues/1527)) ([4751c8a](https://github.com/flightstrips/FlightStrips/commit/4751c8a4320609f02fbf958f058b211e43962e4b))
+* **aman:** preserve feasible slots when restoring holding order ([#1529](https://github.com/flightstrips/FlightStrips/issues/1529)) ([ad63c97](https://github.com/flightstrips/FlightStrips/commit/ad63c975043ae2f12c9c0ba0951e293ca7b67af5))
+* **aman:** prioritize hold clearances over ordinary arrivals across STARs ([#1513](https://github.com/flightstrips/FlightStrips/issues/1513)) ([d1b7da8](https://github.com/flightstrips/FlightStrips/commit/d1b7da8ca4ca949d44bff2f62e230ae09524c744)), refs [#1509](https://github.com/flightstrips/FlightStrips/issues/1509)
+* **aman:** respect committed holding releases when swapping arrivals ([#1502](https://github.com/flightstrips/FlightStrips/issues/1502)) ([3f834cd](https://github.com/flightstrips/FlightStrips/commit/3f834cd375dd1a8ca335e630e9008943f2b033f4)), refs [#1496](https://github.com/flightstrips/FlightStrips/issues/1496)
+* **aman:** restore eligible arrivals when another flight blocks resequencing ([#1508](https://github.com/flightstrips/FlightStrips/issues/1508)) ([2663476](https://github.com/flightstrips/FlightStrips/commit/2663476fefe59b1b0942c4bd6139a3eca17bf7fe)), refs [#1505](https://github.com/flightstrips/FlightStrips/issues/1505)
+* **aman:** revalidate overdue releases on observed holding re-entry ([#1526](https://github.com/flightstrips/FlightStrips/issues/1526)) ([5c81b71](https://github.com/flightstrips/FlightStrips/commit/5c81b7153990af46fb485753d625a0b45c1bc757))
+* **playback:** stop stored session activity from filling the database ([#1565](https://github.com/flightstrips/FlightStrips/issues/1565)) ([c2fa943](https://github.com/flightstrips/FlightStrips/commit/c2fa943a41a140e26e22d26e72f26e9c54a4e9f4))
+* **strip:** refresh the next controller after a transfer is rejected or cancelled ([#1549](https://github.com/flightstrips/FlightStrips/issues/1549)) ([4dd91f1](https://github.com/flightstrips/FlightStrips/commit/4dd91f1c721758cf95054472e0fd7d7af7d9bfbd)), refs [#1548](https://github.com/flightstrips/FlightStrips/issues/1548)
+* **strip:** show the tower for an arrival's assigned runway as next frequency ([#1545](https://github.com/flightstrips/FlightStrips/issues/1545)) ([3c50096](https://github.com/flightstrips/FlightStrips/commit/3c500964abf83cbfb6a8695efbd2836848390cb8)), refs [#1544](https://github.com/flightstrips/FlightStrips/issues/1544)
+
 ## [3.20.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.19.2...backend/v3.20.0) (2026-12-21)
 
 

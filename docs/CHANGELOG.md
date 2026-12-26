@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.17.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.16.0...docs/v1.17.0) (2026-12-26)
+
+
+### Features
+
+* **playback:** keep older sessions in cheaper storage ([#1576](https://github.com/flightstrips/FlightStrips/issues/1576)) ([244faca](https://github.com/flightstrips/FlightStrips/commit/244facaee079cc2ad7ef3ea87b06e8ac77839ad6))
+* **playback:** let every signed-in controller request session access ([#1567](https://github.com/flightstrips/FlightStrips/issues/1567)) ([10d2d23](https://github.com/flightstrips/FlightStrips/commit/10d2d23dd9e42f7d2f09b3e3c9cc177ffaf53175))
+* **playback:** make server sessions and access requests easy to find ([#1569](https://github.com/flightstrips/FlightStrips/issues/1569)) ([c145390](https://github.com/flightstrips/FlightStrips/commit/c145390e85d8fc6ecc80ae5f27f271406b76988b))
+* **playback:** remove recorded sessions after 365 days ([#1574](https://github.com/flightstrips/FlightStrips/issues/1574)) ([d961696](https://github.com/flightstrips/FlightStrips/commit/d9616964694cf203d6a93899567ec13d85c9f565))
+* **playback:** time-limit access to other controllers' sessions ([#1566](https://github.com/flightstrips/FlightStrips/issues/1566)) ([4247d52](https://github.com/flightstrips/FlightStrips/commit/4247d5279b414c0d7efc500cae4b1b69e6ecf0ba))
+
+
+### Bug Fixes
+
+* **playback:** stop stored session activity from filling the database ([#1565](https://github.com/flightstrips/FlightStrips/issues/1565)) ([c2fa943](https://github.com/flightstrips/FlightStrips/commit/c2fa943a41a140e26e22d26e72f26e9c54a4e9f4))
+
 ## [1.16.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.15.2...docs/v1.16.0) (2026-12-18)
 
 

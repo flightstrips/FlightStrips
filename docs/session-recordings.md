@@ -35,7 +35,7 @@ kept, so a replay shows who made each change.
 
 ## Configuration
 
-Apply migrations `0069` to `0073` through the normal migration command before
+Apply migrations `0069` to `0077` through the normal migration command before
 running the updated backend. PostgreSQL stores metadata, ordered batch digests,
 radar events and the operational journal. Radar is stored in zstd-compressed
 chunks: a recording in progress keeps a short raw tail that is compacted every
@@ -306,7 +306,7 @@ Legacy incomplete
 
 The journal holds one full copy of each accepted change per controller online, so
 live reads can follow it row by row. Every ten minutes the backend moves activity
-older than six hours into `controller_activity_chunks` (migration 0076). A chunk
+older than six hours into `controller_activity_chunks` (migration 0077). A chunk
 holds each change once, zstd-compressed together with its neighbours, and
 `controller_activity_chunk_viewers` lists who may replay which part of it. Copies are
 merged only when one transaction wrote the same content for the same time to
@@ -327,7 +327,7 @@ seconds for a running batch.
 A live cursor that may still be owed late rows that have since been moved is answered
 with 409, like any cursor that no longer matches.
 
-A backend from before migration 0076 replays only what is still in the journal. After
+A backend from before migration 0077 replays only what is still in the journal. After
 a rollback, older sessions keep their radar but show no FlightStrips activity until
 the newer backend runs again; the activity itself is kept. The older backend's delete
 does not reach chunks, so a recording deleted during a rollback leaves its compacted

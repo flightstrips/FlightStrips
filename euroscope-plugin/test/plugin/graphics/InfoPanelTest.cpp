@@ -24,7 +24,7 @@ TEST(InfoPanelTest, CalculateContentHeightWithoutStatsUsesCollapsedHeight) {
         .showStats = false,
     };
 
-    EXPECT_EQ(CalculateInfoPanelContentHeight(data), 211);
+    EXPECT_EQ(CalculateInfoPanelContentHeight(data), 229);
 }
 
 TEST(InfoPanelTest, MasterRowRemainsVisibleWithStatsCollapsed) {
@@ -32,7 +32,7 @@ TEST(InfoPanelTest, MasterRowRemainsVisibleWithStatsCollapsed) {
     data.showStats = false;
     const auto disconnectedHeight = CalculateInfoPanelContentHeight(data);
     data.connected = true;
-    EXPECT_EQ(disconnectedHeight, 211);
+    EXPECT_EQ(disconnectedHeight, 229);
     EXPECT_EQ(CalculateInfoPanelContentHeight(data), disconnectedHeight);
 }
 
@@ -78,7 +78,7 @@ TEST(InfoPanelTest, CalculateContentHeightWithConnectedStatsAddsFullStatsBlock) 
         .showStats = true,
     };
 
-    EXPECT_EQ(CalculateInfoPanelContentHeight(data), 278);
+    EXPECT_EQ(CalculateInfoPanelContentHeight(data), 296);
 }
 
 TEST(InfoPanelTest, CalculateContentHeightWithDisconnectedStatsOmitsConnectionRows) {
@@ -89,7 +89,7 @@ TEST(InfoPanelTest, CalculateContentHeightWithDisconnectedStatsOmitsConnectionRo
         .showStats = true,
     };
 
-    EXPECT_EQ(CalculateInfoPanelContentHeight(data), 239);
+    EXPECT_EQ(CalculateInfoPanelContentHeight(data), 257);
 }
 
 TEST(InfoPanelTest, CalculateAuthenticationButtonLayoutShowsOpenAppWhenAuthenticated) {

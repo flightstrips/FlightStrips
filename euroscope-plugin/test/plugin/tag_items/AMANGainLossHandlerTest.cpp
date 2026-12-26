@@ -69,6 +69,28 @@ TEST(AMANGainLossHandlerTest, HoldingVisibilityUsesLandingLossBeforeRounding) {
     }
 }
 
+TEST(AMANGainLossHandlerTest, ContinuousHoldGuidanceOnlyRemovesTheLossCutoff) {
+    auto snapshot = Snapshot(true, "fresh", -420);
+    auto& value = snapshot->byCallsign["SAS123"];
+    const auto display = [&](bool continuous, bool holding = true) {
+        return Resolve(true, snapshot, "SAS123", "EKCH", "EKCH", holding, true, "EKDK_CTR", -1, continuous).text;
+    };
+    for (const auto& [seconds, expected] : std::vector<std::pair<long long, std::string>>{
+             {-360, "L06"}, {-241, "L04"}, {-240, "L04"}, {0, "G00"}, {60, "G01"}}) {
+        value.landingSeconds = seconds;
+        EXPECT_EQ(display(true), expected) << seconds;
+        EXPECT_EQ(display(true, false), "L07");
+        EXPECT_EQ(display(false), seconds < -240 ? "" : expected);
+    }
+
+    value.landingSeconds.reset(); // Older servers only send ordinary guidance.
+    EXPECT_EQ(display(true), "L07");
+    EXPECT_TRUE(display(false).empty());
+    value.seconds.reset();
+    value.holdingEatUnixSeconds = 1794355380;
+    EXPECT_TRUE(display(true).empty());
+}
+
 TEST(AMANGainLossHandlerTest, HoldingGuidanceIsIndependentOfEatAndForecast) {
     auto snapshot = Snapshot(true, "fresh", -360);
     auto& value = snapshot->byCallsign["SAS123"];
@@ -92,13 +114,17 @@ TEST(AMANGainLossHandlerTest, HoldingGuidanceIsIndependentOfEatAndForecast) {
     EXPECT_TRUE(Resolve(true, snapshot, "MISSING", "EKCH", "EKCH", true, true, "EKDK_CTR").text.empty());
 }
 
-TEST(AMANGainLossHandlerTest, HoldingGuidancePreservesVisibilityAndDataStatusRules) {
+class HoldingVisibilityTest : public testing::TestWithParam<bool> {};
+INSTANTIATE_TEST_SUITE_P(HoldModes, HoldingVisibilityTest, testing::Bool());
+
+TEST_P(HoldingVisibilityTest, HoldingGuidancePreservesVisibilityAndDataStatusRules) {
     for (const std::string status : {"fresh", "stale", "disconnected"}) {
         for (const bool connected : {true, false}) {
             auto snapshot = Snapshot(true, status);
-            snapshot->byCallsign["SAS123"].landingSeconds = -240;
+            const bool continuous = GetParam();
+            snapshot->byCallsign["SAS123"].landingSeconds = continuous ? -241 : -240;
             const auto resolve = [&](const std::string& controller, bool tracked = true, const std::string& destination = "EKCH") {
-                return Resolve(connected, snapshot, "SAS123", destination, "EKCH", true, tracked, controller);
+                return Resolve(connected, snapshot, "SAS123", destination, "EKCH", true, tracked, controller, -1, continuous);
             };
             for (const std::string controller : {"EKDK_CTR", "EKDK_FMP", "ESMM_APP", "ESMM_CTR"}) {
                 EXPECT_EQ(resolve(controller).text, "L04");

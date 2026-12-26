@@ -35,6 +35,8 @@ public:
 
     [[nodiscard]] bool GetPreferSweatboxSession();
     void SetPreferSweatboxSession(bool preferSweatbox);
+    [[nodiscard]] bool GetContinuousHoldGuidance();
+    void SetContinuousHoldGuidance(bool enabled);
     [[nodiscard]] bool GetVacsEnabled();
     [[nodiscard]] bool GetVacsShowInMinimized();
     [[nodiscard]] std::string GetVacsHost();

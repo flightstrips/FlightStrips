@@ -33,6 +33,10 @@ Once EuroScope and the web app are connected, Flight Strips:
 
 Automatic does not mean invisible. Colours, split ownership boxes, blinking fields and validation messages show when the system has changed state or needs a controller to act.
 
+## After your session
+
+Your live sessions are recorded automatically. You can replay the radar and strip board together, and share your sessions with controllers you approve. See [Session playback](/playback/), including [what is stored and how to delete it](/playback/recorded-data/).
+
 ## Before working traffic
 
 Follow this short route through the documentation:

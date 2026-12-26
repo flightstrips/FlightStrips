@@ -58,3 +58,5 @@ Configured automatic behaviour continues only while its conditions are valid. Wh
 Read [Validation status](/concepts/validation-status/) before acknowledging alerts, and [Pre-departure clearance](/concepts/pre-departure-clearance/) before handling PDC requests.
 
 You are now ready to open the procedure for your position or airport.
+
+Live sessions are recorded so that you can replay them later. See [Session playback](/playback/).

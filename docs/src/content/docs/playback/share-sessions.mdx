@@ -1,0 +1,58 @@
+---
+title: Share sessions
+description: Ask to see another controller's sessions, and decide who can see yours.
+sidebar:
+  order: 3
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Every signed-in controller can ask to see another controller's sessions. The controller who owns them decides, and chooses how long access lasts.
+
+## Ask for access
+
+<Steps>
+
+1. Sign in at [playback.flightstrips.dk](https://playback.flightstrips.dk) and select **Other controllers** in the menu under your name.
+
+2. Enter the controller's VATSIM CID and select **Request access**.
+
+3. Tell the controller that you have asked. Playback shows them the request, but does not send an email or a message.
+
+4. When they approve, select their CID under **Controllers you asked** to see their sessions.
+
+</Steps>
+
+The list shows when your access ends. If it has ended, or the request was declined, you can select **Ask again**. Use **Withdraw** to cancel a request that is still waiting, or **Remove** to take a controller off the list. Removing one that approved you also ends your access.
+
+## Answer a request
+
+When someone is waiting, the toolbar shows the number of requests. You must be signed in to Playback to see it.
+
+<Steps>
+
+1. Select the requests button, or open the menu under your name and select **Sharing**.
+
+2. Check the CID under **Waiting for your answer**. Playback shows the CID, not the name.
+
+3. Set how long access lasts, from 1 hour to 90 days. The default is 1 day.
+
+4. Select **Approve** or **Decline**.
+
+</Steps>
+
+:::caution[An approval covers all your sessions]
+You cannot share a single session. Until access ends, the controller can open every session on your account, including new ones and one you are recording now.
+:::
+
+You cannot change the length of an approval afterwards. Revoke it and let the controller ask again.
+
+Controllers you approve can only watch. They cannot change or delete your sessions, or share them with others through Playback.
+
+## End access early
+
+Open **Sharing** and select **Revoke** next to the controller under **Have access now**. They can no longer open your sessions, and following a live session stops within seconds. A finished session they already have open stays on their screen until they close it.
+
+## Approvals from before 26 December 2026
+
+Approvals used to last until you revoked them. They now end within 7 days of the change. **Sharing** shows the exact time under **Have access now**. The controller can ask again.

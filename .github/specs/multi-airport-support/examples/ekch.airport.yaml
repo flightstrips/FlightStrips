@@ -1146,6 +1146,36 @@ routing:
     - GE
     - GWA
     - AA
+  - id: ground-route-036
+    name: East stands to runway 22R while landing 12
+    forRunway: 22R
+    forStandRanges:
+    - G1-G999
+    active:
+    - 22R
+    - '12'
+    require_all: true
+    path:
+    - SQ
+    - GE
+    - AD
+    - GW
+    - TW
+  - id: ground-route-037
+    name: East stands to runway 22R while landing 30
+    forRunway: 22R
+    forStandRanges:
+    - G1-G999
+    active:
+    - 22R
+    - '30'
+    require_all: true
+    path:
+    - SQ
+    - GE
+    - AD
+    - GW
+    - TW
   airborne:
   - name: K_DEP
     default: true
@@ -1869,7 +1899,7 @@ validation:
         - B4
 provenance:
 - path: backend/config/ekch.yaml
-  sha256: 315880ad7e20e765394c042497205224ff78abd290c89a542090f923bbc21210
+  sha256: 47ccdf93808fc1f857169d368a889891dce2cc7601078fc387d7ad6be5833823
 - path: backend/internal/shared/bays.go
   sha256: eef7c0322f60384bfd560237ff5fc2998a9de4bd80a510180be4e0810dcf104d
 - path: backend/internal/euroscope/hub.go

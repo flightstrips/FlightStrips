@@ -7,6 +7,7 @@ import (
 	"FlightStrips/internal/shared"
 	"FlightStrips/internal/vatsim"
 	"context"
+	"slices"
 	"strings"
 )
 
@@ -78,7 +79,7 @@ func (s *Server) ResolveClearedStripOwnerContext(ctx context.Context, strip *mod
 	}
 
 	route, ok := config.ComputeDepartureRoute(
-		session.ActiveRunways.GetAllActiveRunways(),
+		departureRouteRunways(strip, session),
 		sharedValue(strip.Stand),
 		sharedValue(strip.Runway),
 	)
@@ -217,6 +218,13 @@ func routeActiveRunwaysForStrip(strip *models.Strip, session *models.Session, is
 		return session.ActiveRunways.DepartureRunways
 	}
 	return []string{strings.TrimSpace(*strip.Runway)}
+}
+
+// departureRouteRunways returns the runways used to select a departure's ground
+// route. The landing runways can block the usual taxi route, so a route may
+// require one of them in addition to the strip's own departure runway.
+func departureRouteRunways(strip *models.Strip, session *models.Session) []string {
+	return slices.Concat(routeActiveRunwaysForStrip(strip, session, false), session.ActiveRunways.ArrivalRunways)
 }
 
 func ownerCarriesFrequency(owner string, frequency string, coverage map[string]map[string]struct{}) bool {

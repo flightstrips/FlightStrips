@@ -344,13 +344,13 @@ and needs free disk space for the rows that remain. Check progress with
 
 ## Packed radar
 
-Radar of sessions from the last 30 days is stored as JSON in compressed chunks. After
-30 days the backend can rewrite it in a packed form, which keeps the text of repeated
+Radar is first stored as JSON in compressed chunks. 30 days after the session ended,
+or for an uploaded log after its latest upload, the backend can rewrite it in a packed form, which keeps the text of repeated
 reports once and stores each number as the difference from what the same aircraft's
 previous reports predict. Nothing is rounded: each new chunk is read back and compared
 with the original, byte for byte, before it replaces it. In tests with simulated traffic
-it took a third to a seventh of the space, depending on how many decimals the
-coordinates have, and read back faster than JSON. A session stays in this form until it
+it took between about 40% and a sixth of the space, depending mostly on how many
+decimals the coordinates have, and read back faster than JSON. A session stays in this form until it
 is removed after 365 days. FlightStrips activity is already stored compactly (see
 [Activity storage](#activity-storage)) and does not change.
 
@@ -360,7 +360,9 @@ variable is set. Older ones fail to open a session with packed radar, so first
 deploy this version, and turn packing on only once a rollback past it is ruled out.
 Turning it off again stops the conversion; packed sessions stay readable.
 
-An hourly pass converts up to 25,000 reports per transaction. To see what it saves:
+An hourly pass converts up to 25,000 reports per transaction. PostgreSQL reuses the
+freed space but does not return it to the operating system. A recording that cannot be
+converted is left as it is and logged each hour. To see what packing saves:
 
 ```sql
 SELECT packed, count(*) AS chunks, pg_size_pretty(sum(raw_bytes)) AS as_json,

@@ -3,6 +3,7 @@ package recordings
 import (
 	"FlightStrips/internal/pdc/testdata"
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -31,7 +32,9 @@ func TestPostgresPackedRecordingReadsTheSame(t *testing.T) {
 	pool, _ := testdata.SetupTestDB(t)
 	ctx := context.Background()
 	store := NewStore(pool)
-	events := simulatedRadar(50, 700, 14) // 35,000 reports in 18 chunks
+	events := simulatedRadar(50, 650, 15)
+	// One aircraft appears only at the end, in the last of the merged chunks.
+	events = append(events, Event{Time: events[len(events)-1].Time + 1, Type: "position", Callsign: "LATE", Data: json.RawMessage(`{"lat":1,"lon":2}`)})
 	storeRadar(t, pool, recordingID, time.Now().Add(-packAfter-time.Hour), events)
 	storeRadar(t, pool, otherRecordingID, time.Now().Add(-packAfter+time.Hour), simulatedRadar(5, 500, 6))
 
@@ -48,6 +51,11 @@ func TestPostgresPackedRecordingReadsTheSame(t *testing.T) {
 		return n, raw
 	}
 	sizeBefore, rawBefore := size()
+	span := func() (first, last int64) {
+		require.NoError(t, pool.QueryRow(ctx, `SELECT min(first_at),max(last_at) FROM controller_recording_chunks WHERE recording_id=$1`, recordingID).Scan(&first, &last))
+		return first, last
+	}
+	firstBefore, lastBefore := span()
 
 	packed, err := store.packRecordings(ctx, 0)
 	require.NoError(t, err)
@@ -59,6 +67,8 @@ func TestPostgresPackedRecordingReadsTheSame(t *testing.T) {
 	sizeAfter, rawAfter := size()
 	require.Less(t, sizeAfter*2, sizeBefore)
 	require.Equal(t, rawBefore, rawAfter)
+	firstAfter, lastAfter := span()
+	require.Equal(t, [2]int64{firstBefore, lastBefore}, [2]int64{firstAfter, lastAfter})
 
 	after, err := store.Download(ctx, "1234567", recordingID)
 	require.NoError(t, err)
@@ -121,6 +131,57 @@ func TestPostgresPackingLeavesADamagedRecordingAsItIs(t *testing.T) {
 	require.Equal(t, 1, packed)
 	require.Equal(t, 3, countRows(t, pool, "controller_recording_chunks WHERE NOT packed AND recording_id='"+recordingID+"'"))
 	require.Equal(t, 1, countRows(t, pool, "controller_recording_chunks WHERE packed AND recording_id='"+otherRecordingID+"'"))
+}
+
+func TestPostgresPackingIncludesTheTailOfAnAbandonedRecording(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	events := simulatedRadar(5, 100, 6)
+	storeRadar(t, pool, recordingID, time.Now().Add(-packAfter-time.Hour), events)
+	_, err := pool.Exec(ctx, `UPDATE controller_recordings SET ended_at=NULL,updated_at=now()-interval '31 days'`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `DELETE FROM controller_recording_chunks`)
+	require.NoError(t, err)
+	for _, e := range events {
+		_, err = pool.Exec(ctx, `INSERT INTO controller_recording_events(recording_id,happened_at,event_type,callsign,data) VALUES($1,$2,$3,$4,$5)`, recordingID, e.Time, e.Type, e.Callsign, e.Data)
+		require.NoError(t, err)
+	}
+	before, err := store.Download(ctx, "1234567", recordingID)
+	require.NoError(t, err)
+	_, err = store.packRecordings(ctx, 0)
+	require.NoError(t, err)
+	require.Zero(t, countRows(t, pool, "controller_recording_events"))
+	require.Equal(t, 1, countRows(t, pool, "controller_recording_chunks WHERE packed"))
+	after, err := store.Download(ctx, "1234567", recordingID)
+	require.NoError(t, err)
+	require.NoError(t, sameEvents(normalized(t, before.Events), after.Events))
+}
+
+func TestPostgresPackingLimitsAChunkAndWaitsForTheRecordingLock(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	storeRadar(t, pool, recordingID, time.Now().Add(-packAfter-time.Hour), simulatedRadar(5, 900, 6))
+	chunks := countRows(t, pool, "controller_recording_chunks")
+	require.Greater(t, chunks, 1)
+	_, err := pool.Exec(ctx, `UPDATE controller_recording_chunks SET raw_bytes=$1`, packChunkBytes/2+1)
+	require.NoError(t, err)
+
+	// An upload, a deletion or another backend is working on the recording.
+	blocker, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer blocker.Rollback(ctx)
+	require.NoError(t, lockRecordingID(ctx, blocker, recordingID))
+	short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	_, err = store.packNextChunk(short, recordingID)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.NoError(t, blocker.Rollback(ctx))
+
+	packed, err := store.packRecordings(ctx, 0)
+	require.NoError(t, err)
+	require.Equal(t, chunks, packed)
 }
 
 func TestPostgresPackingIsOffUnlessEnabled(t *testing.T) {

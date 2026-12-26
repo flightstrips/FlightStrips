@@ -7,18 +7,19 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // Radar reports repeat almost everything: one aircraft sends the same JSON with
 // a few numbers changed a little. General compression cannot see that a number
 // moved slightly, so the packed form takes each report apart: its text without
 // the numbers is stored once, and each number is stored as the difference from
-// the value the same aircraft's previous two reports predict.
+// the value the same aircraft's previous two such reports predict.
 //
 // The form is exact: unpackRadar returns the same bytes packRadar was given.
 //
-// Layout, all numbers varints: event count, texts, callsigns, then per event
-// its time, callsign and text, then per callsign and number position a column.
+// Layout, all numbers varints: event count, texts, callsigns, series, then per
+// event its time and series, then per number position and series a column.
 
 const (
 	// packedRadarVersion precedes packed radar in a chunk. JSON never starts with it.
@@ -142,13 +143,18 @@ func appendColumn(b []byte, numbers []string) []byte {
 
 type radarText struct{ kind, text string }
 
+// radarSeries is the reports of one callsign that differ only in their numbers.
+// Reports with another text have their own series, so a cleared altitude is
+// never compared with a coordinate that happens to stand in the same place.
+type radarSeries struct{ callsign, text int }
+
 func packRadar(events []Event) []byte {
 	var texts []radarText
 	var callsigns []string
-	textIDs, callsignIDs := map[radarText]int{}, map[string]int{}
+	var series []radarSeries
 	var columns [][][]string
-	lastText := []int{}
-	var times, who, what []byte
+	textIDs, callsignIDs, seriesIDs := map[radarText]int{}, map[string]int{}, map[radarSeries]int{}
+	var times, which []byte
 	var previous int64
 	for _, e := range events {
 		body, numbers := splitNumbers(e.Data)
@@ -164,24 +170,20 @@ func packRadar(events []Event) []byte {
 			c = len(callsigns)
 			callsignIDs[e.Callsign] = c
 			callsigns = append(callsigns, e.Callsign)
-			columns = append(columns, nil)
-			lastText = append(lastText, -1)
+		}
+		key := radarSeries{c, t}
+		n, ok := seriesIDs[key]
+		if !ok {
+			n = len(series)
+			seriesIDs[key] = n
+			series = append(series, key)
+			columns = append(columns, make([][]string, len(numbers)))
 		}
 		times = binary.AppendVarint(times, e.Time-previous)
 		previous = e.Time
-		who = binary.AppendUvarint(who, uint64(c))
-		// Zero: the same text as this callsign's previous report.
-		if lastText[c] == t {
-			what = append(what, 0)
-		} else {
-			what = binary.AppendUvarint(what, uint64(t)+1)
-			lastText[c] = t
-		}
+		which = binary.AppendUvarint(which, uint64(n))
 		for i, number := range numbers {
-			if i == len(columns[c]) {
-				columns[c] = append(columns[c], nil)
-			}
-			columns[c][i] = append(columns[c][i], number)
+			columns[n][i] = append(columns[n][i], number)
 		}
 	}
 	b := binary.AppendUvarint(nil, uint64(len(events)))
@@ -193,7 +195,11 @@ func packRadar(events []Event) []byte {
 	for _, c := range callsigns {
 		b = appendText(b, c)
 	}
-	b = append(append(append(b, times...), who...), what...)
+	b = binary.AppendUvarint(b, uint64(len(series)))
+	for _, k := range series {
+		b = binary.AppendUvarint(binary.AppendUvarint(b, uint64(k.callsign)), uint64(k.text))
+	}
+	b = append(append(b, times...), which...)
 	// One number position after the other: similar columns compress together.
 	for i, more := 0, true; more; i++ {
 		more = false
@@ -231,6 +237,16 @@ func (r *radarReader) varint() int64 {
 	return v
 }
 
+// index reads a position in a list of the given length.
+func (r *radarReader) index(length int) int {
+	v := r.uvarint()
+	if v >= uint64(length) {
+		r.bad, r.b = true, nil
+		return 0
+	}
+	return int(v)
+}
+
 // count reads a number of items that each take at least one byte.
 func (r *radarReader) count() int {
 	v := r.uvarint()
@@ -252,59 +268,44 @@ func unpackRadar(packed []byte) ([]Event, error) {
 	r := &radarReader{b: packed}
 	events := make([]Event, r.count())
 	texts := make([]radarText, r.count())
-	marks := make([]int, len(texts))
 	for i := range texts {
 		texts[i] = radarText{r.text(), r.text()}
-		for j := range len(texts[i].text) {
-			if texts[i].text[j] == numberMark {
-				marks[i]++
-			}
-		}
 	}
 	callsigns := make([]string, r.count())
 	for i := range callsigns {
 		callsigns[i] = r.text()
-	}
-	var at int64
-	for i := range events {
-		at += r.varint()
-		events[i].Time = at
-	}
-	who, what := make([]int, len(events)), make([]int, len(events))
-	for i := range who {
-		if who[i] = int(r.uvarint()); r.bad || who[i] < 0 || who[i] >= len(callsigns) {
-			return nil, errRadarFormat
-		}
-		events[i].Callsign = callsigns[who[i]]
-	}
-	lastText := make([]int, len(callsigns))
-	sizes := make([][]int, len(callsigns))
-	for i := range what {
-		c := who[i]
-		if t := r.uvarint(); t > 0 {
-			lastText[c] = int(t)
-		}
-		what[i] = lastText[c] - 1
-		if r.bad || what[i] < 0 || what[i] >= len(texts) {
-			return nil, errRadarFormat
-		}
-		for j := range marks[what[i]] {
-			if j == len(sizes[c]) {
-				sizes[c] = append(sizes[c], 0)
-			}
-			sizes[c][j]++
-		}
 	}
 	type column struct {
 		decimals int
 		values   []int64
 		written  []string
 	}
-	columns := make([][]column, len(callsigns))
+	series := make([]radarSeries, r.count())
+	columns := make([][]column, len(series))
+	for i := range series {
+		series[i] = radarSeries{r.index(len(callsigns)), r.index(len(texts))}
+		if r.bad {
+			return nil, errRadarFormat
+		}
+		columns[i] = make([]column, strings.Count(texts[series[i].text].text, string(rune(numberMark))))
+	}
+	var at int64
+	for i := range events {
+		at += r.varint()
+		events[i].Time = at
+	}
+	which, sizes := make([]int, len(events)), make([]int, len(series))
+	for i := range which {
+		which[i] = r.index(len(series))
+		if r.bad {
+			return nil, errRadarFormat
+		}
+		sizes[which[i]]++
+	}
 	for i, more := 0, true; more; i++ {
 		more = false
-		for c := range columns {
-			if i >= len(sizes[c]) {
+		for n := range columns {
+			if i >= len(columns[n]) {
 				continue
 			}
 			more = true
@@ -315,12 +316,12 @@ func unpackRadar(packed []byte) ([]Event, error) {
 			r.b = r.b[1:]
 			switch {
 			case k.decimals == columnText:
-				k.written = make([]string, sizes[c][i])
+				k.written = make([]string, sizes[n])
 				for j := range k.written {
 					k.written[j] = r.text()
 				}
 			case k.decimals <= maxDecimals:
-				k.values = make([]int64, sizes[c][i])
+				k.values = make([]int64, sizes[n])
 				var last, step int64
 				for j := range k.values {
 					step += r.varint()
@@ -330,7 +331,7 @@ func unpackRadar(packed []byte) ([]Event, error) {
 			default:
 				return nil, errRadarFormat
 			}
-			columns[c] = append(columns[c], k)
+			columns[n][i] = k
 		}
 	}
 	if r.bad || len(r.b) != 0 {
@@ -338,7 +339,8 @@ func unpackRadar(packed []byte) ([]Event, error) {
 	}
 	var data []byte
 	for i := range events {
-		t := texts[what[i]]
+		own := series[which[i]]
+		t := texts[own.text]
 		data = data[:0]
 		n := 0
 		for j := range len(t.text) {
@@ -346,7 +348,7 @@ func unpackRadar(packed []byte) ([]Event, error) {
 				data = append(data, t.text[j])
 				continue
 			}
-			k := &columns[who[i]][n]
+			k := &columns[which[i]][n]
 			n++
 			if k.written != nil {
 				data, k.written = append(data, k.written[0]...), k.written[1:]
@@ -354,7 +356,7 @@ func unpackRadar(packed []byte) ([]Event, error) {
 				data, k.values = appendDecimal(data, k.values[0], k.decimals), k.values[1:]
 			}
 		}
-		events[i].Type = t.kind
+		events[i].Type, events[i].Callsign = t.kind, callsigns[own.callsign]
 		if len(data) > 0 {
 			events[i].Data = bytes.Clone(data)
 		}

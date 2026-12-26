@@ -47,6 +47,10 @@ func (s *Store) packRecordings(ctx context.Context, pause time.Duration) (packed
 	}
 	var failures []error
 	for _, id := range ids {
+		if err := s.compactAbandonedTail(ctx, id); err != nil {
+			failures = append(failures, fmt.Errorf("recording %s: %w", id, err))
+			continue
+		}
 		for {
 			more, err := s.packNextChunk(ctx, id)
 			if ctx.Err() != nil {
@@ -75,11 +79,33 @@ func (s *Store) unpackedRecordings(ctx context.Context, before time.Time) ([]str
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	rows, err := s.pool.Query(ctx, `SELECT id::text FROM controller_recordings r WHERE `+recordingEndedBefore+`
-        AND EXISTS(SELECT 1 FROM controller_recording_chunks k WHERE k.recording_id=r.id AND NOT k.packed) ORDER BY started_at,id`, before, before.UnixMilli())
+        AND (EXISTS(SELECT 1 FROM controller_recording_chunks k WHERE k.recording_id=r.id AND NOT k.packed)
+          OR EXISTS(SELECT 1 FROM controller_recording_events e WHERE e.recording_id=r.id)) ORDER BY started_at,id`, before, before.UnixMilli())
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// compactAbandonedTail moves the last reports of a recording that never ended
+// into a chunk. Those of one that did are moved when it ends.
+func (s *Store) compactAbandonedTail(ctx context.Context, id string) error {
+	s.maintenance.Lock()
+	defer s.maintenance.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err = lockRecordingID(ctx, tx, id); err != nil {
+		return err
+	}
+	if err = compactTail(ctx, tx, id, true); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // packNextChunk replaces a recording's first run of unpacked chunks with one
@@ -141,11 +167,7 @@ func (s *Store) packNextChunk(ctx context.Context, id string) (bool, error) {
 	}
 	// All of this happens before the first write: from then on the transaction
 	// holds back new activity from live reads until it commits.
-	blob := encodePackedChunk(events)
-	restored, err := decodeChunk(blob)
-	if err == nil {
-		err = sameEvents(events, restored)
-	}
+	blob, err := packExactly(events, encodePackedChunk)
 	if err != nil {
 		return false, fmt.Errorf("chunks from %d would not read back unchanged: %w", numbers[0], err)
 	}

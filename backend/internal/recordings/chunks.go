@@ -103,6 +103,16 @@ func encodePackedChunk(events []Event) []byte {
 	return chunkEncoder.EncodeAll(append([]byte{packedRadarVersion}, packRadar(events)...), nil)
 }
 
+// packExactly encodes events and refuses the result unless it reads back the same.
+func packExactly(events []Event, encode func([]Event) []byte) ([]byte, error) {
+	blob := encode(events)
+	restored, err := decodeChunk(blob)
+	if err != nil {
+		return nil, err
+	}
+	return blob, sameEvents(events, restored)
+}
+
 // decodeChunk reads both forms: a JSON array, or packed radar behind its version.
 func decodeChunk(blob []byte) ([]Event, error) {
 	raw, err := chunkDecoder.DecodeAll(blob, nil)

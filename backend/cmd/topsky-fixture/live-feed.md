@@ -16,13 +16,14 @@ There is no window-message sender or upstream proxy.
    sequence. The session name is fixed, including in development.
 4. Only in a separate disposable TopSky profile and plugin directory, try
    these settings, replacing the example host with the isolated server.
-   Use the URL directory as in the ESAA provider configuration. The
-   filename identifies EKCH. Query parameters cannot change the airport
-   or session.
+   Set `AMAN_URL` to the **full file URL**. TopSky 2.6 beta 6 repeatedly
+   requested the configured path exactly. With just `/api/aman/topsky`
+   it received HTTP 404 and retried the same path. It did not append the
+   filename. Query parameters cannot change the airport or session.
 
 ```ini
 AMAN_Airports=EKCH
-AMAN_URL=https://example.invalid/api/aman/topsky
+AMAN_URL=https://example.invalid/api/aman/topsky/MAESTRO_sequence_data_EKCH.json
 AMAN_LoadInterval=30
 AMAN_MaxDataAge=90
 AMAN_MinState=1
@@ -65,6 +66,14 @@ runway quantity drives the feeder instruction. The snapshot lacks wind
 measurements and MAESTRO tolerances, so wind uses the unavailable sentinel
 and both tolerance fields are zero.
 
-TopSky URL construction, parser acceptance, display, rounding, fallback and
-clearing after an empty sequence or network outage require live validation.
-An HTTP response alone does not establish that a previous label has cleared.
+## Local controller check
+
+With a copied DK profile, TopSky 2.6 beta 6 polled a local HTTP server
+serving the [fixture](README.md) with `AMAN_LoadInterval=5` and
+`AMAN_MinState=0`. Both `TTLTTG_FF` and `TTLTTG_MFX_FF` displayed
+`L02` for +120 seconds, `G02` for −120 seconds and `G00` for both zero
+and +11 seconds. An empty sequence cleared the instructions. An 11-minute-old
+sequence left them blank. Fresh data restored them.
+
+This used synthetic flights. Still verify the LIVE backend with a controller,
+metering precedence, rounding thresholds and clearing during a network outage.

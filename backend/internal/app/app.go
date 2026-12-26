@@ -104,7 +104,7 @@ type Config struct {
 	StandAssignmentAircraftJSON string
 
 	// PackOldRecordings stores the radar of older recordings in a form that
-	// backends from before migration 0077 cannot read.
+	// backends from before migration 0078 cannot read.
 	PackOldRecordings bool
 
 	StandAssignmentHoldDuration   time.Duration

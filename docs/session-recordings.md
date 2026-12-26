@@ -35,7 +35,7 @@ kept, so a replay shows who made each change.
 
 ## Configuration
 
-Apply migrations `0069` to `0077` through the normal migration command before
+Apply migrations `0069` to `0078` through the normal migration command before
 running the updated backend. PostgreSQL stores metadata, ordered batch digests,
 radar events and the operational journal. Radar is stored in zstd-compressed
 chunks: a recording in progress keeps a short raw tail that is compacted every
@@ -359,7 +359,7 @@ because their last digits are noise that cannot be compressed. It read back fast
 than JSON in both cases.
 
 Packing is off until `RECORDING_PACK_OLD_SESSIONS=true` is set, in production in the
-infrastructure stack. Backends with migration 0077 read both forms, whether or not the
+infrastructure stack. Backends with migration 0078 read both forms, whether or not the
 variable is set. Older ones fail to open a session with packed radar, so first
 deploy this version, and turn packing on only once a rollback past it is ruled out.
 Turning it off again stops the conversion; packed sessions stay readable.

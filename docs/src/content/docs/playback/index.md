@@ -35,6 +35,8 @@ EuroScope shows **Session recording started (radar and FlightStrips activity; no
 
 Sweatbox, EuroScope playback, observer and proxy connections are not recorded. Audio is never recorded.
 
+Plugin versions 2.9.0 and 2.9.1 also recorded proxy connections. Update to 2.9.2 or later to avoid this.
+
 The strip board is available for the parts of a session where the plugin showed **Connected**. The web app does not need to be open. Otherwise the session contains radar only.
 
 ## Next steps

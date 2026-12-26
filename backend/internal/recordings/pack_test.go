@@ -177,6 +177,9 @@ func TestPostgresPackingLimitsAChunkAndWaitsForTheRecordingLock(t *testing.T) {
 	defer cancel()
 	_, err = store.packNextChunk(short, recordingID)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+	short, cancel = context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, store.compactAbandonedTail(short, recordingID), context.DeadlineExceeded)
 	require.NoError(t, blocker.Rollback(ctx))
 
 	packed, err := store.packRecordings(ctx, 0)

@@ -471,7 +471,10 @@ func TestPostgresMaintenanceUsesOneConnection(t *testing.T) {
 	blocker, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer blocker.Rollback(context.Background())
+	// Every kind of work now waits for the blocker once it has a connection.
 	require.NoError(t, lockJournalChunks(ctx, blocker))
+	require.NoError(t, lockRecordingID(ctx, blocker, recordingID))
+	require.NoError(t, lockRecordingID(ctx, blocker, otherRecordingID))
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

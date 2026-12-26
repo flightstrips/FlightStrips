@@ -345,14 +345,18 @@ and needs free disk space for the rows that remain. Check progress with
 ## Packed radar
 
 Radar is first stored as JSON in compressed chunks. 30 days after the session ended,
-or for an uploaded log after its latest upload, the backend can rewrite it in a packed form, which keeps the text of repeated
-reports once and stores each number as the difference from what the same aircraft's
-previous reports predict. Nothing is rounded: each new chunk is read back and compared
-with the original, byte for byte, before it replaces it. In tests with simulated traffic
-it took between about 40% and a sixth of the space, depending mostly on how many
-decimals the coordinates have, and read back faster than JSON. A session stays in this form until it
-is removed after 365 days. FlightStrips activity is already stored compactly (see
+or for an uploaded log after its latest upload, the backend can rewrite it in a packed
+form. It keeps the text of repeated reports once and stores each number as the
+difference from what the same aircraft's previous reports predict. Nothing is rounded:
+each new chunk is read back and compared with the original, byte for byte, before it
+replaces it. A session stays in this form until it is removed after 365 days.
+FlightStrips activity is already stored compactly (see
 [Activity storage](#activity-storage)) and does not change.
+
+In tests with simulated traffic, packed radar took about a quarter of the space when
+coordinates had five or six decimals, and about half when they had full precision,
+because their last digits are noise that cannot be compressed. It read back faster
+than JSON in both cases.
 
 Packing is off until `RECORDING_PACK_OLD_SESSIONS=true` is set, in production in the
 infrastructure stack. Backends with migration 0077 read both forms, whether or not the

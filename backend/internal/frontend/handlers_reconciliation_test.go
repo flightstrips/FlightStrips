@@ -244,7 +244,7 @@ func TestRouteEditStillRejectsConcurrentOwnershipChange(t *testing.T) {
 		return &models.Strip{Callsign: "EWG4TX", Owner: &owner}, nil
 	}}
 	sender := &rejectedRouteSender{}
-	service := NewFrontendStripUpdateService(repo, nil, sender, nil, nil, nil, nil, nil)
+	service := NewFrontendStripUpdateService(repo, nil, sender, nil, nil, nil, nil, nil, nil)
 	err := service.UpdateStrip(t.Context(), FrontendStripUpdateRequest{Session: 42, Cid: "1662909", Position: "121.630",
 		Event: fe.UpdateStripDataEvent{Callsign: "EWG4TX", Route: &route}})
 	require.ErrorContains(t, err, "non-owner")

@@ -7,7 +7,7 @@
   ],
   "ekch_roundtrip": {
     "source": "backend/config/ekch.yaml",
-    "source_sha256": "61f65ed70b42cad4467a13ad5ac1396a9a2c790edf5bcd0e109aabaffa6005f3",
+    "source_sha256": "504c2f82b44dcf73c156b26fd95e3b9ec98749c9b36c581f17fd424b1adc1838",
     "all_top_level_settings_preserved": [
       "airborne_altitude_agl",
       "airborne_fallback_layout",
@@ -33,7 +33,7 @@
     ],
     "positions": 25,
     "sector_variants": 21,
-    "ground_routes": 35,
+    "ground_routes": 37,
     "airborne_routes": 2,
     "layout_positions": 19,
     "master_priority": [

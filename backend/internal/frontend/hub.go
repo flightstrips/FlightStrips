@@ -431,6 +431,7 @@ func (hub *Hub) newStripUpdateService() frontendStripUpdateUseCase {
 		pdcReevaluator,
 		departureReevaluator,
 		hub,
+		hub.server,
 	)
 }
 

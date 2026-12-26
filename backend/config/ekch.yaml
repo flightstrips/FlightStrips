@@ -854,9 +854,9 @@ routes:
     forStandRanges:
       - W1
     active: [04L, 22R]
-    path: [TE, TW, GWA]
+    path: [TW, TE, GWA]
     owner_overrides:
-      TW: TE
+      TE: TW
   - name: Runway 22R to rest
     forStandRanges:
       - A7
@@ -889,6 +889,21 @@ routes:
       - H101-H107
     active: [04L, 22R]
     path: [GE, GWA, AA]
+  # W1 is within ground west, so GW is next even after vacating into ground east.
+  - name: Ground east to W1 for runway 22L/04R
+    forStandRanges:
+      - W1
+    active: [22L, 04R]
+    path: [GE, GWA]
+    owner_overrides:
+      GE: GWA
+  - name: Ground east to W1 for runway 04L/22R
+    forStandRanges:
+      - W1
+    active: [04L, 22R]
+    path: [GE, GWA]
+    owner_overrides:
+      GE: GWA
 
 message_areas:
   CLR-DEL:   [EKCH_CL_DEL, EKCH_AA_GND]

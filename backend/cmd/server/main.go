@@ -128,6 +128,7 @@ func main() {
 		EnableStandAssignmentPrefiles:   envBool("ENABLE_STAND_ASSIGNMENT_PREFILES", false),
 		EnableTestTools:                 enableTestTools,
 		EnableDBSeed:                    true,
+		PackOldRecordings:               envBool("RECORDING_PACK_OLD_SESSIONS", false),
 		StandAssignmentAircraftJSON:     standAssignmentAircraftJSON,
 		AMAN:                            amanConfig,
 		Navigation:                      navigationConfig,

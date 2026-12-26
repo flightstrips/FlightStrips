@@ -35,7 +35,7 @@ kept, so a replay shows who made each change.
 
 ## Configuration
 
-Apply migrations `0069` to `0077` through the normal migration command before
+Apply migrations `0069` to `0078` through the normal migration command before
 running the updated backend. PostgreSQL stores metadata, ordered batch digests,
 radar events and the operational journal. Radar is stored in zstd-compressed
 chunks: a recording in progress keeps a short raw tail that is compacted every
@@ -341,6 +341,38 @@ return it to the operating system. To shrink the files once the backlog is done,
 while it runs, so activity recorded in that time is lost after the archiver's 5 s limit,
 and needs free disk space for the rows that remain. Check progress with
 `SELECT count(*) FROM controller_activity_journal`.
+
+## Packed radar
+
+Radar is first stored as JSON in compressed chunks. 30 days after the session ended,
+or for an uploaded log after its latest upload, the backend can rewrite it in a packed
+form. It keeps the text of repeated reports once and stores each number as the
+difference from what the same aircraft's previous reports predict. Nothing is rounded:
+each new chunk is read back and compared with the original, byte for byte, before it
+replaces it. A session stays in this form until it is removed after 365 days.
+FlightStrips activity is already stored compactly (see
+[Activity storage](#activity-storage)) and does not change.
+
+In tests with simulated traffic, packed radar took about a quarter of the space when
+coordinates had five or six decimals, and about half when they had full precision,
+because their last digits are noise that cannot be compressed. It read back faster
+than JSON in both cases.
+
+Packing is off until `RECORDING_PACK_OLD_SESSIONS=true` is set, in production in the
+infrastructure stack. Backends with migration 0078 read both forms, whether or not the
+variable is set. Older ones fail to open a session with packed radar, so first
+deploy this version, and turn packing on only once a rollback past it is ruled out.
+Turning it off again stops the conversion; packed sessions stay readable.
+
+An hourly pass converts up to 25,000 reports per transaction. PostgreSQL reuses the
+freed space but does not return it to the operating system. A recording that cannot be
+converted is left as it is and logged each hour. To see what packing saves:
+
+```sql
+SELECT packed, count(*) AS chunks, pg_size_pretty(sum(raw_bytes)) AS as_json,
+       pg_size_pretty(sum(octet_length(events))) AS stored
+FROM controller_recording_chunks GROUP BY packed;
+```
 
 ## Retention
 

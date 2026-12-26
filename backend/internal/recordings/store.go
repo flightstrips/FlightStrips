@@ -20,11 +20,13 @@ type Store struct {
 	pool             *pgxpool.Pool
 	snapshotProvider SnapshotProvider
 	sessionLocks     sync.Map
-	// maintenance is held for each compaction, scrub or expiry transaction, so the
+	// maintenance is held for each compaction, scrub, expiry or packing transaction, so the
 	// workers never use more than one pool connection between them. The pool
 	// keeps only two back from position updates, and recording writes give up
 	// after a few seconds without one.
 	maintenance sync.Mutex
+	// packOldRecordings turns on packing (see pack.go).
+	packOldRecordings bool
 	// archiveBacklog reports the acceptance time of the oldest activity this
 	// process has accepted but not yet written. Nil without an archiver.
 	archiveBacklog func() (int64, bool)

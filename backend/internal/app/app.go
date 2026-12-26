@@ -103,6 +103,10 @@ type Config struct {
 
 	StandAssignmentAircraftJSON string
 
+	// PackOldRecordings stores the radar of older recordings in a form that
+	// backends from before migration 0078 cannot read.
+	PackOldRecordings bool
+
 	StandAssignmentHoldDuration   time.Duration
 	StandAssignmentBlockExtension time.Duration
 	StandAssignmentSweepInterval  time.Duration
@@ -415,6 +419,7 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 	}
 	frontendHub := realtime.frontend
 	recordingStore := recordings.NewStore(dbpool)
+	recordingStore.SetPackOldRecordings(cfg.PackOldRecordings)
 	recordingStore.SetSnapshotProvider(func(ctx context.Context, request recordings.SnapshotRequest) (pkgFrontend.InitialEvent, []pkgFrontend.OutgoingMessage, error) {
 		return frontendHub.BuildRecordingSnapshot(ctx, frontend.InitialSnapshotRequest{SessionID: request.SessionID, Position: request.Position, Airport: request.Airport, Callsign: request.Callsign, UserCID: request.UserCID, ReadOnly: true})
 	})

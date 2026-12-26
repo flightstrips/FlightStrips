@@ -471,7 +471,7 @@ func TestPostgresMaintenanceUsesOneConnection(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		store.RunJournalCompaction(ctx)
+		store.RunMaintenance(ctx)
 	}()
 	// The blocker's connection and one for maintenance.
 	require.Eventually(t, func() bool { return pool.Stat().AcquiredConns() == 2 }, 10*time.Second, 5*time.Millisecond)

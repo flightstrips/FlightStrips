@@ -85,12 +85,14 @@ func lockJournalChunks(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 
-// RunJournalCompaction moves settled activity into shared chunks, and drops
-// deleted activity from them, until ctx ends. The two alternate batch by batch: a
-// large backlog must not keep deleted activity stored until it is worked through.
-func (s *Store) RunJournalCompaction(ctx context.Context) {
+// RunMaintenance moves settled activity into shared chunks, drops deleted
+// activity from them and removes expired recordings, until ctx ends. The three
+// alternate batch by batch: a large backlog must not keep deleted or expired
+// activity stored until it is worked through.
+func (s *Store) RunMaintenance(ctx context.Context) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
+	workers.Go(func() { s.runExpiry(ctx) })
 	workers.Go(func() {
 		repeat(ctx, journalCompactInterval, func() {
 			if err := s.scrubChunks(ctx, journalCompactPause); err != nil && ctx.Err() == nil {

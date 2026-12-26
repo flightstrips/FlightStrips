@@ -19,9 +19,15 @@ A recorded session includes:
 - the controllers online on that board, with callsign and position;
 - weather, ATIS letters and the arrival sequence (AMAN).
 
-An uploaded log includes only radar positions and flight plans, with the file name as the session name.
+An uploaded log includes your CID, the start and end times, radar positions and flight plans, with the file name as the session name.
 
 Audio, private messages, VACS data, sign-in tokens, passwords, email addresses and local IP addresses are not stored in a recording.
+
+The plugin keeps unsent data, and a small part of sent sessions, in the `session-recordings` folder beside the plugin on your computer.
+
+### Strip changes without a recorded session
+
+FlightStrips also stores strip and board changes with your CID when your plugin is connected to a live board but does not record the session, for example with a plugin older than 2.9.0. They do not appear in **My sessions**, so you cannot delete them there. They are deleted after about a year.
 
 ### Other controllers in your recording
 
@@ -53,6 +59,6 @@ Deleting your session does not remove recordings that belong to other controller
 
 ## Turn recording off
 
-There is currently no setting to turn recording off. Making recording a choice is tracked in [issue 1383](https://github.com/flightstrips/FlightStrips/issues/1383). Until then, you can delete your sessions afterwards.
+There is currently no setting to turn recording off. Making recording a choice is tracked in [issue 1383](https://github.com/flightstrips/FlightStrips/issues/1383). Until then, you can delete your sessions afterwards. This does not remove [strip changes stored without a recorded session](#strip-changes-without-a-recorded-session).
 
 For how FlightStrips handles data in general, see [Data handling](https://flightstrips.dk/data-handling) and the [Privacy policy](https://flightstrips.dk/privacy).

@@ -31,7 +31,7 @@ The plugin starts recording by itself when all of these are true:
 - EuroScope has a direct connection to the live network, and the plugin's session mode is **LIVE**;
 - you are connected as a controller, not as an observer.
 
-EuroScope shows **Session recording started (radar and FlightStrips activity; no audio).** when recording begins. Recording ends when you disconnect, change callsign or sign out of the plugin. If you run several EuroScope windows with proxy connections, only the main one records.
+EuroScope shows **Session recording started (radar and FlightStrips activity; no audio).** when recording begins. Recording ends when you disconnect, change callsign, sign out of the plugin, or one of the conditions above no longer applies. After 47 hours, the plugin ends the recording and starts a new one. If you run several EuroScope windows with proxy connections, only the main one records.
 
 Sweatbox, EuroScope playback, observer and proxy connections are not recorded. Audio is never recorded.
 

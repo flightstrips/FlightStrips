@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.23.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.22.0...backend/v3.23.0) (2026-12-26)
+
+
+### Features
+
+* **aman:** project the committed EKCH sequence into MAESTRO feeder guidance ([#1580](https://github.com/flightstrips/FlightStrips/issues/1580)) ([fefae7d](https://github.com/flightstrips/FlightStrips/commit/fefae7de03928da5c08508333b705149808f5070))
+* **aman:** serve live EKCH guidance for native TopSky by default ([#1581](https://github.com/flightstrips/FlightStrips/issues/1581)) ([6337ea9](https://github.com/flightstrips/FlightStrips/commit/6337ea94b696d1131acc1dafa702dc8ffcdf2e40))
+
 ## [3.22.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.21.0...backend/v3.22.0) (2026-12-26)
 
 

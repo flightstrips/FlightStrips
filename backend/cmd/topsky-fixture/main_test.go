@@ -46,6 +46,8 @@ func TestNoFallbackToRunwayOrScheduledEstimate(t *testing.T) {
 	now := time.Unix(1800000000, 0).UTC()
 	for name, change := range map[string]func(*aman.AMANFlight){
 		"legacy":      func(f *aman.AMANFlight) { f.Prediction.RouteFeederETA = nil },
+		"unpublished": func(f *aman.AMANFlight) { f.Prediction.Publishable = false },
+		"wrong fix":   func(f *aman.AMANFlight) { f.SelectedFeederFix = new("NEKSO") },
 		"scheduled":   func(f *aman.AMANFlight) { f.Prediction.RouteFeederETA = f.DerivedFeederETA },
 		"passed":      func(f *aman.AMANFlight) { f.Prediction.RouteFeederETA.Passed = true },
 		"stale":       func(f *aman.AMANFlight) { f.DataStatus = aman.DataStale },

@@ -271,7 +271,7 @@ plugin that is still recording or recovering never retries forever. Deleting an
 uploaded recording and uploading the same file again works: the re-import clears
 the tombstone and stores the recording anew. Deleting a recording that is still in
 progress cleans the journal up to the moment of deletion; activity journaled later
-in that same session is kept until it expires (see [Retention](#retention)).
+in that same session is removed within a few hours (see [Retention](#retention)).
 
 Each event is `{time,type,callsign?,data}`. Positions/disconnects require the
 top-level callsign. Position data is
@@ -386,10 +386,17 @@ tombstone, as a deletion does, so a plugin that still holds data for it has that
 accepted and discarded. Tombstones hold only the id, the owner's CID and the time, and
 are kept.
 
-Activity is removed by its own age, 48 hours later. A session lasts at most 48 hours,
+Activity that none of the controller's own recordings can show is removed within about
+seven hours: the backend checks every hour and leaves the latest six hours alone, since a
+recording's first upload can arrive late. This covers controllers whose plugin does not
+record, activity after a deleted recording, and what earlier versions stored without a
+recording. A recording without an end counts as covering 48 hours from its start, because a
+delayed upload may still extend it. If a session's first upload arrives more than six hours
+late, its older FlightStrips activity is gone; its radar is complete.
+
+Other activity is removed by its own age, 48 hours later. A session lasts at most 48 hours,
 so no remaining session can still show activity older than that, except one without an
-end that is kept only because batches still arrive. This also removes
-activity that never belonged to a session. A chunk is removed as a whole, so activity
+end that is kept only because batches still arrive. A chunk is removed as a whole, so activity
 in it can stay stored up to a day longer.
 
 A removed session can only be restored from a database backup. Expiry follows the

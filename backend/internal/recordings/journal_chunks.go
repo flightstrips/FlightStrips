@@ -86,13 +86,14 @@ func lockJournalChunks(ctx context.Context, tx pgx.Tx) error {
 }
 
 // RunMaintenance moves settled activity into shared chunks, drops deleted
-// activity from them, removes expired recordings and, if enabled, packs older
-// ones, until ctx ends. They alternate batch by batch: a large backlog must not keep deleted or expired
+// activity from them, removes expired recordings and activity no recording
+// covers and, if enabled, packs older ones, until ctx ends. They alternate batch by batch: a large backlog must not keep deleted or expired
 // activity stored until it is worked through.
 func (s *Store) RunMaintenance(ctx context.Context) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	workers.Go(func() { s.runExpiry(ctx) })
+	workers.Go(func() { s.runUncovered(ctx) })
 	if s.packOldRecordings {
 		workers.Go(func() { s.runPacking(ctx) })
 	}
@@ -459,35 +460,48 @@ func deleteChunkedActivity(ctx context.Context, tx pgx.Tx, owner, callsign, reco
 	remove := func(at int64) bool {
 		return at >= started && at <= end && !slices.ContainsFunc(kept, func(i interval) bool { return at >= i.from && at <= i.to })
 	}
-	type part struct {
-		chunk, firstAt int64
-		viewer         int
-		offsets        []int32
-	}
 	rows, err = tx.Query(ctx, `SELECT chunk_id,first_at,viewer,offsets FROM controller_activity_chunk_viewers
         WHERE owner_cid=$1 AND controller_callsign=$2 AND last_at>=$3 AND first_at<=$4 ORDER BY chunk_id`, owner, callsign, started, end)
 	if err != nil {
 		return err
 	}
-	parts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p part, err error) {
+	parts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p viewerPart, err error) {
 		err = row.Scan(&p.chunk, &p.firstAt, &p.viewer, &p.offsets)
 		return p, err
 	})
 	if err != nil {
 		return err
 	}
+	_, err = trimViewers(ctx, tx, parts, func(_ viewerPart, at int64) bool { return remove(at) })
+	return err
+}
+
+// viewerPart is what one controller may replay of one chunk.
+type viewerPart struct {
+	chunk, firstAt int64
+	viewer         int
+	offsets        []int32
+	owner          journalViewer
+}
+
+// trimViewers takes the times remove selects away from each viewer and marks
+// the chunks for scrubbing. A chunk left without viewers goes at once. It
+// returns how many events were taken away, counted once per viewer.
+func trimViewers(ctx context.Context, tx pgx.Tx, parts []viewerPart, remove func(viewerPart, int64) bool) (int, error) {
 	var touched []int64
+	trimmed := 0
 	batch := &pgx.Batch{}
 	for _, p := range parts {
 		var times []int64
 		for _, offset := range p.offsets {
-			if at := p.firstAt + int64(offset); !remove(at) {
+			if at := p.firstAt + int64(offset); !remove(p, at) {
 				times = append(times, at)
 			}
 		}
 		if len(times) == len(p.offsets) {
 			continue
 		}
+		trimmed += len(p.offsets) - len(times)
 		touched = append(touched, p.chunk)
 		if len(times) == 0 {
 			batch.Queue(`DELETE FROM controller_activity_chunk_viewers WHERE chunk_id=$1 AND viewer=$2`, p.chunk, p.viewer)
@@ -498,11 +512,11 @@ func deleteChunkedActivity(ctx context.Context, tx pgx.Tx, owner, callsign, reco
 			p.chunk, p.viewer, first, last, len(offsets), offsets)
 	}
 	if len(touched) == 0 {
-		return nil
+		return 0, nil
 	}
 	batch.Queue(`DELETE FROM controller_activity_chunks k WHERE id=ANY($1) AND NOT EXISTS(SELECT 1 FROM controller_activity_chunk_viewers v WHERE v.chunk_id=k.id)`, touched)
 	batch.Queue(`UPDATE controller_activity_chunks SET needs_scrub=true WHERE id=ANY($1)`, touched)
-	return tx.SendBatch(ctx, batch).Close()
+	return trimmed, tx.SendBatch(ctx, batch).Close()
 }
 
 // scrubChunks rewrites chunks after deletions, one transaction each, so that

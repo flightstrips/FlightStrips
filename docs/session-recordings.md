@@ -271,7 +271,7 @@ plugin that is still recording or recovering never retries forever. Deleting an
 uploaded recording and uploading the same file again works: the re-import clears
 the tombstone and stores the recording anew. Deleting a recording that is still in
 progress cleans the journal up to the moment of deletion; activity journaled later
-in that same session is kept until it expires (see [Retention](#retention)).
+in that same session is removed after two days (see [Retention](#retention)).
 
 Each event is `{time,type,callsign?,data}`. Positions/disconnects require the
 top-level callsign. Position data is
@@ -386,11 +386,18 @@ tombstone, as a deletion does, so a plugin that still holds data for it has that
 accepted and discarded. Tombstones hold only the id, the owner's CID and the time, and
 are kept.
 
-Activity is removed by its own age, 48 hours later. A session lasts at most 48 hours,
-so no remaining session can still show activity older than that, except one without an
-end that is kept only because batches still arrive. This also removes
-activity that never belonged to a session. A chunk is removed as a whole, so activity
-in it can stay stored up to a day longer.
+Activity that none of the controller's own recordings can show is removed 48 hours after it
+happened, or within the hour after that. It waits because a recording's first upload can
+arrive late, for example after a crash or while the plugin cannot upload. This covers controllers whose plugin does not
+record, activity after a deleted recording, and what earlier versions stored without a
+recording. A recording without an end counts as covering 48 hours from its start, because a
+delayed upload may still extend it. If a session's first upload arrives more than 48 hours
+late, its older FlightStrips activity is gone; its radar is complete.
+
+Activity of an expired or deleted recording that no other recording of the controller covers
+goes the same way, normally within an hour of the expiry. As a fallback, all activity older
+than 365 days plus 48 hours, the longest a session lasts, is removed by its age. That
+fallback removes a chunk as a whole.
 
 A removed session can only be restored from a database backup. Expiry follows the
 server clock, so a clock set far ahead removes sessions early.

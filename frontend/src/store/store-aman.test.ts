@@ -146,11 +146,18 @@ describe("AMAN command store", () => {
   });
 
   it("accepts a fresh reconnect snapshot when the backend revision restarts", () => {
+    const planned = replacement(8);
+    planned.data.flights[0].feeder_eat = {fix: "TNO", time: "2026-07-22T10:14:15.000Z"};
+    client._emit(EventType.FrontendAMANState, planned);
+    expect(store.getState().amanState?.flights[0].feeder_eat).toEqual(planned.data.flights[0].feeder_eat);
     store.getState().setAMANConnectionState("disconnected");
     store.getState().setAMANConnectionState("connected");
     client._emit(EventType.FrontendInitial, initialSnapshot(true));
-    client._emit(EventType.FrontendAMANState, replacement(1));
+    const restored = replacement(1);
+    restored.data.flights[0].feeder_eat = {fix: "TNO", time: "2026-07-22T10:16:15.000Z"};
+    client._emit(EventType.FrontendAMANState, restored);
     expect(store.getState().amanState?.revision).toBe(1);
+    expect(store.getState().amanState?.flights[0].feeder_eat).toEqual(restored.data.flights[0].feeder_eat);
     client._emit(EventType.FrontendAMANState, replacement(2));
     expect(store.getState().amanState?.revision).toBe(2);
     client._emit(EventType.FrontendAMANState, replacement(1));

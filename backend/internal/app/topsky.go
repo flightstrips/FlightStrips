@@ -16,8 +16,8 @@ type topSkySessions interface {
 	GetByNameAndAirport(context.Context, string, string) (*models.Session, error)
 }
 
-// TopSky polls with a plain GET. Only an explicit operator opt-in publishes
-// the allowlisted LIVE EKCH projection. Never accept a session from a caller.
+// TopSky polls with an unauthenticated GET. Only publish the allowlisted
+// LIVE EKCH projection. Never accept a session from a caller.
 func newTopSkyFeed(enabled bool, transport *amanTransport, sessions topSkySessions, cfg terminal.Configuration, now func() time.Time) http.Handler {
 	if !enabled || transport == nil || transport.mode != aman.ModeAuthoritative || cfg.Airport != "EKCH" {
 		return nil

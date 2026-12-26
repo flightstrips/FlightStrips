@@ -124,7 +124,7 @@ func main() {
 		EFBCallsignLookup:               envBool("EFB_CALLSIGN_LOOKUP", false),
 		EFBTraining:                     envBool("EFB_TRAINING", false),
 		EnableGSXStandFeed:              envBool("ENABLE_GSX_STAND_FEED", false),
-		EnableTopSkyAMANFeed:            envBool("ENABLE_TOPSKY_AMAN_FEED", false),
+		EnableTopSkyAMANFeed:            topSkyFeedEnabled(),
 		EnableALB:                       true,
 		EnableMetar:                     true,
 		EnableVATSIM:                    enableVATSIM,
@@ -237,6 +237,10 @@ func getEnv(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func topSkyFeedEnabled() bool {
+	return envBool("ENABLE_TOPSKY_AMAN_FEED", true)
 }
 
 func envBool(key string, fallback bool) bool {

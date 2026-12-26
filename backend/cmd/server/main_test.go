@@ -238,3 +238,12 @@ func TestReleaseVersionUsesBuildIdentityAndEnvironmentOverride(t *testing.T) {
 		t.Fatalf("environment override: %s", got)
 	}
 }
+
+func TestTopSkyFeedDefaultAndOptOut(t *testing.T) {
+	for value, want := range map[string]bool{"": true, "true": true, "false": false} {
+		t.Setenv("ENABLE_TOPSKY_AMAN_FEED", value)
+		if got := topSkyFeedEnabled(); got != want {
+			t.Errorf("ENABLE_TOPSKY_AMAN_FEED=%q: got %t, want %t", value, got, want)
+		}
+	}
+}

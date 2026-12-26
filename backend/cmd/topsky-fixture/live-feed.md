@@ -7,21 +7,23 @@ There is no window-message sender or upstream proxy.
 ## Isolated setup
 
 1. Start with the [offline probe](README.md) to check the installed build.
-2. On an isolated backend running authoritative EKCH AMAN, set
-   `ENABLE_TOPSKY_AMAN_FEED=true` and restart the backend. The default is
-   false. Restrict network access before enabling it. This is a plain GET
+2. The server enables the feed by default for authoritative EKCH AMAN.
+   Check network access before deploying. This is a plain GET
    without authentication. Anyone with access can read callsigns, aircraft
    and flight-plan summary fields, runway order and feeder timing.
-3. Request `GET /api/aman/topsky/MAESTRO_sequence_data_EKCH.json`. Check
+3. Request `GET /api/aman/ekch/topsky/maestro_sequence_data.json`. Check
    the source timestamp and flight identities against that backend's LIVE
    sequence. The session name is fixed, including in development.
 4. Only in a separate disposable TopSky profile and plugin directory, try
    these settings, replacing the example host with the isolated server.
-   Use the URL directory as in the ESAA provider configuration.
+   Use the URL directory as in the ESAA provider configuration. The same
+   directory also serves `MAESTRO_sequence_data_EKCH.json` for clients
+   that append the airport-specific filename. Query parameters cannot
+   change the airport or session.
 
 ```ini
 AMAN_Airports=EKCH
-AMAN_URL=https://example.invalid/api/aman/topsky
+AMAN_URL=https://example.invalid/api/aman/ekch/topsky
 AMAN_LoadInterval=30
 AMAN_MaxDataAge=90
 AMAN_MinState=1
@@ -33,7 +35,8 @@ against the feeder clocks, including a hold, a runway change, loss of feed
 and a reconnect. Do not replace a shared provider URL. This endpoint serves
 only EKCH. Retain the original profile for ESSA/ESSB or any other provider.
 An AMAN window message can disable URL polling. To roll back, close the
-test profile, unset the flag and restart the test backend.
+test profile. To disable both routes, set `ENABLE_TOPSKY_AMAN_FEED=false`
+and restart the backend.
 
 ## Publication rules
 

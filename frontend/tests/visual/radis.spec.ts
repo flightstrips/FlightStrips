@@ -856,6 +856,8 @@ test("the command bar offers settings and VACS calls with their state colours", 
     await page.setViewportSize({width, height});
     await bar.screenshot({path: info.outputPath(`radis-command-bar-${width}x${height}.png`)});
     const outer = (await bar.boundingBox())!;
+    expect(await bar.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+    expect(await bar.getByText("READ ONLY").evaluate(e => {const range = document.createRange(); range.selectNodeContents(e); return range.getClientRects().length;})).toBe(1);
     for (const control of [phone, settings, bar.locator(".radis-clock")]) {
       const box = (await control.boundingBox())!;
       expect(box.y).toBeGreaterThanOrEqual(outer.y);
@@ -863,4 +865,10 @@ test("the command bar offers settings and VACS calls with their state colours", 
       expect(box.x + box.width).toBeLessThanOrEqual(width);
     }
   }
+
+  await settings.click();
+  await dialog.getByLabel("Enable VACS voice integration").uncheck();
+  await dialog.getByRole("button", {name: "ESC"}).click();
+  await expect(phone).toHaveCount(0);
+  await expect(settings).toBeVisible();
 });

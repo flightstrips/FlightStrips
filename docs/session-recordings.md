@@ -304,8 +304,11 @@ Legacy incomplete
 ## Reviewer access
 
 A listed reviewer asks a controller for access, the controller decides, and the
-reviewer then reads that controller's recordings. Reading needs an approved
-grant and the reviewer still being listed. Reviewers never append, import or
+reviewer then reads that controller's recordings. The controller sets how long
+an approval lasts, from 1 hour to 90 days. Reading needs an approved grant that
+has not expired and the reviewer still being listed; both are checked on every
+read, so a live follow stops at its next poll after access ends. A complete
+session already open in the browser stays on screen until it is closed. Reviewers never append, import or
 delete another controller's recordings. Each reviewer download, and the first
 read of each live follow, is logged with the reviewer, owner and recording id.
 
@@ -314,14 +317,18 @@ read of each live follow, is logged with the reviewer, owner and recording id.
   for access, though owners still see approved grants they can revoke.
   `incoming` holds the caller's pending requests and approved grants as owner;
   `outgoing` holds every request the caller made as reviewer. Each entry is
-  `{cid,status,requestedAt,decidedAt,active}` where `cid` is the other
+  `{cid,status,requestedAt,decidedAt,active,expiresAt,expired}` where `cid` is the other
   controller, `status` is `pending`, `approved`, `declined` or `revoked`, times
   are epoch milliseconds and `active` is false when the reviewer is no longer
   listed. Pending requests from reviewers no longer listed are left out.
+  `expiresAt` is when approved access ends, or null. Access that ran out leaves
+  `incoming`; in `outgoing` it has status `revoked` with `expired` true, so
+  players from before time limits still offer to ask again.
 - `POST /api/recordings/access/requests/{ownerCid}` asks for access and returns
-  `{status, created}`. A declined or revoked request becomes pending again;
+  `{status, created}`. A declined, revoked or expired request becomes pending again;
   pending and approved ones are unchanged. `created` is true when this call made
-  the request pending (new, or renewed after a decline or revoke) and false when
+  the request pending (new, or renewed after a decline, revoke or
+  expiry) and false when
   it was already pending or approved. If the owner decides between the two
   statements the server uses, `status` can also be `declined` or `revoked` with
   `created` false: the request was not reopened, and asking again reopens it. Reviewers are trusted, so there is no cooldown
@@ -333,13 +340,17 @@ read of each live follow, is logged with the reviewer, owner and recording id.
   approved it in the meantime. It works even after the reviewer is no longer
   listed.
 - `PUT /api/recordings/access/grants/{reviewerCid}` with
-  `{"status":"approved"|"declined"|"revoked","requestedAt":ms}` records the
-  owner's decision (204). Approving and declining apply to pending requests and
-  need `requestedAt`, the request time from the owner's overview (400 without
+  `{"status":"approved"|"declined"|"revoked","requestedAt":ms,"duration":{"value":3,"unit":"days"}}`
+  records the owner's decision (204). `duration` is only for approvals: a whole
+  number of `hours` (1-2160) or `days` (1-90, 24 hours each), counted from the
+  approval. Anything else is a 400. An approval without it (or with `null`), from
+  a player opened before time limits were released, lasts 1 day. Approving and
+  declining apply to pending requests and need `requestedAt`, the request time from the owner's overview (400 without
   it). If the reviewer withdrew and asked again since the owner loaded the
   overview, the times differ and the decision is refused with 409 ("access
   request changed"), leaving the new request pending for the owner to review.
-  Revoking applies to approved grants and ignores `requestedAt`. Any other change
+  Revoking applies to approved grants and ignores `requestedAt`; revoking one
+  that already expired succeeds and leaves it expired. Any other change
   returns 409, as does approving a reviewer who is no longer listed. An unknown
   request returns 404.
 - `GET /api/recordings?owner={ownerCid}` and `GET /api/recordings/{id}?owner={ownerCid}`
@@ -353,11 +364,19 @@ read of each live follow, is logged with the reviewer, owner and recording id.
   the cursor: without it every read is 404, the same as a missing recording,
   so a malformed cursor cannot reveal whether a recording exists. Opened from
   another controller's list, the player names that owner on every poll, so a
-  reviewer whose access ends (revoked, or no longer listed once the backend
-  restarts) is stopped by the next poll with "This session is no longer shared
+  reviewer whose access ends (expired, revoked, or no longer listed once the
+  backend restarts) is stopped by the next poll with "This session is no longer shared
   with you, or CID X deleted it." Switching the library back to the reviewer's
   own sessions does not stop a session already on screen; it keeps following
   under the reviewer's access.
+
+Migration `0076` adds the end time and gives approvals made before it 7 days. An
+approval without an end time gives no access. During a rolling deploy a replica
+that still runs the previous version writes approvals without an end, or keeps
+the end of an earlier approval of the same reviewer; without one the reviewer has
+to ask again. It also keeps ignoring end times until it is replaced, and refuses
+approvals from the updated player, so finish releasing the backend before the
+player.
 
 ## External uploads
 

@@ -9,13 +9,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 )
 
@@ -68,6 +72,162 @@ func TestParseReviewerCIDs(t *testing.T) {
 		_, err = ParseReviewerCIDs("1581824," + invalid)
 		require.Error(t, err, invalid)
 	}
+}
+
+func TestAccessDurationLifetime(t *testing.T) {
+	for _, valid := range []struct {
+		duration AccessDuration
+		want     time.Duration
+	}{
+		{AccessDuration{1, "hours"}, time.Hour},
+		{AccessDuration{2160, "hours"}, 90 * 24 * time.Hour},
+		{AccessDuration{1, "days"}, 24 * time.Hour},
+		{AccessDuration{90, "days"}, 90 * 24 * time.Hour},
+	} {
+		got, err := valid.duration.Lifetime()
+		require.NoError(t, err, valid.duration)
+		require.Equal(t, valid.want, got, valid.duration)
+	}
+	for _, invalid := range []AccessDuration{
+		{0, "hours"}, {-1, "days"}, {2161, "hours"}, {91, "days"}, {math.MaxInt64, "hours"}, {math.MaxInt64, "days"},
+		{1, ""}, {1, "minutes"}, {1, "weeks"}, {1, "months"}, {1, "forever"}, {1, "Days"},
+	} {
+		_, err := invalid.Lifetime()
+		require.Error(t, err, invalid)
+	}
+}
+
+// expiresIn reads how long from now the stored grant lasts, by the database's clock.
+func expiresIn(t *testing.T, pool *pgxpool.Pool) time.Duration {
+	t.Helper()
+	var seconds float64
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT extract(epoch FROM expires_at-now())::float8 FROM controller_recording_access
+        WHERE owner_cid=$1 AND reviewer_cid=$2`, accessOwner, accessReviewer).Scan(&seconds))
+	return time.Duration(seconds * float64(time.Second))
+}
+
+func TestPostgresAccessExpires(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	require.NoError(t, store.Append(ctx, accessOwner, recordingID, 0, validBatch()))
+	settle(t, pool)
+	listed := []string{accessReviewer}
+	call := func(method, path, cid, body string) *httptest.ResponseRecorder {
+		return accessRequest(t, store, listed, method, path, cid, body)
+	}
+	list := "/recordings?owner=" + accessOwner
+	download := "/recordings/" + recordingID + "?owner=" + accessOwner
+	live := "/recordings/" + recordingID + "/live?owner=" + accessOwner
+	requestPath := "/recordings/access/requests/" + accessOwner
+	grantPath := "/recordings/access/grants/" + accessReviewer
+	overview := func(cid string) accessOverview {
+		t.Helper()
+		return decodeOverview(t, call("GET", "/recordings/access", cid, ""))
+	}
+	ask := func() int64 {
+		t.Helper()
+		require.JSONEq(t, `{"status":"pending","created":true}`, call("POST", requestPath, accessReviewer, "").Body.String())
+		entry := overview(accessOwner).Incoming[0]
+		require.Nil(t, entry.ExpiresAt, "a request has no end until it is approved")
+		return entry.RequestedAt
+	}
+	approve := func(requested int64, duration string) *httptest.ResponseRecorder {
+		return call("PUT", grantPath, accessOwner, fmt.Sprintf(`{"status":"approved","requestedAt":%d%s}`, requested, duration))
+	}
+	expire := func() {
+		t.Helper()
+		_, err := pool.Exec(ctx, `UPDATE controller_recording_access SET expires_at=now()`)
+		require.NoError(t, err)
+	}
+	requireNoAccess := func() {
+		t.Helper()
+		require.Equal(t, 403, call("GET", list, accessReviewer, "").Code)
+		expired := call("GET", download, accessReviewer, "")
+		missing := call("GET", "/recordings/2f0c4b8e-6f7a-4c1d-9e2b-3a4b5c6d7e8f?owner="+accessOwner, accessReviewer, "")
+		require.Equal(t, 404, expired.Code)
+		require.Equal(t, missing.Body.String(), expired.Body.String(), "an expired reader cannot tell whether a recording exists")
+		require.Equal(t, 404, call("GET", live, accessReviewer, "").Code)
+	}
+
+	requested := ask()
+	for _, invalid := range []string{
+		`{"value":0,"unit":"days"}`, `{"value":91,"unit":"days"}`, `{"value":2161,"unit":"hours"}`, `{"value":1,"unit":"weeks"}`,
+		`{"value":1.5,"unit":"days"}`, `{"value":1}`, `{"unit":"days"}`, `{}`, `"1d"`,
+	} {
+		require.Equal(t, 400, approve(requested, `,"duration":`+invalid).Code, invalid)
+	}
+	require.Equal(t, 400, call("PUT", grantPath, accessOwner, fmt.Sprintf(`{"status":"declined","requestedAt":%d,"duration":{"value":1,"unit":"days"}}`, requested)).Code)
+	require.Equal(t, AccessPending, overview(accessOwner).Incoming[0].Status, "a refused duration leaves the request waiting")
+
+	require.Equal(t, 204, approve(requested, `,"duration":{"value":3,"unit":"hours"}`).Code)
+	require.InDelta(t, 3*time.Hour, expiresIn(t, pool), float64(time.Minute))
+	for _, path := range []string{list, download, live} {
+		require.Equal(t, 200, call("GET", path, accessReviewer, "").Code, path)
+	}
+	// Both controllers see the same end.
+	incoming, outgoing := overview(accessOwner).Incoming[0], overview(accessReviewer).Outgoing[0]
+	require.NotNil(t, incoming.ExpiresAt)
+	require.Equal(t, incoming.ExpiresAt, outgoing.ExpiresAt)
+	require.False(t, outgoing.Expired)
+	// Asking again never extends access that still stands.
+	require.JSONEq(t, `{"status":"approved","created":false}`, call("POST", requestPath, accessReviewer, "").Body.String())
+	require.InDelta(t, 3*time.Hour, expiresIn(t, pool), float64(time.Minute))
+
+	expire()
+	requireNoAccess()
+	require.Empty(t, overview(accessOwner).Incoming)
+	outgoing = overview(accessReviewer).Outgoing[0]
+	require.Equal(t, AccessRevoked, outgoing.Status, "players from before time limits know this status")
+	require.True(t, outgoing.Expired)
+	require.NotNil(t, outgoing.ExpiresAt)
+
+	// An owner's page from before it ran out can still revoke it: nothing is
+	// left to end, and the reviewer still sees that it expired.
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, `{"status":"revoked"}`).Code)
+	require.Equal(t, outgoing, overview(accessReviewer).Outgoing[0])
+
+	// Ask again after it ran out; the new approval has its own end.
+	requested = ask()
+	require.Equal(t, 204, approve(requested, `,"duration":{"value":90,"unit":"days"}`).Code)
+	require.InDelta(t, 90*24*time.Hour, expiresIn(t, pool), float64(time.Minute))
+	// Revoking ends it early.
+	require.Equal(t, 204, call("PUT", grantPath, accessOwner, `{"status":"revoked"}`).Code)
+	requireNoAccess()
+	require.False(t, overview(accessReviewer).Outgoing[0].Expired)
+
+	// A player opened before the release names no duration: one day.
+	requested = ask()
+	require.Equal(t, 204, approve(requested, "").Code)
+	require.InDelta(t, 24*time.Hour, expiresIn(t, pool), float64(time.Minute))
+
+	// A replica from before time limits writes no end: that gives no access.
+	_, err := pool.Exec(ctx, `UPDATE controller_recording_access SET expires_at=NULL`)
+	require.NoError(t, err)
+	requireNoAccess()
+	require.True(t, overview(accessReviewer).Outgoing[0].Expired)
+	// Withdrawing access that already ended does not claim access was given up.
+	require.JSONEq(t, `{"status":"revoked"}`, call("DELETE", requestPath, accessReviewer, "").Body.String())
+}
+
+func TestPostgresMigrationEndsExistingApprovals(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	migration, err := os.ReadFile(filepath.Join("..", "..", "migrations", "0076-recording-access-expiry.sql"))
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `ALTER TABLE controller_recording_access DROP COLUMN expires_at;
+        INSERT INTO controller_recording_access(owner_cid,reviewer_cid,status) VALUES
+        ('1111111','2222222','approved'),('1111111','3333333','pending'),('1111111','4444444','revoked')`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, string(migration))
+	require.NoError(t, err)
+	require.InDelta(t, 7*24*time.Hour, expiresIn(t, pool), float64(time.Minute))
+	var others int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM controller_recording_access WHERE status<>'approved' AND expires_at IS NULL`).Scan(&others))
+	require.Equal(t, 2, others)
+	access, err := NewStore(pool).HasAccess(ctx, accessOwner, accessReviewer)
+	require.NoError(t, err)
+	require.True(t, access)
 }
 
 func TestAPIAccessNeedsAccessStore(t *testing.T) {

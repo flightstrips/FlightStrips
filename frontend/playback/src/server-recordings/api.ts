@@ -1,4 +1,5 @@
 import { RecordingApiError, SIGN_IN_EXPIRED } from "./errors"
+import type { AccessDuration } from "./access-duration"
 import type { AccessEntry } from "./types"
 
 export { RecordingApiError }
@@ -120,13 +121,14 @@ export async function withdrawAccess(apiUrl: string, owner: string, token: strin
 /**
  * A controller approves, declines or revokes a reviewer. Approving and
  * declining send the request time the controller saw, so a request the
- * reviewer sent again since is refused instead of decided unseen.
+ * reviewer sent again since is refused instead of decided unseen. An approval
+ * also says how long it lasts.
  */
-export async function decideAccess(apiUrl: string, reviewer: string, status: AccessDecision, requestedAt: number | null, token: string, signal: AbortSignal): Promise<void> {
+export async function decideAccess(apiUrl: string, reviewer: string, status: AccessDecision, requestedAt: number | null, duration: AccessDuration | null, token: string, signal: AbortSignal): Promise<void> {
   await sendAccess(apiUrl, "PUT", `/grants/${encodeURIComponent(reviewer)}`, token, signal, {
     notFound: "This request was withdrawn.",
     conflict: status === "approved" ? "This CID can no longer review sessions, or the request was already decided." : "This request was already decided.",
     invalid: unexpected,
     changed: `CID ${reviewer} sent a new request. Review it again.`,
-  }, status === "revoked" || requestedAt === null ? { status } : { status, requestedAt })
+  }, status === "revoked" || requestedAt === null ? { status } : { status, requestedAt, ...(status === "approved" && duration ? { duration } : {}) })
 }

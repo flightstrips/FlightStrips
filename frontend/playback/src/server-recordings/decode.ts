@@ -41,10 +41,15 @@ function accessEntries(value: unknown): AccessEntry[] {
   if (!Array.isArray(value)) throw new Error("The server returned unreadable access details.")
   return value.map((item: unknown) => {
     if (!object(item) || typeof item.cid !== "string" || !CID.test(item.cid) || typeof item.status !== "string" || !ACCESS_STATUSES.includes(item.status)
-      || !timestamp(item.requestedAt) || (item.decidedAt !== null && !timestamp(item.decidedAt)) || typeof item.active !== "boolean") {
+      || !timestamp(item.requestedAt) || (item.decidedAt !== null && !timestamp(item.decidedAt)) || typeof item.active !== "boolean"
+      || (item.expiresAt !== undefined && item.expiresAt !== null && !timestamp(item.expiresAt)) || (item.expired !== undefined && typeof item.expired !== "boolean")) {
       throw new Error("The server returned unreadable access details.")
     }
-    return { cid: item.cid, status: item.status as AccessEntry["status"], requestedAt: item.requestedAt, decidedAt: item.decidedAt as number | null, active: item.active }
+    return {
+      cid: item.cid, status: item.status as AccessEntry["status"], requestedAt: item.requestedAt, decidedAt: item.decidedAt as number | null, active: item.active,
+      // A server from before time limits sends neither.
+      expiresAt: (item.expiresAt as number | null | undefined) ?? null, expired: item.expired === true,
+    }
   })
 }
 

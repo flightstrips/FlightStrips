@@ -9,11 +9,12 @@ import type { RecordingAccessApi } from "./use-recording-access"
 const auth = vi.hoisted(() => ({ value: {} as RecordingAuth }))
 vi.mock("./auth", () => ({ useRecordingAuth: () => auth.value }))
 import { AccessPanel, AccessRequests, useAccessFocus, type FocusAfterChange } from "./AccessPanel"
+import { formatDateTime } from "@/lib/format"
 import { SIGN_IN_EXPIRED } from "./errors"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 
 const at = Date.UTC(2026, 11, 15, 12)
-const entry = (cid: string, status: AccessEntry["status"], active = true): AccessEntry => ({ cid, status, requestedAt: at, decidedAt: status === "pending" ? null : at, active })
+const entry = (cid: string, status: AccessEntry["status"], active = true, over: Partial<AccessEntry> = {}): AccessEntry => ({ cid, status, requestedAt: at, decidedAt: status === "pending" ? null : at, active, expiresAt: null, expired: false, ...over })
 
 function access(overview: AccessOverview | null, over: Partial<RecordingAccessApi> = {}): RecordingAccessApi {
   return {
@@ -45,10 +46,50 @@ describe("controller's own sessions", () => {
     expect(screen.getByRole("list", { name: "Access requests" })).toHaveTextContent("CID 2222222")
     expect(screen.getByRole("list", { name: "Access requests" })).not.toHaveTextContent("CID 4444444")
     await userEvent.click(screen.getByRole("button", { name: "Approve CID 2222222" }))
-    expect(api.decide).toHaveBeenCalledWith("2222222", "approved")
+    expect(api.decide).toHaveBeenCalledWith("2222222", "approved", { value: 1, unit: "days" })
     await userEvent.click(screen.getByRole("button", { name: "Decline CID 2222222" }))
     expect(api.decide).toHaveBeenCalledWith("2222222", "declined")
     expect(screen.queryByRole("heading", { name: "Other controllers' sessions" })).toBeNull()
+  })
+
+  it("lets the controller choose hours or days, and nothing else", async () => {
+    const api = access({ enabled: true, isReviewer: false, incoming: [entry("2222222", "pending")], outgoing: [] })
+    render(<AccessRequests access={api} />)
+    await userEvent.click(screen.getByRole("combobox", { name: "Hours or days" }))
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["hours", "days"])
+    await userEvent.click(screen.getByRole("option", { name: "hours" }))
+    const value = screen.getByRole("textbox", { name: "Number of hours" })
+    await userEvent.clear(value)
+    await userEvent.type(value, "12{Enter}")
+    expect(api.decide).toHaveBeenCalledWith("2222222", "approved", { value: 12, unit: "hours" })
+  })
+
+  it.each(["", "0", "91", "1.5", "-1", "forever"])("refuses %j days and returns to the field", async (text) => {
+    const api = access({ enabled: true, isReviewer: false, incoming: [entry("2222222", "pending")], outgoing: [] })
+    render(<AccessRequests access={api} />)
+    const value = screen.getByRole("textbox", { name: "Number of days" })
+    await userEvent.clear(value)
+    if (text) await userEvent.type(value, text)
+    await userEvent.click(screen.getByRole("button", { name: "Approve CID 2222222" }))
+    expect(api.decide).not.toHaveBeenCalled()
+    expect(value).toHaveFocus()
+    expect(value).toHaveAccessibleDescription("Enter a whole number from 1 to 90 days.")
+  })
+
+  it("shows both controllers when access ends, and that it has expired", () => {
+    const expiresAt = Date.UTC(2026, 11, 20, 12)
+    const until = formatDateTime(expiresAt)
+    render(<AccessPanel onView={vi.fn()} access={access({
+      enabled: true, isReviewer: true, incoming: [entry("2222222", "approved", true, { expiresAt })],
+      outgoing: [entry("1111111", "approved", true, { expiresAt }), entry("7777777", "revoked", true, { expiresAt, expired: true }), entry("8888888", "revoked", true, { expired: true })],
+    })} />)
+    expect(screen.getByRole("list", { name: "Who can see my sessions" })).toHaveTextContent(`Until ${until}`)
+    const outgoing = screen.getByRole("list", { name: "Your access requests" })
+    expect(outgoing).toHaveTextContent(`CID 1111111Until ${until}`)
+    expect(screen.getByRole("button", { name: "Open sessions of CID 1111111" })).toHaveAccessibleDescription(`Until ${until}`)
+    expect(outgoing).toHaveTextContent(`CID 7777777 · Expired ${until}`)
+    expect(outgoing).toHaveTextContent(/CID 8888888 · Expired(?! Dec)/)
+    expect(screen.getByRole("button", { name: "Ask again: CID 7777777" })).toBeEnabled()
   })
 
   it("lists who can see the sessions, including reviewers no longer listed, and revokes", async () => {

@@ -166,6 +166,15 @@ describe("access overview", () => {
     expect(decodeAccessOverview(overview("approved")).incoming[0].status).toBe("approved")
   })
 
+  it("reads when access ends, and accepts a server from before time limits", () => {
+    const limited = { ...overview("revoked"), incoming: [{ ...entry, status: "revoked", expiresAt: start + 1, expired: true }] }
+    expect(decodeAccessOverview(limited).incoming[0]).toMatchObject({ expiresAt: start + 1, expired: true })
+    expect(decodeAccessOverview(overview("approved")).incoming[0]).toMatchObject({ expiresAt: null, expired: false })
+    for (const bad of [{ expiresAt: "soon" }, { expired: "yes" }]) {
+      expect(() => decodeAccessOverview({ ...overview("approved"), incoming: [{ ...entry, ...bad }] })).toThrow("The server returned unreadable access details.")
+    }
+  })
+
   it.each([[["approved"]], [{ toString: (): string => "approved" }], ["granted"], [null]])("rejects the status %j", (status) => {
     expect(() => decodeAccessOverview(overview(status))).toThrow("The server returned unreadable access details.")
   })

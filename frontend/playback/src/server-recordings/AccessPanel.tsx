@@ -2,6 +2,9 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type R
 import { Check, ChevronRight, Loader2, Send, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { formatDateTime } from "@/lib/format"
+import { MAX_ACCESS, parseAccessDuration, type AccessDuration, type AccessUnit } from "./access-duration"
 import { isCid } from "./decode"
 import { SIGN_IN_EXPIRED } from "./errors"
 import { useRecordingAuth } from "./auth"
@@ -13,6 +16,10 @@ const outgoingStatus: Record<AccessEntry["status"], string> = {
   approved: "Approved",
   declined: "Declined",
   revoked: "Access removed",
+}
+
+function outgoingLabel(entry: AccessEntry): string {
+  return entry.expired ? `Expired${entry.expiresAt === null ? "" : ` ${formatDateTime(entry.expiresAt)}`}` : outgoingStatus[entry.status]
 }
 
 const row = "flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm"
@@ -43,7 +50,7 @@ export function useAccessFocus(access: RecordingAccessApi, root: RefObject<HTMLE
     if (!lost) return
     const rows = container ? [...container.querySelectorAll<HTMLElement>(`[data-access-list="${next.list}"] > li`)] : []
     const candidate = rows[Math.min(next.index, rows.length - 1)]
-    const button = candidate?.querySelector<HTMLElement>("button:not(:disabled)")
+    const button = candidate?.querySelector<HTMLElement>("[data-access-action]:not(:disabled)") ?? candidate?.querySelector<HTMLElement>("button:not(:disabled)")
     const title = container?.querySelector<HTMLElement>(`[data-access-heading="${next.list}"]`)
     ;(button ?? title ?? fallback.current)?.focus()
   })
@@ -55,15 +62,63 @@ function Spinner({ access, cid, action, icon }: { access: RecordingAccessApi; ci
   return access.busyCid === cid && access.busyAction !== null && actions.includes(access.busyAction) ? <Loader2 className="animate-spin" /> : <>{icon}</>
 }
 
+/** One waiting request. The controller sets how long access lasts before approving it. */
+function AccessRequestRow({ access, entry, onDecide }: { access: RecordingAccessApi; entry: AccessEntry; onDecide: (status: "approved" | "declined", duration: AccessDuration | null) => void }) {
+  const [value, setValue] = useState("1")
+  const [unit, setUnit] = useState<AccessUnit>("days")
+  const [invalid, setInvalid] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const errorId = useId()
+  const busy = access.busyCid !== null
+  const approve = (event: FormEvent) => {
+    event.preventDefault()
+    const duration = parseAccessDuration(value, unit)
+    setInvalid(duration === null)
+    if (duration) onDecide("approved", duration)
+    else input.current?.focus()
+  }
+  return (
+    <li className="space-y-2 rounded-xl border px-3.5 py-2.5 text-sm">
+      <p className="tabular break-words">CID {entry.cid} <span className="text-muted-foreground">wants to see your sessions</span></p>
+      <form className="flex flex-wrap items-center gap-2" onSubmit={approve} noValidate>
+        <div role="group" aria-label={`Access length for CID ${entry.cid}`} className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground" aria-hidden="true">For</span>
+          <Input
+            ref={input} className="h-8 w-16" inputMode="numeric" autoComplete="off" aria-label={`Number of ${unit}`} value={value} disabled={busy}
+            aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
+            onChange={(event) => { setValue(event.target.value); setInvalid(false) }}
+          />
+          <Select value={unit} onValueChange={(next) => { setUnit(next as AccessUnit); setInvalid(false) }} disabled={busy}>
+            <SelectTrigger size="sm" aria-label="Hours or days"><SelectValue /></SelectTrigger>
+            <SelectContent position="popper">
+              <SelectItem value="hours">hours</SelectItem>
+              <SelectItem value="days">days</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="ml-auto flex gap-2">
+          <Button type="submit" size="xs" disabled={busy} data-access-action aria-label={`Approve CID ${entry.cid}`}>
+            <Spinner access={access} cid={entry.cid} action="approved" icon={<Check />} /> Approve
+          </Button>
+          <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => onDecide("declined", null)} aria-label={`Decline CID ${entry.cid}`}>
+            <Spinner access={access} cid={entry.cid} action="declined" icon={<X />} /> Decline
+          </Button>
+        </div>
+      </form>
+      {invalid && <p id={errorId} className="text-xs text-destructive">Enter a whole number from 1 to {MAX_ACCESS[unit]} {unit}.</p>}
+    </li>
+  )
+}
+
 /** Requests waiting for the controller's decision, shown above their sessions. */
 export function AccessRequests({ access, onChange }: { access: RecordingAccessApi; onChange?: FocusAfterChange }) {
   const pending = access.overview?.incoming.filter((entry) => entry.status === "pending") ?? []
-  const busy = access.busyCid !== null
   const error = access.actionList === "requests" ? access.actionError : null
   if (pending.length === 0 && !error) return null
-  const decide = (cid: string, index: number, status: "approved" | "declined") => {
+  const decide = (cid: string, index: number, status: "approved" | "declined", duration: AccessDuration | null) => {
     onChange?.("requests", index)
-    void access.decide(cid, status)
+    if (duration) void access.decide(cid, status, duration)
+    else void access.decide(cid, status)
   }
   return (
     <section aria-labelledby="access-requests-title" className="space-y-2">
@@ -71,15 +126,7 @@ export function AccessRequests({ access, onChange }: { access: RecordingAccessAp
       {pending.length > 0 && (
         <ul className="space-y-1" aria-label="Access requests" data-access-list="requests">
           {pending.map((entry, index) => (
-            <li key={entry.cid} className={row}>
-              <span className="tabular min-w-0 flex-1 break-words">CID {entry.cid}</span>
-              <Button size="xs" disabled={busy} onClick={() => decide(entry.cid, index, "approved")} aria-label={`Approve CID ${entry.cid}`}>
-                <Spinner access={access} cid={entry.cid} action="approved" icon={<Check />} /> Approve
-              </Button>
-              <Button size="xs" variant="ghost" disabled={busy} onClick={() => decide(entry.cid, index, "declined")} aria-label={`Decline CID ${entry.cid}`}>
-                <Spinner access={access} cid={entry.cid} action="declined" icon={<X />} /> Decline
-              </Button>
-            </li>
+            <AccessRequestRow key={entry.cid} access={access} entry={entry} onDecide={(status, duration) => decide(entry.cid, index, status, duration)} />
           ))}
         </ul>
       )}
@@ -141,6 +188,7 @@ export function AccessPanel({ access, onView, viewDisabled = false, shownErrors 
               <li key={entry.cid} className={row}>
                 <span className="tabular min-w-0 flex-1 break-words">
                   CID {entry.cid}
+                  {entry.expiresAt !== null && <span className="block text-xs text-muted-foreground">Until {formatDateTime(entry.expiresAt)}</span>}
                   {!entry.active && <span className="text-muted-foreground"> · no longer a reviewer</span>}
                 </span>
                 <Button size="xs" variant="ghost" disabled={busy} onClick={() => change("grants", index, () => void access.decide(entry.cid, "revoked"))} aria-label={`Revoke access for CID ${entry.cid}`}>
@@ -174,13 +222,17 @@ export function AccessPanel({ access, onView, viewDisabled = false, shownErrors 
               {overview.outgoing.map((entry, index) => (
                 <li key={entry.cid} className={row}>
                   {entry.status === "approved" ? (
-                    <button type="button" disabled={viewDisabled} className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline disabled:no-underline disabled:opacity-60" onClick={() => onView(entry.cid)} aria-label={`Open sessions of CID ${entry.cid}`}>
-                      <span className="tabular min-w-0 flex-1 truncate">CID {entry.cid}</span>
+                    <button type="button" disabled={viewDisabled} className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline disabled:no-underline disabled:opacity-60" onClick={() => onView(entry.cid)} aria-label={`Open sessions of CID ${entry.cid}`}
+                      aria-describedby={entry.expiresAt !== null ? `${inputId}-until-${entry.cid}` : undefined}>
+                      <span className="tabular min-w-0 flex-1 truncate">
+                        CID {entry.cid}
+                        {entry.expiresAt !== null && <span id={`${inputId}-until-${entry.cid}`} className="block text-xs text-muted-foreground">Until {formatDateTime(entry.expiresAt)}</span>}
+                      </span>
                       <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     </button>
                   ) : (
                     <span className="tabular min-w-0 flex-1 break-words">
-                      CID {entry.cid} <span className="text-muted-foreground">· {outgoingStatus[entry.status]}</span>
+                      CID {entry.cid} <span className="text-muted-foreground">· {outgoingLabel(entry)}</span>
                     </span>
                   )}
                   {(entry.status === "declined" || entry.status === "revoked") && (

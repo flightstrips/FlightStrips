@@ -15,6 +15,19 @@ type accessEntry struct {
 	// Active is false when the reviewer is no longer listed: the grant gives
 	// no access until they are listed again.
 	Active bool `json:"active"`
+	// ExpiresAt is when approved access ends, or ended.
+	ExpiresAt *int64 `json:"expiresAt"`
+	// Expired tells access that ran out from access the owner revoked. Both
+	// have status revoked, which players from before time limits understand.
+	Expired bool `json:"expired"`
+}
+
+func newAccessEntry(cid string, grant AccessGrant, active bool) accessEntry {
+	status := grant.Status
+	if grant.Expired {
+		status = AccessRevoked
+	}
+	return accessEntry{CID: cid, Status: status, RequestedAt: grant.RequestedAt, DecidedAt: grant.DecidedAt, Active: active, ExpiresAt: grant.ExpiresAt, Expired: grant.Expired}
 }
 
 type accessOverview struct {
@@ -124,13 +137,13 @@ func (a *API) accessOverview(w http.ResponseWriter, r *http.Request) {
 		if grant.OwnerCID == cid {
 			active := a.isReviewer(grant.ReviewerCID)
 			// Owners see what still needs a decision and who can see their
-			// sessions; declined and revoked rows are history. A pending
+			// sessions; declined, revoked and expired rows are history. A pending
 			// request from a reviewer who is no longer listed cannot be approved.
-			if grant.Status == AccessApproved || (grant.Status == AccessPending && active) {
-				overview.Incoming = append(overview.Incoming, accessEntry{grant.ReviewerCID, grant.Status, grant.RequestedAt, grant.DecidedAt, active})
+			if (grant.Status == AccessApproved && !grant.Expired) || (grant.Status == AccessPending && active) {
+				overview.Incoming = append(overview.Incoming, newAccessEntry(grant.ReviewerCID, grant, active))
 			}
 		} else {
-			overview.Outgoing = append(overview.Outgoing, accessEntry{grant.OwnerCID, grant.Status, grant.RequestedAt, grant.DecidedAt, overview.IsReviewer})
+			overview.Outgoing = append(overview.Outgoing, newAccessEntry(grant.OwnerCID, grant, overview.IsReviewer))
 		}
 	}
 	_ = json.NewEncoder(w).Encode(overview)
@@ -217,10 +230,23 @@ func (a *API) decideAccess(w http.ResponseWriter, r *http.Request) {
 		// reviewer sent again after the owner loaded the list. Revoking acts
 		// on the grant the owner already approved and does not need it.
 		RequestedAt *int64 `json:"requestedAt"`
+		// Duration is how long an approval lasts.
+		Duration *AccessDuration `json:"duration"`
 	}
 	if err = strictJSON(raw, &decision); err != nil {
 		http.Error(w, "invalid decision", 400)
 		return
+	}
+	if decision.Duration != nil && decision.Status != AccessApproved {
+		http.Error(w, "invalid decision: only an approval has a duration", 400)
+		return
+	}
+	lifetime := legacyAccessLifetime
+	if decision.Duration != nil {
+		if lifetime, err = decision.Duration.Lifetime(); err != nil {
+			http.Error(w, "invalid decision: "+err.Error(), 400)
+			return
+		}
 	}
 	switch decision.Status {
 	case AccessApproved, AccessDeclined:
@@ -238,9 +264,13 @@ func (a *API) decideAccess(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid decision", 400)
 		return
 	}
-	if apiError(w, access.DecideAccess(r.Context(), owner, reviewer, decision.Status, decision.RequestedAt)) {
+	if apiError(w, access.DecideAccess(r.Context(), owner, reviewer, decision.Status, decision.RequestedAt, lifetime)) {
 		return
 	}
-	slog.Info("Recording access decided", "owner", owner, "reviewer", reviewer, "status", decision.Status)
+	attributes := []any{"owner", owner, "reviewer", reviewer, "status", decision.Status}
+	if decision.Status == AccessApproved {
+		attributes = append(attributes, "lifetime", lifetime.String())
+	}
+	slog.Info("Recording access decided", attributes...)
 	w.WriteHeader(http.StatusNoContent)
 }

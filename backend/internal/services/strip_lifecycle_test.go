@@ -1442,3 +1442,88 @@ func TestUpdateClearedFlagForMove_ToNotCleared_ClearsOwner(t *testing.T) {
 	assert.Equal(t, session, routeUpdateSession)
 	assert.False(t, routeUpdateSendUpdate)
 }
+
+func TestEndCoordinationWithoutAcceptance_RouteFailureStillEndsTransfer(t *testing.T) {
+	for name, end := range map[string]func(*StripService) error{
+		"reject": func(svc *StripService) error {
+			return svc.RejectCoordination(context.Background(), 1, "SAS001", "GND_N")
+		},
+		"cancel": func(svc *StripService) error {
+			return svc.CancelCoordinationTransfer(context.Background(), 1, "SAS001", "DEL_N")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var deleted bool
+			recalculations := 0
+			hub := &testutil.MockFrontendHub{}
+			svc := newWorkflowTestService(&testutil.MockStripRepository{
+				GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
+					return &models.Strip{Callsign: "SAS001"}, nil
+				},
+			})
+			svc.SetFrontendHub(hub)
+			svc.SetCoordinationRepo(&testutil.MockCoordinationRepository{
+				GetByStripCallsignFn: func(context.Context, int32, string) (*models.Coordination, error) {
+					return &models.Coordination{ID: 79, FromPosition: "DEL_N", ToPosition: "GND_N"}, nil
+				},
+				DeleteFn: func(context.Context, int32) error {
+					deleted = true
+					return nil
+				},
+			})
+			svc.SetRouteRecalculator(&testutil.MockServer{
+				UpdateRouteForStripFn: func(string, int32, bool) error {
+					assert.True(t, deleted, "the route stays protected until the coordination is gone")
+					recalculations++
+					return errors.New("route unavailable")
+				},
+			})
+
+			require.NoError(t, end(svc))
+			assert.Equal(t, 1, recalculations)
+			require.Len(t, hub.CoordinationRejects, 1)
+		})
+	}
+}
+
+func TestCancelCoordinationTransfer_AirborneRouteRefresh(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		origin      string
+		destination string
+		want        int
+	}{
+		{"departure keeps its next owners", "EKCH", "ENGM", 0},
+		{"missed approach is refreshed", "ENGM", "EKCH", 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			recalculations := 0
+			hub := &testutil.MockFrontendHub{}
+			svc := newWorkflowTestService(&testutil.MockStripRepository{
+				GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
+					return &models.Strip{Callsign: "SAS001", Bay: shared.BAY_AIRBORNE, Origin: test.origin, Destination: test.destination}, nil
+				},
+			})
+			svc.SetSessionRepo(&testutil.MockSessionRepository{GetByIDFn: func(_ context.Context, id int32) (*models.Session, error) {
+				return &models.Session{ID: id, Airport: "EKCH"}, nil
+			}})
+			svc.SetFrontendHub(hub)
+			svc.SetCoordinationRepo(&testutil.MockCoordinationRepository{
+				GetByStripCallsignFn: func(context.Context, int32, string) (*models.Coordination, error) {
+					return &models.Coordination{ID: 80, FromPosition: "APP", ToPosition: "CTR"}, nil
+				},
+				DeleteFn: func(context.Context, int32) error { return nil },
+			})
+			svc.SetRouteRecalculator(&testutil.MockServer{
+				UpdateRouteForStripFn: func(string, int32, bool) error {
+					recalculations++
+					return nil
+				},
+			})
+
+			require.NoError(t, svc.CancelCoordinationTransfer(context.Background(), 1, "SAS001", "APP"))
+			assert.Equal(t, test.want, recalculations)
+			require.Len(t, hub.CoordinationRejects, 1)
+		})
+	}
+}

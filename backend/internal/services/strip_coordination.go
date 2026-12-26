@@ -835,11 +835,51 @@ func (s *StripService) RejectCoordination(ctx context.Context, session int32, ca
 		return errors.New("cannot reject strip which is not transferred to you")
 	}
 
-	if err = coordRepo.Delete(ctx, coordination.ID); err != nil {
+	return s.endCoordinationWithoutAcceptance(ctx, session, callsign, position, coordination)
+}
+
+// endCoordinationWithoutAcceptance removes a pending coordination and catches up
+// on route changes. A pending coordination protects its target from route
+// recalculation, so stand and runway edits made meanwhile only apply here.
+func (s *StripService) endCoordinationWithoutAcceptance(ctx context.Context, session int32, callsign string, position string, coordination *internalModels.Coordination) error {
+	if err := s.coordRepo.Delete(ctx, coordination.ID); err != nil {
 		return err
 	}
 	s.publisher.SendCoordinationReject(session, callsign, position)
+
+	// The transfer has already ended, so a failed refresh must not report the
+	// reject or cancel itself as failed.
+	if err := s.refreshRouteAfterEndedCoordination(ctx, session, callsign); err != nil {
+		slog.ErrorContext(ctx, "Error updating route after coordination ended without acceptance",
+			slog.String("callsign", callsign),
+			slog.Int("session", int(session)),
+			slog.Any("error", err))
+	}
 	return nil
+}
+
+func (s *StripService) refreshRouteAfterEndedCoordination(ctx context.Context, session int32, callsign string) error {
+	routeRecalculator := s.getRouteRecalculator()
+	if routeRecalculator == nil {
+		return nil
+	}
+	strip, err := s.stripReader.GetByCallsign(ctx, session, callsign)
+	if err != nil {
+		return err
+	}
+	if strip.Bay == shared.BAY_AIRBORNE {
+		// An airborne departure has left the airport route, and its owner may not
+		// be on it. Recalculating could offer the aircraft to the ground positions
+		// again. An arrival on a missed approach still has its route ahead.
+		sess, err := s.getCachedSession(ctx, session)
+		if err != nil {
+			return err
+		}
+		if sess != nil && !strings.EqualFold(strings.TrimSpace(strip.Destination), strings.TrimSpace(sess.Airport)) {
+			return nil
+		}
+	}
+	return routeRecalculator.UpdateRouteForStripContext(ctx, callsign, session, true)
 }
 
 // CreateTagRequest creates a tag-request coordination, allowing a non-owner to request the strip tag from the current owner.
@@ -999,11 +1039,7 @@ func (s *StripService) CancelCoordinationTransfer(ctx context.Context, session i
 		return errors.New("cannot cancel a transfer that you did not initiate")
 	}
 
-	if err := coordRepo.Delete(ctx, coordination.ID); err != nil {
-		return err
-	}
-	s.publisher.SendCoordinationReject(session, callsign, position)
-	return nil
+	return s.endCoordinationWithoutAcceptance(ctx, session, callsign, position, coordination)
 }
 
 // FreeStrip releases ownership of a strip and notifies all frontend clients.

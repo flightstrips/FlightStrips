@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.18.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.17.0...docs/v1.18.0) (2026-12-26)
+
+
+### Features
+
+* **playback:** explain session playback, sharing and stored data to controllers ([#1589](https://github.com/flightstrips/FlightStrips/issues/1589)) ([3183d9c](https://github.com/flightstrips/FlightStrips/commit/3183d9cb8738fec5f3969b047ce269dd51ed9a60))
+* **playback:** keep each controller's recording choice on the server ([#1592](https://github.com/flightstrips/FlightStrips/issues/1592)) ([2123fd9](https://github.com/flightstrips/FlightStrips/commit/2123fd99f8b1a5639ae82e2202dc8d398bb6787b))
+
+
+### Bug Fixes
+
+* **playback:** stop keeping activity that belongs to no recording ([#1591](https://github.com/flightstrips/FlightStrips/issues/1591)) ([cf36b2b](https://github.com/flightstrips/FlightStrips/commit/cf36b2b340ba78c457badc6e6b8fbc96f1de6960))
+
 ## [1.17.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.16.0...docs/v1.17.0) (2026-12-26)
 
 

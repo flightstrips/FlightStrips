@@ -88,7 +88,7 @@ func TestProductionMasterPriorities(t *testing.T) {
 }
 
 // TE and TW are geographic: TWR WEST always controls 04L/22R and TWR EAST
-// always controls 04R/22L. Only the staffing position varies with the runway
+// always controls 04R/22L and 12/30. Only the staffing position varies with the runway
 // configuration, so every departure must end at its runway's tower.
 func TestEKCHDeparturesEndAtTheTowerControllingTheRunway(t *testing.T) {
 	registry, err := LoadAirportFiles(ProductionAirportCatalog(), []string{"backend/config/airports/ekch.airport.yaml"}, AirportLoadOptions{RepositoryRoot: testAirportRoot(t)})
@@ -96,7 +96,7 @@ func TestEKCHDeparturesEndAtTheTowerControllingTheRunway(t *testing.T) {
 		t.Fatal(err)
 	}
 	definition, _ := registry.Lookup("EKCH")
-	towers := map[string]string{"04L": "TW", "22R": "TW", "04R": "TE", "22L": "TE"}
+	towers := map[string]string{"04L": "TW", "22R": "TW", "04R": "TE", "22L": "TE", "12": "TE", "30": "TE"}
 	checked := map[string]int{}
 	for _, route := range definition.DomainConfig().Routes {
 		want, ok := towers[route.ForRunway]

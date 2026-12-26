@@ -112,7 +112,9 @@ func TestEkchGwArrivalVariantMatchesEkchConfig(t *testing.T) {
 
 	assertEkchGwOwner(t, []string{"22L", "22R"}, "GWA", "EKCH_A_TWR")
 	assertEkchGwOwner(t, []string{"04L", "04R"}, "GWA", "EKCH_A_TWR")
+	assertEkchGwOwner(t, []string{"12"}, "GWA", "EKCH_D_TWR")
 	assertEkchGwOwner(t, []string{"30"}, "GWA", "EKCH_D_TWR")
+	assertEkchGwOwner(t, []string{"12", "22R"}, "GWA", "EKCH_D_TWR")
 	assertEkchGwOwner(t, []string{"30", "22R"}, "GWA", "EKCH_D_TWR")
 }
 
@@ -121,7 +123,9 @@ func TestEkchGwDepartureVariantAlwaysAssignsToDTower(t *testing.T) {
 
 	assertEkchGwOwner(t, []string{"22L", "22R"}, "GWD", "EKCH_D_TWR")
 	assertEkchGwOwner(t, []string{"04L", "04R"}, "GWD", "EKCH_D_TWR")
+	assertEkchGwOwner(t, []string{"12"}, "GWD", "EKCH_D_TWR")
 	assertEkchGwOwner(t, []string{"30"}, "GWD", "EKCH_D_TWR")
+	assertEkchGwOwner(t, []string{"12", "22R"}, "GWD", "EKCH_D_TWR")
 	assertEkchGwOwner(t, []string{"30", "22R"}, "GWD", "EKCH_D_TWR")
 }
 

@@ -847,7 +847,7 @@ test("the command bar offers settings and VACS calls with their state colours", 
   await phone.click();
   await expect.poll(() => server.vacs.actions.at(-1)).toMatchObject({action: "end", call_id: "call-2"});
 
-  // The widest bar, with READ ONLY showing, still keeps every control on screen.
+  // With READ ONLY and both buttons showing, the bar stays on one line and on screen.
   const own = server.sockets.at(-1)!;
   own.ws.send(JSON.stringify({type: "disconnect", board: own.board, read_only: true}));
   await expect(bar.getByText("READ ONLY")).toBeVisible();

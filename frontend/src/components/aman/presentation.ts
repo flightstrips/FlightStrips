@@ -222,7 +222,7 @@ export function formatGainLoss(seconds: number | null, context: AMANGainLossPres
   if (seconds === null || !context.authoritative) return "Unavailable";
 
   const absolute = Math.abs(seconds);
-  if (absolute < 30) return "=00";
+  if (absolute < 30) return "G00";
 
   const prefix = seconds > 0 ? "G" : "L";
   const minutes = Math.floor((absolute + 30) / 60);

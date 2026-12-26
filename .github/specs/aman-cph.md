@@ -162,7 +162,7 @@ Lifecycle colors are:
 
 Gain/delay emphasis uses:
 
-- any gain or `=00`: `#96D796`;
+- any gain or `G00`: `#96D796`;
 - one through three displayed minutes to lose: `#F0E129`;
 - four or more displayed minutes to lose: `#9C0000`.
 
@@ -554,7 +554,7 @@ The AMAN frontend shows, at minimum:
 - gain/lose instruction;
 - queue opportunity, warnings, degraded data, manual overrides, and GAPs.
 
-Gain/lose is transported internally as signed seconds. Actionable gain is limited to +120 seconds (`G02`) in both the web and EuroScope projections. Physical predictions and committed landing slots remain inspectable; the effective guidance target excludes planned downstream absorption before approach, and residual loss is not silently capped. Controller-facing presentation uses rounded whole minutes: `Gnn` for time to gain, `Lnn` for time to lose/delay, and `=00` when the absolute value is below 30 seconds. Absolute minutes are rounded with `floor((abs(seconds) + 30) / 60)`, zero-padded to two digits, and capped as `L99+` for extreme loss. Labels must consistently use **LOSE**, not **LOOSE**.
+Gain/lose is transported internally as signed seconds. Actionable gain is limited to +120 seconds (`G02`) in both the web and EuroScope projections. Physical predictions and committed landing slots remain inspectable; the effective guidance target excludes planned downstream absorption before approach, and residual loss is not silently capped. Controller-facing presentation uses rounded whole minutes: `Gnn` for time to gain, `Lnn` for time to lose/delay, and `G00` when the absolute value is below 30 seconds. Absolute minutes are rounded with `floor((abs(seconds) + 30) / 60)`, zero-padded to two digits, and capped as `L99+` for extreme loss. Labels must consistently use **LOSE**, not **LOOSE**.
 
 Selecting/scheduling the active landing runway group and setting/scheduling a runway group's arrival rate are independent FMP operations. A rate command must never change runway selection or reassign flights; only the dedicated runway-selection command may perform selection-driven reassignment.
 

@@ -253,3 +253,59 @@ func TestPostgresTurningOffWhileBatchesArriveLeavesNothingOpen(t *testing.T) {
 	require.Equal(t, stopped, countRows(t, pool, "controller_recording_batches"))
 	require.Zero(t, countRows(t, pool, "controller_recordings WHERE ended_at IS NULL"))
 }
+
+func TestPostgresOffDiscardsUploadsThatWouldBeRefused(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	store := NewStore(pool)
+	put := func(id, body string) int {
+		t.Helper()
+		return request(t, store, "PUT", "/recordings/"+id+"/batches/0", "owner-token", body).Code
+	}
+	batch := func(started time.Time, callsign string) string {
+		at := started.UnixMilli()
+		return fmt.Sprintf(`{"scope":"LIVE","startedAt":%d,"capturedThrough":%d,"controllerCallsign":"EKCH_A_APP","events":[{"time":%d,"type":"disconnect","callsign":%q,"data":{}}]}`, at, at, at, callsign)
+	}
+	const second = "33333333-3333-4333-8333-333333333333"
+	ahead := batch(time.Now().Add(5*time.Minute+time.Second), "SAS1")
+	require.Equal(t, 400, put(recordingID, ahead))
+	setRecording(t, store, false)
+	// A computer clock far ahead, and an event the server never accepts.
+	require.Equal(t, 204, put(recordingID, ahead))
+	require.Equal(t, 204, put(second, batch(time.Now(), "NOT A CALLSIGN")))
+	setRecording(t, store, true)
+	time.Sleep(1500 * time.Millisecond)
+	// By now its stamp is acceptable and later than the change.
+	require.Equal(t, 204, put(recordingID, ahead))
+	require.Equal(t, 204, put(second, batch(time.Now(), "SAS1")))
+	require.Zero(t, countRows(t, pool, "controller_recordings"))
+	require.Equal(t, 204, put(otherRecordingID, batch(time.Now(), "SAS1")))
+	require.Equal(t, 1, countRows(t, pool, "controller_recordings"))
+}
+
+func TestPostgresTurningOffKeepsACrashedSessionInterrupted(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	now := time.Now().UnixMilli()
+	upload(t, store, recordingID, 0, now-3600_000, false)
+	_, err := pool.Exec(ctx, `UPDATE controller_recordings SET updated_at=now()-interval '1 hour'`)
+	require.NoError(t, err)
+	upload(t, store, otherRecordingID, 0, now, false)
+	setRecording(t, store, false)
+	list, err := store.List(ctx, "1234567")
+	require.NoError(t, err)
+	require.Len(t, list, 2)
+	require.Equal(t, "complete", list[0].Status)
+	require.Equal(t, "interrupted", list[1].Status)
+}
+
+func TestPostgresASessionStartingWhenRecordingIsTurnedOnIsSaved(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	store := NewStore(pool)
+	setRecording(t, store, false)
+	on := setRecording(t, store, true)
+	upload(t, store, recordingID, 0, *on.ChangedAt-1, false)
+	upload(t, store, otherRecordingID, 0, *on.ChangedAt, false)
+	require.Equal(t, 1, countRows(t, pool, "controller_recordings"))
+	require.Equal(t, 1, countRows(t, pool, "controller_recordings WHERE id='"+otherRecordingID+"'"))
+}

@@ -302,6 +302,18 @@ func (a *API) append(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "batch too large", 413)
 		return
 	}
+	if discarder, ok := a.store.(interface {
+		DiscardUpload(context.Context, string, string) (bool, error)
+	}); ok {
+		discard, err := discarder.DiscardUpload(r.Context(), owner, r.PathValue("id"))
+		if apiError(w, err) {
+			return
+		}
+		if discard {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
 	var batch Batch
 	if err = strictJSON(raw, &batch); err == nil {
 		err = batch.validate(time.Now())

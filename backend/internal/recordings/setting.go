@@ -15,7 +15,8 @@ import (
 // They are until the controller turns it off.
 type Setting struct {
 	Enabled bool `json:"enabled"`
-	// ChangedAt is when the choice last changed (Unix ms), or null.
+	// ChangedAt is when the choice last changed (Unix ms, rounded up), or null.
+	// A session starting at or after it is saved when Enabled.
 	ChangedAt *int64 `json:"changedAt"`
 }
 
@@ -33,7 +34,7 @@ func notRecorded(owner, at string) string {
 		` AND (NOT rs.enabled OR rs.changed_at>to_timestamp(` + at + `::bigint/1000.0))`
 }
 
-const settingColumns = `enabled,floor(extract(epoch FROM changed_at)*1000)::bigint`
+const settingColumns = `enabled,ceil(extract(epoch FROM changed_at)*1000)::bigint`
 
 // lockSetting makes an upload and a change of the setting wait for each other,
 // so nothing is stored after a change that turned recording off. It is taken
@@ -70,15 +71,23 @@ func (s *Store) SetSetting(ctx context.Context, owner string, enabled bool) (Set
 	if err = lockSetting(ctx, tx, owner, true); err != nil {
 		return Setting{}, err
 	}
-	// clock_timestamp: now() is from before the wait for the lock.
+	// Take every lock before the first write: from then on this transaction
+	// holds back live reads until it commits. No recording can start meanwhile.
+	var open []string
+	if !enabled {
+		if open, err = lockOpenRecordings(ctx, tx, owner); err != nil {
+			return Setting{}, err
+		}
+	}
+	// clock_timestamp: now() is from before the wait for the locks.
 	if _, err = tx.Exec(ctx, `INSERT INTO controller_recording_settings(owner_cid,enabled,changed_at)
         SELECT $1,$2,clock_timestamp() WHERE NOT $2 OR EXISTS(SELECT 1 FROM controller_recording_settings WHERE owner_cid=$1)
         ON CONFLICT(owner_cid) DO UPDATE SET enabled=excluded.enabled,changed_at=excluded.changed_at
         WHERE controller_recording_settings.enabled<>excluded.enabled`, owner, enabled); err != nil {
 		return Setting{}, err
 	}
-	if !enabled {
-		if err = stopRecordings(ctx, tx, owner); err != nil {
+	for _, id := range open {
+		if err = stopRecording(ctx, tx, owner, id); err != nil {
 			return Setting{}, err
 		}
 	}
@@ -88,37 +97,74 @@ func (s *Store) SetSetting(ctx context.Context, owner string, enabled bool) (Set
 	return s.Setting(ctx, owner)
 }
 
-// stopRecordings ends owner's open plugin recordings at their last checkpoint.
-// The tombstone makes later batches count as delivered; a conflict would send
-// each of them to the plugin's quarantine folder.
-func stopRecordings(ctx context.Context, tx pgx.Tx, owner string) error {
+func lockOpenRecordings(ctx context.Context, tx pgx.Tx, owner string) ([]string, error) {
 	rows, err := tx.Query(ctx, `SELECT id::text FROM controller_recordings WHERE owner_cid=$1 AND source='plugin' AND ended_at IS NULL ORDER BY id`, owner)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, id := range ids {
 		if err = lockRecordingID(ctx, tx, id); err != nil {
-			return err
-		}
-		ended, err := tx.Exec(ctx, `UPDATE controller_recordings SET ended_at=captured_through,updated_at=now() WHERE id=$1 AND ended_at IS NULL`, id)
-		if err != nil {
-			return err
-		}
-		if ended.RowsAffected() == 0 {
-			continue // Deleted in the meantime.
-		}
-		if err = compactTail(ctx, tx, id, true); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO controller_recording_tombstones(id,owner_cid) VALUES($1,$2) ON CONFLICT DO NOTHING`, id, owner); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return ids, nil
+}
+
+// stopRecording ends one open recording at its last checkpoint. One whose
+// plugin had already gone quiet stays marked as interrupted. The tombstone
+// makes later batches count as delivered; a conflict would send each of them
+// to the plugin's quarantine folder.
+func stopRecording(ctx context.Context, tx pgx.Tx, owner, id string) error {
+	ended, err := tx.Exec(ctx, `UPDATE controller_recordings SET ended_at=captured_through,interrupted=interrupted OR updated_at<now()-interval '2 minutes',updated_at=now()
+        WHERE id=$1 AND ended_at IS NULL`, id)
+	if err != nil || ended.RowsAffected() == 0 { // Deleted in the meantime.
+		return err
+	}
+	if err = compactTail(ctx, tx, id, true); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO controller_recording_tombstones(id,owner_cid) VALUES($1,$2) ON CONFLICT DO NOTHING`, id, owner)
+	return err
+}
+
+// DiscardUpload reports whether a batch for the recording id is to be accepted
+// and discarded whatever it holds: owner turned recording off, or the id has a
+// tombstone. It runs before the batch is validated. A refused batch would stay
+// in the plugin's queue, and one stamped by a clock that is ahead would be
+// saved once recording is back on.
+func (s *Store) DiscardUpload(ctx context.Context, owner, id string) (bool, error) {
+	var check bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_recording_settings WHERE owner_cid=$1 AND NOT enabled)
+        OR EXISTS(SELECT 1 FROM controller_recording_tombstones WHERE id=$2 AND owner_cid=$1)`, owner, id).Scan(&check); err != nil || !check {
+		return false, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	if err = lockSetting(ctx, tx, owner, false); err != nil {
+		return false, err
+	}
+	if err = lockRecordingID(ctx, tx, id); err != nil {
+		return false, err
+	}
+	if deleted, err := tombstoned(ctx, tx, owner, id); err != nil || deleted {
+		return deleted, err
+	}
+	var off bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_recording_settings WHERE owner_cid=$1 AND NOT enabled)`, owner).Scan(&off); err != nil || !off {
+		return false, err
+	}
+	refused, err := refuseUpload(ctx, tx, owner, id, 0)
+	if err != nil || !refused {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
 }
 
 // refuseUpload reports whether a session that began at startedAt must not be

@@ -792,7 +792,7 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 	app.addWorker(fsServer.StartSessionMonitor)
 	app.addWorker(frontendHub.Run)
 	app.addWorker(recordingArchiver.Run)
-	app.addWorker(recordingStore.RunJournalCompaction)
+	app.addWorker(recordingStore.RunMaintenance)
 	app.addWorker(euroscopeHub.Run)
 	if configStore != nil {
 		app.addWorker(configStore.Start)

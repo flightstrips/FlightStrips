@@ -42,8 +42,8 @@ chunks: a recording in progress keeps a short raw tail that is compacted every
 2,000 reports and when it ends, and uploads are written straight to chunks of up
 to 5,000 reports. The sqlc models include the new tables. No external storage
 service or audio service is required. Back up these
-tables with the application's PostgreSQL data. This version does not automatically
-expire recordings or journal data; storage retention needs an operational policy.
+tables with the application's PostgreSQL data. Recordings are removed after 365 days
+(see [Retention](#retention)).
 
 The plugin reuses `[api] enabled` and `baseurl`. For example,
 `wss://api.flightstrips.dk/euroscopeEvents` uploads to
@@ -271,7 +271,7 @@ plugin that is still recording or recovering never retries forever. Deleting an
 uploaded recording and uploading the same file again works: the re-import clears
 the tombstone and stores the recording anew. Deleting a recording that is still in
 progress cleans the journal up to the moment of deletion; activity journaled later
-in that same session is kept, because the journal has no retention policy yet.
+in that same session is kept until it expires (see [Retention](#retention)).
 
 Each event is `{time,type,callsign?,data}`. Positions/disconnects require the
 top-level callsign. Position data is
@@ -341,6 +341,27 @@ return it to the operating system. To shrink the files once the backlog is done,
 while it runs, so activity recorded in that time is lost after the archiver's 5 s limit,
 and needs free disk space for the rows that remain. Check progress with
 `SELECT count(*) FROM controller_activity_journal`.
+
+## Retention
+
+A session recorded by the plugin is kept for 365 days from its end. One that never
+ended is kept until both its last checkpoint and its last received batch are that old.
+Both the end and the checkpoint come from the clock of the controller's computer.
+An uploaded log is kept for 365 days from its latest upload, however old its content
+is: uploading the same log again renews it, or stores it anew once removed. The backend
+looks for expired sessions every hour and removes them one at a time. Each leaves a
+tombstone, as a deletion does, so a plugin that still holds data for it has that data
+accepted and discarded. Tombstones hold only the id, the owner's CID and the time, and
+are kept.
+
+Activity is removed by its own age, 48 hours later. A session lasts at most 48 hours,
+so no remaining session can still show activity older than that, except one without an
+end that is kept only because batches still arrive. This also removes
+activity that never belonged to a session. A chunk is removed as a whole, so activity
+in it can stay stored up to a day longer.
+
+A removed session can only be restored from a database backup. Expiry follows the
+server clock, so a clock set far ahead removes sessions early.
 
 ## Shared access
 

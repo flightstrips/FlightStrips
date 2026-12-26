@@ -462,6 +462,8 @@ func TestPostgresMaintenanceUsesOneConnection(t *testing.T) {
 	require.NoError(t, store.Delete(ctx, "1234567", recordingID))
 	require.Equal(t, 1, countRows(t, pool, "controller_activity_chunks WHERE needs_scrub"))
 	publish(t, pool, base+20, "strip_update", "BACKLOG", viewerB)
+	old := time.Now().Add(-recordingLifetime - time.Hour).UnixMilli()
+	storeRecording(t, pool, otherRecordingID, "7654321", "EKDK_CTR", old, old)
 	settle(t, pool)
 
 	blocker, err := pool.Begin(ctx)
@@ -471,7 +473,7 @@ func TestPostgresMaintenanceUsesOneConnection(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		store.RunJournalCompaction(ctx)
+		store.RunMaintenance(ctx)
 	}()
 	// The blocker's connection and one for maintenance.
 	require.Eventually(t, func() bool { return pool.Stat().AcquiredConns() == 2 }, 10*time.Second, 5*time.Millisecond)
@@ -480,7 +482,7 @@ func TestPostgresMaintenanceUsesOneConnection(t *testing.T) {
 	require.NoError(t, blocker.Rollback(ctx))
 	require.Eventually(t, func() bool {
 		var left int
-		err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM controller_activity_journal)+(SELECT count(*) FROM controller_activity_chunks WHERE needs_scrub)`).Scan(&left)
+		err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM controller_activity_journal)+(SELECT count(*) FROM controller_activity_chunks WHERE needs_scrub)+(SELECT count(*) FROM controller_recordings)`).Scan(&left)
 		return err == nil && left == 0
 	}, 20*time.Second, 20*time.Millisecond)
 	cancel()

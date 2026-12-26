@@ -124,6 +124,7 @@ func main() {
 		EFBCallsignLookup:               envBool("EFB_CALLSIGN_LOOKUP", false),
 		EFBTraining:                     envBool("EFB_TRAINING", false),
 		EnableGSXStandFeed:              envBool("ENABLE_GSX_STAND_FEED", false),
+		EnableTopSkyAMANFeed:            envBool("ENABLE_TOPSKY_AMAN_FEED", false),
 		EnableALB:                       true,
 		EnableMetar:                     true,
 		EnableVATSIM:                    enableVATSIM,

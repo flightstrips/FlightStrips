@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.23.1](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.23.0...frontend/v2.23.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **aman:** show G00 when gain or loss rounds to zero ([#1597](https://github.com/flightstrips/FlightStrips/issues/1597)) ([f346f8d](https://github.com/flightstrips/FlightStrips/commit/f346f8dd4defc542fb728a4987818ace7ffc4a5a))
+
 ## [2.23.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.22.0...frontend/v2.23.0) (2026-12-26)
 
 

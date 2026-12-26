@@ -23,7 +23,7 @@ An uploaded log includes your CID, the start and end times, radar positions and 
 
 Audio, private messages, VACS data, sign-in tokens, passwords, email addresses and local IP addresses are not stored in a recording.
 
-The plugin keeps unsent data, and a small part of sent sessions, in the `session-recordings` folder beside the plugin on your computer.
+The plugin keeps unsent data, data the server refused, and a small part of sent sessions, in the `session-recordings` folder beside the plugin on your computer.
 
 ### Strip changes without a recorded session
 

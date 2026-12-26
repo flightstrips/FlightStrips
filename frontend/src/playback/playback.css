@@ -19,6 +19,8 @@ body { background: var(--color-bay-panel); }
 .playback-board :disabled { opacity: 1; cursor: default !important; }
 .playback-board .bay-page-wrapper { width: 100%; height: 100%; aspect-ratio: auto; }
 .playback-board .radis-view { height: 100%; }
+/* VACS calls and viewer settings do not belong to a recorded board. */
+.playback-board .radis-shared-controls { display: none; }
 /* Recorded state does not blink or animate according to elapsed wall time. */
 .playback-board *, .playback-board *::before, .playback-board *::after { animation: none !important; transition: none !important; }
 @media (max-width: 600px) {

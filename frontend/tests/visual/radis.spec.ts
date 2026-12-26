@@ -7,6 +7,9 @@ function strip(airport: string) {
 async function setup(context: BrowserContext, annotationsAvailable = true, transitionAltitude = 5000) {
   const boards = new Map([[1, strip("EKBI")], [2, strip("EKYT")]]);
   const actions: Record<string, unknown>[] = [];
+  const controllers: Record<string, unknown>[] = [];
+  const vacs: {state: Record<string, unknown>; actions: Record<string, unknown>[]} = {state: {status: "disabled"}, actions: []};
+  let vacsSequence = 0;
   const sockets: Array<{ws: WebSocketRoute; board: Record<string, unknown>}> = [];
   const capabilities = {cdm: true, stands: true, text_pilot: true, pdc: false, aman: false};
   const members = ["EKBI", "EKYT"].map((airport, i) => ({session_id: i + 1, airport, environment: "LIVE", instance_id: "own", membership_id: `m-${i}`, transport_generation: "1", generation: "1", master_epoch: "1", view: "radis", definition_revision: `synthetic-${airport}`, actions: ["strip.move", "strip.annotate","strip.create-local","flight.find-connected","strip.admit-connected","strip.remove","strip.restore"], capabilities, role: "slave", ready: true, read_only: false, callsign: `${airport}_TWR`, position: "118.000"}));
@@ -24,7 +27,12 @@ async function setup(context: BrowserContext, annotationsAvailable = true, trans
         board = event.board;
         sockets.push({ws, board});
         const member = members.find(m => m.session_id === board.session_id)!;
-        ws.send(JSON.stringify({type: "initial", board, definition: {view: "radis", definition_revision: member.definition_revision, actions: member.actions, capabilities, runways: ["09", "27"], board_state: {revisioned:true,recovery_seconds: 123}}, session_id: member.session_id, airport: member.airport, callsign: member.callsign, layout: "RADIS", reset_layout: "RADIS", read_only: false, own_plugin_ready: true, observer: false, position_available: true, controllers: [], strips: [boards.get(member.session_id)], tactical_strips: [], me: {callsign: member.callsign, position: member.position, identifier: "T", section: "TWR", owned_sectors: []}, runway_setup: {departure: ["09"], arrival: ["27"], runway_status: {}}, coordinations: [], messages: [], available_sids: [], initial_cfl_by_runway: {}, transition_altitude: transitionAltitude, stand_assignment_enabled: true, stand_assignments: [], stand_blocks: []}));
+        ws.send(JSON.stringify({type: "initial", board, definition: {view: "radis", definition_revision: member.definition_revision, actions: member.actions, capabilities, runways: ["09", "27"], board_state: {revisioned:true,recovery_seconds: 123}}, session_id: member.session_id, airport: member.airport, callsign: member.callsign, layout: "RADIS", reset_layout: "RADIS", read_only: false, own_plugin_ready: true, observer: false, position_available: true, controllers, strips: [boards.get(member.session_id)], tactical_strips: [], me: {callsign: member.callsign, position: member.position, identifier: "T", section: "TWR", owned_sectors: []}, runway_setup: {departure: ["09"], arrival: ["27"], runway_status: {}}, coordinations: [], messages: [], available_sids: [], initial_cfl_by_runway: {}, transition_altitude: transitionAltitude, stand_assignment_enabled: true, stand_assignments: [], stand_blocks: []}));
+        return;
+      }
+      if (event.type === "vacs_request") {
+        if (event.action !== "status") vacs.actions.push(event);
+        ws.send(JSON.stringify({type: "vacs_result", board, request_id: event.request_id, state: {...vacs.state, sequence: ++vacsSequence}}));
         return;
       }
       actions.push(event);
@@ -47,7 +55,7 @@ async function setup(context: BrowserContext, annotationsAvailable = true, trans
       emit(Number(board.session_id));
     });
   });
-  return {actions, sockets, boards, emit};
+  return {actions, sockets, boards, emit, controllers, vacs};
 }
 
 test("heading and point edits stay open when the board cannot queue annotations", async ({context, page}) => {
@@ -789,4 +797,78 @@ test("the altitude window offers each airport's levels and shares the pick", asy
   await altitude(a).click();
   await a.getByRole("button", {name: "ERASE", exact: true}).click();
   await expect(altitude(b)).not.toContainText("A023");
+});
+
+test("the command bar offers settings and VACS calls with their state colours", async ({context}, info) => {
+  const server = await setup(context);
+  server.controllers.push({callsign: "EKBI_APP", position: "119.250", identifier: "A", section: "APP", owned_sectors: []});
+  const idle = {status: "idle", actionable: true, own_client_id: "own", own_position_id: "EKBI_TWR", clients: [{id: "peer", display_name: "EKBI_APP", frequency: "119.250", position_id: "EKBI_APP"}]};
+  server.vacs.state = idle;
+  const page = await context.newPage();
+  await page.goto("/visual-tests/airport-session-preview.html");
+  await page.getByRole("button", {name: "EKBI", exact: true}).click();
+  const bar = page.getByRole("contentinfo", {name: "RADIS command bar"});
+  const settings = bar.getByRole("button", {name: "Settings"});
+  const phone = bar.getByRole("button", {name: "VACS voice"});
+  await expect(settings).toBeVisible();
+  await expect(phone).toHaveCount(0);
+
+  await settings.click();
+  const dialog = page.getByRole("dialog", {name: "Settings"});
+  await dialog.getByLabel("Mute strip sounds").check();
+  await dialog.getByLabel("Enable VACS voice integration").check();
+  await page.screenshot({path: info.outputPath("radis-settings.png")});
+  await dialog.getByRole("button", {name: "ESC"}).click();
+  await expect(settings).toHaveCSS("background-color", "rgb(255, 68, 68)");
+
+  await expect(phone).toBeEnabled();
+  await phone.click();
+  await page.getByRole("button", {name: "Dial", exact: true}).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => server.vacs.actions).toMatchObject([{action: "dial", client_id: "peer"}]);
+
+  server.vacs.state = {status: "outgoing", actionable: true, call_id: "call-1", label: "EKBI_APP"};
+  await expect(phone).toHaveCSS("background-color", "rgb(255, 140, 0)");
+  await phone.click();
+  await expect.poll(() => server.vacs.actions.at(-1)).toMatchObject({action: "cancel", call_id: "call-1"});
+
+  server.vacs.state = {status: "incoming", actionable: true, call_id: "call-2", label: "EKBI_APP", waiting: 2};
+  await expect(phone).toHaveText("2");
+  await expect(phone).toHaveCSS("background-color", "rgb(255, 140, 0)");
+  await bar.screenshot({path: info.outputPath("radis-vacs-incoming.png")});
+  await phone.click({button: "right"});
+  await expect.poll(() => server.vacs.actions.at(-1)).toMatchObject({action: "reject", call_id: "call-2"});
+  await expect(phone).toBeEnabled();
+  await phone.click();
+  await expect.poll(() => server.vacs.actions.at(-1)).toMatchObject({action: "answer", call_id: "call-2"});
+
+  server.vacs.state = {status: "connected", actionable: true, call_id: "call-2", label: "EKBI_APP"};
+  await expect(phone).toHaveCSS("background-color", "rgb(27, 255, 22)");
+  await phone.click();
+  await expect.poll(() => server.vacs.actions.at(-1)).toMatchObject({action: "end", call_id: "call-2"});
+
+  // With READ ONLY and both buttons showing, the bar stays on one line and on screen.
+  const own = server.sockets.at(-1)!;
+  own.ws.send(JSON.stringify({type: "disconnect", board: own.board, read_only: true}));
+  await expect(bar.getByText("READ ONLY")).toBeVisible();
+  await expect(phone).toBeDisabled();
+  for (const [width, height] of [[1920, 1080], [1280, 1024], [1280, 720], [1024, 768]]) {
+    await page.setViewportSize({width, height});
+    await bar.screenshot({path: info.outputPath(`radis-command-bar-${width}x${height}.png`)});
+    const outer = (await bar.boundingBox())!;
+    expect(await bar.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+    expect(await bar.getByText("READ ONLY").evaluate(e => {const range = document.createRange(); range.selectNodeContents(e); return range.getClientRects().length;})).toBe(1);
+    for (const control of [phone, settings, bar.locator(".radis-clock")]) {
+      const box = (await control.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(outer.y);
+      expect(box.y + box.height).toBeLessThanOrEqual(outer.y + outer.height);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+  }
+
+  await settings.click();
+  await dialog.getByLabel("Enable VACS voice integration").uncheck();
+  await dialog.getByRole("button", {name: "ESC"}).click();
+  await expect(phone).toHaveCount(0);
+  await expect(settings).toBeVisible();
 });

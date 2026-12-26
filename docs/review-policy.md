@@ -8,7 +8,10 @@ The review policy publishes two required commit statuses.
 
 Policy changes on `main` refresh existing PRs too, including drafts,
 owner-authored changes, Dependabot updates and individual stack layers.
-Only [verified Release Please PRs](#release-prs) skip the description requirements.
+[Verified Release Please PRs](#release-prs) and Dependabot updates skip the
+description and linked issue requirements. The Dependabot exception applies
+only when `dependabot[bot]` opens a PR from a `dependabot/` branch in this
+repository targeting `main`. Code owner review and normal CI still apply.
 
 ## PR requirements
 

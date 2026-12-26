@@ -1,0 +1,78 @@
+---
+title: Replay a session
+description: Open your recorded sessions, follow one live, and replay a EuroScope log.
+sidebar:
+  order: 2
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+## Open one of your sessions
+
+<Steps>
+
+1. Open [playback.flightstrips.dk](https://playback.flightstrips.dk) and select **Sign in with VATSIM** in the toolbar above the map. Use the same account as in the FlightStrips plugin.
+
+2. Select **My sessions** in the sidebar, or open the menu under your name.
+
+3. Find the session. You can search by name or by UTC date. The search covers the sessions already in the list; select **Load older sessions** to go further back.
+
+4. Select the session to open it.
+
+</Steps>
+
+The radar opens on the map. If the session has a recorded strip board, the board opens beside it. Use **Strip board** in the toolbar to show or hide it.
+
+The board is a recording. Nothing you do in Playback changes a live session.
+
+## Move through the session
+
+Drag the timeline to a moment, or use the keyboard:
+
+| Key | Action |
+| --- | --- |
+| `Space` | Play or pause |
+| `←` / `→` | Back or forward 10 seconds |
+| `Shift` + `←` / `→` | Back or forward 60 seconds |
+| `-` / `+` | Slower or faster |
+| `/` | Search for a callsign |
+| `F` | Follow the selected aircraft |
+| `V` | Switch between the map, final approach and statistics |
+| `?` | Show all shortcuts |
+
+The radar and the strip board always show the same moment.
+
+## Follow a session live
+
+A session that is still being recorded has a **Live** badge in the list. Open it to follow along; new data arrives a few seconds behind. If you pause or go back, select **Live** in the playback bar to return to the newest data.
+
+## Save a EuroScope log to your account
+
+You can add a session that the plugin did not record.
+
+<Steps>
+
+1. Open **My sessions** and go to **Upload your recording**.
+
+2. Choose the EuroScope recording (`.txt`).
+
+3. Choose the UTC date when the recording started. The log only contains the time of day.
+
+4. Select **Upload to my account**.
+
+</Steps>
+
+Only radar reports and flight plans are uploaded, so an uploaded session has no strip board. Controllers you have approved can also see it.
+
+## Open a log without uploading it
+
+Drop a EuroScope `.txt` recording anywhere in the Playback window. The file is read in your browser and is not uploaded. It is saved in the **Library** in that browser and does not follow you to another computer.
+
+## If a session is missing or incomplete
+
+| What you see | What to check |
+| --- | --- |
+| The session is not in the list | Check that you signed in with the same VATSIM account as in the plugin, and that the session [meets the recording conditions](/playback/#which-sessions-are-recorded). Select **Refresh**. |
+| The newest part is missing | The plugin keeps unsent data on the computer and uploads it later. Start EuroScope with the plugin on that computer and sign in again. |
+| The session is marked **Interrupted** | The plugin stopped sending data before the session ended. You can replay what was saved. |
+| There is no strip board | You were not connected to a FlightStrips board, or the session is an uploaded log. |

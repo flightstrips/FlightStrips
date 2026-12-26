@@ -20,6 +20,11 @@ export default defineConfig({
 					],
 				},
 				{
+					label: 'Playback',
+					badge: { text: 'New', variant: 'tip' },
+					items: [{ autogenerate: { directory: 'playback' } }],
+				},
+				{
 					label: 'Concepts',
 					items: [{ autogenerate: { directory: 'concepts' } }],
 				},

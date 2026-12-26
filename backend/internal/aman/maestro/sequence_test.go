@@ -2,6 +2,7 @@ package maestro
 
 import (
 	"FlightStrips/internal/aman"
+	"FlightStrips/internal/aman/prediction"
 	"FlightStrips/internal/aman/terminal"
 	"encoding/json"
 	"strings"
@@ -49,6 +50,42 @@ func TestCommittedSequence(t *testing.T) {
 	if err != nil || strings.Contains(string(b), "PRIVATE") || !strings.Contains(string(b), `"ttlttg_ff":120`) || !strings.Contains(string(b), `"fixes":["KUBIS"]`) {
 		t.Fatal(string(b), err)
 	}
+	t.Run("withhold retained ETA during a prediction spike", func(t *testing.T) {
+		f := makeFlight("SAS1", 1)
+		f.Prediction.GeometryDigest = "same-route"
+		raw := *f.Prediction
+		raw.GeneratedAt = now
+		raw.RawTETA = now.Add(12 * time.Minute)
+		raw.RouteFeederETA = &aman.FeederETAState{Source: aman.FeederETASourcePassed, Passed: true}
+		filtered, accepted, _ := prediction.Filter(f, raw, nil, false, false)
+		if accepted || filtered.PredictionFilter.Pending == nil || filtered.PredictionFilter.Unreliable {
+			t.Fatal("expected an unresolved spike with retained timing")
+		}
+		// Physical progress advances even though the previous ETA is still ahead.
+		filtered.RouteProgress = &aman.RouteProgress{GeometryDigest: "same-route", LegIndex: 1}
+		state := s
+		state.Flights = []aman.AMANFlight{filtered, s.Flights[0]}
+		if rows := Project(state, cfg).Sequence; len(rows) != 1 || rows[0].Callsign != "SAS2" {
+			t.Fatalf("expected only the unaffected arrival, got %+v", rows)
+		}
+
+		// A subsequent observation can disprove the spike and restore guidance.
+		fresh := *f.Prediction
+		fresh.GeneratedAt = now.Add(10 * time.Second)
+		nextETA := eta.Add(time.Minute)
+		fresh.RouteFeederETA = &aman.FeederETAState{Source: aman.FeederETASourceRoute, ETA: &nextETA}
+		resolved, accepted, _ := prediction.Filter(filtered, fresh, &nextETA, false, false)
+		if !accepted {
+			t.Fatal("expected the filter to accept the corrected observation")
+		}
+		resolved.Prediction = &fresh
+		resolved.RouteProgress = &aman.RouteProgress{GeometryDigest: "same-route"}
+		state.GeneratedAt = fresh.GeneratedAt
+		state.Flights[0] = resolved
+		if rows := Project(state, cfg).Sequence; len(rows) != 2 || rows[0].Callsign != "SAS1" || rows[0].Guidance != 60 {
+			t.Fatalf("expected updated feeder guidance, got %+v", rows)
+		}
+	})
 	for name, change := range map[string]func(*aman.AMANFlight){
 		"wrong runway path":   func(f *aman.AMANFlight) { f.SelectedFeederFix = new("NEKSO") },
 		"removed":             func(f *aman.AMANFlight) { f.State = aman.StateRemoved },

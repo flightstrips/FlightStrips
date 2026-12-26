@@ -138,8 +138,11 @@ func arrival(now time.Time, f *aman.AMANFlight, rwy string) (Arrival, bool) {
 		!f.SequenceDisposition.Participates() || f.Slot.Sequence < 1 || !f.Slot.Time.After(now) ||
 		obs == nil || obs.Destination != "EKCH" || obs.Callsign != f.Callsign || f.Callsign == "" ||
 		!f.HasCurrentPredictionRoute() || p.RawTETA.IsZero() ||
-		f.RouteProgress != nil && f.RouteProgress.GeometryDigest != p.GeometryDigest ||
-		f.PredictionFilter != nil && f.PredictionFilter.Unreliable {
+		f.RouteProgress != nil && f.RouteProgress.GeometryDigest != p.GeometryDigest {
+		return Arrival{}, false
+	}
+	// Physical progress can pass the fix while a pending spike retains the old ETA.
+	if filter := f.PredictionFilter; filter != nil && (filter.Pending != nil || filter.Unreliable) {
 		return Arrival{}, false
 	}
 	// A holding plan or manual ETA can replace the displayed feeder clock.

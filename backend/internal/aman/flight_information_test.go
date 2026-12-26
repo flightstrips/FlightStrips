@@ -38,6 +38,23 @@ func TestScheduledFeederTimeUsesSlotAndAcceptedTransit(t *testing.T) {
 	require.Nil(t, ScheduledFeederTime(flight), "missing geometry must not manufacture a time")
 }
 
+func TestScheduledFeederTimeUsesAcceptedRouteEstimate(t *testing.T) {
+	flight := informationFlight()
+	flight.Prediction.RouteEstimate = []PredictionLeg{
+		{To: "ROSBI", Duration: 8 * time.Minute}, {To: "CH626", Duration: 5 * time.Minute}, {To: "EKCH", Duration: 7 * time.Minute},
+	}
+	calculated := flight.Slot.Time.Add(-10 * time.Minute)
+	require.Equal(t, &calculated, ScheduledFeederTime(flight), "calculation takes precedence")
+	flight.Prediction.Calculation = nil
+	want := flight.Slot.Time.Add(-12 * time.Minute)
+	require.Equal(t, &want, ScheduledFeederTime(flight))
+	flight.RunwayChangePending = true
+	require.Nil(t, ScheduledFeederTime(flight))
+	flight.RunwayChangePending = false
+	flight.Prediction.RouteEstimate = flight.Prediction.RouteEstimate[1:]
+	require.Nil(t, ScheduledFeederTime(flight), "the accepted route must contain the feeder")
+}
+
 func TestInitialTimingSurvivesRecalculationAndPersistence(t *testing.T) {
 	flight := informationFlight()
 	CaptureInitialTiming(&flight)

@@ -33,7 +33,7 @@ func tombstoned(ctx context.Context, tx pgx.Tx, owner, id string) (bool, error) 
 }
 
 // Delete removes one of owner's recordings. For plugin recordings it also
-// removes the owner's journal entries inside the recording's interval that no
+// removes the owner's activity, journaled or compacted, inside the recording's interval that no
 // other remaining recording of the same controller callsign covers.
 func (s *Store) Delete(ctx context.Context, owner, id string) error {
 	tx, err := s.pool.Begin(ctx)
@@ -42,6 +42,11 @@ func (s *Store) Delete(ctx context.Context, owner, id string) error {
 	}
 	defer tx.Rollback(ctx)
 	if err = lockRecordingID(ctx, tx, id); err != nil {
+		return err
+	}
+	// Wait for a running compaction before the row lock below gives this
+	// transaction an id, which would hold back live reads meanwhile.
+	if err = lockJournalChunks(ctx, tx); err != nil {
 		return err
 	}
 	var source, callsign string
@@ -58,6 +63,9 @@ func (s *Store) Delete(ctx context.Context, owner, id string) error {
 		end = max(end, time.Now().UnixMilli())
 	}
 	if source == "plugin" {
+		if err = deleteChunkedActivity(ctx, tx, owner, callsign, id, started, end); err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, `DELETE FROM controller_activity_journal j
             WHERE j.owner_cid=$1 AND j.controller_callsign=$2 AND j.happened_at BETWEEN $3 AND $4
               AND NOT EXISTS (SELECT 1 FROM controller_recordings r

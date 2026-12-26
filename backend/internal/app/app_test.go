@@ -77,7 +77,7 @@ func TestBuildEnablesWebPDCWithoutHoppieConfiguration(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NotNil(t, application)
-	require.Len(t, application.workers, 6)
+	require.Len(t, application.workers, 7)
 
 	response := httptest.NewRecorder()
 	application.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/pdc/status", nil))
@@ -123,7 +123,7 @@ func TestBuildKeepsUnrelatedApplicationAvailableWhenStandAssignmentIsUnavailable
 
 	// CDM and the core session monitor are the only normal workers enabled by
 	// this fixture. SAT must not add a worker or timer when unavailable.
-	require.Len(t, application.workers, 5)
+	require.Len(t, application.workers, 6)
 }
 
 func TestBuildDisablesStandAssignmentByDefault(t *testing.T) {
@@ -152,7 +152,7 @@ func TestBuildDisablesStandAssignmentByDefault(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, application.StandAssignmentReadiness().Enabled)
 	require.False(t, application.StandAssignmentReadiness().Ready)
-	require.Len(t, application.workers, 5)
+	require.Len(t, application.workers, 6)
 
 	response := httptest.NewRecorder()
 	application.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/pdc/status", nil))
@@ -189,7 +189,7 @@ func TestBuildAssemblesPDCOnlyWithInjectedRealClientBoundary(t *testing.T) {
 		PDCClient:             appTestHoppieClient{},
 	})
 	require.NoError(t, err)
-	require.Len(t, application.workers, 6)
+	require.Len(t, application.workers, 7)
 
 	response := httptest.NewRecorder()
 	application.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/pdc/status", nil))
@@ -262,7 +262,7 @@ func TestBuildStartsNavigationSourceForEFBWithoutAMAN(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, application.AMANRuntime().Enabled())
 	// The navigation source and shared EFB weather acquisition each add one worker; AMAN stays off.
-	require.Len(t, application.workers, 7)
+	require.Len(t, application.workers, 8)
 }
 
 func TestBuildRejectsTestToolsInLiveEnvironmentBeforeOpeningDatabase(t *testing.T) {

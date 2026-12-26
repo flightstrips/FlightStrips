@@ -436,6 +436,18 @@ func liveJournal(ctx context.Context, tx pgx.Tx, owner, callsign string, started
 	xminText := strconv.FormatUint(xmin, 10)
 	var late []journalRow
 	if cursor.xmin < xmin && cursor.journal >= startedAt {
+		// A client away for hours may still be owed late rows that compaction
+		// has since moved into chunks, which do not keep each row's
+		// transaction. It starts over instead of missing them.
+		var compacted bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_activity_chunk_viewers v JOIN controller_activity_chunks k ON k.id=v.chunk_id
+            WHERE v.owner_cid=$1 AND v.controller_callsign=$2 AND v.last_at>=$3 AND v.first_at<=$4 AND k.max_xact>=$5::text::xid8)`,
+			owner, callsign, startedAt, cursor.journal, strconv.FormatUint(cursor.xmin, 10)).Scan(&compacted); err != nil {
+			return nil, next, false, err
+		}
+		if compacted {
+			return nil, next, false, fmt.Errorf("%w: activity behind the cursor was compacted", ErrStaleCursor)
+		}
 		after, afterID := "0", int64(0)
 		if cursor.late {
 			after, afterID = strconv.FormatUint(cursor.lateXact, 10), cursor.lateID
@@ -466,10 +478,32 @@ func liveJournal(ctx context.Context, tx pgx.Tx, owner, callsign string, started
 		return late, next, cursor.journal < windowEnd, nil
 	}
 	end := windowEnd
-	newer := columns + ` WHERE owner_cid=$1 AND controller_callsign=$2 AND happened_at > $3 AND happened_at <= $4
+	newerQuery := columns + ` WHERE owner_cid=$1 AND controller_callsign=$2 AND happened_at > $3 AND happened_at <= $4
         AND (xact IS NULL OR xact < $5::text::xid8) ORDER BY happened_at,id`
+	// Compacted rows all come from transactions older than this snapshot's
+	// xmin, so they join the committed rows of the journal.
+	newer := func(from, to int64, limit int) ([]journalRow, error) {
+		chunked, err := chunkedActivity(ctx, tx, owner, callsign, from+1, to, limit)
+		if err != nil {
+			return nil, err
+		}
+		query, args := newerQuery, []any{owner, callsign, from, to, xminText}
+		if limit > 0 {
+			query, args = query+` LIMIT $6`, append(args, limit)
+		}
+		recent, err := scan(query, args...)
+		if err != nil || len(chunked) == 0 {
+			return recent, err
+		}
+		rows := append(chunked, recent...)
+		slices.SortFunc(rows, compareJournalRows)
+		if limit > 0 && len(rows) > limit {
+			rows = rows[:limit]
+		}
+		return rows, nil
+	}
 	from := max(cursor.journal, startedAt-1)
-	rows, err := scan(newer+` LIMIT $6`, owner, callsign, from, end, xminText, limit+1)
+	rows, err := newer(from, end, limit+1)
 	if err != nil {
 		return nil, next, false, err
 	}
@@ -481,7 +515,7 @@ func liveJournal(ctx context.Context, tx pgx.Tx, owner, callsign string, started
 		if cut <= from {
 			// More than a page shares one millisecond; return all of it.
 			cut = rows[limit].time
-			if rows, err = scan(newer, owner, callsign, from, cut, xminText); err != nil {
+			if rows, err = newer(from, cut, 0); err != nil {
 				return nil, next, false, err
 			}
 		} else {

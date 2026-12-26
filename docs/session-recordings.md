@@ -35,7 +35,7 @@ kept, so a replay shows who made each change.
 
 ## Configuration
 
-Apply migrations `0069` to `0073` through the normal migration command before
+Apply migrations `0069` to `0077` through the normal migration command before
 running the updated backend. PostgreSQL stores metadata, ordered batch digests,
 radar events and the operational journal. Radar is stored in zstd-compressed
 chunks: a recording in progress keeps a short raw tail that is compacted every
@@ -178,8 +178,10 @@ archiver cannot write within its 5 s limit is dropped and logged, so apply it
 outside busy hours on a large journal. Live reads work before 0075, only slower.
 After restoring a dump into a new cluster, journal rows keep transaction ids
 from the old cluster, which may be ahead of the new one: run
-`UPDATE controller_activity_journal SET xact = NULL` after the restore, so live reads
-treat them as long committed, and open sessions followed live again.
+`UPDATE controller_activity_journal SET xact = NULL` and
+`UPDATE controller_activity_chunks SET max_xact = NULL` after the restore, so live reads
+treat them as long committed, and open sessions followed live again. Run `ANALYZE`
+after a restore as well.
 
 Pages are ordered like the download within themselves (time, snapshot first, then
 journal id); across pages, late rows come after earlier pages. The player places late activity at its recorded time, and the
@@ -299,6 +301,46 @@ recording. Backend snapshots enter the journal and become visible when a later
 plugin checkpoint covers them; they never extend a recording into another login.
 Legacy incomplete
 `session_snapshot` events cannot reconstruct a board and are labelled unavailable.
+
+## Activity storage
+
+The journal holds one full copy of each accepted change per controller online, so
+live reads can follow it row by row. Every ten minutes the backend moves activity
+older than six hours into `controller_activity_chunks` (migration 0077). A chunk
+holds each change once, zstd-compressed together with its neighbours, and
+`controller_activity_chunk_viewers` lists who may replay which part of it. Copies are
+merged only when one transaction wrote the same content for the same time to
+different controllers. A chunk holds about 8 MB of uncompressed activity; a batch that
+is not full waits for more, up to 48 hours. Each batch is one transaction: a reader
+sees its rows either in the journal or in a chunk, never in both. While a batch
+writes, live reads hold back new activity as they do for any open transaction, usually
+for well under a second. A row that cannot be stored stays in the journal, still
+playable, and is logged.
+
+Downloads, live reads and the listing's event counts combine both places. Chunks
+never leave the server; only the events listed for the recording's owner and callsign
+are returned. Deleting a recording takes the controller out of the viewer rows at once,
+so the activity is no longer reachable. The next pass, normally within ten minutes,
+rewrites the marked chunks and drops the changes no other controller may replay.
+Deletion and compaction take the same advisory lock, so a deletion can wait a few
+seconds for a running batch.
+A live cursor that may still be owed late rows that have since been moved is answered
+with 409, like any cursor that no longer matches.
+
+A backend from before migration 0077 replays only what is still in the journal. After
+a rollback, older sessions keep their radar but show no FlightStrips activity until
+the newer backend runs again; the activity itself is kept. The older backend's delete
+does not reach chunks, so a recording deleted during a rollback leaves its compacted
+activity stored, and visible to the same controller in another recording that covers
+the same time. Avoid deleting recordings until the newer backend runs again.
+
+An existing journal is worked through in the background after the first deploy, at
+one to several hours per ten million rows, depending on their size. PostgreSQL reuses the freed space but does not
+return it to the operating system. To shrink the files once the backlog is done, run
+`VACUUM FULL controller_activity_journal` outside busy hours. It blocks the journal
+while it runs, so activity recorded in that time is lost after the archiver's 5 s limit,
+and needs free disk space for the rows that remain. Check progress with
+`SELECT count(*) FROM controller_activity_journal`.
 
 ## Shared access
 

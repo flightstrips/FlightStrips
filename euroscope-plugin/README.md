@@ -25,6 +25,21 @@ amanGainLossCallsigns = EKDK_* ESMM_APP ESMM_CTR ESMM_*_APP ESMM_*_CTR ESMS_APP
 
 The existing destination-airport, holding-release, and inside-TMA rules still apply.
 
+## Runway occupancy for other plugins
+
+At airports with a RUNWAY bay (EKBI and EKYT), the plugin shares which strips are on a runway with other plugins in the same EuroScope, such as INSERO RCMS. A strip counts while it is in the bay. A departure to another airport stops counting once it has an ATD.
+
+The strips are in a named file mapping, `Local\FlightStrips.RunwayOccupancy.<EuroScope process ID>`, of 8192 bytes:
+
+| Offset | Type | Contents |
+| --- | --- | --- |
+| 0 | uint32 | Layout version, 1 |
+| 4 | uint32 | Sequence number, odd while the plugin writes. Read it before and after the text, and retry if it changed or is odd |
+| 8 | uint32 | Length of the text in bytes |
+| 12 | char[8180] | ASCII text, one line per entry |
+
+Each connected airport has a line with its ICAO code alone, such as `EKYT`, and one line per strip, such as `EKYT 08L SAS123`. The runway is `-` when the strip has none. An airport without a line is not connected, so its occupancy is unknown. Open the mapping for each read and close it again.
+
 ## Force release a tower tag
 
 If a tag is stuck with a FlightStrips tower controller, a Departure, Approach, or Centre controller can send **ROF** from TopSky and then assume the released tag normally. The tower's plugin handles the `/ROF/<aircraft>/<requesting controller>` scratchpad pulse and ends EuroScope tracking when the pulse matches a valid live flight tracked locally by an online `_TWR` controller at facility 4. The named requester must be online as `_DEP` or `_APP` at facility 5, or `_CTR` at facility 6. Split callsigns are supported and role suffixes are case-insensitive.

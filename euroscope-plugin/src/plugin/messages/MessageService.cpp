@@ -213,6 +213,9 @@ namespace FlightStrips::messages {
             case websocket::protobuf::wire::Envelope::kAmanGainLoss:
                 // Consumed by AMANGainLossStore, which is registered separately.
                 break;
+            case websocket::protobuf::wire::Envelope::kRunwayOccupancy:
+                // Consumed by RunwayOccupancyShare, which is registered separately.
+                break;
             default:
                 Logger::Warning("Unsupported server protobuf event type {}", static_cast<int>(envelope.event_case()));
                 break;

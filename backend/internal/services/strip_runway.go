@@ -207,7 +207,7 @@ func (s *StripService) PropagateRunwayChange(ctx context.Context, session int32,
 		if affected == 0 {
 			continue
 		}
-		if shared.IsRunwayBay(strip.Bay) {
+		if shared.IsRunwayBay(strip.Bay) || strip.BoardState != nil {
 			shared.PublishStripUpdate(ctx, s.publisher, session, strip.Callsign)
 		}
 

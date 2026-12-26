@@ -1131,6 +1131,37 @@ func TestPropagateRunwayChange_UpdatesMatchingDepartureStrips(t *testing.T) {
 	assert.NotContains(t, updatedCallsigns, "SAS3", "SAS3 is an arrival, departure runway list doesn't apply")
 }
 
+func TestPropagateRunwayChange_PublishesBoardStripsAfterTheWrite(t *testing.T) {
+	oldRunway, written := "08L", ""
+	stripRepo := &testutil.MockStripRepository{
+		ListFn: func(context.Context, int32) ([]*models.Strip, error) {
+			return []*models.Strip{{Callsign: "SAS1", Origin: "EKYT", Destination: "EKCH", Bay: "RUNWAY", Runway: &oldRunway, BoardState: &models.StripBoardState{}}}, nil
+		},
+		UpdateRunwayFn: func(_ context.Context, _ int32, _ string, runway *string, _ *int32) (int64, error) {
+			written = *runway
+			return 1, nil
+		},
+	}
+	publisher := &runwayAtPublication{runway: &written}
+	svc := newWorkflowTestService(stripRepo)
+	svc.publisher = publisher
+
+	err := svc.PropagateRunwayChange(t.Context(), 1, "EKYT", pkgModels.ActiveRunways{DepartureRunways: []string{"08L"}}, pkgModels.ActiveRunways{DepartureRunways: []string{"08R"}})
+	require.NoError(t, err)
+	require.Contains(t, publisher.published, "08R")
+}
+
+// runwayAtPublication records the stored runway each time a strip is published.
+type runwayAtPublication struct {
+	productionWorkflowPublisher
+	runway    *string
+	published []string
+}
+
+func (p *runwayAtPublication) SendStripUpdate(int32, string) {
+	p.published = append(p.published, *p.runway)
+}
+
 func TestPropagateRunwayChange_NoNewRunways_SkipsUpdate(t *testing.T) {
 	ctx := context.Background()
 	oldRunway := "22L"

@@ -336,6 +336,30 @@ struct SendFrequencyMessageEventDefaultTypeInternal {
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
     PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 SendFrequencyMessageEventDefaultTypeInternal _SendFrequencyMessageEvent_default_instance_;
 
+inline constexpr RunwayOccupant::Impl_::Impl_(
+    ::_pbi::ConstantInitialized) noexcept
+      : callsign_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        runway_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        _cached_size_{0} {}
+
+template <typename>
+PROTOBUF_CONSTEXPR RunwayOccupant::RunwayOccupant(::_pbi::ConstantInitialized)
+    : _impl_(::_pbi::ConstantInitialized()) {}
+struct RunwayOccupantDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR RunwayOccupantDefaultTypeInternal() : _instance(::_pbi::ConstantInitialized{}) {}
+  ~RunwayOccupantDefaultTypeInternal() {}
+  union {
+    RunwayOccupant _instance;
+  };
+};
+
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
+    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 RunwayOccupantDefaultTypeInternal _RunwayOccupant_default_instance_;
+
 inline constexpr RunwayMismatchAlertEvent::Impl_::Impl_(
     ::_pbi::ConstantInitialized) noexcept
       : expected_departure_{},
@@ -1807,6 +1831,28 @@ struct StripDefaultTypeInternal {
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
     PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 StripDefaultTypeInternal _Strip_default_instance_;
 
+inline constexpr RunwayOccupancyEvent::Impl_::Impl_(
+    ::_pbi::ConstantInitialized) noexcept
+      : occupants_{},
+        airport_(
+            &::google::protobuf::internal::fixed_address_empty_string,
+            ::_pbi::ConstantInitialized()),
+        _cached_size_{0} {}
+
+template <typename>
+PROTOBUF_CONSTEXPR RunwayOccupancyEvent::RunwayOccupancyEvent(::_pbi::ConstantInitialized)
+    : _impl_(::_pbi::ConstantInitialized()) {}
+struct RunwayOccupancyEventDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR RunwayOccupancyEventDefaultTypeInternal() : _instance(::_pbi::ConstantInitialized{}) {}
+  ~RunwayOccupancyEventDefaultTypeInternal() {}
+  union {
+    RunwayOccupancyEvent _instance;
+  };
+};
+
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT
+    PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 RunwayOccupancyEventDefaultTypeInternal _RunwayOccupancyEvent_default_instance_;
+
 inline constexpr RunwayEvent::Impl_::Impl_(
     ::_pbi::ConstantInitialized) noexcept
       : runways_{},
@@ -2269,12 +2315,12 @@ namespace flightstrips {
 namespace euroscope {
 namespace v1 {
 PROTOBUF_CONSTINIT const uint32_t EventType_internal_data_[] = {
-    4128768u, 0u, };
+    4194304u, 0u, };
 bool EventType_IsValid(int value) {
-  return 0 <= value && value <= 62;
+  return 0 <= value && value <= 63;
 }
 static ::google::protobuf::internal::ExplicitlyConstructed<std::string>
-    EventType_strings[63] = {};
+    EventType_strings[64] = {};
 
 static const char EventType_names[] = {
     "EVENT_AIRCRAFT_DISCONNECT"
@@ -2327,6 +2373,7 @@ static const char EventType_names[] = {
     "EVENT_ROUTE"
     "EVENT_RUNWAY"
     "EVENT_RUNWAY_MISMATCH_ALERT"
+    "EVENT_RUNWAY_OCCUPANCY"
     "EVENT_SEND_FREQUENCY_MESSAGE"
     "EVENT_SEND_PRIVATE_MESSAGE"
     "EVENT_SESSION_INFO"
@@ -2394,30 +2441,31 @@ static const ::google::protobuf::internal::EnumEntry EventType_entries[] =
         {{&EventType_names[968], 11}, 24},
         {{&EventType_names[979], 12}, 19},
         {{&EventType_names[991], 27}, 21},
-        {{&EventType_names[1018], 28}, 54},
-        {{&EventType_names[1046], 26}, 49},
-        {{&EventType_names[1072], 18}, 20},
-        {{&EventType_names[1090], 9}, 28},
-        {{&EventType_names[1099], 12}, 7},
-        {{&EventType_names[1111], 11}, 16},
-        {{&EventType_names[1122], 18}, 18},
-        {{&EventType_names[1140], 10}, 5},
-        {{&EventType_names[1150], 11}, 1},
-        {{&EventType_names[1161], 33}, 17},
-        {{&EventType_names[1194], 13}, 0},
-        {{&EventType_names[1207], 18}, 60},
-        {{&EventType_names[1225], 17}, 61},
+        {{&EventType_names[1018], 22}, 63},
+        {{&EventType_names[1040], 28}, 54},
+        {{&EventType_names[1068], 26}, 49},
+        {{&EventType_names[1094], 18}, 20},
+        {{&EventType_names[1112], 9}, 28},
+        {{&EventType_names[1121], 12}, 7},
+        {{&EventType_names[1133], 11}, 16},
+        {{&EventType_names[1144], 18}, 18},
+        {{&EventType_names[1162], 10}, 5},
+        {{&EventType_names[1172], 11}, 1},
+        {{&EventType_names[1183], 33}, 17},
+        {{&EventType_names[1216], 13}, 0},
+        {{&EventType_names[1229], 18}, 60},
+        {{&EventType_names[1247], 17}, 61},
 };
 
 static const int EventType_entries_by_number[] = {
-    60,  // 0 -> EVENT_UNKNOWN
-    58,  // 1 -> EVENT_TOKEN
+    61,  // 0 -> EVENT_UNKNOWN
+    59,  // 1 -> EVENT_TOKEN
     39,  // 2 -> EVENT_LOGIN
     26,  // 3 -> EVENT_CONTROLLER_ONLINE
     25,  // 4 -> EVENT_CONTROLLER_OFFLINE
-    57,  // 5 -> EVENT_SYNC
+    58,  // 5 -> EVENT_SYNC
     8,  // 6 -> EVENT_ASSIGNED_SQUAWK
-    54,  // 7 -> EVENT_SQUAWK
+    55,  // 7 -> EVENT_SQUAWK
     46,  // 8 -> EVENT_REQUESTED_ALTITUDE
     21,  // 9 -> EVENT_CLEARED_ALTITUDE
     23,  // 10 -> EVENT_COMMUNICATION_TYPE
@@ -2426,11 +2474,11 @@ static const int EventType_entries_by_number[] = {
     3,  // 13 -> EVENT_AIRCRAFT_POSITION_UPDATE
     36,  // 14 -> EVENT_HEADING
     0,  // 15 -> EVENT_AIRCRAFT_DISCONNECT
-    55,  // 16 -> EVENT_STAND
-    59,  // 17 -> EVENT_TRACKING_CONTROLLER_CHANGED
-    56,  // 18 -> EVENT_STRIP_UPDATE
+    56,  // 16 -> EVENT_STAND
+    60,  // 17 -> EVENT_TRACKING_CONTROLLER_CHANGED
+    57,  // 18 -> EVENT_STRIP_UPDATE
     48,  // 19 -> EVENT_RUNWAY
-    52,  // 20 -> EVENT_SESSION_INFO
+    53,  // 20 -> EVENT_SESSION_INFO
     49,  // 21 -> EVENT_RUNWAY_MISMATCH_ALERT
     34,  // 22 -> EVENT_GENERATE_SQUAWK
     31,  // 23 -> EVENT_EOBT
@@ -2438,7 +2486,7 @@ static const int EventType_entries_by_number[] = {
     45,  // 25 -> EVENT_REMARKS
     1,  // 26 -> EVENT_AIRCRAFT_INFO
     2,  // 27 -> EVENT_AIRCRAFT_INFO_REMARKS
-    53,  // 28 -> EVENT_SID
+    54,  // 28 -> EVENT_SID
     4,  // 29 -> EVENT_AIRCRAFT_RUNWAY
     27,  // 30 -> EVENT_COORDINATION_HANDOVER
     28,  // 31 -> EVENT_COORDINATION_RECEIVED
@@ -2459,31 +2507,32 @@ static const int EventType_entries_by_number[] = {
     43,  // 46 -> EVENT_PDC_STATE_CHANGE
     38,  // 47 -> EVENT_ISSUE_PDC_CLEARANCE
     42,  // 48 -> EVENT_PDC_REVERT_TO_VOICE
-    51,  // 49 -> EVENT_SEND_PRIVATE_MESSAGE
+    52,  // 49 -> EVENT_SEND_PRIVATE_MESSAGE
     37,  // 50 -> EVENT_HOLD
     6,  // 51 -> EVENT_AMAN_GAIN_LOSS
     7,  // 52 -> EVENT_AMAN_ROUTE_FACT
     33,  // 53 -> EVENT_FS_SCRATCH_PAD
-    50,  // 54 -> EVENT_SEND_FREQUENCY_MESSAGE
+    51,  // 54 -> EVENT_SEND_FREQUENCY_MESSAGE
     32,  // 55 -> EVENT_FREQUENCY_MESSAGE_RESULT
     40,  // 56 -> EVENT_MASTER_INFO
     24,  // 57 -> EVENT_CONTROL
     41,  // 58 -> EVENT_MEMBERSHIP_REMOVED
     5,  // 59 -> EVENT_AIRCRAFT_SELECTION
-    61,  // 60 -> EVENT_VACS_REQUEST
-    62,  // 61 -> EVENT_VACS_RESULT
+    62,  // 60 -> EVENT_VACS_REQUEST
+    63,  // 61 -> EVENT_VACS_RESULT
     44,  // 62 -> EVENT_PRIVATE_MESSAGE_RESULT
+    50,  // 63 -> EVENT_RUNWAY_OCCUPANCY
 };
 
 const std::string& EventType_Name(EventType value) {
   static const bool kDummy =
       ::google::protobuf::internal::InitializeEnumStrings(
           EventType_entries, EventType_entries_by_number,
-          63, EventType_strings);
+          64, EventType_strings);
   (void)kDummy;
 
   int idx = ::google::protobuf::internal::LookUpEnumName(
-      EventType_entries, EventType_entries_by_number, 63,
+      EventType_entries, EventType_entries_by_number, 64,
       value);
   return idx == -1 ? ::google::protobuf::internal::GetEmptyString()
                    : EventType_strings[idx].get();
@@ -2492,7 +2541,7 @@ const std::string& EventType_Name(EventType value) {
 bool EventType_Parse(absl::string_view name, EventType* value) {
   int int_value;
   bool success = ::google::protobuf::internal::LookUpEnumValue(
-      EventType_entries, 63, name, &int_value);
+      EventType_entries, 64, name, &int_value);
   if (success) {
     *value = static_cast<EventType>(int_value);
   }
@@ -3365,6 +3414,19 @@ void Envelope::set_allocated_private_message_result(::flightstrips::euroscope::v
   }
   // @@protoc_insertion_point(field_set_allocated:flightstrips.euroscope.v1.Envelope.private_message_result)
 }
+void Envelope::set_allocated_runway_occupancy(::flightstrips::euroscope::v1::RunwayOccupancyEvent* runway_occupancy) {
+  ::google::protobuf::Arena* message_arena = GetArena();
+  clear_event();
+  if (runway_occupancy) {
+    ::google::protobuf::Arena* submessage_arena = runway_occupancy->GetArena();
+    if (message_arena != submessage_arena) {
+      runway_occupancy = ::google::protobuf::internal::GetOwnedMessage(message_arena, runway_occupancy, submessage_arena);
+    }
+    set_has_runway_occupancy();
+    _impl_.event_.runway_occupancy_ = runway_occupancy;
+  }
+  // @@protoc_insertion_point(field_set_allocated:flightstrips.euroscope.v1.Envelope.runway_occupancy)
+}
 Envelope::Envelope(::google::protobuf::Arena* arena)
     : ::google::protobuf::MessageLite(arena) {
   SharedCtor(arena);
@@ -3581,6 +3643,9 @@ Envelope::Envelope(
         break;
       case kPrivateMessageResult:
         _impl_.event_.private_message_result_ = ::google::protobuf::MessageLite::CopyConstruct<::flightstrips::euroscope::v1::PrivateMessageResultEvent>(arena, *from._impl_.event_.private_message_result_);
+        break;
+      case kRunwayOccupancy:
+        _impl_.event_.runway_occupancy_ = ::google::protobuf::MessageLite::CopyConstruct<::flightstrips::euroscope::v1::RunwayOccupancyEvent>(arena, *from._impl_.event_.runway_occupancy_);
         break;
   }
 
@@ -3994,6 +4059,12 @@ void Envelope::clear_event() {
       }
       break;
     }
+    case kRunwayOccupancy: {
+      if (GetArena() == nullptr) {
+        delete _impl_.event_.runway_occupancy_;
+      }
+      break;
+    }
     case EVENT_NOT_SET: {
       break;
     }
@@ -4047,7 +4118,7 @@ const char* Envelope::_InternalParse(
 
 
 PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1
-const ::_pbi::TcParseTable<2, 65, 63, 119, 15> Envelope::_table_ = {
+const ::_pbi::TcParseTable<2, 66, 64, 119, 15> Envelope::_table_ = {
   {
     PROTOBUF_FIELD_OFFSET(Envelope, _impl_._has_bits_),
     0, // no _extensions_
@@ -4055,8 +4126,8 @@ const ::_pbi::TcParseTable<2, 65, 63, 119, 15> Envelope::_table_ = {
     offsetof(decltype(_table_), field_lookup_table),
     0,  // skipmap
     offsetof(decltype(_table_), field_entries),
-    65,  // num_field_entries
-    63,  // num_aux_entries
+    66,  // num_field_entries
+    64,  // num_aux_entries
     offsetof(decltype(_table_), aux_entries),
     &_Envelope_default_instance_._instance,
     ::_pbi::TcParser::GenericFallbackLite,  // fallback
@@ -4066,7 +4137,7 @@ const ::_pbi::TcParseTable<2, 65, 63, 119, 15> Envelope::_table_ = {
   }, {{
     // .flightstrips.euroscope.v1.MembershipContext context = 100;
     {::_pbi::TcParser::FastMtS2,
-     {1698, 0, 62, PROTOBUF_FIELD_OFFSET(Envelope, _impl_.context_)}},
+     {1698, 0, 63, PROTOBUF_FIELD_OFFSET(Envelope, _impl_.context_)}},
     // .flightstrips.euroscope.v1.CommandOrigin command_origin = 101;
     {::_pbi::TcParser::FastV32S2,
      {1704, 63, 0, PROTOBUF_FIELD_OFFSET(Envelope, _impl_.command_origin_)}},
@@ -4076,7 +4147,7 @@ const ::_pbi::TcParseTable<2, 65, 63, 119, 15> Envelope::_table_ = {
     {::_pbi::TcParser::MiniParse, {}},
   }}, {{
     33, 0, 5,
-    0, 32, 49152, 48, 65535, 62, 65535, 62, 65479, 62,
+    0, 32, 32768, 48, 65535, 63, 65535, 63, 65479, 63,
     65535, 65535
   }}, {{
     // .flightstrips.euroscope.v1.TokenEvent token = 1;
@@ -4265,8 +4336,11 @@ const ::_pbi::TcParseTable<2, 65, 63, 119, 15> Envelope::_table_ = {
     // .flightstrips.euroscope.v1.PrivateMessageResultEvent private_message_result = 62;
     {PROTOBUF_FIELD_OFFSET(Envelope, _impl_.event_.private_message_result_), _Internal::kOneofCaseOffset + 0, 61,
     (0 | ::_fl::kFcOneof | ::_fl::kMessage | ::_fl::kTvTable)},
+    // .flightstrips.euroscope.v1.RunwayOccupancyEvent runway_occupancy = 63;
+    {PROTOBUF_FIELD_OFFSET(Envelope, _impl_.event_.runway_occupancy_), _Internal::kOneofCaseOffset + 0, 62,
+    (0 | ::_fl::kFcOneof | ::_fl::kMessage | ::_fl::kTvTable)},
     // .flightstrips.euroscope.v1.MembershipContext context = 100;
-    {PROTOBUF_FIELD_OFFSET(Envelope, _impl_.context_), _Internal::kHasBitsOffset + 0, 62,
+    {PROTOBUF_FIELD_OFFSET(Envelope, _impl_.context_), _Internal::kHasBitsOffset + 0, 63,
     (0 | ::_fl::kFcOptional | ::_fl::kMessage | ::_fl::kTvTable)},
     // .flightstrips.euroscope.v1.CommandOrigin command_origin = 101;
     {PROTOBUF_FIELD_OFFSET(Envelope, _impl_.command_origin_), -1, 0,
@@ -4337,9 +4411,10 @@ const ::_pbi::TcParseTable<2, 65, 63, 119, 15> Envelope::_table_ = {
     {::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::VacsRequestEvent>()},
     {::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::VacsResultEvent>()},
     {::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::PrivateMessageResultEvent>()},
+    {::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::RunwayOccupancyEvent>()},
     {::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::MembershipContext>()},
   }}, {{
-    "\42\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\14\0\0\0\0\0\0"
+    "\42\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\14\0\0\0\0\0"
     "flightstrips.euroscope.v1.Envelope"
     "execution_id"
   }},
@@ -4661,6 +4736,11 @@ const ::_pbi::TcParseTable<2, 65, 63, 119, 15> Envelope::_table_ = {
     case kPrivateMessageResult: {
       target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
           62, *_impl_.event_.private_message_result_, _impl_.event_.private_message_result_->GetCachedSize(), target, stream);
+      break;
+    }
+    case kRunwayOccupancy: {
+      target = ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+          63, *_impl_.event_.runway_occupancy_, _impl_.event_.runway_occupancy_->GetCachedSize(), target, stream);
       break;
     }
     default:
@@ -5095,6 +5175,12 @@ const ::_pbi::TcParseTable<2, 65, 63, 119, 15> Envelope::_table_ = {
     case kPrivateMessageResult: {
       total_size +=
           2 + ::google::protobuf::internal::WireFormatLite::MessageSize(*_impl_.event_.private_message_result_);
+      break;
+    }
+    // .flightstrips.euroscope.v1.RunwayOccupancyEvent runway_occupancy = 63;
+    case kRunwayOccupancy: {
+      total_size +=
+          2 + ::google::protobuf::internal::WireFormatLite::MessageSize(*_impl_.event_.runway_occupancy_);
       break;
     }
     case EVENT_NOT_SET: {
@@ -5705,6 +5791,15 @@ void Envelope::MergeFrom(const Envelope& from) {
               ::google::protobuf::MessageLite::CopyConstruct<::flightstrips::euroscope::v1::PrivateMessageResultEvent>(arena, *from._impl_.event_.private_message_result_);
         } else {
           _this->_impl_.event_.private_message_result_->MergeFrom(from._internal_private_message_result());
+        }
+        break;
+      }
+      case kRunwayOccupancy: {
+        if (oneof_needs_init) {
+          _this->_impl_.event_.runway_occupancy_ =
+              ::google::protobuf::MessageLite::CopyConstruct<::flightstrips::euroscope::v1::RunwayOccupancyEvent>(arena, *from._impl_.event_.runway_occupancy_);
+        } else {
+          _this->_impl_.event_.runway_occupancy_->MergeFrom(from._internal_runway_occupancy());
         }
         break;
       }
@@ -27587,6 +27682,471 @@ void FrequencyMessageResultEvent::InternalSwap(FrequencyMessageResultEvent* PROT
       - PROTOBUF_FIELD_OFFSET(FrequencyMessageResultEvent, _impl_.submitted_)>(
           reinterpret_cast<char*>(&_impl_.submitted_),
           reinterpret_cast<char*>(&other->_impl_.submitted_));
+}
+
+// ===================================================================
+
+class RunwayOccupant::_Internal {
+ public:
+};
+
+RunwayOccupant::RunwayOccupant(::google::protobuf::Arena* arena)
+    : ::google::protobuf::MessageLite(arena) {
+  SharedCtor(arena);
+  // @@protoc_insertion_point(arena_constructor:flightstrips.euroscope.v1.RunwayOccupant)
+}
+inline PROTOBUF_NDEBUG_INLINE RunwayOccupant::Impl_::Impl_(
+    ::google::protobuf::internal::InternalVisibility visibility, ::google::protobuf::Arena* arena,
+    const Impl_& from)
+      : callsign_(arena, from.callsign_),
+        runway_(arena, from.runway_),
+        _cached_size_{0} {}
+
+RunwayOccupant::RunwayOccupant(
+    ::google::protobuf::Arena* arena,
+    const RunwayOccupant& from)
+    : ::google::protobuf::MessageLite(arena) {
+  RunwayOccupant* const _this = this;
+  (void)_this;
+  _internal_metadata_.MergeFrom<std::string>(
+      from._internal_metadata_);
+  new (&_impl_) Impl_(internal_visibility(), arena, from._impl_);
+
+  // @@protoc_insertion_point(copy_constructor:flightstrips.euroscope.v1.RunwayOccupant)
+}
+inline PROTOBUF_NDEBUG_INLINE RunwayOccupant::Impl_::Impl_(
+    ::google::protobuf::internal::InternalVisibility visibility,
+    ::google::protobuf::Arena* arena)
+      : callsign_(arena),
+        runway_(arena),
+        _cached_size_{0} {}
+
+inline void RunwayOccupant::SharedCtor(::_pb::Arena* arena) {
+  new (&_impl_) Impl_(internal_visibility(), arena);
+}
+RunwayOccupant::~RunwayOccupant() {
+  // @@protoc_insertion_point(destructor:flightstrips.euroscope.v1.RunwayOccupant)
+  _internal_metadata_.Delete<std::string>();
+  SharedDtor();
+}
+inline void RunwayOccupant::SharedDtor() {
+  ABSL_DCHECK(GetArena() == nullptr);
+  _impl_.callsign_.Destroy();
+  _impl_.runway_.Destroy();
+  _impl_.~Impl_();
+}
+
+const ::google::protobuf::MessageLite::ClassData*
+RunwayOccupant::GetClassData() const {
+  struct ClassData_ {
+    ::google::protobuf::MessageLite::ClassData header;
+    char type_name[41];
+  };
+
+  PROTOBUF_CONSTINIT static const ClassData_ _data_ = {
+      {
+          nullptr,  // OnDemandRegisterArenaDtor
+          PROTOBUF_FIELD_OFFSET(RunwayOccupant, _impl_._cached_size_),
+          true,
+      },
+      "flightstrips.euroscope.v1.RunwayOccupant",
+  };
+
+  return &_data_.header;
+}
+PROTOBUF_NOINLINE void RunwayOccupant::Clear() {
+// @@protoc_insertion_point(message_clear_start:flightstrips.euroscope.v1.RunwayOccupant)
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  ::uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  _impl_.callsign_.ClearToEmpty();
+  _impl_.runway_.ClearToEmpty();
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* RunwayOccupant::_InternalParse(
+    const char* ptr, ::_pbi::ParseContext* ctx) {
+  ptr = ::_pbi::TcParser::ParseLoop(this, ptr, ctx, &_table_.header);
+  return ptr;
+}
+
+
+PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1
+const ::_pbi::TcParseTable<1, 2, 0, 63, 2> RunwayOccupant::_table_ = {
+  {
+    0,  // no _has_bits_
+    0, // no _extensions_
+    2, 8,  // max_field_number, fast_idx_mask
+    offsetof(decltype(_table_), field_lookup_table),
+    4294967292,  // skipmap
+    offsetof(decltype(_table_), field_entries),
+    2,  // num_field_entries
+    0,  // num_aux_entries
+    offsetof(decltype(_table_), field_names),  // no aux_entries
+    &_RunwayOccupant_default_instance_._instance,
+    ::_pbi::TcParser::GenericFallbackLite,  // fallback
+    #ifdef PROTOBUF_PREFETCH_PARSE_TABLE
+    ::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::RunwayOccupant>(),  // to_prefetch
+    #endif  // PROTOBUF_PREFETCH_PARSE_TABLE
+  }, {{
+    // string runway = 2;
+    {::_pbi::TcParser::FastUS1,
+     {18, 63, 0, PROTOBUF_FIELD_OFFSET(RunwayOccupant, _impl_.runway_)}},
+    // string callsign = 1;
+    {::_pbi::TcParser::FastUS1,
+     {10, 63, 0, PROTOBUF_FIELD_OFFSET(RunwayOccupant, _impl_.callsign_)}},
+  }}, {{
+    65535, 65535
+  }}, {{
+    // string callsign = 1;
+    {PROTOBUF_FIELD_OFFSET(RunwayOccupant, _impl_.callsign_), 0, 0,
+    (0 | ::_fl::kFcSingular | ::_fl::kUtf8String | ::_fl::kRepAString)},
+    // string runway = 2;
+    {PROTOBUF_FIELD_OFFSET(RunwayOccupant, _impl_.runway_), 0, 0,
+    (0 | ::_fl::kFcSingular | ::_fl::kUtf8String | ::_fl::kRepAString)},
+  }},
+  // no aux_entries
+  {{
+    "\50\10\6\0\0\0\0\0"
+    "flightstrips.euroscope.v1.RunwayOccupant"
+    "callsign"
+    "runway"
+  }},
+};
+
+::uint8_t* RunwayOccupant::_InternalSerialize(
+    ::uint8_t* target,
+    ::google::protobuf::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:flightstrips.euroscope.v1.RunwayOccupant)
+  ::uint32_t cached_has_bits = 0;
+  (void)cached_has_bits;
+
+  // string callsign = 1;
+  if (!this->_internal_callsign().empty()) {
+    const std::string& _s = this->_internal_callsign();
+    ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+        _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "flightstrips.euroscope.v1.RunwayOccupant.callsign");
+    target = stream->WriteStringMaybeAliased(1, _s, target);
+  }
+
+  // string runway = 2;
+  if (!this->_internal_runway().empty()) {
+    const std::string& _s = this->_internal_runway();
+    ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+        _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "flightstrips.euroscope.v1.RunwayOccupant.runway");
+    target = stream->WriteStringMaybeAliased(2, _s, target);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(
+        _internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:flightstrips.euroscope.v1.RunwayOccupant)
+  return target;
+}
+
+::size_t RunwayOccupant::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:flightstrips.euroscope.v1.RunwayOccupant)
+  ::size_t total_size = 0;
+
+  ::uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  // string callsign = 1;
+  if (!this->_internal_callsign().empty()) {
+    total_size += 1 + ::google::protobuf::internal::WireFormatLite::StringSize(
+                                    this->_internal_callsign());
+  }
+
+  // string runway = 2;
+  if (!this->_internal_runway().empty()) {
+    total_size += 1 + ::google::protobuf::internal::WireFormatLite::StringSize(
+                                    this->_internal_runway());
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString).size();
+  }
+  _impl_._cached_size_.Set(::_pbi::ToCachedSize(total_size));
+  return total_size;
+}
+
+void RunwayOccupant::CheckTypeAndMergeFrom(
+    const ::google::protobuf::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const RunwayOccupant*>(
+      &from));
+}
+
+void RunwayOccupant::MergeFrom(const RunwayOccupant& from) {
+  RunwayOccupant* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:flightstrips.euroscope.v1.RunwayOccupant)
+  ABSL_DCHECK_NE(&from, _this);
+  ::uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  if (!from._internal_callsign().empty()) {
+    _this->_internal_set_callsign(from._internal_callsign());
+  }
+  if (!from._internal_runway().empty()) {
+    _this->_internal_set_runway(from._internal_runway());
+  }
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void RunwayOccupant::CopyFrom(const RunwayOccupant& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:flightstrips.euroscope.v1.RunwayOccupant)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+PROTOBUF_NOINLINE bool RunwayOccupant::IsInitialized() const {
+  return true;
+}
+
+void RunwayOccupant::InternalSwap(RunwayOccupant* PROTOBUF_RESTRICT other) {
+  using std::swap;
+  auto* arena = GetArena();
+  ABSL_DCHECK_EQ(arena, other->GetArena());
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.callsign_, &other->_impl_.callsign_, arena);
+  ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.runway_, &other->_impl_.runway_, arena);
+}
+
+// ===================================================================
+
+class RunwayOccupancyEvent::_Internal {
+ public:
+};
+
+RunwayOccupancyEvent::RunwayOccupancyEvent(::google::protobuf::Arena* arena)
+    : ::google::protobuf::MessageLite(arena) {
+  SharedCtor(arena);
+  // @@protoc_insertion_point(arena_constructor:flightstrips.euroscope.v1.RunwayOccupancyEvent)
+}
+inline PROTOBUF_NDEBUG_INLINE RunwayOccupancyEvent::Impl_::Impl_(
+    ::google::protobuf::internal::InternalVisibility visibility, ::google::protobuf::Arena* arena,
+    const Impl_& from)
+      : occupants_{visibility, arena, from.occupants_},
+        airport_(arena, from.airport_),
+        _cached_size_{0} {}
+
+RunwayOccupancyEvent::RunwayOccupancyEvent(
+    ::google::protobuf::Arena* arena,
+    const RunwayOccupancyEvent& from)
+    : ::google::protobuf::MessageLite(arena) {
+  RunwayOccupancyEvent* const _this = this;
+  (void)_this;
+  _internal_metadata_.MergeFrom<std::string>(
+      from._internal_metadata_);
+  new (&_impl_) Impl_(internal_visibility(), arena, from._impl_);
+
+  // @@protoc_insertion_point(copy_constructor:flightstrips.euroscope.v1.RunwayOccupancyEvent)
+}
+inline PROTOBUF_NDEBUG_INLINE RunwayOccupancyEvent::Impl_::Impl_(
+    ::google::protobuf::internal::InternalVisibility visibility,
+    ::google::protobuf::Arena* arena)
+      : occupants_{visibility, arena},
+        airport_(arena),
+        _cached_size_{0} {}
+
+inline void RunwayOccupancyEvent::SharedCtor(::_pb::Arena* arena) {
+  new (&_impl_) Impl_(internal_visibility(), arena);
+}
+RunwayOccupancyEvent::~RunwayOccupancyEvent() {
+  // @@protoc_insertion_point(destructor:flightstrips.euroscope.v1.RunwayOccupancyEvent)
+  _internal_metadata_.Delete<std::string>();
+  SharedDtor();
+}
+inline void RunwayOccupancyEvent::SharedDtor() {
+  ABSL_DCHECK(GetArena() == nullptr);
+  _impl_.airport_.Destroy();
+  _impl_.~Impl_();
+}
+
+const ::google::protobuf::MessageLite::ClassData*
+RunwayOccupancyEvent::GetClassData() const {
+  struct ClassData_ {
+    ::google::protobuf::MessageLite::ClassData header;
+    char type_name[47];
+  };
+
+  PROTOBUF_CONSTINIT static const ClassData_ _data_ = {
+      {
+          nullptr,  // OnDemandRegisterArenaDtor
+          PROTOBUF_FIELD_OFFSET(RunwayOccupancyEvent, _impl_._cached_size_),
+          true,
+      },
+      "flightstrips.euroscope.v1.RunwayOccupancyEvent",
+  };
+
+  return &_data_.header;
+}
+PROTOBUF_NOINLINE void RunwayOccupancyEvent::Clear() {
+// @@protoc_insertion_point(message_clear_start:flightstrips.euroscope.v1.RunwayOccupancyEvent)
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  ::uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  _impl_.occupants_.Clear();
+  _impl_.airport_.ClearToEmpty();
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* RunwayOccupancyEvent::_InternalParse(
+    const char* ptr, ::_pbi::ParseContext* ctx) {
+  ptr = ::_pbi::TcParser::ParseLoop(this, ptr, ctx, &_table_.header);
+  return ptr;
+}
+
+
+PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1
+const ::_pbi::TcParseTable<1, 2, 1, 62, 2> RunwayOccupancyEvent::_table_ = {
+  {
+    0,  // no _has_bits_
+    0, // no _extensions_
+    2, 8,  // max_field_number, fast_idx_mask
+    offsetof(decltype(_table_), field_lookup_table),
+    4294967292,  // skipmap
+    offsetof(decltype(_table_), field_entries),
+    2,  // num_field_entries
+    1,  // num_aux_entries
+    offsetof(decltype(_table_), aux_entries),
+    &_RunwayOccupancyEvent_default_instance_._instance,
+    ::_pbi::TcParser::GenericFallbackLite,  // fallback
+    #ifdef PROTOBUF_PREFETCH_PARSE_TABLE
+    ::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::RunwayOccupancyEvent>(),  // to_prefetch
+    #endif  // PROTOBUF_PREFETCH_PARSE_TABLE
+  }, {{
+    // repeated .flightstrips.euroscope.v1.RunwayOccupant occupants = 2;
+    {::_pbi::TcParser::FastMtR1,
+     {18, 63, 0, PROTOBUF_FIELD_OFFSET(RunwayOccupancyEvent, _impl_.occupants_)}},
+    // string airport = 1;
+    {::_pbi::TcParser::FastUS1,
+     {10, 63, 0, PROTOBUF_FIELD_OFFSET(RunwayOccupancyEvent, _impl_.airport_)}},
+  }}, {{
+    65535, 65535
+  }}, {{
+    // string airport = 1;
+    {PROTOBUF_FIELD_OFFSET(RunwayOccupancyEvent, _impl_.airport_), 0, 0,
+    (0 | ::_fl::kFcSingular | ::_fl::kUtf8String | ::_fl::kRepAString)},
+    // repeated .flightstrips.euroscope.v1.RunwayOccupant occupants = 2;
+    {PROTOBUF_FIELD_OFFSET(RunwayOccupancyEvent, _impl_.occupants_), 0, 0,
+    (0 | ::_fl::kFcRepeated | ::_fl::kMessage | ::_fl::kTvTable)},
+  }}, {{
+    {::_pbi::TcParser::GetTable<::flightstrips::euroscope::v1::RunwayOccupant>()},
+  }}, {{
+    "\56\7\0\0\0\0\0\0"
+    "flightstrips.euroscope.v1.RunwayOccupancyEvent"
+    "airport"
+  }},
+};
+
+::uint8_t* RunwayOccupancyEvent::_InternalSerialize(
+    ::uint8_t* target,
+    ::google::protobuf::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:flightstrips.euroscope.v1.RunwayOccupancyEvent)
+  ::uint32_t cached_has_bits = 0;
+  (void)cached_has_bits;
+
+  // string airport = 1;
+  if (!this->_internal_airport().empty()) {
+    const std::string& _s = this->_internal_airport();
+    ::google::protobuf::internal::WireFormatLite::VerifyUtf8String(
+        _s.data(), static_cast<int>(_s.length()), ::google::protobuf::internal::WireFormatLite::SERIALIZE, "flightstrips.euroscope.v1.RunwayOccupancyEvent.airport");
+    target = stream->WriteStringMaybeAliased(1, _s, target);
+  }
+
+  // repeated .flightstrips.euroscope.v1.RunwayOccupant occupants = 2;
+  for (unsigned i = 0, n = static_cast<unsigned>(
+                           this->_internal_occupants_size());
+       i < n; i++) {
+    const auto& repfield = this->_internal_occupants().Get(i);
+    target =
+        ::google::protobuf::internal::WireFormatLite::InternalWriteMessage(
+            2, repfield, repfield.GetCachedSize(),
+            target, stream);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(
+        _internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:flightstrips.euroscope.v1.RunwayOccupancyEvent)
+  return target;
+}
+
+::size_t RunwayOccupancyEvent::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:flightstrips.euroscope.v1.RunwayOccupancyEvent)
+  ::size_t total_size = 0;
+
+  ::uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  // repeated .flightstrips.euroscope.v1.RunwayOccupant occupants = 2;
+  total_size += 1UL * this->_internal_occupants_size();
+  for (const auto& msg : this->_internal_occupants()) {
+    total_size += ::google::protobuf::internal::WireFormatLite::MessageSize(msg);
+  }
+  // string airport = 1;
+  if (!this->_internal_airport().empty()) {
+    total_size += 1 + ::google::protobuf::internal::WireFormatLite::StringSize(
+                                    this->_internal_airport());
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString).size();
+  }
+  _impl_._cached_size_.Set(::_pbi::ToCachedSize(total_size));
+  return total_size;
+}
+
+void RunwayOccupancyEvent::CheckTypeAndMergeFrom(
+    const ::google::protobuf::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const RunwayOccupancyEvent*>(
+      &from));
+}
+
+void RunwayOccupancyEvent::MergeFrom(const RunwayOccupancyEvent& from) {
+  RunwayOccupancyEvent* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:flightstrips.euroscope.v1.RunwayOccupancyEvent)
+  ABSL_DCHECK_NE(&from, _this);
+  ::uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  _this->_internal_mutable_occupants()->MergeFrom(
+      from._internal_occupants());
+  if (!from._internal_airport().empty()) {
+    _this->_internal_set_airport(from._internal_airport());
+  }
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void RunwayOccupancyEvent::CopyFrom(const RunwayOccupancyEvent& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:flightstrips.euroscope.v1.RunwayOccupancyEvent)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+PROTOBUF_NOINLINE bool RunwayOccupancyEvent::IsInitialized() const {
+  return true;
+}
+
+void RunwayOccupancyEvent::InternalSwap(RunwayOccupancyEvent* PROTOBUF_RESTRICT other) {
+  using std::swap;
+  auto* arena = GetArena();
+  ABSL_DCHECK_EQ(arena, other->GetArena());
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  _impl_.occupants_.InternalSwap(&other->_impl_.occupants_);
+  ::_pbi::ArenaStringPtr::InternalSwap(&_impl_.airport_, &other->_impl_.airport_, arena);
 }
 
 // ===================================================================

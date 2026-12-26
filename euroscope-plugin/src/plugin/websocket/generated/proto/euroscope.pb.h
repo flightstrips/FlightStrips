@@ -235,6 +235,12 @@ extern RunwayEventDefaultTypeInternal _RunwayEvent_default_instance_;
 class RunwayMismatchAlertEvent;
 struct RunwayMismatchAlertEventDefaultTypeInternal;
 extern RunwayMismatchAlertEventDefaultTypeInternal _RunwayMismatchAlertEvent_default_instance_;
+class RunwayOccupancyEvent;
+struct RunwayOccupancyEventDefaultTypeInternal;
+extern RunwayOccupancyEventDefaultTypeInternal _RunwayOccupancyEvent_default_instance_;
+class RunwayOccupant;
+struct RunwayOccupantDefaultTypeInternal;
+extern RunwayOccupantDefaultTypeInternal _RunwayOccupant_default_instance_;
 class SendFrequencyMessageEvent;
 struct SendFrequencyMessageEventDefaultTypeInternal;
 extern SendFrequencyMessageEventDefaultTypeInternal _SendFrequencyMessageEvent_default_instance_;
@@ -364,6 +370,7 @@ enum EventType : int {
   EVENT_VACS_REQUEST = 60,
   EVENT_VACS_RESULT = 61,
   EVENT_PRIVATE_MESSAGE_RESULT = 62,
+  EVENT_RUNWAY_OCCUPANCY = 63,
   EventType_INT_MIN_SENTINEL_DO_NOT_USE_ =
       std::numeric_limits<::int32_t>::min(),
   EventType_INT_MAX_SENTINEL_DO_NOT_USE_ =
@@ -373,8 +380,8 @@ enum EventType : int {
 bool EventType_IsValid(int value);
 extern const uint32_t EventType_internal_data_[];
 constexpr EventType EventType_MIN = static_cast<EventType>(0);
-constexpr EventType EventType_MAX = static_cast<EventType>(62);
-constexpr int EventType_ARRAYSIZE = 62 + 1;
+constexpr EventType EventType_MAX = static_cast<EventType>(63);
+constexpr int EventType_ARRAYSIZE = 63 + 1;
 const std::string& EventType_Name(EventType value);
 template <typename T>
 const std::string& EventType_Name(T value) {
@@ -646,7 +653,7 @@ class VacsRequestEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const VacsRequestEvent*>(
         &_VacsRequestEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 76;
+  static constexpr int kIndexInFileMessages = 78;
   friend void swap(VacsRequestEvent& a, VacsRequestEvent& b) { a.Swap(&b); }
   inline void Swap(VacsRequestEvent* other) {
     if (other == this) return;
@@ -856,7 +863,7 @@ class VacsPeer final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const VacsPeer*>(
         &_VacsPeer_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 77;
+  static constexpr int kIndexInFileMessages = 79;
   friend void swap(VacsPeer& a, VacsPeer& b) { a.Swap(&b); }
   inline void Swap(VacsPeer* other) {
     if (other == this) return;
@@ -2680,6 +2687,180 @@ class SendFrequencyMessageEvent final : public ::google::protobuf::MessageLite
     ::google::protobuf::internal::ArenaStringPtr message_;
     ::google::protobuf::internal::ArenaStringPtr primary_frequency_;
     ::int32_t applied_actions_;
+    mutable ::google::protobuf::internal::CachedSize _cached_size_;
+    PROTOBUF_TSAN_DECLARE_MEMBER
+  };
+  union { Impl_ _impl_; };
+  friend struct ::TableStruct_proto_2feuroscope_2eproto;
+};
+// -------------------------------------------------------------------
+
+class RunwayOccupant final : public ::google::protobuf::MessageLite
+/* @@protoc_insertion_point(class_definition:flightstrips.euroscope.v1.RunwayOccupant) */ {
+ public:
+  inline RunwayOccupant() : RunwayOccupant(nullptr) {}
+  ~RunwayOccupant() override;
+  template <typename = void>
+  explicit PROTOBUF_CONSTEXPR RunwayOccupant(
+      ::google::protobuf::internal::ConstantInitialized);
+
+  inline RunwayOccupant(const RunwayOccupant& from) : RunwayOccupant(nullptr, from) {}
+  inline RunwayOccupant(RunwayOccupant&& from) noexcept
+      : RunwayOccupant(nullptr, std::move(from)) {}
+  inline RunwayOccupant& operator=(const RunwayOccupant& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline RunwayOccupant& operator=(RunwayOccupant&& from) noexcept {
+    if (this == &from) return *this;
+    if (GetArena() == from.GetArena()
+#ifdef PROTOBUF_FORCE_COPY_IN_MOVE
+        && GetArena() != nullptr
+#endif  // !PROTOBUF_FORCE_COPY_IN_MOVE
+    ) {
+      InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const std::string& unknown_fields() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString);
+  }
+  inline std::string* mutable_unknown_fields()
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.mutable_unknown_fields<std::string>();
+  }
+
+  static const RunwayOccupant& default_instance() {
+    return *internal_default_instance();
+  }
+  static inline const RunwayOccupant* internal_default_instance() {
+    return reinterpret_cast<const RunwayOccupant*>(
+        &_RunwayOccupant_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages = 74;
+  friend void swap(RunwayOccupant& a, RunwayOccupant& b) { a.Swap(&b); }
+  inline void Swap(RunwayOccupant* other) {
+    if (other == this) return;
+#ifdef PROTOBUF_FORCE_COPY_IN_SWAP
+    if (GetArena() != nullptr && GetArena() == other->GetArena()) {
+#else   // PROTOBUF_FORCE_COPY_IN_SWAP
+    if (GetArena() == other->GetArena()) {
+#endif  // !PROTOBUF_FORCE_COPY_IN_SWAP
+      InternalSwap(other);
+    } else {
+      ::google::protobuf::internal::GenericSwap(this, other);
+    }
+  }
+  void UnsafeArenaSwap(RunwayOccupant* other) {
+    if (other == this) return;
+    ABSL_DCHECK(GetArena() == other->GetArena());
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  RunwayOccupant* New(::google::protobuf::Arena* arena = nullptr) const final {
+    return ::google::protobuf::MessageLite::DefaultConstruct<RunwayOccupant>(arena);
+  }
+  void CheckTypeAndMergeFrom(
+      const ::google::protobuf::MessageLite& from) final;
+  void CopyFrom(const RunwayOccupant& from);
+  void MergeFrom(const RunwayOccupant& from);
+  ABSL_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  ::size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::google::protobuf::internal::ParseContext* ctx) final;
+  ::uint8_t* _InternalSerialize(
+      ::uint8_t* target,
+      ::google::protobuf::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const { return _impl_._cached_size_.Get(); }
+
+  private:
+  void SharedCtor(::google::protobuf::Arena* arena);
+  void SharedDtor();
+  void InternalSwap(RunwayOccupant* other);
+ private:
+  friend class ::google::protobuf::internal::AnyMetadata;
+  static ::absl::string_view FullMessageName() { return "flightstrips.euroscope.v1.RunwayOccupant"; }
+
+ protected:
+  explicit RunwayOccupant(::google::protobuf::Arena* arena);
+  RunwayOccupant(::google::protobuf::Arena* arena, const RunwayOccupant& from);
+  RunwayOccupant(::google::protobuf::Arena* arena, RunwayOccupant&& from) noexcept
+      : RunwayOccupant(arena) {
+    *this = ::std::move(from);
+  }
+  const ::google::protobuf::MessageLite::ClassData* GetClassData()
+      const final;
+
+ public:
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+  enum : int {
+    kCallsignFieldNumber = 1,
+    kRunwayFieldNumber = 2,
+  };
+  // string callsign = 1;
+  void clear_callsign() ;
+  const std::string& callsign() const;
+  template <typename Arg_ = const std::string&, typename... Args_>
+  void set_callsign(Arg_&& arg, Args_... args);
+  std::string* mutable_callsign();
+  PROTOBUF_NODISCARD std::string* release_callsign();
+  void set_allocated_callsign(std::string* value);
+
+  private:
+  const std::string& _internal_callsign() const;
+  inline PROTOBUF_ALWAYS_INLINE void _internal_set_callsign(
+      const std::string& value);
+  std::string* _internal_mutable_callsign();
+
+  public:
+  // string runway = 2;
+  void clear_runway() ;
+  const std::string& runway() const;
+  template <typename Arg_ = const std::string&, typename... Args_>
+  void set_runway(Arg_&& arg, Args_... args);
+  std::string* mutable_runway();
+  PROTOBUF_NODISCARD std::string* release_runway();
+  void set_allocated_runway(std::string* value);
+
+  private:
+  const std::string& _internal_runway() const;
+  inline PROTOBUF_ALWAYS_INLINE void _internal_set_runway(
+      const std::string& value);
+  std::string* _internal_mutable_runway();
+
+  public:
+  // @@protoc_insertion_point(class_scope:flightstrips.euroscope.v1.RunwayOccupant)
+ private:
+  class _Internal;
+  friend class ::google::protobuf::internal::TcParser;
+  static const ::google::protobuf::internal::TcParseTable<
+      1, 2, 0,
+      63, 2>
+      _table_;
+  friend class ::google::protobuf::MessageLite;
+  friend class ::google::protobuf::Arena;
+  template <typename T>
+  friend class ::google::protobuf::Arena::InternalHelper;
+  using InternalArenaConstructable_ = void;
+  using DestructorSkippable_ = void;
+  struct Impl_ {
+    inline explicit constexpr Impl_(
+        ::google::protobuf::internal::ConstantInitialized) noexcept;
+    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                          ::google::protobuf::Arena* arena);
+    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                          ::google::protobuf::Arena* arena, const Impl_& from);
+    ::google::protobuf::internal::ArenaStringPtr callsign_;
+    ::google::protobuf::internal::ArenaStringPtr runway_;
     mutable ::google::protobuf::internal::CachedSize _cached_size_;
     PROTOBUF_TSAN_DECLARE_MEMBER
   };
@@ -4846,7 +5027,7 @@ class MasterInfoEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const MasterInfoEvent*>(
         &_MasterInfoEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 74;
+  static constexpr int kIndexInFileMessages = 76;
   friend void swap(MasterInfoEvent& a, MasterInfoEvent& b) { a.Swap(&b); }
   inline void Swap(MasterInfoEvent* other) {
     if (other == this) return;
@@ -10996,7 +11177,7 @@ class AircraftSelectionEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const AircraftSelectionEvent*>(
         &_AircraftSelectionEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 75;
+  static constexpr int kIndexInFileMessages = 77;
   friend void swap(AircraftSelectionEvent& a, AircraftSelectionEvent& b) { a.Swap(&b); }
   inline void Swap(AircraftSelectionEvent* other) {
     if (other == this) return;
@@ -12683,7 +12864,7 @@ class VacsState final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const VacsState*>(
         &_VacsState_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 78;
+  static constexpr int kIndexInFileMessages = 80;
   friend void swap(VacsState& a, VacsState& b) { a.Swap(&b); }
   inline void Swap(VacsState* other) {
     if (other == this) return;
@@ -13657,6 +13838,181 @@ class Strip final : public ::google::protobuf::MessageLite
     bool cleared_;
     bool has_fp_;
     bool hold_supported_;
+    PROTOBUF_TSAN_DECLARE_MEMBER
+  };
+  union { Impl_ _impl_; };
+  friend struct ::TableStruct_proto_2feuroscope_2eproto;
+};
+// -------------------------------------------------------------------
+
+class RunwayOccupancyEvent final : public ::google::protobuf::MessageLite
+/* @@protoc_insertion_point(class_definition:flightstrips.euroscope.v1.RunwayOccupancyEvent) */ {
+ public:
+  inline RunwayOccupancyEvent() : RunwayOccupancyEvent(nullptr) {}
+  ~RunwayOccupancyEvent() override;
+  template <typename = void>
+  explicit PROTOBUF_CONSTEXPR RunwayOccupancyEvent(
+      ::google::protobuf::internal::ConstantInitialized);
+
+  inline RunwayOccupancyEvent(const RunwayOccupancyEvent& from) : RunwayOccupancyEvent(nullptr, from) {}
+  inline RunwayOccupancyEvent(RunwayOccupancyEvent&& from) noexcept
+      : RunwayOccupancyEvent(nullptr, std::move(from)) {}
+  inline RunwayOccupancyEvent& operator=(const RunwayOccupancyEvent& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline RunwayOccupancyEvent& operator=(RunwayOccupancyEvent&& from) noexcept {
+    if (this == &from) return *this;
+    if (GetArena() == from.GetArena()
+#ifdef PROTOBUF_FORCE_COPY_IN_MOVE
+        && GetArena() != nullptr
+#endif  // !PROTOBUF_FORCE_COPY_IN_MOVE
+    ) {
+      InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  inline const std::string& unknown_fields() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.unknown_fields<std::string>(::google::protobuf::internal::GetEmptyString);
+  }
+  inline std::string* mutable_unknown_fields()
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.mutable_unknown_fields<std::string>();
+  }
+
+  static const RunwayOccupancyEvent& default_instance() {
+    return *internal_default_instance();
+  }
+  static inline const RunwayOccupancyEvent* internal_default_instance() {
+    return reinterpret_cast<const RunwayOccupancyEvent*>(
+        &_RunwayOccupancyEvent_default_instance_);
+  }
+  static constexpr int kIndexInFileMessages = 75;
+  friend void swap(RunwayOccupancyEvent& a, RunwayOccupancyEvent& b) { a.Swap(&b); }
+  inline void Swap(RunwayOccupancyEvent* other) {
+    if (other == this) return;
+#ifdef PROTOBUF_FORCE_COPY_IN_SWAP
+    if (GetArena() != nullptr && GetArena() == other->GetArena()) {
+#else   // PROTOBUF_FORCE_COPY_IN_SWAP
+    if (GetArena() == other->GetArena()) {
+#endif  // !PROTOBUF_FORCE_COPY_IN_SWAP
+      InternalSwap(other);
+    } else {
+      ::google::protobuf::internal::GenericSwap(this, other);
+    }
+  }
+  void UnsafeArenaSwap(RunwayOccupancyEvent* other) {
+    if (other == this) return;
+    ABSL_DCHECK(GetArena() == other->GetArena());
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  RunwayOccupancyEvent* New(::google::protobuf::Arena* arena = nullptr) const final {
+    return ::google::protobuf::MessageLite::DefaultConstruct<RunwayOccupancyEvent>(arena);
+  }
+  void CheckTypeAndMergeFrom(
+      const ::google::protobuf::MessageLite& from) final;
+  void CopyFrom(const RunwayOccupancyEvent& from);
+  void MergeFrom(const RunwayOccupancyEvent& from);
+  ABSL_ATTRIBUTE_REINITIALIZES void Clear() final;
+  bool IsInitialized() const final;
+
+  ::size_t ByteSizeLong() const final;
+  const char* _InternalParse(const char* ptr, ::google::protobuf::internal::ParseContext* ctx) final;
+  ::uint8_t* _InternalSerialize(
+      ::uint8_t* target,
+      ::google::protobuf::io::EpsCopyOutputStream* stream) const final;
+  int GetCachedSize() const { return _impl_._cached_size_.Get(); }
+
+  private:
+  void SharedCtor(::google::protobuf::Arena* arena);
+  void SharedDtor();
+  void InternalSwap(RunwayOccupancyEvent* other);
+ private:
+  friend class ::google::protobuf::internal::AnyMetadata;
+  static ::absl::string_view FullMessageName() { return "flightstrips.euroscope.v1.RunwayOccupancyEvent"; }
+
+ protected:
+  explicit RunwayOccupancyEvent(::google::protobuf::Arena* arena);
+  RunwayOccupancyEvent(::google::protobuf::Arena* arena, const RunwayOccupancyEvent& from);
+  RunwayOccupancyEvent(::google::protobuf::Arena* arena, RunwayOccupancyEvent&& from) noexcept
+      : RunwayOccupancyEvent(arena) {
+    *this = ::std::move(from);
+  }
+  const ::google::protobuf::MessageLite::ClassData* GetClassData()
+      const final;
+
+ public:
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+  enum : int {
+    kOccupantsFieldNumber = 2,
+    kAirportFieldNumber = 1,
+  };
+  // repeated .flightstrips.euroscope.v1.RunwayOccupant occupants = 2;
+  int occupants_size() const;
+  private:
+  int _internal_occupants_size() const;
+
+  public:
+  void clear_occupants() ;
+  ::flightstrips::euroscope::v1::RunwayOccupant* mutable_occupants(int index);
+  ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::RunwayOccupant>* mutable_occupants();
+
+  private:
+  const ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::RunwayOccupant>& _internal_occupants() const;
+  ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::RunwayOccupant>* _internal_mutable_occupants();
+  public:
+  const ::flightstrips::euroscope::v1::RunwayOccupant& occupants(int index) const;
+  ::flightstrips::euroscope::v1::RunwayOccupant* add_occupants();
+  const ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::RunwayOccupant>& occupants() const;
+  // string airport = 1;
+  void clear_airport() ;
+  const std::string& airport() const;
+  template <typename Arg_ = const std::string&, typename... Args_>
+  void set_airport(Arg_&& arg, Args_... args);
+  std::string* mutable_airport();
+  PROTOBUF_NODISCARD std::string* release_airport();
+  void set_allocated_airport(std::string* value);
+
+  private:
+  const std::string& _internal_airport() const;
+  inline PROTOBUF_ALWAYS_INLINE void _internal_set_airport(
+      const std::string& value);
+  std::string* _internal_mutable_airport();
+
+  public:
+  // @@protoc_insertion_point(class_scope:flightstrips.euroscope.v1.RunwayOccupancyEvent)
+ private:
+  class _Internal;
+  friend class ::google::protobuf::internal::TcParser;
+  static const ::google::protobuf::internal::TcParseTable<
+      1, 2, 1,
+      62, 2>
+      _table_;
+  friend class ::google::protobuf::MessageLite;
+  friend class ::google::protobuf::Arena;
+  template <typename T>
+  friend class ::google::protobuf::Arena::InternalHelper;
+  using InternalArenaConstructable_ = void;
+  using DestructorSkippable_ = void;
+  struct Impl_ {
+    inline explicit constexpr Impl_(
+        ::google::protobuf::internal::ConstantInitialized) noexcept;
+    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                          ::google::protobuf::Arena* arena);
+    inline explicit Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                          ::google::protobuf::Arena* arena, const Impl_& from);
+    ::google::protobuf::RepeatedPtrField< ::flightstrips::euroscope::v1::RunwayOccupant > occupants_;
+    ::google::protobuf::internal::ArenaStringPtr airport_;
+    mutable ::google::protobuf::internal::CachedSize _cached_size_;
     PROTOBUF_TSAN_DECLARE_MEMBER
   };
   union { Impl_ _impl_; };
@@ -15233,7 +15589,7 @@ class VacsResultEvent final : public ::google::protobuf::MessageLite
     return reinterpret_cast<const VacsResultEvent*>(
         &_VacsResultEvent_default_instance_);
   }
-  static constexpr int kIndexInFileMessages = 79;
+  static constexpr int kIndexInFileMessages = 81;
   friend void swap(VacsResultEvent& a, VacsResultEvent& b) { a.Swap(&b); }
   inline void Swap(VacsResultEvent* other) {
     if (other == this) return;
@@ -17069,6 +17425,7 @@ class Envelope final : public ::google::protobuf::MessageLite
     kVacsRequest = 60,
     kVacsResult = 61,
     kPrivateMessageResult = 62,
+    kRunwayOccupancy = 63,
     EVENT_NOT_SET = 0,
   };
   static inline const Envelope* internal_default_instance() {
@@ -17202,6 +17559,7 @@ class Envelope final : public ::google::protobuf::MessageLite
     kVacsRequestFieldNumber = 60,
     kVacsResultFieldNumber = 61,
     kPrivateMessageResultFieldNumber = 62,
+    kRunwayOccupancyFieldNumber = 63,
   };
   // string execution_id = 102;
   void clear_execution_id() ;
@@ -18422,6 +18780,25 @@ class Envelope final : public ::google::protobuf::MessageLite
   ::flightstrips::euroscope::v1::PrivateMessageResultEvent* _internal_mutable_private_message_result();
 
   public:
+  // .flightstrips.euroscope.v1.RunwayOccupancyEvent runway_occupancy = 63;
+  bool has_runway_occupancy() const;
+  private:
+  bool _internal_has_runway_occupancy() const;
+
+  public:
+  void clear_runway_occupancy() ;
+  const ::flightstrips::euroscope::v1::RunwayOccupancyEvent& runway_occupancy() const;
+  PROTOBUF_NODISCARD ::flightstrips::euroscope::v1::RunwayOccupancyEvent* release_runway_occupancy();
+  ::flightstrips::euroscope::v1::RunwayOccupancyEvent* mutable_runway_occupancy();
+  void set_allocated_runway_occupancy(::flightstrips::euroscope::v1::RunwayOccupancyEvent* value);
+  void unsafe_arena_set_allocated_runway_occupancy(::flightstrips::euroscope::v1::RunwayOccupancyEvent* value);
+  ::flightstrips::euroscope::v1::RunwayOccupancyEvent* unsafe_arena_release_runway_occupancy();
+
+  private:
+  const ::flightstrips::euroscope::v1::RunwayOccupancyEvent& _internal_runway_occupancy() const;
+  ::flightstrips::euroscope::v1::RunwayOccupancyEvent* _internal_mutable_runway_occupancy();
+
+  public:
   void clear_event();
   EventCase event_case() const;
   // @@protoc_insertion_point(class_scope:flightstrips.euroscope.v1.Envelope)
@@ -18489,11 +18866,12 @@ class Envelope final : public ::google::protobuf::MessageLite
   void set_has_vacs_request();
   void set_has_vacs_result();
   void set_has_private_message_result();
+  void set_has_runway_occupancy();
   inline bool has_event() const;
   inline void clear_has_event();
   friend class ::google::protobuf::internal::TcParser;
   static const ::google::protobuf::internal::TcParseTable<
-      2, 65, 63,
+      2, 66, 64,
       119, 15>
       _table_;
   friend class ::google::protobuf::MessageLite;
@@ -18579,6 +18957,7 @@ class Envelope final : public ::google::protobuf::MessageLite
       ::flightstrips::euroscope::v1::VacsRequestEvent* vacs_request_;
       ::flightstrips::euroscope::v1::VacsResultEvent* vacs_result_;
       ::flightstrips::euroscope::v1::PrivateMessageResultEvent* private_message_result_;
+      ::flightstrips::euroscope::v1::RunwayOccupancyEvent* runway_occupancy_;
     } event_;
     ::uint32_t _oneof_case_[1];
     PROTOBUF_TSAN_DECLARE_MEMBER
@@ -23542,6 +23921,83 @@ inline ::flightstrips::euroscope::v1::PrivateMessageResultEvent* Envelope::_inte
 inline ::flightstrips::euroscope::v1::PrivateMessageResultEvent* Envelope::mutable_private_message_result() ABSL_ATTRIBUTE_LIFETIME_BOUND {
   ::flightstrips::euroscope::v1::PrivateMessageResultEvent* _msg = _internal_mutable_private_message_result();
   // @@protoc_insertion_point(field_mutable:flightstrips.euroscope.v1.Envelope.private_message_result)
+  return _msg;
+}
+
+// .flightstrips.euroscope.v1.RunwayOccupancyEvent runway_occupancy = 63;
+inline bool Envelope::has_runway_occupancy() const {
+  return event_case() == kRunwayOccupancy;
+}
+inline bool Envelope::_internal_has_runway_occupancy() const {
+  return event_case() == kRunwayOccupancy;
+}
+inline void Envelope::set_has_runway_occupancy() {
+  _impl_._oneof_case_[0] = kRunwayOccupancy;
+}
+inline void Envelope::clear_runway_occupancy() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  if (event_case() == kRunwayOccupancy) {
+    if (GetArena() == nullptr) {
+      delete _impl_.event_.runway_occupancy_;
+    }
+    clear_has_event();
+  }
+}
+inline ::flightstrips::euroscope::v1::RunwayOccupancyEvent* Envelope::release_runway_occupancy() {
+  // @@protoc_insertion_point(field_release:flightstrips.euroscope.v1.Envelope.runway_occupancy)
+  if (event_case() == kRunwayOccupancy) {
+    clear_has_event();
+    auto* temp = _impl_.event_.runway_occupancy_;
+    if (GetArena() != nullptr) {
+      temp = ::google::protobuf::internal::DuplicateIfNonNull(temp);
+    }
+    _impl_.event_.runway_occupancy_ = nullptr;
+    return temp;
+  } else {
+    return nullptr;
+  }
+}
+inline const ::flightstrips::euroscope::v1::RunwayOccupancyEvent& Envelope::_internal_runway_occupancy() const {
+  return event_case() == kRunwayOccupancy ? *_impl_.event_.runway_occupancy_ : reinterpret_cast<::flightstrips::euroscope::v1::RunwayOccupancyEvent&>(::flightstrips::euroscope::v1::_RunwayOccupancyEvent_default_instance_);
+}
+inline const ::flightstrips::euroscope::v1::RunwayOccupancyEvent& Envelope::runway_occupancy() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:flightstrips.euroscope.v1.Envelope.runway_occupancy)
+  return _internal_runway_occupancy();
+}
+inline ::flightstrips::euroscope::v1::RunwayOccupancyEvent* Envelope::unsafe_arena_release_runway_occupancy() {
+  // @@protoc_insertion_point(field_unsafe_arena_release:flightstrips.euroscope.v1.Envelope.runway_occupancy)
+  if (event_case() == kRunwayOccupancy) {
+    clear_has_event();
+    auto* temp = _impl_.event_.runway_occupancy_;
+    _impl_.event_.runway_occupancy_ = nullptr;
+    return temp;
+  } else {
+    return nullptr;
+  }
+}
+inline void Envelope::unsafe_arena_set_allocated_runway_occupancy(::flightstrips::euroscope::v1::RunwayOccupancyEvent* value) {
+  // We rely on the oneof clear method to free the earlier contents
+  // of this oneof. We can directly use the pointer we're given to
+  // set the new value.
+  clear_event();
+  if (value) {
+    set_has_runway_occupancy();
+    _impl_.event_.runway_occupancy_ = value;
+  }
+  // @@protoc_insertion_point(field_unsafe_arena_set_allocated:flightstrips.euroscope.v1.Envelope.runway_occupancy)
+}
+inline ::flightstrips::euroscope::v1::RunwayOccupancyEvent* Envelope::_internal_mutable_runway_occupancy() {
+  if (event_case() != kRunwayOccupancy) {
+    clear_event();
+    set_has_runway_occupancy();
+    _impl_.event_.runway_occupancy_ =
+        ::google::protobuf::MessageLite::DefaultConstruct<::flightstrips::euroscope::v1::RunwayOccupancyEvent>(GetArena());
+  }
+  return _impl_.event_.runway_occupancy_;
+}
+inline ::flightstrips::euroscope::v1::RunwayOccupancyEvent* Envelope::mutable_runway_occupancy() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  ::flightstrips::euroscope::v1::RunwayOccupancyEvent* _msg = _internal_mutable_runway_occupancy();
+  // @@protoc_insertion_point(field_mutable:flightstrips.euroscope.v1.Envelope.runway_occupancy)
   return _msg;
 }
 
@@ -38241,6 +38697,213 @@ inline ::int32_t FrequencyMessageResultEvent::_internal_applied_actions() const 
 inline void FrequencyMessageResultEvent::_internal_set_applied_actions(::int32_t value) {
   PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
   _impl_.applied_actions_ = value;
+}
+
+// -------------------------------------------------------------------
+
+// RunwayOccupant
+
+// string callsign = 1;
+inline void RunwayOccupant::clear_callsign() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.callsign_.ClearToEmpty();
+}
+inline const std::string& RunwayOccupant::callsign() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:flightstrips.euroscope.v1.RunwayOccupant.callsign)
+  return _internal_callsign();
+}
+template <typename Arg_, typename... Args_>
+inline PROTOBUF_ALWAYS_INLINE void RunwayOccupant::set_callsign(Arg_&& arg,
+                                                     Args_... args) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.callsign_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:flightstrips.euroscope.v1.RunwayOccupant.callsign)
+}
+inline std::string* RunwayOccupant::mutable_callsign() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  std::string* _s = _internal_mutable_callsign();
+  // @@protoc_insertion_point(field_mutable:flightstrips.euroscope.v1.RunwayOccupant.callsign)
+  return _s;
+}
+inline const std::string& RunwayOccupant::_internal_callsign() const {
+  PROTOBUF_TSAN_READ(&_impl_._tsan_detect_race);
+  return _impl_.callsign_.Get();
+}
+inline void RunwayOccupant::_internal_set_callsign(const std::string& value) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.callsign_.Set(value, GetArena());
+}
+inline std::string* RunwayOccupant::_internal_mutable_callsign() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  return _impl_.callsign_.Mutable( GetArena());
+}
+inline std::string* RunwayOccupant::release_callsign() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  // @@protoc_insertion_point(field_release:flightstrips.euroscope.v1.RunwayOccupant.callsign)
+  return _impl_.callsign_.Release();
+}
+inline void RunwayOccupant::set_allocated_callsign(std::string* value) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.callsign_.SetAllocated(value, GetArena());
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+        if (_impl_.callsign_.IsDefault()) {
+          _impl_.callsign_.Set("", GetArena());
+        }
+  #endif  // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  // @@protoc_insertion_point(field_set_allocated:flightstrips.euroscope.v1.RunwayOccupant.callsign)
+}
+
+// string runway = 2;
+inline void RunwayOccupant::clear_runway() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.runway_.ClearToEmpty();
+}
+inline const std::string& RunwayOccupant::runway() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:flightstrips.euroscope.v1.RunwayOccupant.runway)
+  return _internal_runway();
+}
+template <typename Arg_, typename... Args_>
+inline PROTOBUF_ALWAYS_INLINE void RunwayOccupant::set_runway(Arg_&& arg,
+                                                     Args_... args) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.runway_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:flightstrips.euroscope.v1.RunwayOccupant.runway)
+}
+inline std::string* RunwayOccupant::mutable_runway() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  std::string* _s = _internal_mutable_runway();
+  // @@protoc_insertion_point(field_mutable:flightstrips.euroscope.v1.RunwayOccupant.runway)
+  return _s;
+}
+inline const std::string& RunwayOccupant::_internal_runway() const {
+  PROTOBUF_TSAN_READ(&_impl_._tsan_detect_race);
+  return _impl_.runway_.Get();
+}
+inline void RunwayOccupant::_internal_set_runway(const std::string& value) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.runway_.Set(value, GetArena());
+}
+inline std::string* RunwayOccupant::_internal_mutable_runway() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  return _impl_.runway_.Mutable( GetArena());
+}
+inline std::string* RunwayOccupant::release_runway() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  // @@protoc_insertion_point(field_release:flightstrips.euroscope.v1.RunwayOccupant.runway)
+  return _impl_.runway_.Release();
+}
+inline void RunwayOccupant::set_allocated_runway(std::string* value) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.runway_.SetAllocated(value, GetArena());
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+        if (_impl_.runway_.IsDefault()) {
+          _impl_.runway_.Set("", GetArena());
+        }
+  #endif  // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  // @@protoc_insertion_point(field_set_allocated:flightstrips.euroscope.v1.RunwayOccupant.runway)
+}
+
+// -------------------------------------------------------------------
+
+// RunwayOccupancyEvent
+
+// string airport = 1;
+inline void RunwayOccupancyEvent::clear_airport() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.airport_.ClearToEmpty();
+}
+inline const std::string& RunwayOccupancyEvent::airport() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:flightstrips.euroscope.v1.RunwayOccupancyEvent.airport)
+  return _internal_airport();
+}
+template <typename Arg_, typename... Args_>
+inline PROTOBUF_ALWAYS_INLINE void RunwayOccupancyEvent::set_airport(Arg_&& arg,
+                                                     Args_... args) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.airport_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:flightstrips.euroscope.v1.RunwayOccupancyEvent.airport)
+}
+inline std::string* RunwayOccupancyEvent::mutable_airport() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  std::string* _s = _internal_mutable_airport();
+  // @@protoc_insertion_point(field_mutable:flightstrips.euroscope.v1.RunwayOccupancyEvent.airport)
+  return _s;
+}
+inline const std::string& RunwayOccupancyEvent::_internal_airport() const {
+  PROTOBUF_TSAN_READ(&_impl_._tsan_detect_race);
+  return _impl_.airport_.Get();
+}
+inline void RunwayOccupancyEvent::_internal_set_airport(const std::string& value) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.airport_.Set(value, GetArena());
+}
+inline std::string* RunwayOccupancyEvent::_internal_mutable_airport() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  return _impl_.airport_.Mutable( GetArena());
+}
+inline std::string* RunwayOccupancyEvent::release_airport() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  // @@protoc_insertion_point(field_release:flightstrips.euroscope.v1.RunwayOccupancyEvent.airport)
+  return _impl_.airport_.Release();
+}
+inline void RunwayOccupancyEvent::set_allocated_airport(std::string* value) {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.airport_.SetAllocated(value, GetArena());
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+        if (_impl_.airport_.IsDefault()) {
+          _impl_.airport_.Set("", GetArena());
+        }
+  #endif  // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  // @@protoc_insertion_point(field_set_allocated:flightstrips.euroscope.v1.RunwayOccupancyEvent.airport)
+}
+
+// repeated .flightstrips.euroscope.v1.RunwayOccupant occupants = 2;
+inline int RunwayOccupancyEvent::_internal_occupants_size() const {
+  return _internal_occupants().size();
+}
+inline int RunwayOccupancyEvent::occupants_size() const {
+  return _internal_occupants_size();
+}
+inline void RunwayOccupancyEvent::clear_occupants() {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  _impl_.occupants_.Clear();
+}
+inline ::flightstrips::euroscope::v1::RunwayOccupant* RunwayOccupancyEvent::mutable_occupants(int index)
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_mutable:flightstrips.euroscope.v1.RunwayOccupancyEvent.occupants)
+  return _internal_mutable_occupants()->Mutable(index);
+}
+inline ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::RunwayOccupant>* RunwayOccupancyEvent::mutable_occupants()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_mutable_list:flightstrips.euroscope.v1.RunwayOccupancyEvent.occupants)
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  return _internal_mutable_occupants();
+}
+inline const ::flightstrips::euroscope::v1::RunwayOccupant& RunwayOccupancyEvent::occupants(int index) const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:flightstrips.euroscope.v1.RunwayOccupancyEvent.occupants)
+  return _internal_occupants().Get(index);
+}
+inline ::flightstrips::euroscope::v1::RunwayOccupant* RunwayOccupancyEvent::add_occupants() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  PROTOBUF_TSAN_WRITE(&_impl_._tsan_detect_race);
+  ::flightstrips::euroscope::v1::RunwayOccupant* _add = _internal_mutable_occupants()->Add();
+  // @@protoc_insertion_point(field_add:flightstrips.euroscope.v1.RunwayOccupancyEvent.occupants)
+  return _add;
+}
+inline const ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::RunwayOccupant>& RunwayOccupancyEvent::occupants() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_list:flightstrips.euroscope.v1.RunwayOccupancyEvent.occupants)
+  return _internal_occupants();
+}
+inline const ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::RunwayOccupant>&
+RunwayOccupancyEvent::_internal_occupants() const {
+  PROTOBUF_TSAN_READ(&_impl_._tsan_detect_race);
+  return _impl_.occupants_;
+}
+inline ::google::protobuf::RepeatedPtrField<::flightstrips::euroscope::v1::RunwayOccupant>*
+RunwayOccupancyEvent::_internal_mutable_occupants() {
+  PROTOBUF_TSAN_READ(&_impl_._tsan_detect_race);
+  return &_impl_.occupants_;
 }
 
 // -------------------------------------------------------------------

@@ -4,13 +4,19 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+
+	"FlightStrips/pkg/events/euroscope"
 )
 
 // Each session orders its own authority changes against source application.
 // Full sync can block this session's election, never another airport's work.
 type sessionElection struct {
-	gate         sync.RWMutex
-	infoMu       sync.Mutex
+	gate   sync.RWMutex
+	infoMu sync.Mutex
+	// occupancyMu orders reads of the strips on the runways. Take it before
+	// infoMu, which guards occupancy, the last event published.
+	occupancyMu  sync.Mutex
+	occupancy    *euroscope.RunwayOccupancyEvent
 	scratchPadMu sync.Mutex // serialize this session's shared text and restoration
 	epoch        atomic.Uint64
 }

@@ -296,7 +296,8 @@ func (s *FrontendStripUpdateService) handleRunwayUpdate(ctx context.Context, req
 	if err := s.stripRepo.AppendControllerModifiedField(ctx, req.Session, req.Event.Callsign, "runway"); err != nil {
 		return err
 	}
-	if shared.IsRunwayBay(strip.Bay) {
+	// Board strips are published above, before their runway is written.
+	if shared.IsRunwayBay(strip.Bay) || strip.BoardState != nil {
 		shared.PublishStripUpdate(ctx, s.stripUpdatePublisher, req.Session, req.Event.Callsign)
 	}
 	if s.pdcReevaluator != nil {

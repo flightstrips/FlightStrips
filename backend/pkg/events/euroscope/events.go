@@ -71,6 +71,7 @@ const (
 	AircraftSelection         = EventType_EVENT_AIRCRAFT_SELECTION
 	VacsRequest               = EventType_EVENT_VACS_REQUEST
 	VacsResult                = EventType_EVENT_VACS_RESULT
+	RunwayOccupancy           = EventType_EVENT_RUNWAY_OCCUPANCY
 )
 
 type SyncRunway = Runway
@@ -200,6 +201,9 @@ func (e SessionInfoEvent) Marshal() ([]byte, error) {
 
 func (e MasterInfoEvent) GetType() EventType       { return MasterInfo }
 func (e MasterInfoEvent) Marshal() ([]byte, error) { return marshalMessage(&e) }
+
+func (e RunwayOccupancyEvent) GetType() EventType       { return RunwayOccupancy }
+func (e RunwayOccupancyEvent) Marshal() ([]byte, error) { return marshalMessage(&e) }
 
 func (e RunwayMismatchAlertEvent) GetType() EventType { return RunwayMismatchAlert }
 func (e RunwayMismatchAlertEvent) Marshal() ([]byte, error) {

@@ -180,7 +180,7 @@ positions:
   - name: "EKCH_O_APP"
     frequency: "118.455"
     section: "APP"
-  - name: "EKCH_F_APP"
+  - name: "EKCH_P_APP"
     frequency: "120.205"
     section: "APP"
   - name: "EKDK_V_CTR"

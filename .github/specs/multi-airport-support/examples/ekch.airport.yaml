@@ -64,7 +64,7 @@ positions:
 - name: EKCH_O_APP
   frequency: '118.455'
   section: APP
-- name: EKCH_F_APP
+- name: EKCH_P_APP
   frequency: '120.205'
   section: APP
 - name: EKDK_V_CTR
@@ -1870,7 +1870,7 @@ validation:
         - B4
 provenance:
 - path: backend/config/ekch.yaml
-  sha256: 504c2f82b44dcf73c156b26fd95e3b9ec98749c9b36c581f17fd424b1adc1838
+  sha256: 2bfc645d4e55ef29bd2cf015347188f64515fbdf8d43763a5f6bc6c1e3f5cf4f
 - path: backend/internal/shared/bays.go
   sha256: eef7c0322f60384bfd560237ff5fc2998a9de4bd80a510180be4e0810dcf104d
 - path: backend/internal/euroscope/hub.go

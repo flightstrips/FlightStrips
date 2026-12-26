@@ -18,6 +18,16 @@ func TestProductionEKCHPreservesAllLegacySettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	definition, _ := registry.Lookup("EKCH")
+	final := Position{Name: "EKCH_P_APP", Frequency: "120.205", Section: "APP"}
+	if got := definition.PositionForFrequency(final.Frequency); got != final {
+		t.Fatalf("Kastrup Final frequency resolved to %+v, want %+v", got, final)
+	}
+	t.Cleanup(SetPositionsForTest(definition.Document().Positions))
+	for _, name := range []string{final.Name, "EKCH_F_APP"} {
+		if got, err := GetPositionByName(name); err != nil || got == nil || *got != final {
+			t.Fatalf("Kastrup Final lookup %q returned %+v, %v", name, got, err)
+		}
+	}
 	data, err := os.ReadFile(filepath.Join(root, "backend", "config", "ekch.yaml"))
 	if err != nil {
 		t.Fatal(err)

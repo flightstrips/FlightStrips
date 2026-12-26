@@ -40,6 +40,11 @@ func GetPositionByName(name string) (*Position, error) {
 		}
 	}
 
+	// Older clients use F for Kastrup Final. Keep 120.205 unique in the catalog.
+	if strings.EqualFold(name, "EKCH_F_APP") {
+		return GetPositionByName("EKCH_P_APP")
+	}
+
 	return nil, errors.New("unknown position")
 }
 

@@ -42,6 +42,8 @@ func NewAPI(auth shared.AuthenticationService, store Archive) *API {
 }
 func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /recordings", a.list)
+	mux.HandleFunc("GET /recordings/setting", a.setting)
+	mux.HandleFunc("PUT /recordings/setting", a.changeSetting)
 	mux.HandleFunc("GET /recordings/access", a.accessOverview)
 	mux.HandleFunc("POST /recordings/access/requests/{owner}", a.requestAccess)
 	mux.HandleFunc("DELETE /recordings/access/requests/{owner}", a.withdrawAccess)
@@ -299,6 +301,18 @@ func (a *API) append(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, "batch too large", 413)
 		return
+	}
+	if discarder, ok := a.store.(interface {
+		DiscardUpload(context.Context, string, string) (bool, error)
+	}); ok {
+		discard, err := discarder.DiscardUpload(r.Context(), owner, r.PathValue("id"))
+		if apiError(w, err) {
+			return
+		}
+		if discard {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 	}
 	var batch Batch
 	if err = strictJSON(raw, &batch); err == nil {

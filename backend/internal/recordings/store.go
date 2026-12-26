@@ -72,6 +72,9 @@ func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b 
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err = lockSetting(ctx, tx, owner, false); err != nil {
+		return err
+	}
 	if err = lockRecordingID(ctx, tx, id); err != nil {
 		return err
 	}
@@ -80,6 +83,13 @@ func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b 
 	// nor recreates it.
 	if deleted, err := tombstoned(ctx, tx, owner, id); err != nil || deleted {
 		return err
+	}
+	// The same goes for a session the controller does not want recorded: older
+	// plugins upload it regardless.
+	if refused, err := refuseUpload(ctx, tx, owner, id, b.StartedAt); err != nil {
+		return err
+	} else if refused {
+		return tx.Commit(ctx)
 	}
 	if sequence == 0 {
 		_, err = tx.Exec(ctx, `INSERT INTO controller_recordings(id,owner_cid,name,controller_callsign,started_at,captured_through)

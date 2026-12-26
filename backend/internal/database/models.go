@@ -325,6 +325,12 @@ type ControllerRecordingEvent struct {
 	Data        []byte
 }
 
+type ControllerRecordingSetting struct {
+	OwnerCid  string
+	Enabled   bool
+	ChangedAt pgtype.Timestamptz
+}
+
 type ControllerRecordingTombstone struct {
 	ID        pgtype.UUID
 	OwnerCid  string

@@ -16,8 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const topSkyPath = "/api/aman/ekch/topsky/maestro_sequence_data.json"
-const topSkyNativePath = "/api/aman/ekch/topsky/MAESTRO_sequence_data_EKCH.json"
+const topSkyPath = "/api/aman/topsky/MAESTRO_sequence_data_EKCH.json"
 
 type topSkyStore struct {
 	session models.Session
@@ -75,19 +74,15 @@ func TestTopSkyLiveFeed(t *testing.T) {
 		return w
 	}
 	require.Equal(t, 404, request(handler(false), "GET", topSkyPath).Code)
-	require.Equal(t, 404, request(handler(false), "GET", topSkyNativePath).Code)
 	transport.mode = aman.ModeReadOnly
 	require.Equal(t, 404, request(handler(true), "GET", topSkyPath).Code)
 	transport.mode = aman.ModeAuthoritative
 	h := handler(true)
 	require.Equal(t, 405, request(h, "POST", topSkyPath).Code)
 	require.Equal(t, 404, request(h, "GET", "/api/aman/topsky/MAESTRO_sequence_data_ESSA.json").Code)
-	require.Equal(t, 404, request(h, "GET", "/api/aman/essa/topsky/maestro_sequence_data.json").Code)
-	require.Equal(t, 404, request(h, "GET", "/api/aman/ekch/topsky/MAESTRO_sequence_data_ESSA.json").Code)
-	direct := request(h, "GET", topSkyPath)
-	native := request(h, "GET", topSkyNativePath)
-	require.Equal(t, 200, native.Code)
-	require.JSONEq(t, direct.Body.String(), native.Body.String())
+	require.Equal(t, 404, request(h, "GET", "/api/aman/ekch/topsky/maestro_sequence_data.json").Code)
+	require.Equal(t, 404, request(h, "GET", "/api/aman/ekch/topsky/MAESTRO_sequence_data_EKCH.json").Code)
+	require.Equal(t, 200, request(h, "GET", topSkyPath).Code)
 	poll := func(h http.Handler) maestro.Snapshot {
 		w := request(h, "GET", topSkyPath+"?session=99&airport=ESSA")
 		require.Equal(t, 200, w.Code)

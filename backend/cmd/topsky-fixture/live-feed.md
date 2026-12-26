@@ -11,31 +11,32 @@ There is no window-message sender or upstream proxy.
    Check network access before deploying. This is a plain GET
    without authentication. Anyone with access can read callsigns, aircraft
    and flight-plan summary fields, runway order and feeder timing.
-3. Request `GET /api/aman/ekch/topsky/maestro_sequence_data.json`. Check
+3. Request `GET /api/aman/topsky/MAESTRO_sequence_data_EKCH.json`. Check
    the source timestamp and flight identities against that backend's LIVE
    sequence. The session name is fixed, including in development.
 4. Only in a separate disposable TopSky profile and plugin directory, try
    these settings, replacing the example host with the isolated server.
-   Use the URL directory as in the ESAA provider configuration. The same
-   directory also serves `MAESTRO_sequence_data_EKCH.json` for clients
-   that append the airport-specific filename. Query parameters cannot
-   change the airport or session.
+   Use the URL directory as in the ESAA provider configuration. The
+   filename identifies EKCH. Query parameters cannot change the airport
+   or session.
 
 ```ini
 AMAN_Airports=EKCH
-AMAN_URL=https://example.invalid/api/aman/ekch/topsky
+AMAN_URL=https://example.invalid/api/aman/topsky
 AMAN_LoadInterval=30
 AMAN_MaxDataAge=90
 AMAN_MinState=1
 AMAN_ShowPastSTA=180
 ```
 
-Check the actual requested filename in server logs. Compare TTLTTG_FF
+TopSky 2.6 beta 6 defaults to a 30-second reload interval. For local tests
+set `AMAN_LoadInterval=5` (the minimum). Check the actual filename and
+interval in the server access logs. Compare TTLTTG_FF
 against the feeder clocks, including a hold, a runway change, loss of feed
 and a reconnect. Do not replace a shared provider URL. This endpoint serves
 only EKCH. Retain the original profile for ESSA/ESSB or any other provider.
 An AMAN window message can disable URL polling. To roll back, close the
-test profile. To disable both routes, set `ENABLE_TOPSKY_AMAN_FEED=false`
+test profile. To disable the feed, set `ENABLE_TOPSKY_AMAN_FEED=false`
 and restart the backend.
 
 ## Publication rules

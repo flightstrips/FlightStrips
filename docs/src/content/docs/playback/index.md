@@ -27,15 +27,15 @@ While you are signed in to the FlightStrips plugin and control on the live netwo
 
 The plugin starts recording by itself when all of these are true:
 
-- you are signed in to the FlightStrips plugin;
-- EuroScope has a direct connection to the live network;
+- you use plugin version 2.9.0 or later and are signed in to it;
+- EuroScope has a direct connection to the live network, and the plugin's session mode is **LIVE**;
 - you are connected as a controller, not as an observer.
 
 EuroScope shows **Session recording started (radar and FlightStrips activity; no audio).** when recording begins. Recording ends when you disconnect, change callsign or sign out of the plugin. If you run several EuroScope windows with proxy connections, only the main one records.
 
 Sweatbox, EuroScope playback, observer and proxy connections are not recorded. Audio is never recorded.
 
-The strip board is available for the parts of a session where you were connected to a FlightStrips board. Otherwise the session contains radar only.
+The strip board is available for the parts of a session where the plugin showed **Connected**. The web app does not need to be open. Otherwise the session contains radar only.
 
 ## Next steps
 

@@ -11,9 +11,9 @@ import { Steps } from '@astrojs/starlight/components';
 
 <Steps>
 
-1. Open [playback.flightstrips.dk](https://playback.flightstrips.dk) and select **Sign in with VATSIM** in the toolbar above the map. Use the same account as in the FlightStrips plugin.
+1. Open [playback.flightstrips.dk](https://playback.flightstrips.dk) and select **Sign in with VATSIM** in the toolbar above the map. On a narrow screen the button says **Sign in**. Use the same account as in the FlightStrips plugin.
 
-2. Select **My sessions** in the sidebar, or open the menu under your name.
+2. Open the menu under your name in the toolbar and select **My sessions**. On a wide screen you can also use the button in the sidebar.
 
 3. Find the session. You can search by name or by UTC date. The search covers the sessions already in the list; select **Load older sessions** to go further back.
 
@@ -21,7 +21,7 @@ import { Steps } from '@astrojs/starlight/components';
 
 </Steps>
 
-The radar opens on the map. If the session has a recorded strip board, the board opens beside it. Use **Strip board** in the toolbar to show or hide it.
+The radar opens on the map. If the session has a recorded strip board, the board opens beside it, or below it on a narrow screen. Use **Strip board** in the toolbar to show or hide it. When space is short, the toolbar shows icons without names.
 
 The board is a recording. Nothing you do in Playback changes a live session.
 
@@ -56,23 +56,25 @@ You can add a session that the plugin did not record.
 
 2. Choose the EuroScope recording (`.txt`).
 
-3. Choose the UTC date when the recording started. The log only contains the time of day.
+3. Under **Recording's first UTC date**, choose the day the recording started. The log only contains the time of day.
 
 4. Select **Upload to my account**.
 
 </Steps>
 
-Only radar reports and flight plans are uploaded, so an uploaded session has no strip board. Controllers you have approved can also see it.
+Only radar reports and flight plans are uploaded, so an uploaded session has no strip board. The file name becomes the name of the session. Controllers you have approved can also see it.
+
+An upload can cover at most 48 hours and 500,000 radar reports, and 64 MiB after Playback has converted it.
 
 ## Open a log without uploading it
 
-Drop a EuroScope `.txt` recording anywhere in the Playback window. The file is read in your browser and is not uploaded. It is saved in the **Library** in that browser and does not follow you to another computer.
+Drop a EuroScope `.txt` recording anywhere in the Playback window, or open the **Library** and choose the file there. The file is read in your browser and is not uploaded. It is saved in the **Library** in that browser and does not follow you to another computer.
 
 ## If a session is missing or incomplete
 
 | What you see | What to check |
 | --- | --- |
-| The session is not in the list | Check that you signed in with the same VATSIM account as in the plugin, and that the session [meets the recording conditions](/playback/#which-sessions-are-recorded). Select **Refresh**. |
+| The session is not in the list | Check that you have plugin version 2.9.0 or later, that you signed in with the same VATSIM account as in the plugin, and that the session [meets the recording conditions](/playback/#which-sessions-are-recorded). Select **Refresh**. |
 | The newest part is missing | The plugin keeps unsent data on the computer and uploads it later. Start EuroScope with the plugin on that computer and sign in again. |
-| The session is marked **Interrupted** | The plugin stopped sending data before the session ended. You can replay what was saved. |
-| There is no strip board | You were not connected to a FlightStrips board, or the session is an uploaded log. |
+| The session is marked **Interrupted** | The plugin has stopped sending data. If the session is still running, it continues when the plugin reconnects. You can replay what was saved. |
+| There is no strip board | The plugin was not connected to FlightStrips, or the session is an uploaded log. |

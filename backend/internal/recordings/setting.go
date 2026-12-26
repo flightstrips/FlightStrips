@@ -179,13 +179,11 @@ func refuseUpload(ctx context.Context, tx pgx.Tx, owner, id string, startedAt in
 	return refused.RowsAffected() > 0, err
 }
 
-// journalBoard stores a board unless the controller turned recording
-// off while it was built.
-const insertBoardSnapshot = `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data)
-    SELECT $1::text,$2::text,$3::bigint,$4::jsonb WHERE NOT EXISTS(`
-
+// journalBoard stores a board unless the controller turned recording off while
+// it was built.
 func (s *Store) journalBoard(ctx context.Context, r SnapshotRequest, event Event) error {
-	_, err := s.pool.Exec(ctx, insertBoardSnapshot+notRecorded("$1", "$3")+`)`, r.UserCID, r.Callsign, event.Time, event.Data)
+	_, err := s.pool.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data)
+        SELECT $1::text,$2::text,$3::bigint,$4::jsonb WHERE NOT EXISTS(`+notRecorded("$1", "$3")+`)`, r.UserCID, r.Callsign, event.Time, event.Data)
 	return err
 }
 

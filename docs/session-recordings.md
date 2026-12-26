@@ -409,7 +409,7 @@ FlightStrips and the plugin have no control for it yet.
 The backend checks the choice on every write, so it holds for every plugin version and
 replica. While it is off, no journal rows or board snapshots are written for that
 controller and their plugin's batches are answered with 204 and discarded, before they are
-validated and whatever they hold. Turning it off
+validated and whatever they hold, up to the 2 MiB limit. Turning it off
 ends recordings in progress at their last checkpoint. They stay replayable, as do older
 ones, and approved access to them is unchanged. Activity journaled after that checkpoint,
 normally at most ten seconds but more after a crash or while uploads are stuck, belongs to
@@ -417,7 +417,8 @@ no recording, so deleting the recording does not remove it.
 
 A session that began before recording was turned back on is not saved, even if it is
 uploaded later. An older plugin therefore has to reconnect to start a new recording, and it
-keeps saying that recording started while it is off. The start comes from the computer's
+keeps saying that recording started while it is off. Until it reconnects, new FlightStrips
+activity is journaled again but belongs to no recording. The start comes from the computer's
 clock, corrected once the plugin knows the server's; if it is behind and recording is
 turned on just before connecting, that session can be discarded. If it is ahead, and none
 of the session's uploads arrived while recording was off, the session can be saved.

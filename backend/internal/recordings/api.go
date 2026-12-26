@@ -42,6 +42,8 @@ func NewAPI(auth shared.AuthenticationService, store Archive) *API {
 }
 func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /recordings", a.list)
+	mux.HandleFunc("GET /recordings/setting", a.setting)
+	mux.HandleFunc("PUT /recordings/setting", a.changeSetting)
 	mux.HandleFunc("GET /recordings/access", a.accessOverview)
 	mux.HandleFunc("POST /recordings/access/requests/{owner}", a.requestAccess)
 	mux.HandleFunc("DELETE /recordings/access/requests/{owner}", a.withdrawAccess)

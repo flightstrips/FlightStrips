@@ -35,7 +35,7 @@ kept, so a replay shows who made each change.
 
 ## Configuration
 
-Apply migrations `0069` to `0078` through the normal migration command before
+Apply migrations `0069` to `0079` through the normal migration command before
 running the updated backend. PostgreSQL stores metadata, ordered batch digests,
 radar events and the operational journal. Radar is stored in zstd-compressed
 chunks: a recording in progress keeps a short raw tail that is compacted every
@@ -394,6 +394,35 @@ in it can stay stored up to a day longer.
 
 A removed session can only be restored from a database backup. Expiry follows the
 server clock, so a clock set far ahead removes sessions early.
+
+## Turning recording off
+
+Recording is on until a controller turns it off for their CID. The choice covers the
+recording of their own sessions; they can still appear in other controllers' recordings.
+FlightStrips and the plugin have no control for it yet.
+
+- `GET /api/recordings/setting` returns `{enabled,changedAt}` for the caller. `changedAt` is
+  epoch milliseconds, or null while the choice was never changed.
+- `PUT /api/recordings/setting` with `{"enabled":true|false}` changes it and returns the same.
+  Repeating the current choice changes nothing. An `owner` naming anyone else is a 403.
+
+The backend checks the choice on every write, so it holds for every plugin version and
+replica. While it is off, no journal rows or board snapshots are written for that
+controller and their plugin's batches are answered with 204 and discarded. Turning it off
+ends recordings in progress at their last checkpoint. They stay replayable, as do older
+ones, and approved access to them is unchanged. Activity journaled after that checkpoint,
+normally at most ten seconds, belongs to no recording.
+
+A session that began before recording was turned back on is not saved, even if it is
+uploaded later. An older plugin therefore has to reconnect to start a new recording, and it
+keeps saying that recording started while it is off. The start comes from the computer's
+clock, corrected once the plugin knows the server's; if it is behind and recording is
+turned on just before connecting, that session can be discarded.
+Uploading a log by hand works either way.
+
+Migration `0079` adds the choice. A replica from before it does not check the choice, so
+do not offer the control until every replica is replaced, and expect recording to
+resume for everyone during a rollback.
 
 ## Shared access
 

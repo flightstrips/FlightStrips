@@ -1,0 +1,188 @@
+package recordings
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Setting is a controller's choice whether their own sessions are recorded.
+// They are until the controller turns it off.
+type Setting struct {
+	Enabled bool `json:"enabled"`
+	// ChangedAt is when the choice last changed (Unix ms), or null.
+	ChangedAt *int64 `json:"changedAt"`
+}
+
+// SettingArchive is the part of the archive that keeps the choice.
+type SettingArchive interface {
+	Setting(context.Context, string) (Setting, error)
+	SetSetting(context.Context, string, bool) (Setting, error)
+}
+
+// notRecorded selects the setting row that keeps something of the controller
+// owner, from the time at (Unix ms), out of the archive. Both are SQL
+// expressions. Without such a row it is recorded.
+func notRecorded(owner, at string) string {
+	return `SELECT 1 FROM controller_recording_settings rs WHERE rs.owner_cid=` + owner +
+		` AND (NOT rs.enabled OR rs.changed_at>to_timestamp(` + at + `::bigint/1000.0))`
+}
+
+const settingColumns = `enabled,floor(extract(epoch FROM changed_at)*1000)::bigint`
+
+// lockSetting makes an upload and a change of the setting wait for each other,
+// so nothing is stored after a change that turned recording off. It is taken
+// before any recording's lock.
+func lockSetting(ctx context.Context, tx pgx.Tx, owner string, exclusive bool) error {
+	lock := `pg_advisory_xact_lock_shared`
+	if exclusive {
+		lock = `pg_advisory_xact_lock`
+	}
+	_, err := tx.Exec(ctx, `SELECT `+lock+`(hashtextextended($1,0))`, "recording-setting:"+owner)
+	return err
+}
+
+// Setting returns owner's choice.
+func (s *Store) Setting(ctx context.Context, owner string) (Setting, error) {
+	setting := Setting{Enabled: true}
+	err := s.pool.QueryRow(ctx, `SELECT `+settingColumns+` FROM controller_recording_settings WHERE owner_cid=$1`, owner).Scan(&setting.Enabled, &setting.ChangedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return setting, nil
+	}
+	return setting, err
+}
+
+// SetSetting stores owner's choice. Turning recording off also ends the
+// recordings in progress where they are: what was uploaded stays, and what the
+// plugin still sends for them is accepted and discarded. Repeating the current
+// choice changes nothing.
+func (s *Store) SetSetting(ctx context.Context, owner string, enabled bool) (Setting, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Setting{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err = lockSetting(ctx, tx, owner, true); err != nil {
+		return Setting{}, err
+	}
+	// clock_timestamp: now() is from before the wait for the lock.
+	if _, err = tx.Exec(ctx, `INSERT INTO controller_recording_settings(owner_cid,enabled,changed_at)
+        SELECT $1,$2,clock_timestamp() WHERE NOT $2 OR EXISTS(SELECT 1 FROM controller_recording_settings WHERE owner_cid=$1)
+        ON CONFLICT(owner_cid) DO UPDATE SET enabled=excluded.enabled,changed_at=excluded.changed_at
+        WHERE controller_recording_settings.enabled<>excluded.enabled`, owner, enabled); err != nil {
+		return Setting{}, err
+	}
+	if !enabled {
+		if err = stopRecordings(ctx, tx, owner); err != nil {
+			return Setting{}, err
+		}
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return Setting{}, err
+	}
+	return s.Setting(ctx, owner)
+}
+
+// stopRecordings ends owner's open plugin recordings at their last checkpoint.
+// The tombstone makes later batches count as delivered; a conflict would send
+// each of them to the plugin's quarantine folder.
+func stopRecordings(ctx context.Context, tx pgx.Tx, owner string) error {
+	rows, err := tx.Query(ctx, `SELECT id::text FROM controller_recordings WHERE owner_cid=$1 AND source='plugin' AND ended_at IS NULL ORDER BY id`, owner)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err = lockRecordingID(ctx, tx, id); err != nil {
+			return err
+		}
+		ended, err := tx.Exec(ctx, `UPDATE controller_recordings SET ended_at=captured_through,updated_at=now() WHERE id=$1 AND ended_at IS NULL`, id)
+		if err != nil {
+			return err
+		}
+		if ended.RowsAffected() == 0 {
+			continue // Deleted in the meantime.
+		}
+		if err = compactTail(ctx, tx, id, true); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO controller_recording_tombstones(id,owner_cid) VALUES($1,$2) ON CONFLICT DO NOTHING`, id, owner); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// refuseUpload reports whether a session that began at startedAt must not be
+// saved because of owner's setting, and remembers that for its later batches.
+// The caller holds the setting's and the recording's lock. An ended recording
+// keeps answering its retries as before.
+func refuseUpload(ctx context.Context, tx pgx.Tx, owner, id string, startedAt int64) (bool, error) {
+	refused, err := tx.Exec(ctx, `INSERT INTO controller_recording_tombstones(id,owner_cid) SELECT $1::uuid,$2::text
+        WHERE EXISTS(`+notRecorded("$2", "$3")+`)
+          AND NOT EXISTS(SELECT 1 FROM controller_recordings WHERE id=$1 AND (owner_cid<>$2 OR ended_at IS NOT NULL))
+        ON CONFLICT DO NOTHING`, id, owner, startedAt)
+	return refused.RowsAffected() > 0, err
+}
+
+// journalBoard stores a board unless the controller turned recording
+// off while it was built.
+const insertBoardSnapshot = `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data)
+    SELECT $1::text,$2::text,$3::bigint,$4::jsonb WHERE NOT EXISTS(`
+
+func (s *Store) journalBoard(ctx context.Context, r SnapshotRequest, event Event) error {
+	_, err := s.pool.Exec(ctx, insertBoardSnapshot+notRecorded("$1", "$3")+`)`, r.UserCID, r.Callsign, event.Time, event.Data)
+	return err
+}
+
+func (a *API) settingStore(w http.ResponseWriter, r *http.Request) (store SettingArchive, owner string, ok bool) {
+	if owner, ok = a.writer(w, r); !ok {
+		return nil, "", false
+	}
+	if store, ok = a.store.(SettingArchive); !ok {
+		http.NotFound(w, r)
+	}
+	return store, owner, ok
+}
+
+func (a *API) setting(w http.ResponseWriter, r *http.Request) {
+	store, owner, ok := a.settingStore(w, r)
+	if !ok {
+		return
+	}
+	setting, err := store.Setting(r.Context(), owner)
+	if apiError(w, err) {
+		return
+	}
+	_ = json.NewEncoder(w).Encode(setting)
+}
+
+func (a *API) changeSetting(w http.ResponseWriter, r *http.Request) {
+	store, owner, ok := a.settingStore(w, r)
+	if !ok {
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err != nil || strictJSON(raw, &body) != nil || body.Enabled == nil {
+		http.Error(w, "enabled must be true or false", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	setting, err := store.SetSetting(ctx, owner, *body.Enabled)
+	if apiError(w, err) {
+		return
+	}
+	_ = json.NewEncoder(w).Encode(setting)
+}

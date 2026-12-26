@@ -107,7 +107,8 @@ func (s *Store) recordOperational(ctx context.Context, session int32, kind fe.Ev
         FROM controllers c JOIN sessions s ON s.id=c.session
         WHERE c.session=$1 AND s.name='LIVE' AND NOT c.observer
           AND c.cid IS NOT NULL AND c.cid<>''
-          AND c.last_seen_euroscope > now()-interval '2 minutes'`, session, event.Time, event.Data)
+          AND c.last_seen_euroscope > now()-interval '2 minutes'
+          AND NOT EXISTS(`+notRecorded("c.cid", "$2")+`)`, session, event.Time, event.Data)
 	if err != nil {
 		return err
 	}

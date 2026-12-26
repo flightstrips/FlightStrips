@@ -29,6 +29,7 @@ func (s *Store) memberships(ctx context.Context, owner, callsign string, session
 		FROM controllers c JOIN sessions s ON s.id=c.session
 		WHERE s.name='LIVE' AND NOT c.observer AND c.cid IS NOT NULL AND c.cid<>''
 		AND c.last_seen_euroscope > now()-interval '2 minutes'
+		AND NOT EXISTS(SELECT 1 FROM controller_recording_settings rs WHERE rs.owner_cid=c.cid AND NOT rs.enabled)
 		AND ($1='' OR c.cid=$1) AND ($2='' OR c.callsign=$2) AND ($3::integer=0 OR c.session=$3)
 		ORDER BY c.session,c.cid,c.callsign,c.position`, owner, callsign, session)
 	if err != nil {
@@ -168,7 +169,7 @@ func (s *Store) recordBoardSnapshots(ctx context.Context, session int32, owner, 
 		if err != nil {
 			return err
 		}
-		if _, err = s.pool.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data) VALUES($1,$2,$3,$4)`, r.UserCID, r.Callsign, event.Time, event.Data); err != nil {
+		if err = s.journalBoard(ctx, r, event); err != nil {
 			return err
 		}
 	}
@@ -224,6 +225,5 @@ func (s *Store) recordBoardSnapshot(ctx context.Context, r SnapshotRequest) erro
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO controller_activity_journal(owner_cid,controller_callsign,happened_at,data) VALUES($1,$2,$3,$4)`, r.UserCID, r.Callsign, event.Time, event.Data)
-	return err
+	return s.journalBoard(ctx, r, event)
 }

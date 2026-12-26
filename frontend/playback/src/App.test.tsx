@@ -264,6 +264,18 @@ describe("App", () => {
     expect(await screen.findByTestId("map-empty-state")).toBeInTheDocument()
   })
 
+  it("explains a failed sign-in once, also while the ruler replaces the start panel", async () => {
+    const user = userEvent.setup()
+    recordingAuth.value = { ...recordingAuth.value, configured: true, error: "VATSIM sign-in did not finish." }
+    renderApp()
+    await screen.findByTestId("map-empty-state")
+    expect(screen.getAllByText("VATSIM sign-in did not finish.")).toHaveLength(1)
+    await user.click(screen.getByRole("button", { name: "Distance ruler" }))
+    expect(screen.queryByTestId("map-empty-state")).toBeNull()
+    expect(screen.getAllByText("VATSIM sign-in did not finish.")).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument()
+  })
+
   it("imports with progress, can cancel, and reports failure", async () => {
     const user = userEvent.setup()
     // 1) cancellable import

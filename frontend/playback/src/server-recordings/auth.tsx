@@ -44,21 +44,26 @@ export const SIGN_OUT_LEAVE_MS = 5_000
 function AuthenticatedRecordings({ children }: PropsWithChildren) {
   const { isLoading, isAuthenticated, user, error, loginWithRedirect, logout, getAccessTokenSilently } = useAuth0()
   const [signingOut, setSigningOut] = useState(false)
+  // Once sign-out was asked for, this page shows no account again, whatever is tried next.
+  const [accountHidden, setAccountHidden] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const leaving = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(leaving.current), [])
   const login = useCallback(async () => {
+    window.clearTimeout(leaving.current)
+    setSigningOut(false)
     setActionError(null)
     try { await loginWithRedirect() } catch { setActionError("VATSIM sign-in could not start. Try signing in again.") }
   }, [loginWithRedirect])
-  const leaving = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(leaving.current), [])
   const signOut = useCallback(async () => {
     window.clearTimeout(leaving.current)
     setSigningOut(true)
+    setAccountHidden(true)
     setActionError(null)
     try {
       await logout({ logoutParams: { returnTo: window.location.origin + window.location.pathname } })
-      // Still here after that: the browser asked about an unsaved recording and the controller stayed.
-      leaving.current = window.setTimeout(() => setActionError("Sign-out did not finish: this page is still open. Save the recording if you need it, then sign out again."), SIGN_OUT_LEAVE_MS)
+      // Still here after that: the sign-out page is slow, or the browser asked about an unsaved recording and the controller stayed.
+      leaving.current = window.setTimeout(() => setActionError("Sign-out is taking longer than expected. If this page stays open, save the recording if you need it, then sign out again."), SIGN_OUT_LEAVE_MS)
     } catch { setActionError("Sign-out could not finish. Close this tab to clear the open recording.") }
   }, [logout])
   // Auth0 cleans the address only after a successful sign-in; left there, a reload would fail the same way again.
@@ -75,7 +80,7 @@ function AuthenticatedRecordings({ children }: PropsWithChildren) {
     if (!token) throw new SignInExpiredError()
     return token
   }, [getAccessTokenSilently])
-  const signedIn = isAuthenticated && !signingOut
+  const signedIn = isAuthenticated && !accountHidden
   return (
     <RecordingAuthContext.Provider value={{
       configured: true, loading: isLoading, signingOut, accountKey: signedIn ? user?.sub ?? null : null,

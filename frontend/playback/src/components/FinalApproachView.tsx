@@ -85,12 +85,16 @@ const NARROW_PX = 640
 const TOOLBAR_MARGIN = 20
 const AXIS_H = 20
 const GAP_H = 28
+/** Height the two panels keep in a short view; a tall toolbar may take from it, down to the second value, before the plan is cut off. */
+const MIN_PANELS_H = 180
+const MIN_PANELS_H_TALL_TOOLBAR = 100
 
 function layoutFor({ w, h }: Size, g: ApproachGeometry, toolbarHeight: number): Layout {
   const left = PAD.left
   const right = Math.max(left + 120, w - PAD.right)
-  const top = Math.max(w < NARROW_PX ? PAD.topNarrow : PAD.top, toolbarHeight + TOOLBAR_MARGIN)
-  const usable = Math.max(180, h - top - PAD.bottom - AXIS_H - GAP_H)
+  const usualTop = w < NARROW_PX ? PAD.topNarrow : PAD.top
+  const top = Math.max(usualTop, toolbarHeight + TOOLBAR_MARGIN)
+  const usable = Math.max(MIN_PANELS_H_TALL_TOOLBAR, MIN_PANELS_H - (top - usualTop), h - top - PAD.bottom - AXIS_H - GAP_H)
   const profH = Math.round(usable * 0.64)
   const profTop = top
   const profBottom = profTop + profH

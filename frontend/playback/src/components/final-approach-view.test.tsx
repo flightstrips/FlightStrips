@@ -97,6 +97,17 @@ describe("FinalApproachView", () => {
     expect(screen.getByText("Elevation unknown: 0 ft used")).toBeInTheDocument()
   })
 
+  it("keeps the whole plan inside a short view under a toolbar that takes several rows", () => {
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ width: 1000, height: 290 } as DOMRect)
+    try {
+      setup([], { toolbarHeight: 100 })
+      const panels = [...screen.getByTestId("final-approach-view").querySelectorAll("clipPath rect")]
+      const ends = panels.map((r) => Number(r.getAttribute("y")) + Number(r.getAttribute("height")))
+      expect(Math.min(...panels.map((r) => Number(r.getAttribute("y"))))).toBeGreaterThanOrEqual(120)
+      expect(Math.max(...ends)).toBeLessThanOrEqual(290)
+    } finally { rect.mockRestore() }
+  })
+
   it("draws a package approach path under its own name and angle, running the way the package says", () => {
     const path = { airport: "EKXX", name: "ILS 18", runway: "18", ...pos(-0.2), courseTrue: 180, endAltFt: 20, angleDeg: 3.45 }
     const x = (id: string) => parseFloat(screen.getByTestId(`fap-aircraft-${id}`).querySelector("g[transform]")!.getAttribute("transform")!.slice("translate(".length))

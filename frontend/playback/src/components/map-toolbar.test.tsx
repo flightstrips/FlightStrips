@@ -81,6 +81,22 @@ describe("map toolbar", () => {
     expect(onToolbarHeight).toHaveBeenLastCalledWith(112)
   })
 
+  it("counts the notice under the toolbar while there is one", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("role") === "toolbar" ? 40 : this.textContent === "Problem" ? 60 : 0
+    })
+    const onToolbarHeight = vi.fn()
+    const toolbar = (accountNotice?: ReactNode) => <TooltipProvider><MapControls map={{ current: null }} settings={DEFAULT_SETTINGS} onSettings={() => {}} canFollow={false} following={false} onToggleFollow={() => {}} onFit={() => {}} onToolbarHeight={onToolbarHeight} accountNotice={accountNotice} /></TooltipProvider>
+    const Nothing = () => null
+    const { rerender } = render(toolbar(<Nothing />))
+    expect(onToolbarHeight).toHaveBeenLastCalledWith(40)
+    rerender(toolbar())
+    rerender(toolbar(<p>Problem</p>))
+    expect(onToolbarHeight).toHaveBeenLastCalledWith(108)
+    rerender(toolbar())
+    expect(onToolbarHeight).toHaveBeenLastCalledWith(40)
+  })
+
   it("shows the strip board as pressed while it is open", async () => {
     const user = userEvent.setup()
     const toggle = vi.fn()

@@ -1382,8 +1382,8 @@ export default function App() {
                 onOpenSettings={openSettings}
                 onToolbarHeight={setToolbarHeight}
                 account={recordingAuth.configured ? <AccountControl /> : undefined}
-                // Without a session the start panel shows it.
-                accountNotice={session ? <AccountError /> : undefined}
+                // While the start panel is up, it shows this itself.
+                accountNotice={session || ruler ? <AccountError /> : undefined}
               />
             </div>
 

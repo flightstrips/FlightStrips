@@ -65,6 +65,19 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+it("shows only the selected exit, default exit or empty taxiway prompt on arrivals", () => {
+  const props = { callsign: "SAS22P", bay: Bay.RwyArr, runway: "22L" };
+  const { rerender } = render(<FinalArrStrip {...props} stand="B7" />);
+  const row = screen.getByTestId("final-arrival-twy-row");
+  expect(row).toHaveTextContent(/^B$/);
+
+  rerender(<FinalArrStrip {...props} stand="B7" holdingPoint="K2" />);
+  expect(row).toHaveTextContent(/^K2$/);
+
+  rerender(<FinalArrStrip {...props} />);
+  expect(row).toHaveTextContent(/^TWY$/);
+});
+
 describe.each([ApnArrStrip, FinalArrStrip])("%s runway field", Strip => {
   it("removes green clearance and requests it again on the next click", () => {
     const props = { callsign: "SAS123", bay: Bay.RwyArr, runway: "22L", owner: "TWR", myPosition: "TWR" };

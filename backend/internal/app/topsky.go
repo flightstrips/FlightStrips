@@ -40,8 +40,11 @@ func newTopSkyFeed(enabled bool, transport *amanTransport, sessions topSkySessio
 const maxTopSkyAge = 90 * time.Second
 
 func liveTopSkyState(ctx context.Context, t *amanTransport, sessions topSkySessions, now func() time.Time) (aman.AirportState, bool) {
+	// Share one read budget below TopSky's minimum five-second poll interval.
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
 	session, err := sessions.GetByNameAndAirport(ctx, "LIVE", "EKCH")
-	if err != nil || session == nil || session.ID <= 0 || session.Name != "LIVE" || session.Airport != "EKCH" {
+	if err != nil || ctx.Err() != nil || session == nil || session.ID <= 0 || session.Name != "LIVE" || session.Airport != "EKCH" {
 		return aman.AirportState{}, false
 	}
 	ctx = aman.WithSession(ctx, session.ID)
@@ -53,7 +56,7 @@ func liveTopSkyState(ctx context.Context, t *amanTransport, sessions topSkySessi
 	fresh := func(stamp time.Time) bool {
 		return !stamp.After(at) && at.Sub(stamp) <= maxTopSkyAge
 	}
-	if err != nil || state.SessionID != session.ID || state.Airport != "EKCH" || state.Mode != aman.ModeAuthoritative || !state.Authoritative ||
+	if err != nil || ctx.Err() != nil || state.SessionID != session.ID || state.Airport != "EKCH" || state.Mode != aman.ModeAuthoritative || !state.Authoritative ||
 		!fresh(state.GeneratedAt) {
 		return aman.AirportState{}, false
 	}

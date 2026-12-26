@@ -43,6 +43,8 @@ and restart the backend.
 ## Publication rules
 
 Each GET reads the current committed session through the AMAN repository.
+The session and airport reads share a two-second deadline. On timeout the
+feed returns HTTP 200 with a fresh empty sequence.
 The endpoint is absent when disabled, without the operational transport
 or outside authoritative mode. A health or scope failure, missing session,
 repository error, wrong identity, non-authoritative state, future timestamp

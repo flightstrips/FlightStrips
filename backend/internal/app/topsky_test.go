@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"FlightStrips/internal/aman"
@@ -19,18 +20,29 @@ import (
 const topSkyPath = "/api/aman/topsky"
 
 type topSkyStore struct {
-	session models.Session
-	state   aman.AirportState
-	readErr error
+	session    models.Session
+	state      aman.AirportState
+	readErr    error
+	beforeRead func(context.Context) error
 }
 
-func (s *topSkyStore) GetByNameAndAirport(_ context.Context, name, airport string) (*models.Session, error) {
+func (s *topSkyStore) GetByNameAndAirport(ctx context.Context, name, airport string) (*models.Session, error) {
+	if s.beforeRead != nil {
+		if err := s.beforeRead(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if name != "LIVE" || airport != "EKCH" {
 		return nil, errors.New("unexpected lookup")
 	}
 	return &s.session, nil
 }
 func (s *topSkyStore) LoadAirportState(ctx context.Context, airport string) (aman.AirportState, error) {
+	if s.beforeRead != nil {
+		if err := s.beforeRead(ctx); err != nil {
+			return aman.AirportState{}, err
+		}
+	}
 	if aman.SessionID(ctx) != s.session.ID || airport != "EKCH" {
 		return aman.AirportState{}, errors.New("wrong scope")
 	}
@@ -98,6 +110,44 @@ func TestTopSkyLiveFeed(t *testing.T) {
 	first := poll(h)
 	require.Len(t, first.Sequence, 1)
 	require.Equal(t, int64(120), first.Sequence[0].Guidance)
+	t.Run("non-holding light arrival with RETA legs", func(t *testing.T) {
+		original := s.state.Flights
+		defer func() { s.state.Flights = original }()
+		f := original[0]
+		f.DerivedFeederETA = nil
+		f.LatestObservation = &aman.FlightObservation{Callsign: f.Callsign, Destination: "EKCH", WakeCategory: new("L")}
+		p := *f.Prediction
+		p.RouteEstimate = []aman.PredictionLeg{{To: fix, Duration: 8 * time.Minute}, {To: "22L", Duration: 13 * time.Minute}}
+		f.Prediction = &p
+		s.state.Flights = []aman.AMANFlight{f}
+		rows := poll(h).Sequence
+		require.Len(t, rows, 1)
+		require.Equal(t, "L", rows[0].Wake)
+		require.Equal(t, now.Add(9*time.Minute).Unix(), rows[0].STA)
+		require.Equal(t, int64(60), rows[0].Guidance)
+	})
+	t.Run("repository reads share a deadline", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			defer func() { s.beforeRead = nil }()
+			start := time.Now()
+			reads := 0
+			s.beforeRead = func(ctx context.Context) error {
+				reads++
+				deadline, ok := ctx.Deadline()
+				require.True(t, ok)
+				require.Equal(t, start.Add(2*time.Second), deadline)
+				if reads == 1 {
+					time.Sleep(time.Second)
+					return nil
+				}
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			require.Empty(t, poll(h).Sequence)
+			require.Equal(t, 2, reads)
+			require.Equal(t, 2*time.Second, time.Since(start))
+		})
+	})
 	now = now.Add(30 * time.Second)
 	require.Equal(t, first, poll(handler(true)))
 	sta = eta.Add(-time.Minute)

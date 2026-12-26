@@ -373,3 +373,50 @@ func TestRecoverReorderDelaysUsesRemainingSpaceAfterManualGapFill(t *testing.T) 
 		}
 	}
 }
+func TestReorderPrefersOldestFeasibleGap(t *testing.T) {
+	for _, delay := range []int{1, 74, 75} {
+		in, at := occupiedHolds(t)
+		start := in.Flights[0].CurrentSlot.Time
+		ready := start.Add(time.Duration(120+delay) * time.Second)
+		in.Flights[3].PromotionNotBefore = &ready
+		result, err := sequence.Generate(in)
+		require.NoError(t, err)
+		d := sequence.Decision{Input: in, Candidate: result, Changed: true}
+		d.InterleaveAfterReorder("TAIL", at)
+		winner := aman.Callsign("NEXT")
+		if delay > 74 {
+			winner = "FILL"
+		}
+		require.Equal(t, winner, entryIDs(d.Candidate)[1])
+		require.Equal(t, in.Flights[1].CurrentSlot.Time, entryTimes(d.Candidate)[2])
+		again := automaticHolds(t, commitManualCandidate(d.Input, d.Candidate), at.Add(time.Second))
+		require.Equal(t, entryIDs(d.Candidate), entryIDs(again))
+	}
+}
+
+func TestReorderAvoidsFollowerDelayBeforePreferringAge(t *testing.T) {
+	for _, seconds := range []int{210, 211} {
+		d, at := reorderedHeavyPair(t, "TIDVU", "TESPI")
+		start := d.Input.Flights[0].CurrentSlot.Time
+		tail := start.Add(time.Duration(seconds) * time.Second)
+		d.Input.Flights[1].CurrentSlot.Time = tail
+		d.Candidate.Entries[1].Time = tail
+		for i := 2; i <= 3; i++ {
+			f := &d.Input.Flights[i]
+			since := at.Add(-time.Duration(i) * time.Minute)
+			f.ActiveHoldingSince, f.ArrivalQueueTime, f.HoldingQueueTime = &since, &since, &since
+			f.HoldingQueueID, f.HoldingTransit = f.STARFamily, 8*time.Minute
+		}
+		ready := start.Add(121 * time.Second)
+		d.Input.Flights[3].PromotionNotBefore = &ready
+		d.InterleaveAfterReorder("TAIL", at)
+		winner := aman.Callsign("FILL")
+		if seconds == 211 {
+			winner = "NEXT"
+		}
+		require.Equal(t, winner, entryIDs(d.Candidate)[1])
+		require.Equal(t, tail, entryTimes(d.Candidate)[2])
+		again := automaticHolds(t, commitManualCandidate(d.Input, d.Candidate), at.Add(time.Second))
+		require.Equal(t, tail, entryFor(t, again, "TAIL").Time)
+	}
+}

@@ -95,7 +95,8 @@
 .radis-drag-handle { display: flex; flex-direction: column; justify-content: flex-start; height: 100%; width: 100%; padding: 0; touch-action: none; }
 .radis-drag-handle img { display: block; align-self: center; width: 90%; height: auto; pointer-events: none; }
 .radis-commandbar { flex: none; height: var(--command-bar-height); border-top: 2px solid var(--color-bay-border); background: var(--color-bay-commandbar); display: flex; align-items: center; gap: .48vw; padding: 0 8px; color: white; font-size: 1.0575vw; font-weight: 700; }
-.radis-commandbar button { flex: none; border-radius: 0; height: var(--command-bar-button-height); padding: 0 .5vw; min-width: 3.52vw; background: var(--color-bay-btn); color: white; font: inherit; border: 1px solid; border-color: var(--color-bay-border) #393939 #393939 var(--color-bay-border); box-shadow: 1px 1px 1px #212121; }
+/* The shared VACS and settings buttons keep their own look: their background shows call and mute state. */
+.radis-commandbar button:not(:where(.radis-shared-controls *)) { flex: none; border-radius: 0; height: var(--command-bar-button-height); padding: 0 .5vw; min-width: 3.52vw; background: var(--color-bay-btn); color: white; font: inherit; border: 1px solid; border-color: var(--color-bay-border) #393939 #393939 var(--color-bay-border); box-shadow: 1px 1px 1px #212121; }
 .radis-commandbar > button[aria-label="Switch airport session"] { display: flex; align-items: center; justify-content: center; height: var(--command-bar-field-height); line-height: 1; width: 9.73vw; margin-right: .8vw; border: 0; background: #1bff16; color: #202020; }
 .radis-toolbar-field { display: flex; align-items: center; gap: .9vw; margin-right: .7vw; }
 .radis-toolbar-field > span:first-child { font-size: .705vw; }
@@ -115,6 +116,7 @@
 .radis-fpl-grid > label { min-width: 0; }
 .radis-fpl-field button { border: 1px solid #888; background: #e4e4e4; padding: .15rem; min-height: 1.5rem; overflow-wrap: anywhere; font-size: .9rem; font-weight: bold; }
 
+.radis-shared-controls { flex: none; display: flex; align-items: center; gap: 5px; }
 .radis-clock { width: 5.08vw; height: var(--command-bar-field-height); font-size: .5625vw; font-weight: 700; background: var(--color-bay-light); color: black; }
 
 .radis-dialog > button.absolute { display: none; }

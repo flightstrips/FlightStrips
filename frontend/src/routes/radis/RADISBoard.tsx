@@ -10,6 +10,8 @@ import {useStripSensors} from "@/components/bays/useStripSensors";
 import {useWebSocketStore} from "@/store/store-hooks";
 import {AirportSwitcher} from "@/components/AirportSwitcher";
 import ATIS from "@/components/commandbar/ATIS";
+import CommandBarSettings from "@/components/commandbar/CommandBarSettings";
+import VACSBTN from "@/components/commandbar/VACSBTN";
 import Time from "@/components/Time";
 import {RADISEditDialog} from "./RADISEditDialog";
 import {RADIS_POINTS} from "./radisPoints";
@@ -236,6 +238,7 @@ export default function RADISBoard() {
       <b className="radis-toolbar-wind" aria-label="Wind">{windLabel}</b>
       <span className="radis-toolbar-space"/>
       {readOnly && <span role="status">READ ONLY</span>}
+      <div className="radis-shared-controls"><VACSBTN/><CommandBarSettings/></div>
       <div className="radis-clock"><Time/></div>
     </footer>
       <DragOverlay dropAnimation={{duration: 100}} style={{opacity: 0.5, pointerEvents: "none", touchAction: "none"}}>

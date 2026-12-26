@@ -44,6 +44,12 @@ function ownersForPath(ownership, filename) {
   return rule?.owners ?? ownership.defaultOwners;
 }
 
+function isDependabotPullRequest(pr, repository) {
+  return pr.base.ref === 'main' && pr.head.ref.startsWith('dependabot/') &&
+    pr.head.repo?.full_name.toLowerCase() === repository.toLowerCase() &&
+    pr.user.type === 'Bot' && pr.user.login === 'dependabot[bot]';
+}
+
 function isReleasePullRequest(pr, repository) {
   return pr.base.ref === 'main' && pr.head.ref === RELEASE_BRANCH &&
     pr.head.repo?.full_name.toLowerCase() === repository.toLowerCase() &&
@@ -288,7 +294,8 @@ async function run({ github, context, core }) {
         try {
           const problem = files.length !== pr.changed_files || !files.length
             ? 'Unable to check visual verification for every changed file.'
-            : !metadataOnlyRelease && await checkRequirements({ pr, files, loadIssue });
+            : !metadataOnlyRelease && !isDependabotPullRequest(pr, repository) &&
+              await checkRequirements({ pr, files, loadIssue });
           entry[REQUIREMENTS_CHECK_NAME] = problem
             ? { state: 'failure', description: `PR #${pr.number}: ${problem}` }
             : { state: 'success', description: 'PR requirements satisfied.' };

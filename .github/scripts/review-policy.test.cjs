@@ -352,6 +352,34 @@ function mockGitHub({ prs = [makePr()], reviews = [], files = [sourceFile], chec
   };
 }
 
+test('Dependabot skips description checks but still needs owner approval and builds', async () => {
+  const pr = makePr({
+    user: { login: 'dependabot[bot]', type: 'Bot' },
+    head: { ...makePr().head, ref: 'dependabot/npm_and_yarn/docs/minor-and-patch-4d891c3aa8' },
+    body: 'Bumps the minor-and-patch group in /docs with 2 updates.',
+  });
+  const files = [{ filename: 'docs/package.json', status: 'modified' }];
+  const mock = mockGitHub({ prs: [pr], files });
+  await run(mock);
+  assert.equal(mock.requirements().state, 'success');
+  assert.equal(mock.latest().state, 'failure');
+  assert.deepEqual(mock.createdChecks, []);
+
+  for (const changes of [
+    { user: { login: 'contributor', type: 'User' } },
+    { user: { login: 'another[bot]', type: 'Bot' } },
+    { user: { ...pr.user, type: 'User' } },
+    { head: { ...pr.head, repo: { full_name: 'fork/FlightStrips' } } },
+    { head: { ...pr.head, ref: 'dependabot-copy/update' } },
+    { base: { ...pr.base, ref: 'feature' } },
+    { changed_files: 2 },
+  ]) {
+    const other = mockGitHub({ prs: [{ ...pr, ...changes }], files });
+    await run(other);
+    assert.equal(other.requirements().state, 'failure', JSON.stringify(changes));
+  }
+});
+
 test('bot release metadata skips required builds but still requires current owner approval', async () => {
   let reviews = [];
   const mock = mockGitHub({ prs: [release()], files: [{ filename: 'backend/version.txt', status: 'modified' }], reviews: () => reviews });

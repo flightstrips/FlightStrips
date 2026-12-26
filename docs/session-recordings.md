@@ -394,10 +394,10 @@ recording. A recording without an end counts as covering 48 hours from its start
 delayed upload may still extend it. If a session's first upload arrives more than 48 hours
 late, its older FlightStrips activity is gone; its radar is complete.
 
-Other activity is removed by its own age, 48 hours later. A session lasts at most 48 hours,
-so no remaining session can still show activity older than that, except one without an
-end that is kept only because batches still arrive. A chunk is removed as a whole, so activity
-in it can stay stored up to a day longer.
+Activity of an expired or deleted recording that no other recording of the controller covers
+goes the same way, normally within an hour of the expiry. As a fallback, all activity older
+than 365 days plus 48 hours, the longest a session lasts, is removed by its age. That
+fallback removes a chunk as a whole.
 
 A removed session can only be restored from a database backup. Expiry follows the
 server clock, so a clock set far ahead removes sessions early.

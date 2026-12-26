@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.1](https://github.com/flightstrips/FlightStrips/compare/docs/v1.18.0...docs/v1.18.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **review:** accept generated Dependabot pull request descriptions ([#1601](https://github.com/flightstrips/FlightStrips/issues/1601)) ([c7053b6](https://github.com/flightstrips/FlightStrips/commit/c7053b6ada23ce05132646e21fa41f20ccfc8e5c))
+
 ## [1.18.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.17.0...docs/v1.18.0) (2026-12-26)
 
 

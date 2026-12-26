@@ -47,3 +47,39 @@ func TestRegionalSectorCoverageNeedsNoAdditionalOperatingInputs(t *testing.T) {
 		})
 	}
 }
+
+// A foreign controller can share a Danish frequency: LKPR_APP and EKBI_APP both
+// use 127.580. Only callsigns from the position's own region may cover by frequency.
+func TestRegionalCoverageIgnoresForeignControllersOnSharedFrequencies(t *testing.T) {
+	for _, airport := range []string{"EKBI", "EKYT"} {
+		t.Run(airport, func(t *testing.T) {
+			registry, err := LoadAirportFiles(ProductionAirportCatalog(), []string{"backend/config/airports/" + strings.ToLower(airport) + ".airport.yaml"}, AirportLoadOptions{RepositoryRoot: testAirportRoot(t), LookupEnv: func(string) (string, bool) { return "backend/config/test/ICAO_Aircraft.json", true }})
+			require.NoError(t, err)
+			d, _ := registry.Lookup(airport)
+			area := CoverageParticipant{Key: "area", Callsign: "EKDK_V_CTR", PrimaryFrequency: "135.565"}
+			for _, position := range d.Document().Positions {
+				foreign := CoverageParticipant{Key: "foreign", Callsign: "LKPR_APP", PrimaryFrequency: position.Frequency}
+				duties := d.CoverageResponsibilities([]CoverageParticipant{foreign, area})
+				require.NotContains(t, duties, foreign.Key, position.Name)
+				require.Contains(t, duties[area.Key], "approach", position.Name)
+				foreign.PrimaryFrequency, foreign.TunedFrequencies = "118.000", []string{position.Frequency}
+				require.NotContains(t, d.CoverageResponsibilities([]CoverageParticipant{foreign, area}), foreign.Key, position.Name)
+			}
+			// Generic and relief callsigns from the region still match by frequency.
+			generic := CoverageParticipant{Key: "generic", Callsign: "EKDK_CTR", PrimaryFrequency: "136.555"}
+			require.Contains(t, d.CoverageResponsibilities([]CoverageParticipant{generic})[generic.Key], "approach")
+			for _, position := range d.Document().Positions {
+				if position.Name == airport+"_APP" {
+					foreign := CoverageParticipant{Key: "foreign", Callsign: "LKPR_APP", PrimaryFrequency: position.Frequency}
+					require.Contains(t, d.CoverageResponsibilities([]CoverageParticipant{foreign, generic})[generic.Key], "approach")
+					local := CoverageParticipant{Key: "local", Callsign: position.Name, PrimaryFrequency: position.Frequency}
+					duties := d.CoverageResponsibilities([]CoverageParticipant{foreign, generic, area, local})
+					require.Contains(t, duties[local.Key], "approach")
+					require.Len(t, duties, 1, "the real APP still takes every duty")
+					relief := CoverageParticipant{Key: "relief", Callsign: airport + "_1_APP", PrimaryFrequency: position.Frequency}
+					require.Contains(t, d.CoverageResponsibilities([]CoverageParticipant{relief, area})[relief.Key], "approach")
+				}
+			}
+		})
+	}
+}

@@ -12,6 +12,11 @@ authority, and configured identity/frequency matching. An optional application
 authority predicate can restrict participation further. No declaration grants
 session IDs, editable state, or command authority.
 
+Frequencies are reused between regions, so a frequency match counts only when the
+controller's callsign shares the configured position's two-letter ICAO region.
+`EKDK_CTR` on `136.555` matches `EKDK_UN_CTR`, while `LKPR_APP` on `127.580` does not
+match `EKBI_APP`.
+
 The application coordinator uses each physical instance's EuroScope controller
 observation. Controllers without FlightStrips participate in that evidence;
 ATIS and observers do not take responsibility. No coverage worker performs

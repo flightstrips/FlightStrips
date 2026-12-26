@@ -44,10 +44,21 @@ func (d *AirportDefinition) CoverageUsesTunedFrequencies() bool {
 	return d.document.Coverage.Matching.TunedFrequencies
 }
 
+// VATSIM frequencies are reused between regions: LKPR_APP and EKBI_APP share
+// 127.580. A frequency identifies a position only for callsigns with the same
+// ICAO region prefix, which keeps generic callsigns such as EKDK_CTR eligible.
+func sameCallsignRegion(callsign, position string) bool {
+	const regionLength = 2
+	callsign = strings.TrimSpace(callsign)
+	return len(callsign) >= regionLength && len(position) >= regionLength &&
+		strings.EqualFold(callsign[:regionLength], position[:regionLength])
+}
+
 // CoverageResponsibilities uses the existing coverage/v1 ordering: carriage of
 // the primary duty frequency, configured primary providers, carriage of fallback
 // frequencies, then configured callsign fallback. Ties use primary frequency
 // followed by controller key, preserving the existing frequency ordering.
+// Frequency matches require a callsign from the position's own ICAO region.
 // Airport participation deliberately has no runway, strip or sector prerequisite:
 // all configured duties can require participation before runway setup arrives.
 func (d *AirportDefinition) CoverageResponsibilities(participants []CoverageParticipant) map[string][]string {
@@ -70,7 +81,7 @@ func (d *AirportDefinition) CoverageResponsibilities(participants []CoveragePart
 			}
 		}
 		for _, position := range d.document.Positions {
-			if vatsim.NormalizeFrequency(c.PrimaryFrequency) != "" && vatsim.NormalizeFrequency(c.PrimaryFrequency) == vatsim.NormalizeFrequency(position.Frequency) {
+			if sameCallsignRegion(c.Callsign, position.Name) && vatsim.NormalizeFrequency(c.PrimaryFrequency) != "" && vatsim.NormalizeFrequency(c.PrimaryFrequency) == vatsim.NormalizeFrequency(position.Frequency) {
 				return position.Name
 			}
 		}
@@ -78,11 +89,11 @@ func (d *AirportDefinition) CoverageResponsibilities(participants []CoveragePart
 	}
 	primary := func(c CoverageParticipant, name string) bool {
 		p, ok := positions[name]
-		return ok && !c.Observer && matching.PrimaryFrequency && vatsim.NormalizeFrequency(c.PrimaryFrequency) != "" && vatsim.NormalizeFrequency(c.PrimaryFrequency) == vatsim.NormalizeFrequency(p.Frequency)
+		return ok && !c.Observer && sameCallsignRegion(c.Callsign, name) && matching.PrimaryFrequency && vatsim.NormalizeFrequency(c.PrimaryFrequency) != "" && vatsim.NormalizeFrequency(c.PrimaryFrequency) == vatsim.NormalizeFrequency(p.Frequency)
 	}
 	carried := func(c CoverageParticipant, name string) bool {
 		p, ok := positions[name]
-		if !ok || c.Observer {
+		if !ok || c.Observer || !sameCallsignRegion(c.Callsign, name) {
 			return false
 		}
 		if primary(c, name) {

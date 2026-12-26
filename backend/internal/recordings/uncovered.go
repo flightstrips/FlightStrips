@@ -2,6 +2,8 @@ package recordings
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -11,6 +13,10 @@ import (
 const (
 	// uncoveredInterval spaces the passes that remove uncovered activity.
 	uncoveredInterval = time.Hour
+	// uncoveredGrace leaves recent activity alone. It is journaled before the
+	// plugin's first upload arrives, which a stuck upload queue or a crash can
+	// delay by a day or more, and what is removed cannot be restored.
+	uncoveredGrace = 48 * time.Hour
 	// uncoveredJournalRows and uncoveredChunkViewers bound one transaction.
 	uncoveredJournalRows  = 5000
 	uncoveredChunkViewers = 200
@@ -22,11 +28,10 @@ const recordingEnd = `COALESCE(r.ended_at,r.started_at+$1::bigint)`
 
 // dropUncoveredActivity removes the activity of controllers that none of their
 // recordings can show: they were not recording, or deleted the recording while
-// it went on. The journal is written before the plugin's first upload arrives,
-// so activity is left alone until it has settled. It returns how much it
-// removed, counted once per controller.
+// it went on. It returns how much it removed, counted once per controller. A
+// fault in the journal does not keep compacted activity stored.
 func (s *Store) dropUncoveredActivity(ctx context.Context, pause time.Duration) (int, error) {
-	total := 0
+	before := s.clock().Add(-uncoveredGrace).UnixMilli()
 	wait := func() error {
 		select {
 		case <-ctx.Done():
@@ -35,24 +40,36 @@ func (s *Store) dropUncoveredActivity(ctx context.Context, pause time.Duration) 
 			return nil
 		}
 	}
+	journal, journalErr := s.dropAllUncoveredJournal(ctx, before, wait)
+	if ctx.Err() != nil {
+		return journal, ctx.Err()
+	}
+	chunked, chunkErr := s.dropAllUncoveredViewers(ctx, before, wait)
+	return journal + chunked, errors.Join(journalErr, chunkErr)
+}
+
+func (s *Store) dropAllUncoveredJournal(ctx context.Context, before int64, wait func() error) (total int, err error) {
 	for after := int64(0); ; {
-		removed, last, err := s.dropUncoveredJournal(ctx, after)
+		removed, last, err := s.dropUncoveredJournal(ctx, after, before)
 		if err != nil {
-			return total, err
+			return total, fmt.Errorf("journal: %w", err)
 		}
 		total += removed
 		if last == 0 {
-			break
+			return total, nil
 		}
 		after = last
 		if err = wait(); err != nil {
 			return total, err
 		}
 	}
+}
+
+func (s *Store) dropAllUncoveredViewers(ctx context.Context, before int64, wait func() error) (total int, err error) {
 	for chunk, viewer := int64(0), -1; ; {
-		removed, last, err := s.dropUncoveredViewers(ctx, chunk, viewer)
+		removed, last, err := s.dropUncoveredViewers(ctx, chunk, viewer, before)
 		if err != nil {
-			return total, err
+			return total, fmt.Errorf("chunks: %w", err)
 		}
 		total += removed
 		if last == nil {
@@ -65,18 +82,26 @@ func (s *Store) dropUncoveredActivity(ctx context.Context, pause time.Duration) 
 	}
 }
 
-// dropUncoveredJournal looks at the next settled journal rows with an id above
-// after. It returns the last id it looked at, or 0 when none is left.
-func (s *Store) dropUncoveredJournal(ctx context.Context, after int64) (removed int, last int64, err error) {
+// dropUncoveredJournal looks at the next journal rows from before the given
+// time with an id above after. It returns the last id it looked at, or 0 when
+// none is left.
+func (s *Store) dropUncoveredJournal(ctx context.Context, after, before int64) (removed int, last int64, err error) {
 	err = s.uncoveredTransaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `WITH picked AS MATERIALIZED (
+		// Find the rows before the first write: from then on this transaction
+		// holds back live reads until it commits.
+		var ids []int64
+		if err := tx.QueryRow(ctx, `WITH picked AS MATERIALIZED (
                 SELECT id,owner_cid,controller_callsign,happened_at FROM controller_activity_journal
-                WHERE id>$2 AND happened_at<$3 ORDER BY id LIMIT $4),
-            gone AS (DELETE FROM controller_activity_journal j USING picked p WHERE j.id=p.id AND NOT EXISTS (
+                WHERE id>$2 AND happened_at<$3 ORDER BY id LIMIT $4)
+            SELECT COALESCE(max(id),0),COALESCE(array_agg(id) FILTER (WHERE NOT EXISTS (
                 SELECT 1 FROM controller_recordings r WHERE r.owner_cid=p.owner_cid AND r.controller_callsign=p.controller_callsign
-                  AND r.source='plugin' AND p.happened_at BETWEEN r.started_at AND `+recordingEnd+`) RETURNING 1)
-            SELECT (SELECT count(*) FROM gone),(SELECT COALESCE(max(id),0) FROM picked)`,
-			maxRecordingSpan.Milliseconds(), after, s.clock().Add(-journalSettleTime).UnixMilli(), uncoveredJournalRows).Scan(&removed, &last)
+                  AND r.source='plugin' AND p.happened_at BETWEEN r.started_at AND `+recordingEnd+`)),'{}') FROM picked p`,
+			maxRecordingSpan.Milliseconds(), after, before, uncoveredJournalRows).Scan(&last, &ids); err != nil || len(ids) == 0 {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM controller_activity_journal WHERE id=ANY($1)`, ids)
+		removed = int(tag.RowsAffected())
+		return err
 	})
 	return removed, last, err
 }
@@ -84,13 +109,13 @@ func (s *Store) dropUncoveredJournal(ctx context.Context, after int64) (removed 
 // dropUncoveredViewers does the same for compacted activity, for the next
 // controllers' parts of chunks behind the given one that no single recording
 // covers whole. It returns the last part it looked at, or nil when none is left.
-func (s *Store) dropUncoveredViewers(ctx context.Context, chunk int64, viewer int) (removed int, last *viewerPart, err error) {
+func (s *Store) dropUncoveredViewers(ctx context.Context, chunk int64, viewer int, before int64) (removed int, last *viewerPart, err error) {
 	err = s.uncoveredTransaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT v.chunk_id,v.first_at,v.viewer,v.offsets,v.owner_cid,v.controller_callsign FROM controller_activity_chunk_viewers v
-            WHERE (v.chunk_id,v.viewer)>($2,$3) AND NOT EXISTS (
+            WHERE (v.chunk_id,v.viewer)>($2,$3) AND v.first_at<$5 AND NOT EXISTS (
                 SELECT 1 FROM controller_recordings r WHERE r.owner_cid=v.owner_cid AND r.controller_callsign=v.controller_callsign
                   AND r.source='plugin' AND r.started_at<=v.first_at AND `+recordingEnd+`>=v.last_at)
-            ORDER BY v.chunk_id,v.viewer LIMIT $4`, maxRecordingSpan.Milliseconds(), chunk, viewer, uncoveredChunkViewers)
+            ORDER BY v.chunk_id,v.viewer LIMIT $4`, maxRecordingSpan.Milliseconds(), chunk, viewer, uncoveredChunkViewers, before)
 		if err != nil {
 			return err
 		}
@@ -107,6 +132,9 @@ func (s *Store) dropUncoveredViewers(ctx context.Context, chunk int64, viewer in
 			return err
 		}
 		removed, err = trimViewers(ctx, tx, parts, func(p viewerPart, at int64) bool {
+			if at >= before {
+				return false
+			}
 			for _, i := range covered[p.owner] {
 				if at >= i[0] && at <= i[1] {
 					return false

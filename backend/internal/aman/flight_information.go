@@ -74,12 +74,19 @@ func ScheduledFeederTime(flight AMANFlight) *time.Time {
 	if derived != nil && derived.Source == FeederETASourceHolding {
 		return copyInformationTime(derived.ETA)
 	}
-	if flight.SelectedFeederFix == nil || flight.Prediction.Calculation == nil {
+	if flight.SelectedFeederFix == nil {
+		return nil
+	}
+	// RETA predictions retain accepted leg times without a model calculation.
+	legs := flight.Prediction.RouteEstimate
+	if calculation := flight.Prediction.Calculation; calculation != nil {
+		legs = calculation.Legs
+	} else if !flight.HasCurrentPredictionRoute() {
 		return nil
 	}
 	found := false
 	transit := time.Duration(0)
-	for _, leg := range flight.Prediction.Calculation.Legs {
+	for _, leg := range legs {
 		if found {
 			transit += leg.Duration
 		}

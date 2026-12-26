@@ -46,6 +46,16 @@ func TestCommittedSequence(t *testing.T) {
 	if out.Sequence[0] != want {
 		t.Fatalf("got %+v want %+v", out.Sequence[0], want)
 	}
+	t.Run("canonical feeder assignment and metadata", func(t *testing.T) {
+		aliased := cfg
+		aliased.FixAliases = []terminal.FixAlias{{Alias: "OLD", Canonical: "KUBIS"}}
+		aliased.Paths = []terminal.Path{{RunwayGroup: group, STARFamily: "MONAK", FeederFix: "OLD"}}
+		got := Project(s, aliased)
+		if len(got.Sequence) != 2 || got.Sequence[0] != want || len(got.Feeders) != 1 ||
+			len(got.Feeders[0].Fixes) != 1 || got.Feeders[0].Fixes[0] != fix {
+			t.Fatalf("expected canonical feeder for both flights, got %+v", got)
+		}
+	})
 	b, err := json.Marshal(out)
 	if err != nil || strings.Contains(string(b), "PRIVATE") || !strings.Contains(string(b), `"ttlttg_ff":120`) || !strings.Contains(string(b), `"fixes":["KUBIS"]`) {
 		t.Fatal(string(b), err)

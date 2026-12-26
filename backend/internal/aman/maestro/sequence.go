@@ -106,6 +106,12 @@ func Project(s aman.AirportState, cfg terminal.Configuration) Snapshot {
 	paths := map[assignment]bool{}
 	for _, p := range cfg.Paths {
 		family, fix := string(p.STARFamily), string(p.FeederFix)
+		for _, alias := range cfg.FixAliases {
+			if alias.Alias == p.FeederFix {
+				fix = string(alias.Canonical)
+				break
+			}
+		}
 		if active[p.RunwayGroup] == "" || feederIDs[family] == "" || fix == "" {
 			continue
 		}

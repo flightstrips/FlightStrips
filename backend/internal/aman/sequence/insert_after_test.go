@@ -476,3 +476,34 @@ func TestInsertAfterPreservesRebuiltTMACapturesAcrossCascadeAndRestart(t *testin
 	require.Equal(t, entryTimes(decision.Candidate), entryTimes(again))
 	require.Equal(t, at.Add(13*time.Minute), input.Flights[2].CapturedSlot.Time, "insertion must not mutate the original capture")
 }
+
+// Advancing Y saves 165s. Advancing O saves 254s but pushes Y back
+// by 89s. Both leave X at +284 and have the same total displacement.
+func TestInsertAfterAvoidsDisplacingEarlierSlotAtEqualCost(t *testing.T) {
+	at := testTime()
+	p := continuousCPHPolicy(at)
+	p.Rates[0].ArrivalsPerHour = 40
+	start := at.Add(20 * time.Minute)
+	when := func(seconds int) time.Time { return start.Add(time.Duration(seconds) * time.Second) }
+	flights := []sequence.Flight{
+		queueFlight("A", "A", start, "H", 1, start),
+		queueFlight("Y", "A", when(120), "M", 2, when(285)),
+		queueFlight("O", "A", when(121), "M", 3, when(375)),
+		flight("X", "A", when(284), "M"),
+	}
+	for i := range flights {
+		f := &flights[i]
+		f.STARFamily = []string{"MONAK", "TIDVU", "TESPI", "MONAK"}[i]
+		f.PromotionNotBefore = &f.OperationalTETA
+		if i == 1 || i == 2 {
+			since := at.Add(-time.Duration(i) * time.Minute)
+			f.ActiveHoldingSince, f.ArrivalQueueTime, f.HoldingQueueTime = &since, &since, &since
+			f.HoldingQueueID, f.HoldingTransit = f.STARFamily, 8*time.Minute
+		}
+	}
+	in := sequence.Input{Revision: 7, Policies: []sequence.Policy{p}, Flights: flights}
+	d, err := sequence.InsertAfter(in, "X", "A", at)
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"A", "Y", "X", "O"}, entryIDs(d.Candidate))
+	require.Equal(t, []time.Time{start, when(120), when(284), when(375)}, entryTimes(d.Candidate))
+}

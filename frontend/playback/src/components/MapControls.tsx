@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react"
+import { useLayoutEffect, useRef, type ReactNode } from "react"
 import { ChartColumnStacked, Crosshair, Maximize, Minus, Plus, Ruler, Rows3, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
@@ -48,6 +48,12 @@ interface MapControlsProps {
   occupancy?: { open: boolean; toggle: () => void }
   /** Open the Settings dialog, optionally at a section. Absent = no Settings button. */
   onOpenSettings?: (section?: SettingsSection) => void
+  /** Sign-in state, last in the row; absent where sign-in is not configured. */
+  account?: ReactNode
+  /** Height of the toolbar row and the notice under it, for the views they float over: wrapped, the row takes several lines. */
+  onToolbarHeight?: (height: number) => void
+  /** A sign-in problem, under the row. */
+  accountNotice?: ReactNode
 }
 
 function Tip({ label, shortcut, side = "left", children }: { label: string; shortcut?: string; side?: "left" | "bottom"; children: ReactNode }) {
@@ -62,10 +68,28 @@ function Tip({ label, shortcut, side = "left", children }: { label: string; shor
   )
 }
 
-export function MapControls({ map, measuring, onToggleRuler, settings, onSettings, onlineSectors, canFollow, following, onToggleFollow, onFit, procedureMenu, holdsMenu, airspaceMenu, layersOpen, onLayersOpenChange, holdsUi, separationUi, view = "map", onViewChange, finalRunway, glidePathAssumed, stripBoard, occupancy, onOpenSettings }: MapControlsProps) {
+/** The column's gap-2 between the row and the notice. */
+const NOTICE_GAP = 8
+
+export function MapControls({ map, measuring, onToggleRuler, settings, onSettings, onlineSectors, canFollow, following, onToggleFollow, onFit, procedureMenu, holdsMenu, airspaceMenu, layersOpen, onLayersOpenChange, holdsUi, separationUi, view = "map", onViewChange, finalRunway, glidePathAssumed, stripBoard, occupancy, onOpenSettings, account, accountNotice, onToolbarHeight }: MapControlsProps) {
   const bounds = useRef<HTMLDivElement>(null)
   const row = useRef<HTMLDivElement>(null)
+  const notice = useRef<HTMLDivElement>(null)
+  const hasNotice = Boolean(accountNotice)
   const labels = useToolbarFit(row, bounds)
+  useLayoutEffect(() => {
+    const el = row.current
+    if (!el || !onToolbarHeight) return
+    const report = () => {
+      const noticeHeight = notice.current?.offsetHeight ?? 0
+      onToolbarHeight(el.offsetHeight + (noticeHeight && noticeHeight + NOTICE_GAP))
+    }
+    report()
+    const observer = new ResizeObserver(report)
+    observer.observe(el)
+    if (notice.current) observer.observe(notice.current)
+    return () => observer.disconnect()
+  }, [onToolbarHeight, hasNotice])
   // Hairlines split the groups while any label shows. Icons only, the row may wrap: the groups dissolve so the buttons
   // wrap one by one (two lines on a phone instead of a group per line), and no hairline can start a line.
   const group = "flex items-center gap-1.5 border-l border-line-strong pl-1.5 first:border-l-0 first:pl-0 group-data-[labels=none]/toolbar:contents"
@@ -130,7 +154,10 @@ export function MapControls({ map, measuring, onToggleRuler, settings, onSetting
             </Tip>
           )}
         </div>
+        {account && <div role="group" aria-label="Account" className={group} data-toolbar-group="account">{account}</div>}
       </div>
+      {/* The notice decides itself whether there is anything to say; empty, it takes no gap either. */}
+      {hasNotice && <div ref={notice} className="empty:hidden">{accountNotice}</div>}
       {view === "map" && settings.onlineSectors && onlineSectors && (
         <div className="w-48 max-w-full rounded-xl border border-line-strong bg-card px-3 py-2 text-xs text-card-foreground">
           <div className="flex items-center justify-between gap-2">

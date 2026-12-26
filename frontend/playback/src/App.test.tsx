@@ -144,6 +144,18 @@ describe("App", () => {
     } finally { fetch.mockRestore() }
   })
 
+  it("shows a failed sign-in once: in the start panel, or under the toolbar while a session is open", async () => {
+    recordingAuth.value = { ...recordingAuth.value, configured: true, error: "VATSIM sign-in did not finish." }
+    importRecording.mockResolvedValueOnce(makeSession())
+    renderApp()
+    expect(within(await screen.findByTestId("map-empty-state")).getByRole("alert")).toHaveTextContent("did not finish")
+    expect(screen.getAllByRole("alert")).toHaveLength(1)
+    await chooseFile(userEvent.setup())
+    await waitFor(() => expect(screen.queryByTestId("map-empty-state")).toBeNull())
+    expect(screen.getByRole("alert")).toHaveTextContent("did not finish")
+    expect(within(screen.getByRole("group", { name: "Account" })).getByRole("button", { name: "Sign in with VATSIM" })).toBeInTheDocument()
+  })
+
   it("follows a session still being recorded, keeps a controller's own position, and settles when it ends", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -250,6 +262,18 @@ describe("App", () => {
     expect(screen.queryByTestId("map-empty-state")).toBeNull()
     await user.keyboard("{Escape}")
     expect(await screen.findByTestId("map-empty-state")).toBeInTheDocument()
+  })
+
+  it("explains a failed sign-in once, also while the ruler replaces the start panel", async () => {
+    const user = userEvent.setup()
+    recordingAuth.value = { ...recordingAuth.value, configured: true, error: "VATSIM sign-in did not finish." }
+    renderApp()
+    await screen.findByTestId("map-empty-state")
+    expect(screen.getAllByText("VATSIM sign-in did not finish.")).toHaveLength(1)
+    await user.click(screen.getByRole("button", { name: "Distance ruler" }))
+    expect(screen.queryByTestId("map-empty-state")).toBeNull()
+    expect(screen.getAllByText("VATSIM sign-in did not finish.")).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument()
   })
 
   it("imports with progress, can cancel, and reports failure", async () => {
@@ -473,10 +497,14 @@ describe("App", () => {
     await chooseFile(user)
     expect(await screen.findByText("Not saved: storage is full")).toBeInTheDocument()
     expect(screen.getByText(/stays open/)).toBeInTheDocument()
+    // Signing in would leave the page and lose it, so the browser asks first.
+    const leaves = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))
+    expect(leaves()).toBe(false)
     store.saveError = null
     await user.click(screen.getByRole("button", { name: "Retry saving" }))
     await waitFor(() => expect(store.sessions.has("sess-1")).toBe(true))
     await waitFor(() => expect(screen.queryByText("Not saved: storage is full")).toBeNull())
+    expect(leaves()).toBe(true)
   })
 
   it("opens a saved session from the library and deletes only after confirmation", async () => {
@@ -590,6 +618,24 @@ describe("App", () => {
     expect(screen.queryByTitle("imported_log")).toBeNull()
     ;(opts as { action: { onClick: () => void } }).action.onClick()
     expect(await screen.findByTitle("imported_log")).toBeInTheDocument()
+  })
+
+  it("says an import is not saved when it is opened after its save failed in the background", async () => {
+    const user = userEvent.setup()
+    store.sessions.set("old", makeSession({ id: "old", name: "earlier_log" }))
+    let finish!: (s: Session) => void
+    importRecording.mockImplementationOnce(() => new Promise((res) => (finish = res)))
+    renderApp()
+    await chooseFile(user)
+    await user.click(await screen.findByRole("button", { name: "Open earlier_log" }))
+    await screen.findByTitle("earlier_log")
+    store.saveError = new DOMException("full", "QuotaExceededError")
+    finish(makeSession({ id: "new", name: "imported_log" }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    const [, opts] = toast.error.mock.calls.at(-1)!
+    act(() => (opts as { action: { onClick: () => void } }).action.onClick())
+    expect(await screen.findByText("Not saved: storage is full")).toBeInTheDocument()
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false)
   })
 
   it("reopens the session that was open last time, and forgets it once deleted", async () => {

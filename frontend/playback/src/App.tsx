@@ -100,6 +100,7 @@ import { loadResume, loadResumeSpeed, removeResume, type MapCamera } from "@/lib
 import { useResumeSaver } from "@/hooks/use-resume-saver"
 import { useRecordingAuth } from "@/server-recordings/auth"
 import { useServerLibrary } from "@/server-recordings/use-server-library"
+import { AccountControl, AccountError } from "@/server-recordings/AccountControl"
 import { ServerLibraryPanel } from "@/server-recordings/ServerLibraryPanel"
 import { StripPlayback } from "@/server-recordings/StripPlayback"
 import type { LiveRecordingFeed } from "@/server-recordings/live"
@@ -164,7 +165,16 @@ export default function App() {
   const [resumeCamera, setResumeCamera] = useState<MapCamera | null>(null)
   /** Counts opens, so the map fits a session when it opens but not when a recording followed live grows. */
   const [sessionOpen, setSessionOpen] = useState(0)
+  const [toolbarHeight, setToolbarHeight] = useState(0)
   const [saveState, setSaveState] = useState<SaveState>({ status: "none" })
+  // Signing in or out leaves the page, which would drop a recording that is not in the library.
+  const unsaved = saveState.status === "failed" || saveState.status === "saving"
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [unsaved])
   const [storageKey, setStorageKey] = useState(0)
   /** Outcome of the automatic persistent-storage request made after the first successful save (null = not asked). */
   const [autoPersist, setAutoPersist] = useState<boolean | null>(null)
@@ -909,7 +919,7 @@ export default function App() {
             void requestPersistOnce()
           } else {
             toast.error(`Imported “${imported.name}” but it could not be saved: ${result.status === "failed" ? result.message : "unknown error"}`, {
-              action: { label: "Open", onClick: () => openSession(imported, false) },
+              action: { label: "Open", onClick: () => { openSession(imported, false); setSaveState(result) } },
             })
           }
         })()
@@ -1250,6 +1260,7 @@ export default function App() {
           </div>
           {view === "stats" && session && (
             <StatisticsView
+              toolbarHeight={toolbarHeight}
               key={session.id}
               engine={engine}
               session={analysisSession ?? session}
@@ -1266,6 +1277,7 @@ export default function App() {
           {view === "final" &&
             (finalGeometry ? (
               <FinalApproachView
+                toolbarHeight={toolbarHeight}
                 // The selected aircraft's card floats top-left on wide screens: the plot makes room for it instead of sitting under it.
                 className={isDesktop && selectedTrack ? "left-[23.5rem]" : undefined}
                 controller={controller}
@@ -1368,6 +1380,10 @@ export default function App() {
                   },
                 } : undefined}
                 onOpenSettings={openSettings}
+                onToolbarHeight={setToolbarHeight}
+                account={recordingAuth.configured ? <AccountControl /> : undefined}
+                // While the start panel is up, it shows this itself.
+                accountNotice={session || ruler ? <AccountError /> : undefined}
               />
             </div>
 

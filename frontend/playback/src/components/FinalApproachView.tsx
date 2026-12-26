@@ -32,6 +32,8 @@ import { parseWake } from "@/separation/rules"
 import type { SepStatus, SepWarningMargins } from "@/separation/types"
 
 interface FinalApproachViewProps {
+  /** Height of the toolbar that floats over the view; it may wrap to more lines than the view leaves room for. */
+  toolbarHeight?: number
   controller: TrafficController
   engine: PlaybackEngine
   tracks: ReadonlyMap<string, AircraftTrack>
@@ -76,17 +78,23 @@ interface Layout {
   ahead: -1 | 1
 }
 
-/** The top clears the toolbar that floats over the view; on narrow screens that toolbar wraps to two rows. */
+/** The top clears the toolbar that floats over the view, usually one row, two on narrow screens. */
 const PAD = { left: 52, right: 20, top: 56, topNarrow: 100, bottom: 14 }
 const NARROW_PX = 640
+/** Around a toolbar that takes more rows than that: the map's edge above it and a gap below. */
+const TOOLBAR_MARGIN = 20
 const AXIS_H = 20
 const GAP_H = 28
+/** Height the two panels keep in a short view; a tall toolbar may take from it, down to the second value, before the plan is cut off. */
+const MIN_PANELS_H = 180
+const MIN_PANELS_H_TALL_TOOLBAR = 100
 
-function layoutFor({ w, h }: Size, g: ApproachGeometry): Layout {
+function layoutFor({ w, h }: Size, g: ApproachGeometry, toolbarHeight: number): Layout {
   const left = PAD.left
   const right = Math.max(left + 120, w - PAD.right)
-  const top = w < NARROW_PX ? PAD.topNarrow : PAD.top
-  const usable = Math.max(180, h - top - PAD.bottom - AXIS_H - GAP_H)
+  const usualTop = w < NARROW_PX ? PAD.topNarrow : PAD.top
+  const top = Math.max(usualTop, toolbarHeight + TOOLBAR_MARGIN)
+  const usable = Math.max(MIN_PANELS_H_TALL_TOOLBAR, MIN_PANELS_H - (top - usualTop), h - top - PAD.bottom - AXIS_H - GAP_H)
   const profH = Math.round(usable * 0.64)
   const profTop = top
   const profBottom = profTop + profH
@@ -411,6 +419,7 @@ export function FinalApproachView({
   onSelect,
   onToggleSeparation,
   className,
+  toolbarHeight = 0,
 }: FinalApproachViewProps) {
   const ref = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<Size>({ w: 960, h: 560 })
@@ -430,7 +439,7 @@ export function FinalApproachView({
 
   // Same cadence as the map: the controller computes at most 20 times a second and backs off on heavy sessions.
   const states = useTrafficStates(controller, 60)
-  const l = useMemo(() => layoutFor(size, g), [size, g])
+  const l = useMemo(() => layoutFor(size, g, toolbarHeight), [size, g, toolbarHeight])
   const traffic = useMemo(() => approachTraffic(states, g, { ceilingFt: l.ceilingFt, visibility, landing }), [states, g, l.ceilingFt, visibility, landing])
   const gaps = useMemo(() => approachGaps(traffic, finalOf, margins), [traffic, finalOf, margins])
   const gapByFollower = useMemo(() => new Map(gaps.map((x) => [x.follower.state.trackId, x])), [gaps])

@@ -95,7 +95,7 @@ goes inside this class; anything that is a control stays outside it. Map layer c
 
 ```
 ┌────────────┬──────────────────────────────────────────────┐
-│ name ⇕  ⟨B │(Map|Final)│[▤][Holds▾][Separation▾]│[Layers▾]⚙│
+│ name ⇕  ⟨B │(Map|Final)│[▤][Holds▾][Separation▾]│[Layers▾]⚙│[Name▾]│
 │ Traffic    │                                          [+]  │
 │ Events     │              MAP (fills everything)      [−]  │
 │ Config     │                                          [⤢]  │
@@ -113,14 +113,17 @@ goes inside this class; anything that is a control stays outside it. Map layer c
   the list gets shorter while an aircraft is selected. The sidebar collapses (header button or `B`) for a full-width
   map; then a "Show sidebar" button sits top-left and the aircraft card floats there.
 * **No session:** one centred panel on the map (recent recordings + import); nothing else floats over the map.
-* **Map toolbar (top right):** four kinds of control, each with one look, in three groups split by a hairline: the
+* **Map toolbar (top right):** four kinds of control, each with one look, in up to four groups split by a hairline: the
   view (segmented control, plus the runway menu in the final view) | panels (*Strip board*, *Holds*, *Separation*,
-  *Occupancy*) | display (*Layers*, the gear). A panel toggle such as *Strip board* or *Occupancy* shows a pressed
+  *Occupancy*) | display (*Layers*, the gear) | the account, where server
+  sign-in is configured. A panel toggle such as *Strip board* or *Occupancy* shows a pressed
   (`soft`) state and has no chevron; a button that opens a menu or popover ends in a chevron; the gear opens the
-  Settings dialog. *Separation* has its own icon (`UnfoldHorizontal`, also on the aircraft card and traffic rows); the
+  Settings dialog. The account control is the ink pill *Sign in with VATSIM*, or the controller's name with a menu to
+  sign out. While a session is open, a failed sign-in shows in a card under the row; the start panel shows it otherwise.
+  *Separation* has its own icon (`UnfoldHorizontal`, also on the aircraft card and traffic rows); the
   ruler belongs to the distance ruler in the icon column. Labels give way to icons as soon as the row would wrap,
   measured, so the runway menu, count badges and a docked strip board all count: the panel labels go first, then the
-  view and *Layers* labels with the hairlines; the buttons wrap only after that. Map actions stay as an icon column
+  view and *Layers* labels and the controller's name with the hairlines (*Sign in* always keeps its text); the buttons wrap only after that. Map actions stay as an icon column
   below (zoom, fit, follow, ruler). The menus hold only what is used while
   reviewing; preferences that are set once (position source, transition altitude, separation rules, glide path angle,
   photos, single-key shortcuts) live in the **Settings** dialog behind the gear button at the end of the toolbar.

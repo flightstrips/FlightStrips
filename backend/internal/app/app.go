@@ -1347,8 +1347,7 @@ func buildHandler(cfg buildHandlerConfig) http.Handler {
 		cfg.amanAPI.RegisterRoutes(apiMux)
 	}
 	if cfg.topSkyFeed != nil {
-		// TopSky 2.6 beta 6 needs the full path, including the filename, in AMAN_URL.
-		apiMux.Handle("GET /aman/topsky/MAESTRO_sequence_data_EKCH.json", cfg.topSkyFeed)
+		apiMux.Handle("GET /aman/topsky", cfg.topSkyFeed)
 	}
 	if cfg.enableTestTools && cfg.testToolsAPI != nil {
 		cfg.testToolsAPI.RegisterRoutes(apiMux)

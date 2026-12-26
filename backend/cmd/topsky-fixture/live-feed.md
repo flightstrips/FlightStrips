@@ -11,19 +11,19 @@ There is no window-message sender or upstream proxy.
    Check network access before deploying. This is a plain GET
    without authentication. Anyone with access can read callsigns, aircraft
    and flight-plan summary fields, runway order and feeder timing.
-3. Request `GET /api/aman/topsky/MAESTRO_sequence_data_EKCH.json`. Check
+3. Request `GET /api/aman/topsky`. Check
    the source timestamp and flight identities against that backend's LIVE
    sequence. The session name is fixed, including in development.
 4. Only in a separate disposable TopSky profile and plugin directory, try
    these settings, replacing the example host with the isolated server.
-   Set `AMAN_URL` to the **full file URL**. TopSky 2.6 beta 6 repeatedly
-   requested the configured path exactly. With just `/api/aman/topsky`
-   it received HTTP 404 and retried the same path. It did not append the
-   filename. Query parameters cannot change the airport or session.
+   Set `AMAN_URL` to the endpoint below. It returns the sequence as JSON
+   directly. Omit any trailing slash or filename. TopSky 2.6 beta 6
+   polled the configured URL without following links in an HTML directory
+   listing. Query parameters cannot change the airport or session.
 
 ```ini
 AMAN_Airports=EKCH
-AMAN_URL=https://example.invalid/api/aman/topsky/MAESTRO_sequence_data_EKCH.json
+AMAN_URL=https://example.invalid/api/aman/topsky
 AMAN_LoadInterval=30
 AMAN_MaxDataAge=90
 AMAN_MinState=1
@@ -31,7 +31,7 @@ AMAN_ShowPastSTA=180
 ```
 
 TopSky 2.6 beta 6 defaults to a 30-second reload interval. For local tests
-set `AMAN_LoadInterval=5` (the minimum). Check the actual filename and
+set `AMAN_LoadInterval=5` (the minimum). Check the request path and
 interval in the server access logs. Compare TTLTTG_FF
 against the feeder clocks, including a hold, a runway change, loss of feed
 and a reconnect. Do not replace a shared provider URL. This endpoint serves

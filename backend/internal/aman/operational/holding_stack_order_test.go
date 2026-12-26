@@ -71,7 +71,7 @@ func TestHoldingStackReorderExchangesSlotsOnFullRunway(t *testing.T) {
 
 func TestTIDVUResequencesExistingStackLowestFirst(t *testing.T) {
 	service, state, now := denseHoldingStackFixture(t, "ARRIVAL-22L", "EKCH-TIDVU-PRIMARY-LOW", "")
-	config, err := terminal.LoadFile("../../../config/aman/ekch-terminal-2612.json")
+	config, err := terminal.LoadFile("../../../config/aman/ekch-terminal-2613.json")
 	require.NoError(t, err)
 	service.deps.Terminal.STARFamilyPolicies = config.STARFamilyPolicies
 	service.deps.Terminal.ApproachRelease = config.ApproachRelease

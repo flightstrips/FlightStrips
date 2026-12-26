@@ -37,7 +37,7 @@ func TestFiledTerminalEntry(t *testing.T) {
 }
 
 func TestEKCHFeederEntrySTAR(t *testing.T) {
-	config, err := terminal.LoadFile("../../../config/aman/ekch-terminal-2612.json")
+	config, err := terminal.LoadFile("../../../config/aman/ekch-terminal-2613.json")
 	require.NoError(t, err)
 	service := &Service{deps: Dependencies{Terminal: config}}
 	for _, tc := range []struct {

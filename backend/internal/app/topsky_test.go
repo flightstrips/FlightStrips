@@ -50,7 +50,7 @@ func (s *topSkyStore) LoadAirportState(ctx context.Context, airport string) (ama
 }
 
 func TestTopSkyLiveFeed(t *testing.T) {
-	cfg, err := terminal.LoadFile("../../config/aman/ekch-terminal-2612.json")
+	cfg, err := terminal.LoadFile("../../config/aman/ekch-terminal-2613.json")
 	require.NoError(t, err)
 	now := time.Unix(1800000000, 0).UTC()
 	clock := func() time.Time { return now }

@@ -2,9 +2,9 @@
 
 For the vIFF bulk route source, see [viff.md](viff.md).
 
-`ekch-terminal-2612.json` carries the operator-approved STAR-family and feeder-fix mappings from #553 and #605.
+`ekch-terminal-2613.json` carries the operator-approved STAR-family and feeder-fix mappings from #553 and #605.
 
-AIRAC 2612 applies from 26 November 2026 until 24 December 2026 (exclusive). Naviair's [AIRAC AMDT 12/26](https://aim.naviair.dk/media/files/a0kffuev0vg/EK_Amdt_A_2026_12_en.pdf) revises EKCH aerodrome and magnetic-variation reference information and changes the KEMAX departure for runways 22L/22R. The published STARs, primary holding tracks and runway geometry used by AMAN carry through from [AIRAC AMDT 11/26](https://aim.naviair.dk/media/files/ct2vgpz44h2/EK_Amdt_A_2026_11_en.pdf). The STARs end in radar vectoring. The connection to an ILS final fix is a planning approximation.
+AIRAC 2613 applies from 24 December 2026 until 21 January 2027 (exclusive). The EKDK 2613/1 package (`EKDK-Copenhagen_20261224184724-261301-0001`) retains the 2612 EKCH STAR routes and runway geometry. Naviair's [AIRAC AMDT 12/26](https://aim.naviair.dk/media/files/a0kffuev0vg/EK_Amdt_A_2026_12_en.pdf) revises EKCH aerodrome and magnetic-variation reference information and changes the KEMAX departure for runways 22L/22R. The published STARs, primary holding tracks and runway geometry used by AMAN carry through from [AIRAC AMDT 11/26](https://aim.naviair.dk/media/files/ct2vgpz44h2/EK_Amdt_A_2026_11_en.pdf). The STARs end in radar vectoring. The connection to an ILS final fix is a planning approximation.
 
 Update the terminal configuration and the deployed sector file together at each AIRAC rollover. Use the [sector-file acceptance checks](sector.md#validation-and-deployment) with the current file before deploying.
 

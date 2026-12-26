@@ -29,8 +29,10 @@ func balanceOccupiedHolds(policy preparedPolicy, entries []allocatedEntry) {
 		if !lead.time.After(at) || sameSTARGap(policy, lead.flight, tail.flight, tail.time) == 0 || !canTimeInterleave(tail.flight) {
 			continue
 		}
-		trial := interleavePair(policy, entries, gap, at, true, reserved)
-		if trial == nil || !holdingExchangeSpacingValid(policy, trial, gap+1, len(entries)-1) {
+		indices := gapFillCandidateOrder(entries, gap+2)
+		preferOlderHolders(policy, *lead, *tail, entries, indices, reserved)
+		trial := interleavePair(policy, entries, gap, at, true, reserved, indices)
+		if trial == nil {
 			continue
 		}
 		copy(entries, trial)

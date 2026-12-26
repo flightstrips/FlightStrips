@@ -346,14 +346,17 @@ and needs free disk space for the rows that remain. Check progress with
 
 A session recorded by the plugin is kept for 365 days from its end. One that never
 ended is kept until both its last checkpoint and its last received batch are that old.
+Both the end and the checkpoint come from the clock of the controller's computer.
 An uploaded log is kept for 365 days from its latest upload, however old its content
 is: uploading the same log again renews it, or stores it anew once removed. The backend
 looks for expired sessions every hour and removes them one at a time. Each leaves a
 tombstone, as a deletion does, so a plugin that still holds data for it has that data
-accepted and discarded.
+accepted and discarded. Tombstones hold only the id, the owner's CID and the time, and
+are kept.
 
 Activity is removed by its own age, 48 hours later. A session lasts at most 48 hours,
-so no remaining session can still show activity older than that. This also removes
+so no remaining session can still show activity older than that, except one without an
+end that is kept only because batches still arrive. This also removes
 activity that never belonged to a session. A chunk is removed as a whole, so activity
 in it can stay stored up to a day longer.
 

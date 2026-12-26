@@ -48,7 +48,7 @@ interface AccessMessages {
 
 function accessFailure(status: number, messages: AccessMessages): RecordingApiError {
   const message = status === 401 ? SIGN_IN_EXPIRED
-    : status === 403 ? "Your VATSIM account is not allowed to review other controllers' sessions."
+    : status === 403 ? "Your VATSIM account cannot request access to other controllers' sessions."
     : status === 404 ? messages.notFound
     : status === 409 ? messages.conflict
     : status === 400 ? messages.invalid
@@ -127,7 +127,7 @@ export async function withdrawAccess(apiUrl: string, owner: string, token: strin
 export async function decideAccess(apiUrl: string, reviewer: string, status: AccessDecision, requestedAt: number | null, duration: AccessDuration | null, token: string, signal: AbortSignal): Promise<void> {
   await sendAccess(apiUrl, "PUT", `/grants/${encodeURIComponent(reviewer)}`, token, signal, {
     notFound: "This request was withdrawn.",
-    conflict: status === "approved" ? "This CID can no longer review sessions, or the request was already decided." : "This request was already decided.",
+    conflict: "This request was already decided.",
     invalid: unexpected,
     changed: `CID ${reviewer} sent a new request. Review it again.`,
   }, status === "revoked" || requestedAt === null ? { status } : { status, requestedAt, ...(status === "approved" && duration ? { duration } : {}) })

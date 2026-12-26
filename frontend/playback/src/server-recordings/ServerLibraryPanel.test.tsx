@@ -190,7 +190,7 @@ describe("another controller's shared sessions", () => {
   })
 
   it("focuses the new heading once the view changed, so it is announced", async () => {
-    access.value = { ...access.value, overview: { enabled: true, isReviewer: true, incoming: [], outgoing: [{ cid: "7654321", status: "approved", requestedAt: start, decidedAt: start, active: true, expiresAt: null, expired: false }] } }
+    access.value = { ...access.value, overview: { incoming: [], outgoing: [{ cid: "7654321", status: "approved", requestedAt: start, decidedAt: start, expiresAt: null, expired: false }] } }
     const api = library()
     const { rerender } = render(<ServerLibraryPanel library={api} onOpen={vi.fn()} />)
     await userEvent.click(screen.getByRole("button", { name: "Open sessions of CID 7654321" }))
@@ -203,7 +203,7 @@ describe("another controller's shared sessions", () => {
   })
 
   it("cannot leave the controller's own sessions while a delete runs", () => {
-    access.value = { ...access.value, overview: { enabled: true, isReviewer: true, incoming: [], outgoing: [{ cid: "7654321", status: "approved", requestedAt: start, decidedAt: start, active: true, expiresAt: null, expired: false }] } }
+    access.value = { ...access.value, overview: { incoming: [], outgoing: [{ cid: "7654321", status: "approved", requestedAt: start, decidedAt: start, expiresAt: null, expired: false }] } }
     render(<ServerLibraryPanel library={library({ deletingId: "a" })} onOpen={vi.fn()} />)
     expect(screen.getByRole("button", { name: "Open sessions of CID 7654321" })).toBeDisabled()
   })
@@ -216,7 +216,7 @@ describe("another controller's shared sessions", () => {
 
 describe("session sharing in the library", () => {
   it("puts pending requests above the sessions and hides sharing in another controller's view", () => {
-    access.value = { ...access.value, overview: { enabled: true, isReviewer: true, incoming: [{ cid: "2222222", status: "pending", requestedAt: start, decidedAt: null, active: true, expiresAt: null, expired: false }], outgoing: [] } }
+    access.value = { ...access.value, overview: { incoming: [{ cid: "2222222", status: "pending", requestedAt: start, decidedAt: null, expiresAt: null, expired: false }], outgoing: [] } }
     const { rerender } = render(<ServerLibraryPanel library={library()} onOpen={vi.fn()} />)
     const requests = screen.getByRole("list", { name: "Access requests" })
     const sessions = screen.getByRole("list", { name: "Server sessions" })
@@ -228,17 +228,17 @@ describe("session sharing in the library", () => {
   })
 
   it("moves focus to the next request once a decided one is gone, then to the heading", async () => {
-    const pending = (cid: string) => ({ cid, status: "pending" as const, requestedAt: start, decidedAt: null, active: true, expiresAt: null, expired: false })
-    access.value = { ...access.value, overview: { enabled: true, isReviewer: false, incoming: [pending("2222222"), pending("4444444")], outgoing: [] } }
+    const pending = (cid: string) => ({ cid, status: "pending" as const, requestedAt: start, decidedAt: null, expiresAt: null, expired: false })
+    access.value = { ...access.value, overview: { incoming: [pending("2222222"), pending("4444444")], outgoing: [] } }
     const api = library()
     const { rerender } = render(<ServerLibraryPanel library={api} onOpen={vi.fn()} />)
     await userEvent.click(screen.getByRole("button", { name: "Approve CID 2222222" }))
     expect(access.value.decide).toHaveBeenCalledWith("2222222", "approved", { value: 1, unit: "days" })
-    access.value = { ...access.value, overview: { enabled: true, isReviewer: false, incoming: [{ ...pending("2222222"), status: "approved" }, pending("4444444")], outgoing: [] } }
+    access.value = { ...access.value, overview: { incoming: [{ ...pending("2222222"), status: "approved" }, pending("4444444")], outgoing: [] } }
     rerender(<ServerLibraryPanel library={api} onOpen={vi.fn()} />)
     expect(screen.getByRole("button", { name: "Approve CID 4444444" })).toHaveFocus()
     await userEvent.click(screen.getByRole("button", { name: "Decline CID 4444444" }))
-    access.value = { ...access.value, overview: { enabled: true, isReviewer: false, incoming: [{ ...pending("2222222"), status: "approved" }], outgoing: [] } }
+    access.value = { ...access.value, overview: { incoming: [{ ...pending("2222222"), status: "approved" }], outgoing: [] } }
     rerender(<ServerLibraryPanel library={api} onOpen={vi.fn()} />)
     expect(screen.getByRole("heading", { name: "FlightStrips sessions" })).toHaveFocus()
   })
@@ -259,14 +259,8 @@ describe("session sharing in the library", () => {
     expect(status).toHaveTextContent("Request sent to CID 7654321.")
   })
 
-  it("only mentions reviewers when the server supports sharing and lists reviewers", () => {
-    const { rerender } = render(<ServerLibraryPanel library={library()} onOpen={vi.fn()} />)
-    expect(screen.getByText(/Only you can access these sessions/)).toBeInTheDocument()
-    access.value = { ...access.value, overview: { enabled: true, isReviewer: false, incoming: [], outgoing: [] } }
-    rerender(<ServerLibraryPanel library={library()} onOpen={vi.fn()} />)
-    expect(screen.getByText(/Only you and reviewers you approve/)).toBeInTheDocument()
-    access.value = { ...access.value, overview: { enabled: false, isReviewer: false, incoming: [], outgoing: [] } }
-    rerender(<ServerLibraryPanel library={library()} onOpen={vi.fn()} />)
-    expect(screen.getByText(/Only you can access these sessions/)).toBeInTheDocument()
+  it("says who can access the sessions", () => {
+    render(<ServerLibraryPanel library={library()} onOpen={vi.fn()} />)
+    expect(screen.getByText("Only you and controllers you approve can access these sessions.")).toBeInTheDocument()
   })
 })

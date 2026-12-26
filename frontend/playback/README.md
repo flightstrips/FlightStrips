@@ -80,9 +80,8 @@ Apply recording migrations `0069` to `0076` before the updated backend (the runn
 applies files by number). Following a session live needs migration `0074` (`0075`
 only adds its index) and a backend with `GET /api/recordings/{id}/live`; an older
 backend answers 404 there, and the player then opens the session as a download that
-does not update. Reviewer access to other controllers' sessions is set on the backend
-with `RECORDING_REVIEWER_CIDS`, read when the backend starts: a change applies with
-the redeploy that restarts it. Approved reviewers follow shared sessions live too. The controller
+does not update. Every signed-in controller can ask for access to another
+controller's sessions, and follows shared sessions live too once approved. The controller
 sets how long each approval lasts, in hours or days up to 90 days; approvals made
 before migration `0076` end 7 days after it runs. Release the backend before the player:
 an older backend refuses the player's approvals.

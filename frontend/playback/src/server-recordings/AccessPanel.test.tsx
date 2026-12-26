@@ -14,7 +14,7 @@ import { SIGN_IN_EXPIRED } from "./errors"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 
 const at = Date.UTC(2026, 11, 15, 12)
-const entry = (cid: string, status: AccessEntry["status"], active = true, over: Partial<AccessEntry> = {}): AccessEntry => ({ cid, status, requestedAt: at, decidedAt: status === "pending" ? null : at, active, expiresAt: null, expired: false, ...over })
+const entry = (cid: string, status: AccessEntry["status"], over: Partial<AccessEntry> = {}): AccessEntry => ({ cid, status, requestedAt: at, decidedAt: status === "pending" ? null : at, expiresAt: null, expired: false, ...over })
 
 function access(overview: AccessOverview | null, over: Partial<RecordingAccessApi> = {}): RecordingAccessApi {
   return {
@@ -32,16 +32,13 @@ beforeEach(() => {
 })
 
 describe("controller's own sessions", () => {
-  it("shows nothing when the server has no session sharing or nothing is shared", () => {
+  it("shows nothing when the server has no session sharing", () => {
     const { container } = render(<><AccessRequests access={access(null)} /><AccessPanel access={access(null)} onView={vi.fn()} /></>)
     expect(container).toBeEmptyDOMElement()
-    const none = access({ enabled: true, isReviewer: false, incoming: [entry("2222222", "pending")], outgoing: [] })
-    const { container: other } = render(<AccessPanel access={none} onView={vi.fn()} />)
-    expect(other).toBeEmptyDOMElement()
   })
 
   it("approves or declines pending requests", async () => {
-    const api = access({ enabled: true, isReviewer: false, incoming: [entry("2222222", "pending"), entry("4444444", "approved")], outgoing: [] })
+    const api = access({ incoming: [entry("2222222", "pending"), entry("4444444", "approved")], outgoing: [] })
     render(<AccessRequests access={api} />)
     expect(screen.getByRole("list", { name: "Access requests" })).toHaveTextContent("CID 2222222")
     expect(screen.getByRole("list", { name: "Access requests" })).not.toHaveTextContent("CID 4444444")
@@ -53,7 +50,7 @@ describe("controller's own sessions", () => {
   })
 
   it("lets the controller choose hours or days, and nothing else", async () => {
-    const api = access({ enabled: true, isReviewer: false, incoming: [entry("2222222", "pending")], outgoing: [] })
+    const api = access({ incoming: [entry("2222222", "pending")], outgoing: [] })
     render(<AccessRequests access={api} />)
     await userEvent.click(screen.getByRole("combobox", { name: "Hours or days" }))
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["hours", "days"])
@@ -65,7 +62,7 @@ describe("controller's own sessions", () => {
   })
 
   it.each(["", "0", "91", "1.5", "-1", "forever"])("refuses %j days and returns to the field", async (text) => {
-    const api = access({ enabled: true, isReviewer: false, incoming: [entry("2222222", "pending")], outgoing: [] })
+    const api = access({ incoming: [entry("2222222", "pending")], outgoing: [] })
     render(<AccessRequests access={api} />)
     const value = screen.getByRole("textbox", { name: "Number of days" })
     await userEvent.clear(value)
@@ -80,8 +77,8 @@ describe("controller's own sessions", () => {
     const expiresAt = Date.UTC(2026, 11, 20, 12)
     const until = formatDateTime(expiresAt)
     render(<AccessPanel onView={vi.fn()} access={access({
-      enabled: true, isReviewer: true, incoming: [entry("2222222", "approved", true, { expiresAt })],
-      outgoing: [entry("1111111", "approved", true, { expiresAt }), entry("7777777", "revoked", true, { expiresAt, expired: true }), entry("8888888", "revoked", true, { expired: true })],
+      incoming: [entry("2222222", "approved", { expiresAt })],
+      outgoing: [entry("1111111", "approved", { expiresAt }), entry("7777777", "revoked", { expiresAt, expired: true }), entry("8888888", "revoked", { expired: true })],
     })} />)
     expect(screen.getByRole("list", { name: "Who can see my sessions" })).toHaveTextContent(`Until ${until}`)
     const outgoing = screen.getByRole("list", { name: "Your access requests" })
@@ -92,24 +89,24 @@ describe("controller's own sessions", () => {
     expect(screen.getByRole("button", { name: "Ask again: CID 7777777" })).toBeEnabled()
   })
 
-  it("lists who can see the sessions, including reviewers no longer listed, and revokes", async () => {
-    const api = access({ enabled: true, isReviewer: false, incoming: [entry("2222222", "approved"), entry("3333333", "approved", false)], outgoing: [] })
+  it("lists who can see the sessions, and revokes", async () => {
+    const api = access({ incoming: [entry("2222222", "approved"), entry("3333333", "approved")], outgoing: [] })
     render(<AccessPanel access={api} onView={vi.fn()} />)
     const grants = screen.getByRole("list", { name: "Who can see my sessions" })
     expect(grants).toHaveTextContent("CID 2222222")
-    expect(grants).toHaveTextContent("CID 3333333 · no longer a reviewer")
+    expect(grants).toHaveTextContent("CID 3333333")
     await userEvent.click(screen.getByRole("button", { name: "Revoke access for CID 3333333" }))
     expect(api.decide).toHaveBeenCalledWith("3333333", "revoked")
   })
 
   it("shows the spinner on the button whose change is running", () => {
-    render(<AccessRequests access={access({ enabled: true, isReviewer: false, incoming: [entry("2222222", "pending")], outgoing: [] }, { busyCid: "2222222", busyAction: "declined" })} />)
+    render(<AccessRequests access={access({ incoming: [entry("2222222", "pending")], outgoing: [] }, { busyCid: "2222222", busyAction: "declined" })} />)
     expect(screen.getByRole("button", { name: "Decline CID 2222222" }).querySelector(".animate-spin")).not.toBeNull()
     expect(screen.getByRole("button", { name: "Approve CID 2222222" }).querySelector(".animate-spin")).toBeNull()
   })
 
   it("explains a refused decision next to the requests, even once the request is gone", () => {
-    render(<AccessRequests access={access({ enabled: true, isReviewer: false, incoming: [], outgoing: [] }, { actionError: "This request was withdrawn.", actionList: "requests" })} />)
+    render(<AccessRequests access={access({ incoming: [], outgoing: [] }, { actionError: "This request was withdrawn.", actionList: "requests" })} />)
     expect(screen.getByRole("heading", { name: "Access requests" })).toBeInTheDocument()
     expect(screen.getByRole("alert")).toHaveTextContent("This request was withdrawn.")
   })
@@ -120,15 +117,21 @@ describe("controller's own sessions", () => {
   })
 
   it("disables every change while one is saving", () => {
-    render(<AccessRequests access={access({ enabled: true, isReviewer: false, incoming: [entry("2222222", "pending"), entry("4444444", "pending")], outgoing: [] }, { busyCid: "2222222" })} />)
+    render(<AccessRequests access={access({ incoming: [entry("2222222", "pending"), entry("4444444", "pending")], outgoing: [] }, { busyCid: "2222222" })} />)
     expect(screen.getByRole("button", { name: "Approve CID 4444444" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Decline CID 2222222" })).toBeDisabled()
   })
 })
 
-describe("reviewer", () => {
+describe("another controller's sessions", () => {
+  it("offers every signed-in controller the request form", () => {
+    render(<AccessPanel access={access({ incoming: [], outgoing: [] })} onView={vi.fn()} />)
+    expect(screen.getByRole("button", { name: "Request access" })).toBeEnabled()
+    expect(screen.queryByRole("heading", { name: "Who can see my sessions" })).toBeNull()
+  })
+
   it("requests access by CID and rejects anything that is not a CID", async () => {
-    const api = access({ enabled: true, isReviewer: true, incoming: [], outgoing: [] })
+    const api = access({ incoming: [], outgoing: [] })
     render(<AccessPanel access={api} onView={vi.fn()} />)
     const input = screen.getByLabelText("Controller VATSIM CID")
     await userEvent.type(input, "12ab")
@@ -143,7 +146,7 @@ describe("reviewer", () => {
   })
 
   it.each(["0123456", "12345678901", "CID 1234567", "-1"])("keeps %j out and returns focus to the field", async (value) => {
-    const api = access({ enabled: true, isReviewer: true, incoming: [], outgoing: [] })
+    const api = access({ incoming: [], outgoing: [] })
     render(<AccessPanel access={api} onView={vi.fn()} />)
     const input = screen.getByLabelText("Controller VATSIM CID")
     await userEvent.type(input, value)
@@ -154,13 +157,13 @@ describe("reviewer", () => {
   })
 
   it("cannot open another controller's sessions while the library is busy", () => {
-    render(<AccessPanel access={access({ enabled: true, isReviewer: true, incoming: [], outgoing: [entry("1111111", "approved")] })} onView={vi.fn()} viewDisabled />)
+    render(<AccessPanel access={access({ incoming: [], outgoing: [entry("1111111", "approved")] })} onView={vi.fn()} viewDisabled />)
     expect(screen.getByRole("button", { name: "Open sessions of CID 1111111" })).toBeDisabled()
   })
 
   it("shows each request's status and the matching actions", async () => {
     const onView = vi.fn()
-    const api = access({ enabled: true, isReviewer: true, incoming: [], outgoing: [entry("1111111", "approved"), entry("5555555", "pending"), entry("6666666", "declined"), entry("7777777", "revoked")] })
+    const api = access({ incoming: [], outgoing: [entry("1111111", "approved"), entry("5555555", "pending"), entry("6666666", "declined"), entry("7777777", "revoked")] })
     render(<AccessPanel access={api} onView={onView} />)
     const list = screen.getByRole("list", { name: "Your access requests" })
     expect(list).toHaveTextContent("CID 5555555 · Waiting for approval")
@@ -179,7 +182,7 @@ describe("reviewer", () => {
 
   it("never clears a CID typed while the previous request was being sent", async () => {
     let finish!: (sent: boolean) => void
-    const api = access({ enabled: true, isReviewer: true, incoming: [], outgoing: [] }, { request: vi.fn(() => new Promise<boolean>((done) => { finish = done })) })
+    const api = access({ incoming: [], outgoing: [] }, { request: vi.fn(() => new Promise<boolean>((done) => { finish = done })) })
     render(<AccessPanel access={api} onView={vi.fn()} />)
     const input = screen.getByLabelText("Controller VATSIM CID")
     await userEvent.type(input, "1581824{Enter}")

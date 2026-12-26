@@ -145,7 +145,7 @@ interface AccessPanelProps {
   onChange?: FocusAfterChange
 }
 
-/** Who can see the controller's sessions, and a reviewer's requests to other controllers. */
+/** Who can see the controller's sessions, and their requests to other controllers. */
 export function AccessPanel({ access, onView, viewDisabled = false, shownErrors = [], onChange }: AccessPanelProps) {
   const [cid, setCid] = useState("")
   /** The field's latest value, so a finished request never clears a CID typed since. */
@@ -177,7 +177,6 @@ export function AccessPanel({ access, onView, viewDisabled = false, shownErrors 
     start()
   }
 
-  if (approved.length === 0 && !overview.isReviewer && !loadError && !actionError) return null
   return (
     <div className="space-y-4 border-t pt-4">
       {approved.length > 0 && (
@@ -189,7 +188,6 @@ export function AccessPanel({ access, onView, viewDisabled = false, shownErrors 
                 <span className="tabular min-w-0 flex-1 break-words">
                   CID {entry.cid}
                   {entry.expiresAt !== null && <span className="block text-xs text-muted-foreground">Until {formatDateTime(entry.expiresAt)}</span>}
-                  {!entry.active && <span className="text-muted-foreground"> · no longer a reviewer</span>}
                 </span>
                 <Button size="xs" variant="ghost" disabled={busy} onClick={() => change("grants", index, () => void access.decide(entry.cid, "revoked"))} aria-label={`Revoke access for CID ${entry.cid}`}>
                   <Spinner access={access} cid={entry.cid} action="revoked" icon={<X />} /> Revoke
@@ -199,57 +197,55 @@ export function AccessPanel({ access, onView, viewDisabled = false, shownErrors 
           </ul>
         </section>
       )}
-      {overview.isReviewer && (
-        <section aria-labelledby="review-title" className="space-y-2">
-          <h3 id="review-title" data-access-heading="outgoing" tabIndex={-1} className={heading}>Other controllers' sessions</h3>
-          <form className="flex items-start gap-2" onSubmit={(event) => void submit(event)} noValidate>
-            <div className="min-w-0 flex-1 space-y-1">
-              <label htmlFor={inputId} className="sr-only">Controller VATSIM CID</label>
-              <Input
-                ref={input} id={inputId} className="h-8" inputMode="numeric" autoComplete="off" placeholder="Controller CID" value={cid}
-                aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
-                onChange={(event) => { setCid(event.target.value); setInvalid(false) }}
-              />
-              {/* No maxLength: a pasted 11-digit value must be refused, not cut into another CID. */}
-              {invalid && <p id={errorId} className="text-xs text-destructive">Enter a VATSIM CID.</p>}
-            </div>
-            <Button type="submit" size="sm" variant="outline" disabled={busy}>
-              {busy && access.busyAction === "request" && access.busyCid === cid.trim() ? <Loader2 className="animate-spin" /> : <Send />} Request access
-            </Button>
-          </form>
-          {overview.outgoing.length > 0 && (
-            <ul className="space-y-1" aria-label="Your access requests" data-access-list="outgoing">
-              {overview.outgoing.map((entry, index) => (
-                <li key={entry.cid} className={row}>
-                  {entry.status === "approved" ? (
-                    <button type="button" disabled={viewDisabled} className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline disabled:no-underline disabled:opacity-60" onClick={() => onView(entry.cid)} aria-label={`Open sessions of CID ${entry.cid}`}
-                      aria-describedby={entry.expiresAt !== null ? `${inputId}-until-${entry.cid}` : undefined}>
-                      <span className="tabular min-w-0 flex-1 truncate">
-                        CID {entry.cid}
-                        {entry.expiresAt !== null && <span id={`${inputId}-until-${entry.cid}`} className="block text-xs text-muted-foreground">Until {formatDateTime(entry.expiresAt)}</span>}
-                      </span>
-                      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    </button>
-                  ) : (
-                    <span className="tabular min-w-0 flex-1 break-words">
-                      CID {entry.cid} <span className="text-muted-foreground">· {outgoingLabel(entry)}</span>
+      <section aria-labelledby="review-title" className="space-y-2">
+        <h3 id="review-title" data-access-heading="outgoing" tabIndex={-1} className={heading}>Other controllers' sessions</h3>
+        <form className="flex items-start gap-2" onSubmit={(event) => void submit(event)} noValidate>
+          <div className="min-w-0 flex-1 space-y-1">
+            <label htmlFor={inputId} className="sr-only">Controller VATSIM CID</label>
+            <Input
+              ref={input} id={inputId} className="h-8" inputMode="numeric" autoComplete="off" placeholder="Controller CID" value={cid}
+              aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
+              onChange={(event) => { setCid(event.target.value); setInvalid(false) }}
+            />
+            {/* No maxLength: a pasted 11-digit value must be refused, not cut into another CID. */}
+            {invalid && <p id={errorId} className="text-xs text-destructive">Enter a VATSIM CID.</p>}
+          </div>
+          <Button type="submit" size="sm" variant="outline" disabled={busy}>
+            {busy && access.busyAction === "request" && access.busyCid === cid.trim() ? <Loader2 className="animate-spin" /> : <Send />} Request access
+          </Button>
+        </form>
+        {overview.outgoing.length > 0 && (
+          <ul className="space-y-1" aria-label="Your access requests" data-access-list="outgoing">
+            {overview.outgoing.map((entry, index) => (
+              <li key={entry.cid} className={row}>
+                {entry.status === "approved" ? (
+                  <button type="button" disabled={viewDisabled} className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline disabled:no-underline disabled:opacity-60" onClick={() => onView(entry.cid)} aria-label={`Open sessions of CID ${entry.cid}`}
+                    aria-describedby={entry.expiresAt !== null ? `${inputId}-until-${entry.cid}` : undefined}>
+                    <span className="tabular min-w-0 flex-1 truncate">
+                      CID {entry.cid}
+                      {entry.expiresAt !== null && <span id={`${inputId}-until-${entry.cid}`} className="block text-xs text-muted-foreground">Until {formatDateTime(entry.expiresAt)}</span>}
                     </span>
-                  )}
-                  {(entry.status === "declined" || entry.status === "revoked") && (
-                    <Button size="xs" variant="ghost" disabled={busy} onClick={() => change("outgoing", index, () => void access.request(entry.cid))} aria-label={`Ask again: CID ${entry.cid}`}>
-                      <Spinner access={access} cid={entry.cid} action="request" icon={null} />Ask again
-                    </Button>
-                  )}
-                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => change("outgoing", index, () => void access.withdraw(entry.cid))}
-                    aria-label={entry.status === "pending" ? `Withdraw request to CID ${entry.cid}` : `Remove CID ${entry.cid}`}>
-                    <Spinner access={access} cid={entry.cid} action="withdraw" icon={<X />} /> {entry.status === "pending" ? "Withdraw" : "Remove"}
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <span className="tabular min-w-0 flex-1 break-words">
+                    CID {entry.cid} <span className="text-muted-foreground">· {outgoingLabel(entry)}</span>
+                  </span>
+                )}
+                {(entry.status === "declined" || entry.status === "revoked") && (
+                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => change("outgoing", index, () => void access.request(entry.cid))} aria-label={`Ask again: CID ${entry.cid}`}>
+                    <Spinner access={access} cid={entry.cid} action="request" icon={null} />Ask again
                   </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
+                )}
+                <Button size="xs" variant="ghost" disabled={busy} onClick={() => change("outgoing", index, () => void access.withdraw(entry.cid))}
+                  aria-label={entry.status === "pending" ? `Withdraw request to CID ${entry.cid}` : `Remove CID ${entry.cid}`}>
+                  <Spinner access={access} cid={entry.cid} action="withdraw" icon={<X />} /> {entry.status === "pending" ? "Withdraw" : "Remove"}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       {actionError && <AccessError message={actionError} />}
       {loadError && <AccessError message={loadError} />}
     </div>

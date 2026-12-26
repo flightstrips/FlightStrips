@@ -209,15 +209,19 @@ export function FinalArrStrip({
           style={{ height: "50%", cursor: getValidationBlockedCursor(isValidationActive) }}
           onClick={(e) => guardValidationAction(e, () => setTaxiMapOpen(true))}
         >
-          <span className="relative inline-flex items-center justify-center" style={{ fontFamily: FONT, fontSize: "0.63vw", lineHeight: 1, transform: "translateY(-1px)" }}>
-            <span data-testid="final-arrival-twy-label" style={{ opacity: holdingPoint ? 1 : 0.1 }}>
-              {holdingPoint || "TWY"}
-            </span>
-            {!holdingPoint && defaultTwy && (
-              <span data-testid="final-arrival-twy-default" className="absolute inset-0 flex items-center justify-center" style={{ color: "black", fontSize: "0.693vw", fontWeight: "bold" }}>
-                {defaultTwy}
-              </span>
-            )}
+          <span
+            data-testid="final-arrival-twy-label"
+            style={{
+              fontFamily: FONT,
+              fontSize: defaultTwy ? "0.693vw" : "0.63vw",
+              fontWeight: defaultTwy ? "bold" : undefined,
+              color: defaultTwy ? "black" : undefined,
+              opacity: holdingPoint || defaultTwy ? 1 : 0.1,
+              lineHeight: 1,
+              transform: "translateY(-1px)",
+            }}
+          >
+            {holdingPoint || defaultTwy || "TWY"}
           </span>
         </div>
       </div>

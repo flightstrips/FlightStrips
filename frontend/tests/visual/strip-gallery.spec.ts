@@ -131,7 +131,7 @@ test("the final-arrival runway and TWY rows split the column evenly", async ({ p
   const twyRow = page.getByTestId("final-arrival-twy-row");
   const twyLabel = page.getByTestId("final-arrival-twy-label");
   await expect(runwayRow).toContainText("04L");
-  await expect(twyRow).toContainText("TWY");
+  await expect(twyRow).toHaveText("K3");
   await expect(runwayRow).toHaveCSS("border-bottom-width", "0px");
   await expect(twyRow).toHaveCSS("border-top-width", "0px");
 

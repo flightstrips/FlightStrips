@@ -8,14 +8,17 @@ FlightStrips frontend, using its existing store and presentation.
 
 ## Use
 
-Sign in with VATSIM to open your private server sessions. An updated FlightStrips
+Sign in with VATSIM to open your private server sessions. **My sessions**, **Other
+controllers** (request access, open what is shared with you) and **Sharing** (answer
+requests, see who has access) are in the menu under your name; the first two also have
+buttons in the sidebar. An updated FlightStrips
 plugin saves LIVE controller sessions automatically. A recording with full board
 snapshots opens radar and the historical strip board together. Play, pause,
 speed and seek operate both views; the board also offers recorded-airport and
 layout selection. Board controls cannot send live commands. Scroll horizontally
 within a narrow board pane to see the remaining bays.
 
-Controllers using other EuroScope setups can choose **Library → Upload your
+Controllers using other EuroScope setups can choose **My sessions → Upload your
 recording**, select a `.txt` log and its first UTC date, and explicitly upload it
 to their account. Only normalized radar reports and supported flight-plan fields
 are sent. Raw messages, audio and sector files are excluded. Uploaded radar logs

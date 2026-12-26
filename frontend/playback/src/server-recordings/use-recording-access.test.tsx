@@ -4,8 +4,8 @@ import type { RecordingAuth } from "./auth"
 
 const auth = vi.hoisted(() => ({ value: {} as RecordingAuth }))
 vi.mock("./auth", () => ({ useRecordingAuth: () => auth.value }))
-import { useRecordingAccess } from "./use-recording-access"
-import { SIGN_IN_EXPIRED } from "./errors"
+import { ACCESS_REFRESH_MS, useRecordingAccess } from "./use-recording-access"
+import { SIGN_IN_EXPIRED, SignInExpiredError } from "./errors"
 
 const at = Date.UTC(2026, 11, 15, 12)
 const overview = { incoming: [{ cid: "2222222", status: "pending", requestedAt: at, decidedAt: null, expiresAt: null, expired: false }], outgoing: [] }
@@ -322,5 +322,103 @@ describe("session sharing", () => {
     auth.value = { ...auth.value, accountKey: null }
     rerender()
     expect(result.current.overview).toBeNull()
+  })
+
+  it("notices a new request without a click, but not in a hidden tab", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+    try {
+      const fetch = vi.fn().mockImplementation(async () => response(fetch.mock.calls.length > 1 ? overview : { incoming: [], outgoing: [] }))
+      vi.stubGlobal("fetch", fetch)
+      const { result } = renderHook(() => useRecordingAccess(true))
+      await waitFor(() => expect(result.current.loaded).toBe(true))
+      expect(result.current.overview?.incoming).toEqual([])
+      hidden.mockReturnValue("hidden")
+      await act(async () => { await vi.advanceTimersByTimeAsync(ACCESS_REFRESH_MS) })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      hidden.mockReturnValue("visible")
+      await act(async () => { await vi.advanceTimersByTimeAsync(ACCESS_REFRESH_MS) })
+      await waitFor(() => expect(result.current.overview?.incoming).toHaveLength(1))
+      expect(fetch).toHaveBeenCalledTimes(2)
+    } finally {
+      hidden.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it("polls without turning anything busy, and keeps what is shown when a poll fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const poll = deferred<Response>()
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(overview)).mockReturnValueOnce(poll.promise))
+      const { result } = renderHook(() => useRecordingAccess(true))
+      await waitFor(() => expect(result.current.loaded).toBe(true))
+      await act(async () => { await vi.advanceTimersByTimeAsync(ACCESS_REFRESH_MS) })
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(result.current.loading).toBe(false)
+      await act(async () => poll.resolve(response("down", 503)))
+      expect(result.current.overview).toEqual(overview)
+      expect(result.current.loadError).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not poll while a decision is being sent, and ignores a poll answered after sign-out", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const decision = deferred<Response>()
+      const late = deferred<Response>()
+      const fetch = vi.fn().mockResolvedValueOnce(response(overview)).mockReturnValueOnce(decision.promise).mockResolvedValueOnce(response(overview)).mockReturnValueOnce(late.promise)
+      vi.stubGlobal("fetch", fetch)
+      const { result, rerender } = renderHook(() => useRecordingAccess(true))
+      await waitFor(() => expect(result.current.loaded).toBe(true))
+      act(() => { void result.current.decide("2222222", "declined") })
+      await act(async () => { await vi.advanceTimersByTimeAsync(ACCESS_REFRESH_MS) })
+      expect(fetch).toHaveBeenCalledTimes(2)
+      await act(async () => decision.resolve(response(undefined, 204)))
+      await waitFor(() => expect(result.current.busyCid).toBeNull())
+      await act(async () => { await vi.advanceTimersByTimeAsync(ACCESS_REFRESH_MS) })
+      expect(fetch).toHaveBeenCalledTimes(4)
+      auth.value = { ...auth.value, accountKey: null }
+      rerender()
+      await act(async () => late.resolve(response(overview)))
+      expect(result.current.overview).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("uses only a token already held for a poll, and skips it quietly without one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const fetch = vi.fn().mockImplementation(async () => response(overview))
+      vi.stubGlobal("fetch", fetch)
+      const getToken = vi.fn(async (options?: { background?: boolean }) => { if (options?.background) throw new SignInExpiredError(); return "test-token" })
+      auth.value = { ...auth.value, getToken }
+      const { result } = renderHook(() => useRecordingAccess(true))
+      await waitFor(() => expect(result.current.loaded).toBe(true))
+      await act(async () => { await vi.advanceTimersByTimeAsync(ACCESS_REFRESH_MS) })
+      expect(getToken).toHaveBeenLastCalledWith({ background: true })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(result.current).toMatchObject({ overview, loadError: null, loading: false })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("starts a stuck load again as the load the controller is waiting for, and shows when that fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const fetch = vi.fn().mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(response("down", 503))
+      vi.stubGlobal("fetch", fetch)
+      const { result } = renderHook(() => useRecordingAccess(true))
+      await act(async () => { await vi.advanceTimersByTimeAsync(ACCESS_REFRESH_MS) })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(2 * ACCESS_REFRESH_MS) })
+      await waitFor(() => expect(result.current.loadError).not.toBeNull())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

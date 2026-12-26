@@ -8,7 +8,7 @@ import type { SidebarTab } from "@/components/SessionSidebar"
 import { TOUR_STEPS, placeCallout, type Box } from "@/lib/welcome"
 import { captureFocus, restoreFocus } from "@/lib/focus"
 import { useRecordingAuth } from "@/server-recordings/auth"
-import { ServerLibraryEntry } from "@/server-recordings/ServerLibraryPanel"
+import { ServerLibraryEntry, type ServerSection } from "@/server-recordings/ServerLibraryPanel"
 
 export type WelcomePhase = "closed" | "intro" | "tour"
 
@@ -20,7 +20,7 @@ interface WelcomeTourProps {
   tab: SidebarTab
   onTabChange: (tab: SidebarTab) => void
   onOpenRecording: () => void
-  onOpenServerLibrary?: () => void
+  onOpenServer?: (section: ServerSection) => void
   /** Called when the tour starts (e.g. to close the mobile sheet so map targets are visible). */
   onTourStart?: () => void
 }
@@ -39,7 +39,7 @@ function measure(target: string | null, isDesktop: boolean): Box | null {
   return { left: r.left, top: r.top, width: r.width, height: r.height }
 }
 
-export function WelcomeTour({ phase, onPhaseChange, isDesktop, tab, onTabChange, onOpenRecording, onOpenServerLibrary, onTourStart }: WelcomeTourProps) {
+export function WelcomeTour({ phase, onPhaseChange, isDesktop, tab, onTabChange, onOpenRecording, onOpenServer, onTourStart }: WelcomeTourProps) {
   const [step, setStep] = useState(0)
   const savedTab = useRef<SidebarTab>(tab)
   const returnFocus = useRef<HTMLElement | null>(null)
@@ -81,7 +81,7 @@ export function WelcomeTour({ phase, onPhaseChange, isDesktop, tab, onTabChange,
         open={phase === "intro"}
         onSkip={() => onPhaseChange("closed")}
         onOpenRecording={onOpenRecording}
-        onOpenServerLibrary={onOpenServerLibrary}
+        onOpenServer={onOpenServer}
         onTour={startTour}
         onClosed={() => phaseRef.current === "closed" && giveBackFocus()}
       />
@@ -94,14 +94,14 @@ function IntroDialog({
   open,
   onSkip,
   onOpenRecording,
-  onOpenServerLibrary,
+  onOpenServer,
   onTour,
   onClosed,
 }: {
   open: boolean
   onSkip: () => void
   onOpenRecording: () => void
-  onOpenServerLibrary?: () => void
+  onOpenServer?: (section: ServerSection) => void
   onTour: () => void
   /** After the dialog has released focus (its exit animation finished). */
   onClosed: () => void
@@ -152,7 +152,7 @@ function IntroDialog({
                 </div>
               </li>
             </ul>
-            {onOpenServerLibrary && <ServerLibraryEntry onOpenLibrary={() => { onSkip(); onOpenServerLibrary() }} />}
+            {onOpenServer && <ServerLibraryEntry onOpenServer={(section) => { onSkip(); onOpenServer(section) }} />}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Button variant="ghost" size="sm" onClick={onSkip}>
                 Skip

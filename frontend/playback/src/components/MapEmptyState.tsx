@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import type { ImporterApi } from "@/hooks/use-importer"
 import type { LibraryApi } from "@/hooks/use-library"
 import { formatClock, formatCount, formatDateTime, formatDuration } from "@/lib/format"
-import { ServerLibraryEntry } from "@/server-recordings/ServerLibraryPanel"
+import { ServerLibraryEntry, type ServerSection } from "@/server-recordings/ServerLibraryPanel"
 
 const RECENT = 5
 
@@ -17,14 +17,14 @@ interface MapEmptyStateProps {
   onOpenSaved: (id: string) => void
   /** Full library (all recordings, sectors, storage). */
   onOpenLibrary: () => void
-  /** "View my server sessions": the controller's own sessions, not a reviewed controller's. */
-  onOpenServerLibrary?: () => void
+  /** The controller's sessions on the server, and the ones shared with them. */
+  onOpenServer: (section: ServerSection) => void
   pickerRequested?: boolean
   onPickerHandled?: () => void
 }
 
 /** The one thing on the map while no session is open: recent recordings and import. */
-export function MapEmptyState({ library, importer, onOpenSaved, onOpenLibrary, onOpenServerLibrary, pickerRequested, onPickerHandled }: MapEmptyStateProps) {
+export function MapEmptyState({ library, importer, onOpenSaved, onOpenLibrary, onOpenServer, pickerRequested, onPickerHandled }: MapEmptyStateProps) {
   const sessions = library.sessions
   const recent = sessions?.slice(0, RECENT) ?? []
   const hasSaved = recent.length > 0
@@ -92,7 +92,7 @@ export function MapEmptyState({ library, importer, onOpenSaved, onOpenLibrary, o
           )
         )}
         <ImportPanel importer={importer} pickerRequested={pickerRequested} onPickerHandled={onPickerHandled} compact={hasSaved} />
-        <ServerLibraryEntry onOpenLibrary={onOpenServerLibrary ?? onOpenLibrary} />
+        <ServerLibraryEntry onOpenServer={onOpenServer} />
         <div className="flex items-center justify-between gap-2 border-t pt-3">
           <p className="text-xs text-muted-foreground">
             {sessions && sessions.length > RECENT ? `${sessions.length} recordings saved.` : "Sector files and storage live in the library."}

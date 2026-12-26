@@ -1,4 +1,4 @@
-import type { Ref } from "react"
+import type { ReactNode, Ref } from "react"
 import { AlertTriangle, ChevronsUpDown, Info, Keyboard, PanelLeftClose, Plane } from "lucide-react"
 import { EsPlaybackMark, EsPlaybackWordmark } from "@/components/EsPlaybackMark"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -47,6 +47,8 @@ export interface SessionSidebarProps {
   onShowShortcuts: () => void
   /** The session switcher: opens the Library dialog (recordings, import, sectors, storage). */
   onOpenLibrary: () => void
+  /** Ways to the server sessions, for a signed-in controller. */
+  serverSessions?: ReactNode
   /** Hide the sidebar (desktop); absent where the sidebar cannot collapse (the mobile sheet). */
   onCollapse?: () => void
 
@@ -140,6 +142,7 @@ export function SessionSidebar(p: SessionSidebarProps) {
             </Tooltip>
           )}
         </div>
+        {p.serverSessions}
       </header>
 
       {p.saveState.status === "failed" && (

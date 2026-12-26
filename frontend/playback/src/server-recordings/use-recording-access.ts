@@ -6,6 +6,10 @@ import { decodeAccessOverview } from "./decode"
 import { recordingErrorMessage } from "./errors"
 import type { AccessEntry, AccessOverview } from "./types"
 
+/** Requests and grants reload this often, so a new request shows on the main screen without a click. */
+export const ACCESS_REFRESH_MS = 60_000
+const FOCUS_REFRESH_MIN_MS = 5_000
+
 /** Where a change was made, so its result shows next to it. */
 export type AccessList = "requests" | "grants" | "outgoing"
 export type AccessAction = AccessDecision | "request" | "withdraw"
@@ -14,6 +18,8 @@ interface AccessState {
   accountKey: string | null
   overview: AccessOverview | null
   loading: boolean
+  /** The server has answered, even if it has no session sharing. */
+  loaded: boolean
   /** The CID and action being changed, until the server's result is reloaded. */
   busyCid: string | null
   busyAction: AccessAction | null
@@ -25,7 +31,7 @@ interface AccessState {
   notice: string | null
 }
 
-const empty: AccessState = { accountKey: null, overview: null, loading: false, busyCid: null, busyAction: null, loadError: null, actionError: null, actionList: null, notice: null }
+const empty: AccessState = { accountKey: null, overview: null, loading: false, loaded: false, busyCid: null, busyAction: null, loadError: null, actionError: null, actionList: null, notice: null }
 
 /** Reviewer requests and grants for the signed-in controller. Results are bound to the account that asked. */
 export function useRecordingAccess(active: boolean) {
@@ -41,6 +47,8 @@ export function useRecordingAccess(active: boolean) {
   /** Counts loads that reached a result, and the load in flight, so a change waits for a result shown after it. */
   const settled = useRef(0)
   const inflight = useRef<Promise<void> | null>(null)
+  /** The latest load, so a stuck one can be started again the same way. */
+  const latest = useRef({ startedAt: 0, background: false })
 
   useEffect(() => {
     setState({ ...empty, accountKey })
@@ -51,27 +59,33 @@ export function useRecordingAccess(active: boolean) {
     }
   }, [accountKey])
 
-  const load = useCallback((): Promise<void> => {
+  /** In the background, nothing on screen turns busy and a failure keeps what is shown: the controller did not ask. */
+  const load = useCallback((background = false): Promise<void> => {
     if (!accountKey) return Promise.resolve()
     loading.current?.abort()
     const controller = new AbortController()
     loading.current = controller
-    setState((old) => ({ ...(old.accountKey === accountKey ? old : empty), accountKey, loading: true }))
+    latest.current = { startedAt: Date.now(), background }
+    setState((old) => ({ ...(old.accountKey === accountKey ? old : empty), accountKey, ...(background ? {} : { loading: true }) }))
     const done = (update: (old: AccessState) => AccessState) => {
       settled.current++
       setState(update)
     }
     const run = (async () => {
       try {
-        const token = await getToken()
+        const token = await getToken({ background })
         if (controller.signal.aborted || account.current !== accountKey) return
         const overview = decodeAccessOverview(await fetchRecordingJson(apiUrl, "/access", token, controller.signal))
         if (controller.signal.aborted || account.current !== accountKey) return
-        done((old) => ({ ...old, overview, loading: false, loadError: null }))
+        done((old) => ({ ...old, overview, loading: false, loaded: true, loadError: null }))
       } catch (error) {
         if (controller.signal.aborted || account.current !== accountKey) return
-        // A server without reviewer access answers 404: there is nothing to show.
-        if (error instanceof RecordingApiError && error.status === 404) done((old) => ({ ...old, overview: null, loading: false, loadError: null }))
+        if (background) {
+          done((old) => ({ ...old, loading: false }))
+          return
+        }
+        // A server without session sharing answers 404: there is nothing to show.
+        if (error instanceof RecordingApiError && error.status === 404) done((old) => ({ ...old, overview: null, loading: false, loaded: true, loadError: null }))
         else done((old) => ({ ...old, loading: false, loadError: recordingErrorMessage(error, "Could not load session sharing. Try again.") }))
       }
     })()
@@ -88,6 +102,26 @@ export function useRecordingAccess(active: boolean) {
 
   useEffect(() => {
     if (active && accountKey) void load()
+  }, [active, accountKey, load])
+
+  // Keeps the waiting requests on the main screen current. A change in progress reloads by itself, and a load still
+  // running is left alone unless it is stuck.
+  useEffect(() => {
+    if (!active || !accountKey) return
+    const poll = () => {
+      if (document.visibilityState === "hidden" || action.current) return
+      if (!inflight.current) void load(true)
+      else if (Date.now() - latest.current.startedAt >= 2 * ACCESS_REFRESH_MS) void load(latest.current.background)
+    }
+    const onReturn = () => { if (Date.now() - latest.current.startedAt >= FOCUS_REFRESH_MIN_MS) poll() }
+    const timer = window.setInterval(poll, ACCESS_REFRESH_MS)
+    window.addEventListener("focus", onReturn)
+    document.addEventListener("visibilitychange", onReturn)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener("focus", onReturn)
+      document.removeEventListener("visibilitychange", onReturn)
+    }
   }, [active, accountKey, load])
 
   /** `change` may return its own confirmation when the server's answer changes what happened. */

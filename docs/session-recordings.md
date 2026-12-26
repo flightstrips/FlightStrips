@@ -360,7 +360,7 @@ read of each live follow, is logged with the reviewer, owner and recording id.
   so a malformed cursor cannot reveal whether a recording exists. Opened from
   another controller's list, the player names that owner on every poll, so a
   reviewer whose access ends (revoked or expired) is stopped by the next poll with "This session is no longer shared
-  with you, or CID X deleted it." Switching the library back to the reviewer's
+  with you, or CID X deleted it." Going back to the reviewer's
   own sessions does not stop a session already on screen; it keeps following
   under the reviewer's access.
 

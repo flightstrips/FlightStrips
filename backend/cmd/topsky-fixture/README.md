@@ -1,5 +1,7 @@
 # Offline TopSky AMAN probe
 
+For the optional backend endpoint, see [EKCH TopSky feed](live-feed.md).
+
 Use **TTLTTG_FF** to test a scheduled feeder crossing. Keep FlightStrips
 EuroScope item 112 for runway G/L. The two can legitimately disagree.
 This command prints synthetic JSON to stdout. It reads no session data,

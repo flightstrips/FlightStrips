@@ -89,6 +89,7 @@ type Config struct {
 	EFBCallsignLookup               bool
 	EFBTraining                     bool
 	EnableGSXStandFeed              bool
+	EnableTopSkyAMANFeed            bool
 	EnableALB                       bool
 	EnableMetar                     bool
 	EnableVATSIM                    bool
@@ -750,6 +751,7 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 			albHub:        albHub,
 			pdcService:    pdcService,
 			amanAPI:       amanAPI,
+			topSkyFeed:    newTopSkyFeed(cfg.EnableTopSkyAMANFeed, defaultAMAN.transport, sessionRepo, efbTerminal, satNow),
 			efbAPI: efb.NewWebAPI(efb.WebAPIConfig{
 				AirportServiceEnabled: func(airport, service string) bool { return airportCapabilityEnabled(cfg, service, airport) },
 				CallsignLookup:        cfg.EFBCallsignLookup,
@@ -1265,6 +1267,7 @@ type buildHandlerConfig struct {
 	albHub                     *alb.Hub
 	pdcService                 *pdc.Service
 	amanAPI                    *amanWebAPI.WebAPI
+	topSkyFeed                 http.Handler
 	efbAPI                     *efb.WebAPI
 	sessionRepo                repository.SessionRepository
 	stripRepo                  repository.StripRepository
@@ -1345,6 +1348,9 @@ func buildHandler(cfg buildHandlerConfig) http.Handler {
 	}
 	if cfg.amanAPI != nil {
 		cfg.amanAPI.RegisterRoutes(apiMux)
+	}
+	if cfg.topSkyFeed != nil {
+		apiMux.Handle("GET /aman/topsky", cfg.topSkyFeed)
 	}
 	if cfg.enableTestTools && cfg.testToolsAPI != nil {
 		cfg.testToolsAPI.RegisterRoutes(apiMux)

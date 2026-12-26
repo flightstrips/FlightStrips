@@ -94,7 +94,8 @@ describe("compact MAESTRO aircraft target", () => {
   it.each([
     [-30, "L01", "text-[#f0e129]"],
     [-240, "L04", "text-[#e65b5b]"],
-    [0, "=00", "text-[#96d796]"],
+    [-11, "G00", "text-[#96d796]"],
+    [0, "G00", "text-[#96d796]"],
     [60, "G01", "text-[#96d796]"],
   ] as const)("presents %i seconds as %s with the documented emphasis", (seconds, label, tone) => {
     render(<AMANAircraftTarget flight={flight({gain_loss_seconds: seconds})} guidance={guidance} />);
@@ -185,7 +186,7 @@ describe("compact MAESTRO aircraft target", () => {
     ];
     const {container} = render(<AMANAircraftTarget flight={flight({callsign: "BAW81CB", gain_loss_seconds: 0})} guidance={guidance} leadingFields={leadingFields} trailingFields={trailingFields} />);
 
-    expect(screen.getByRole("button")).toHaveTextContent("—BAW81CB=00KOR—");
+    expect(screen.getByRole("button")).toHaveTextContent("—BAW81CBG00KOR—");
     for (const field of container.querySelectorAll("[data-field]")) {
       expect(field).toHaveClass("flex", "items-center", "truncate");
     }

@@ -284,7 +284,7 @@ describe("complete AMAN timeline and strips", () => {
 
     expect(screen.queryByText("AMAN timeline unavailable")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", {name: /Select SAS123/})).not.toBeInTheDocument();
-    const marker = screen.getByRole("button", {name: /Select SAS456;.*current delay =00/}).closest<HTMLElement>('[role="listitem"]');
+    const marker = screen.getByRole("button", {name: /Select SAS456;.*current delay G00/}).closest<HTMLElement>('[role="listitem"]');
     expect(marker).toHaveAttribute("data-marker-time", healthy.slot!.time);
     expect(marker?.style.top).toMatch(/\+ 0px\)$/);
     const estimate = screen.getByRole("button", {name: /Select SAS789/});

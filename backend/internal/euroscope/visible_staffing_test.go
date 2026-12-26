@@ -126,7 +126,7 @@ func TestVisibleRosterTieBreakIsConsistentAcrossInstances(t *testing.T) {
 	defer second.Close()
 	defer hub.removeTransport(first)
 	defer hub.removeTransport(second)
-	controllers := []*es.VisibleController{{Callsign: "GENERIC_A_CTR", PrimaryFrequency: "120.000"}, {Callsign: "GENERIC_B_CTR", PrimaryFrequency: "120.000"}}
+	controllers := []*es.VisibleController{{Callsign: "ZZXA_CTR", PrimaryFrequency: "120.000"}, {Callsign: "ZZXB_CTR", PrimaryFrequency: "120.000"}}
 	for i, root := range []*Client{first, second} {
 		root.transport.evidenceAt = now
 		root.transport.evidence = es.ControlEvent{Environment: "SWEATBOX", Callsign: controllers[i].Callsign, PrimaryFrequency: "120.000", EligibleAirports: []string{"AAAA"}, VisibleStaffing: &es.VisibleStaffing{Complete: true, Revision: 1, Controllers: controllers}}
@@ -136,4 +136,39 @@ func TestVisibleRosterTieBreakIsConsistentAcrossInstances(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, first.transport.snapshot(), 1)
 	require.Empty(t, second.transport.snapshot(), "both instances must agree which same-frequency controller wins")
+}
+
+func TestForeignPeerOnSharedFrequencyDoesNotTakeOverAirport(t *testing.T) {
+	hub := coverageJoinHub(t)
+	now := time.Now()
+	area := membershipTestRoot(hub, "1", "area")
+	foreign := membershipTestRoot(hub, "2", "foreign")
+	defer area.Close()
+	defer foreign.Close()
+	defer hub.removeTransport(area)
+	defer hub.removeTransport(foreign)
+	coordinator := hub.ConfigureCoverage(CoverageOptions{Now: func() time.Time { return now }})
+	self := &es.VisibleController{Callsign: "ZZXX_CTR", PrimaryFrequency: "120.000"}
+	peer := &es.VisibleController{Callsign: "LKPR_APP", PrimaryFrequency: "119.000"}
+	report := func(root *Client, own *es.VisibleController, controllers ...*es.VisibleController) {
+		root.transport.evidence = es.ControlEvent{Environment: "LIVE", Callsign: own.Callsign, PrimaryFrequency: own.PrimaryFrequency, EligibleAirports: []string{"AAAA"},
+			VisibleStaffing: &es.VisibleStaffing{Complete: true, Revision: 1, Controllers: controllers}}
+		root.transport.evidenceAt = now
+		root.transport.evidenceRevision++
+	}
+	reconcile := func() {
+		_, err := coordinator.Reconcile(t.Context())
+		require.NoError(t, err)
+	}
+	report(area, self, self, peer)
+	report(foreign, peer, self, peer)
+	reconcile()
+	require.Len(t, area.transport.snapshot(), 1, "a foreign peer on the APP frequency leaves the airport available")
+	require.Empty(t, foreign.transport.snapshot(), "a shared frequency does not admit a foreign controller")
+	report(area, self, self, peer, &es.VisibleController{Callsign: "ZZZZ_APP", PrimaryFrequency: "119.000"})
+	reconcile()
+	require.Empty(t, area.transport.snapshot(), "the real APP still takes over")
+	report(area, self, self, peer)
+	reconcile()
+	require.Len(t, area.transport.snapshot(), 1, "coverage returns when only the foreign peer remains")
 }

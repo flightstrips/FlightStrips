@@ -203,7 +203,7 @@ func TestCoverageUsesOwnInstanceRadioEvidenceForDuplicateControllerIdentity(t *t
 	defer hub.removeTransport(second)
 	now := time.Now()
 	for _, root := range []*Client{first, second} {
-		root.transport.evidence = es.ControlEvent{Environment: "LIVE", Callsign: "UNCONFIGURED", PrimaryFrequency: "121.000", TunedFrequenciesKnown: true, EligibleAirports: []string{"AAAA"}}
+		root.transport.evidence = es.ControlEvent{Environment: "LIVE", Callsign: "ZZ_UNCONFIGURED", PrimaryFrequency: "121.000", TunedFrequenciesKnown: true, EligibleAirports: []string{"AAAA"}}
 		root.transport.evidenceAt = now
 	}
 	first.transport.evidence.TunedFrequencies = []string{"118.000"}

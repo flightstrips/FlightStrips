@@ -5,7 +5,7 @@ export default function DataHandling() {
   return (
     <PublicPage>
       <PageHero eyebrow="Legal" title="Data Handling">
-        <p className="fsl-eyebrow mt-8">Last updated: 29/10/2026</p>
+        <p className="fsl-eyebrow mt-8">Last updated: 26/12/2026</p>
       </PageHero>
 
       <section>
@@ -86,8 +86,9 @@ export default function DataHandling() {
                 <li>Operational flight data: Processed in real-time, not permanently stored</li>
                 <li>User account data: Retained while the account is active</li>
                 <li>System logs: Retained for 30 days for troubleshooting purposes</li>
-                <li>Session recordings (opt-in): Retained for 30 days</li>
-                <li>Recorded controller sessions for playback: Removed 365 days after the session, or after the upload for uploaded logs. You can delete your own at any time</li>
+                <li>PostHog session recordings (opt-in): Retained for 30 days</li>
+                <li>Controller sessions recorded for playback: Removed 365 days after the session ends, or after the upload for uploaded logs. You can delete your own sessions at any time</li>
+                <li>Strip and board changes recorded for playback: Removed within a few days after that</li>
                 <li>Analytics and error events (opt-in): Retained for 12 months</li>
                 <li>Backup data: Retained according to operational requirements</li>
               </ul>

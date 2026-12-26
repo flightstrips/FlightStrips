@@ -18,12 +18,21 @@ func TestPostgresExpiryRemovesRecordingsAfterAYear(t *testing.T) {
 	store.now = func() time.Time { return now }
 	cutoff := now.Add(-recordingLifetime).UnixMilli()
 	const hour = int64(time.Hour / time.Millisecond)
-	const abandoned, keptUpload, oldUpload = "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555"
+	const (
+		abandoned  = "33333333-3333-4333-8333-333333333333"
+		keptUpload = "44444444-4444-4444-8444-444444444444"
+		oldUpload  = "55555555-5555-4555-8555-555555555555"
+		slowClock  = "66666666-6666-4666-8666-666666666666"
+	)
 	// Expired by a moment, and still inside its lifetime although it started before.
 	storeRecording(t, pool, recordingID, "1234567", "EKCH_A_APP", cutoff-3*hour, cutoff-1)
 	storeRecording(t, pool, otherRecordingID, "7654321", "EKDK_CTR", cutoff-47*hour, cutoff)
 	storeRecording(t, pool, abandoned, "1234567", "EKCH_A_APP", cutoff-5*hour, cutoff-4*hour)
-	_, err := pool.Exec(ctx, `UPDATE controller_recordings SET ended_at=NULL WHERE id=$1`, abandoned)
+	_, err := pool.Exec(ctx, `UPDATE controller_recordings SET ended_at=NULL,updated_at=$2 WHERE id=$1`, abandoned, now.Add(-recordingLifetime-time.Minute))
+	require.NoError(t, err)
+	// Still receiving batches, from a computer whose clock is far behind.
+	storeRecording(t, pool, slowClock, "1234567", "EKCH_A_APP", cutoff-5*hour, cutoff-4*hour)
+	_, err = pool.Exec(ctx, `UPDATE controller_recordings SET ended_at=NULL WHERE id=$1`, slowClock)
 	require.NoError(t, err)
 	// A log keeps its full lifetime from the upload, however old its content.
 	upload := historicalImport()
@@ -40,7 +49,7 @@ func TestPostgresExpiryRemovesRecordingsAfterAYear(t *testing.T) {
 	require.NoError(t, err)
 	left, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
-	require.Equal(t, []string{otherRecordingID, keptUpload}, left)
+	require.Equal(t, []string{otherRecordingID, keptUpload, slowClock}, left)
 	require.Zero(t, countRows(t, pool, "controller_recording_chunks WHERE recording_id='"+oldUpload+"'"))
 	require.NotZero(t, countRows(t, pool, "controller_recording_chunks WHERE recording_id='"+keptUpload+"'"))
 
@@ -57,6 +66,59 @@ func TestPostgresExpiryRemovesRecordingsAfterAYear(t *testing.T) {
 	removed, err = store.expireRecordings(ctx, 0)
 	require.NoError(t, err)
 	require.Zero(t, removed)
+}
+
+func TestPostgresExpiryLeavesARecordingThatChangedSinceItWasListed(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	cutoff := time.Now().Add(-recordingLifetime)
+	storeRecording(t, pool, recordingID, "1234567", "EKCH_A_APP", cutoff.UnixMilli()-10, cutoff.UnixMilli()-1)
+	ids, err := store.expiredRecordings(ctx, cutoff)
+	require.NoError(t, err)
+	require.Equal(t, []string{recordingID}, ids)
+	_, err = pool.Exec(ctx, `UPDATE controller_recordings SET ended_at=$2 WHERE id=$1`, recordingID, cutoff.UnixMilli()+1)
+	require.NoError(t, err)
+	expired, err := store.expireRecording(ctx, recordingID, cutoff)
+	require.NoError(t, err)
+	require.False(t, expired)
+	require.Equal(t, 1, countRows(t, pool, "controller_recordings"))
+	require.Zero(t, countRows(t, pool, "controller_recording_tombstones"))
+}
+
+func TestPostgresUploadingTheSameLogAgainRenewsIt(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	require.NoError(t, store.Import(ctx, "1234567", recordingID, historicalImport()))
+	_, err := pool.Exec(ctx, `UPDATE controller_recordings SET updated_at=$1`, time.Now().Add(-recordingLifetime-time.Hour))
+	require.NoError(t, err)
+	require.NoError(t, store.Import(ctx, "1234567", recordingID, historicalImport()))
+	removed, err := store.expireRecordings(ctx, 0)
+	require.NoError(t, err)
+	require.Zero(t, removed)
+	require.Equal(t, 1, countRows(t, pool, "controller_recordings"))
+}
+
+func TestPostgresExpiryKeepsAChunkOneViewerStillReplays(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	now := time.Now()
+	store.now = func() time.Time { return now }
+	cutoff := now.Add(-recordingLifetime).UnixMilli()
+	limit := cutoff - maxRecordingSpan.Milliseconds()
+	storeRecording(t, pool, otherRecordingID, "7654321", "EKDK_CTR", limit+1, cutoff)
+	// Everything A saw in the chunk is too old, but B's part is not.
+	publish(t, pool, limit-10, "strip_update", "ONLY-A", viewerA)
+	publish(t, pool, limit+20, "strip_update", "KEPT", viewerB)
+	require.Equal(t, 2, compactAll(t, store, journalCompactRows))
+	require.Equal(t, 1, countRows(t, pool, "controller_activity_chunks"))
+	_, err := store.expireRecordings(ctx, 0)
+	require.NoError(t, err)
+	download, err := store.Download(ctx, "7654321", otherRecordingID)
+	require.NoError(t, err)
+	require.Equal(t, []string{"KEPT"}, labels(download.Events))
 }
 
 func TestPostgresExpiryRemovesOnlyUnreachableActivity(t *testing.T) {

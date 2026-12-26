@@ -344,9 +344,10 @@ and needs free disk space for the rows that remain. Check progress with
 
 ## Retention
 
-A session recorded by the plugin is kept for 365 days from its end, or from its last
-checkpoint if it never ended. An uploaded log is kept for 365 days from the upload,
-however old its content is; uploading it again after that stores it anew. The backend
+A session recorded by the plugin is kept for 365 days from its end. One that never
+ended is kept until both its last checkpoint and its last received batch are that old.
+An uploaded log is kept for 365 days from its latest upload, however old its content
+is: uploading the same log again renews it, or stores it anew once removed. The backend
 looks for expired sessions every hour and removes them one at a time. Each leaves a
 tombstone, as a deletion does, so a plugin that still holds data for it has that data
 accepted and discarded.

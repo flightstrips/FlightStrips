@@ -68,9 +68,11 @@ func (s *Store) expireRecordings(ctx context.Context, pause time.Duration) (remo
 	}
 }
 
-// A recording without an end was abandoned at its last checkpoint. For an
-// upload, updated_at is the time of the upload.
-const recordingExpired = `CASE WHEN source='upload' THEN updated_at<$1 ELSE COALESCE(ended_at,captured_through)<$2 END`
+// For an upload, updated_at is the time of the upload. A recording without an end
+// was abandoned at its last checkpoint, but only if no batch arrived since: the
+// checkpoint is the controller's clock, which can be wrong.
+const recordingExpired = `CASE WHEN source='upload' THEN updated_at<$1
+    ELSE COALESCE(ended_at,captured_through)<$2 AND (ended_at IS NOT NULL OR updated_at<$1) END`
 
 func (s *Store) expiredRecordings(ctx context.Context, cutoff time.Time) ([]string, error) {
 	s.maintenance.Lock()

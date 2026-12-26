@@ -113,6 +113,10 @@ func (s *Store) Import(ctx context.Context, owner, id string, upload Import) err
 		if source != "upload" || !bytes.Equal(existingDigest, digest[:]) {
 			return ErrConflict
 		}
+		// The log is kept for a full lifetime from its latest upload.
+		if _, err = tx.Exec(ctx, `UPDATE controller_recordings SET updated_at=now() WHERE id=$1`, id); err != nil {
+			return err
+		}
 		return tx.Commit(ctx)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {

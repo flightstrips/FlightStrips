@@ -543,6 +543,17 @@ func TestMoveFrontendStrip_OwnedArrivalRetainsArrivalBayAuthorizationException(t
 	assert.Equal(t, []string{shared.BAY_FINAL}, fixture.updateBayTargets)
 }
 
+func TestMoveFrontendStrip_VacatingByHandRefreshesTheRoute(t *testing.T) {
+	fixture := newFrontendMoveFixture(&internalModels.Strip{
+		Callsign: "SAS128", Bay: shared.BAY_RWY_ARR, Origin: "ESSA", Destination: "EKCH",
+	})
+
+	require.NoError(t, fixture.svc.MoveFrontendStrip(fixture.ctx, 1, "SAS128", shared.BAY_TWY_ARR, "1234567", "EKCH", "EKCH_TWR", false, false))
+
+	assert.Equal(t, []string{shared.BAY_TWY_ARR}, fixture.updateBayTargets)
+	assert.Equal(t, 1, fixture.routeUpdates)
+}
+
 func TestMoveFrontendStrip_ArrivalCanMoveToDepartureBay(t *testing.T) {
 	fixture := newFrontendMoveFixture(&internalModels.Strip{
 		Callsign:    "SAS127",

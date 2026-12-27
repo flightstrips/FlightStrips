@@ -717,31 +717,60 @@ routes:
     path: [SQ, GW, TE]
 
   # Arrival paths are selected from destination stand and arrival runway.
-  - name: Runway 30 to cargo
-    forStandRanges:
-      - G110-G137
-    active: ["30"]
-    path: [TE, AA, GWA, GE]
-  - name: Runway 30 to rest
-    forStandRanges:
-      - A1-A33
-      - B3-B19
-      - C10-C39
-      - D1-D4
-      - E20-E90
-      - F1-F99
-      - H101-H107
-    active: ["30"]
+  # Runway 12/30 lies partly in ground west, so these routes follow the strip's
+  # owner instead of the aircraft's position.
+  - name: Runway 12 to North stands
+    forStandRanges: *north_stands
+    active: ["12"]
+    follow_owner: true
     path: [TE, GWA, AA]
-    owner_overrides:
-      GWA: TE
-  - name: Runway 12/30 to W1
+  - name: Runway 12 to West stands
+    forStandRanges: *west_stands
+    active: ["12"]
+    follow_owner: true
+    path: [TE, GWA, AA, GWA]
+  - name: Runway 12 to East and South stands
+    forStandRanges: *east_south_stands
+    active: ["12"]
+    follow_owner: true
+    path: [TE, GWA]
+  - name: Runway 30 to North stands
+    forStandRanges: *north_stands
+    active: ["30"]
+    follow_owner: true
+    path: [TE, AA]
+  - name: Runway 30 to East stands
+    forStandRanges:
+      - G1-G999
+    active: ["30"]
+    follow_owner: true
+    path: [TE, AA, GWA]
+  - name: Runway 30 to West and South stands
     forStandRanges:
       - W1
-    active: [12, 30]
-    path: [TE, TW, GWA]
-    owner_overrides:
-      TW: TE
+      - RI
+      - RII
+      - RIII
+      - 262
+      - 273-1
+      - 273
+      - 145
+      - 144
+      - 243
+      - 253
+      - 117
+      - 276
+      - 259
+      - 105
+      - 106
+      - 303
+      - 302
+      - 104
+      - 142
+      - 141
+    active: ["30"]
+    follow_owner: true
+    path: [TE, GWA]
   - name: Runway 22L/04R to high A stands
     forStandRanges:
       - A17-A34

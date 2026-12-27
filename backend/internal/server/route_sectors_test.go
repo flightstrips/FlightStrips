@@ -80,11 +80,10 @@ func TestComputeRouteStateKeepsRouteSectorsForManualNextController(t *testing.T)
 func TestComputeRouteStateKeepsFullCargoArrivalRoute(t *testing.T) {
 	session := &models.Session{
 		Airport:       "EKCH",
-		ActiveRunways: pkgModels.ActiveRunways{ArrivalRunways: []string{"30"}},
+		ActiveRunways: pkgModels.ActiveRunways{ArrivalRunways: []string{"04L"}},
 	}
 	owners := []*models.SectorOwner{
-		{Position: "118.105", Sector: []string{"TE"}},
-		{Position: "121.730", Sector: []string{"AA"}},
+		{Position: "118.105", Sector: []string{"TW"}},
 		{Position: "118.580", Sector: []string{"GWA"}},
 		{Position: "121.830", Sector: []string{"GE"}},
 	}
@@ -92,14 +91,14 @@ func TestComputeRouteStateKeepsFullCargoArrivalRoute(t *testing.T) {
 		Destination: "EKCH",
 		Stand:       stringPtr("G120"),
 	}
-	wantRoute := []string{"TE", "AA", "GWA", "GE"}
+	wantRoute := []string{"TW", "GWA", "GE"}
 
 	t.Run("airborne", func(t *testing.T) {
 		state, shouldUpdate, err := computeRouteStateForStrip(strip, session, owners, routeRadioState{})
 		require.NoError(t, err)
 		require.True(t, shouldUpdate)
 		assert.Equal(t, wantRoute, state.RouteSectors)
-		assert.Equal(t, []string{"118.105", "121.730", "118.580", "121.830"}, state.NextOwners)
+		assert.Equal(t, []string{"118.105", "118.580", "121.830"}, state.NextOwners)
 	})
 
 	t.Run("in ground west", func(t *testing.T) {

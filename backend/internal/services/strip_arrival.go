@@ -70,7 +70,7 @@ func (s *StripService) UpdateAircraftPosition(ctx context.Context, session int32
 			resultErr = s.reconcileStripVisibility(ctx, session, airport, callsign, airportworkflow.Observation{Kind: airportworkflow.Position, Latitude: lat, Longitude: lon, Altitude: altitude})
 		}
 	}()
-	routeRefreshKey := positionRouteRefreshKey{session: session, callsign: strings.ToUpper(strings.TrimSpace(callsign))}
+	routeRefreshKey := newPositionRouteRefreshKey(session, callsign)
 	var existingStrip *internalModels.Strip
 	var observedStrip internalModels.Strip
 	var previousStrip internalModels.Strip
@@ -317,6 +317,27 @@ type positionRouteRefreshKey struct {
 	callsign string
 }
 
+func newPositionRouteRefreshKey(session int32, callsign string) positionRouteRefreshKey {
+	return positionRouteRefreshKey{session: session, callsign: strings.ToUpper(strings.TrimSpace(callsign))}
+}
+
+// refreshRouteAfterArrivalBayChange recalculates a route that can depend on
+// whether the arrival has vacated. The bay change is already stored, so a
+// failure is retried on the next position update instead of being returned.
+func (s *StripService) refreshRouteAfterArrivalBayChange(ctx context.Context, session int32, callsign string) {
+	routeRecalculator := s.getRouteRecalculator()
+	if routeRecalculator == nil {
+		return
+	}
+	if err := routeRecalculator.UpdateRouteForStripContext(ctx, callsign, session, true); err != nil {
+		s.routeRefreshPending.Store(newPositionRouteRefreshKey(session, callsign), struct{}{})
+		slog.WarnContext(ctx, "Failed to recalculate route after arrival bay change",
+			slog.String("callsign", callsign),
+			slog.Any("error", err),
+		)
+	}
+}
+
 // positionMayChangeRoute reports whether a surveillance update changed an input
 // used by route ownership. Departures do not use aircraft coordinates, and an
 // arrival's route changes only when it crosses into a different ground sector
@@ -375,6 +396,9 @@ func (s *StripService) handleArrivalPositionUpdate(ctx context.Context, session 
 			return err
 		}
 		strip.Bay = *decision.Bay
+		// The route was refreshed for this position before the bay changed, and
+		// the remaining route can depend on whether the arrival has vacated.
+		s.refreshRouteAfterArrivalBayChange(ctx, session, callsign)
 	}
 	if decision.Touchdown {
 		aldt := time.Now().UTC().Format("1504")

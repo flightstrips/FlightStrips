@@ -38,7 +38,18 @@ When a departure moves from RWY DEP to AIRBORNE above 200 ft AGL, Flight Strips 
 
 ## Arrivals
 
-For 04L arrivals to apron stands, the default route is **TW → GW → AA**; from GE it continues **GE → GW → AA**. Cargo and W1 retain their separate routes. For other runway configurations, North-stand TWY ARR SI targets **AA 121.630**; East/South and West arrivals have no GE/GW handover target. Final and RWY ARR (`TWR-ARR`) landing workflow and runway colour rules are documented in [TE + TW](/ekch/te-tw/).
+For 04L arrivals to apron stands, the default route is **TW → GW → AA**; from GE it continues **GE → GW → AA**. Cargo and W1 retain their separate routes. When landing **12** or **30**, the assigned stand and landing runway decide the order of controllers:
+
+| Stands | Landing 12 | Landing 30 |
+|---|---|---|
+| A, B, C, D, E, F, H | TE → GW → AA | TE → AA |
+| G | TE → GW | TE → AA → GW |
+| W1, RI, RII, RIII | TE → GW → AA → GW | TE → GW |
+| APRON SOUTH | TE → GW | TE → GW |
+
+TE keeps the strip until it hands it over, also when the aircraft vacates on the GW side of the runway. The route does not depend on the departure runway.
+
+When landing **04R**, **22L** or **22R**, North-stand TWY ARR SI targets **AA 121.630**; East/South and West arrivals have no GE/GW handover target. Final and RWY ARR (`TWR-ARR`) landing workflow and runway colour rules are documented in [TE + TW](/ekch/te-tw/).
 
 ## Uncleared strips
 

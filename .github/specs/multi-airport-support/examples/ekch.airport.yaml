@@ -840,20 +840,68 @@ routing:
     - GW
     - TE
   - id: ground-route-019
-    name: Runway 30 to cargo
+    name: Runway 12 to North stands
     forStandRanges:
-    - G110-G137
+    - A1-A34
+    - B3-B19
+    - C10-C39
+    - D1-D4
+    - E20-E90
+    - F1-F99
+    - H101-H107
     active:
-    - '30'
+    - '12'
+    follow_owner: true
     path:
     - TE
+    - GWA
+    - AA
+  - id: ground-route-020
+    name: Runway 12 to West stands
+    forStandRanges:
+    - W1
+    - RI
+    - RII
+    - RIII
+    active:
+    - '12'
+    follow_owner: true
+    path:
+    - TE
+    - GWA
     - AA
     - GWA
-    - GE
-  - id: ground-route-020
-    name: Runway 30 to rest
+  - id: ground-route-021
+    name: Runway 12 to East and South stands
     forStandRanges:
-    - A1-A33
+    - G1-G999
+    - 262
+    - 273-1
+    - 273
+    - 145
+    - 144
+    - 243
+    - 253
+    - 117
+    - 276
+    - 259
+    - 105
+    - 106
+    - 303
+    - 302
+    - 104
+    - 142
+    - 141
+    active:
+    - '12'
+    follow_owner: true
+    path:
+    - TE
+    - GWA
+  - id: ground-route-022
+    name: Runway 30 to North stands
+    forStandRanges:
+    - A1-A34
     - B3-B19
     - C10-C39
     - D1-D4
@@ -862,26 +910,52 @@ routing:
     - H101-H107
     active:
     - '30'
+    follow_owner: true
     path:
     - TE
-    - GWA
     - AA
-    owner_overrides:
-      GWA: TE
-  - id: ground-route-021
-    name: Runway 12/30 to W1
+  - id: ground-route-023
+    name: Runway 30 to East stands
+    forStandRanges:
+    - G1-G999
+    active:
+    - '30'
+    follow_owner: true
+    path:
+    - TE
+    - AA
+    - GWA
+  - id: ground-route-024
+    name: Runway 30 to West and South stands
     forStandRanges:
     - W1
+    - RI
+    - RII
+    - RIII
+    - 262
+    - 273-1
+    - 273
+    - 145
+    - 144
+    - 243
+    - 253
+    - 117
+    - 276
+    - 259
+    - 105
+    - 106
+    - 303
+    - 302
+    - 104
+    - 142
+    - 141
     active:
-    - 12
-    - 30
+    - '30'
+    follow_owner: true
     path:
     - TE
-    - TW
     - GWA
-    owner_overrides:
-      TW: TE
-  - id: ground-route-022
+  - id: ground-route-025
     name: Runway 22L/04R to high A stands
     forStandRanges:
     - A17-A34
@@ -898,7 +972,7 @@ routing:
     - AA
     owner_overrides:
       TW: TE
-  - id: ground-route-023
+  - id: ground-route-026
     name: Runway 22L/04R to cargo from AA
     forStandRanges:
     - G110-G137
@@ -908,7 +982,7 @@ routing:
     path:
     - AA
     - GE
-  - id: ground-route-024
+  - id: ground-route-027
     name: Runway 22L/04R to cargo
     forStandRanges:
     - G110-G137
@@ -923,7 +997,7 @@ routing:
     owner_overrides:
       TW: TE
       GWA: TE
-  - id: ground-route-025
+  - id: ground-route-028
     name: Runway 22L/04R to W1
     forStandRanges:
     - W1
@@ -936,7 +1010,7 @@ routing:
     - GWA
     owner_overrides:
       TW: TE
-  - id: ground-route-026
+  - id: ground-route-029
     name: Runway 22L to rest
     forStandRanges:
     - A7
@@ -958,7 +1032,7 @@ routing:
     owner_overrides:
       TW: TE
       GWA: TE
-  - id: ground-route-027
+  - id: ground-route-030
     name: Ground east to north stands for runway 22L/04R
     forStandRanges:
     - A4
@@ -977,7 +1051,7 @@ routing:
     - GE
     - GWA
     - AA
-  - id: ground-route-028
+  - id: ground-route-031
     name: Runway 04L to apron stands
     forStandRanges:
     - A1-A34
@@ -1018,7 +1092,7 @@ routing:
     - AA
     owner_overrides:
       TE: TW
-  - id: ground-route-029
+  - id: ground-route-032
     name: Runway 22R to high A stands
     forStandRanges:
     - A17-A34
@@ -1034,7 +1108,7 @@ routing:
     - AA
     owner_overrides:
       TE: TW
-  - id: ground-route-030
+  - id: ground-route-033
     name: Runway 04L/22R to cargo from AA
     forStandRanges:
     - G110-G137
@@ -1044,7 +1118,7 @@ routing:
     path:
     - AA
     - GE
-  - id: ground-route-031
+  - id: ground-route-034
     name: Runway 04L/22R to cargo
     forStandRanges:
     - G110-G137
@@ -1055,7 +1129,7 @@ routing:
     - TW
     - GWA
     - GE
-  - id: ground-route-032
+  - id: ground-route-035
     name: Runway 04L/22R to W1
     forStandRanges:
     - W1
@@ -1068,7 +1142,7 @@ routing:
     - GWA
     owner_overrides:
       TE: TW
-  - id: ground-route-033
+  - id: ground-route-036
     name: Runway 22R to rest
     forStandRanges:
     - A7
@@ -1089,7 +1163,7 @@ routing:
     owner_overrides:
       TE: TW
       GWA: TW
-  - id: ground-route-034
+  - id: ground-route-037
     name: Ground east to apron stands for runway 04L
     forStandRanges:
     - A1-A34
@@ -1127,7 +1201,7 @@ routing:
     - GE
     - GWA
     - AA
-  - id: ground-route-035
+  - id: ground-route-038
     name: Ground east to north stands for runway 04L/22R
     forStandRanges:
     - A4
@@ -1146,7 +1220,7 @@ routing:
     - GE
     - GWA
     - AA
-  - id: ground-route-036
+  - id: ground-route-039
     name: Ground east to W1 for runway 22L/04R
     forStandRanges:
     - W1
@@ -1158,7 +1232,7 @@ routing:
     - GWA
     owner_overrides:
       GE: GWA
-  - id: ground-route-037
+  - id: ground-route-040
     name: Ground east to W1 for runway 04L/22R
     forStandRanges:
     - W1
@@ -1170,7 +1244,7 @@ routing:
     - GWA
     owner_overrides:
       GE: GWA
-  - id: ground-route-038
+  - id: ground-route-041
     name: East stands to runway 22R while landing 12
     forRunway: 22R
     forStandRanges:
@@ -1185,7 +1259,7 @@ routing:
     - AD
     - GW
     - TW
-  - id: ground-route-039
+  - id: ground-route-042
     name: East stands to runway 22R while landing 30
     forRunway: 22R
     forStandRanges:
@@ -1923,7 +1997,7 @@ validation:
         - B4
 provenance:
 - path: backend/config/ekch.yaml
-  sha256: 52298dd17bc52d46ffed8b3b13a6cbb788351618cb2b369f2d2ab166e053daac
+  sha256: 23173ab22b0716b8238f4a59caf01c7669897ffb2b26ef388cc9bdd0c1b5bb40
 - path: backend/internal/shared/bays.go
   sha256: eef7c0322f60384bfd560237ff5fc2998a9de4bd80a510180be4e0810dcf104d
 - path: backend/internal/euroscope/hub.go

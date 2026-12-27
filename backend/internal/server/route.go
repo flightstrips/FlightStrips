@@ -677,6 +677,8 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 			slog.Int("session", int(session.ID)),
 			slog.String("callsign", strip.Callsign))
 		route.Path = []string{towerSector}
+	} else if ownerRoute, ok := arrivalRouteFollowingOwner(strip, session, arrivalRunways, ownership, radio); ok {
+		route = ownerRoute
 	} else {
 		region, err := config.GetRegionForPosition(helpers.ValueOrDefault(strip.PositionLatitude), helpers.ValueOrDefault(strip.PositionLongitude))
 		if errors.Is(err, config.ErrUnsupportedRegion) {
@@ -816,6 +818,43 @@ func computeRouteStateForStrip(strip *models.Strip, session *models.Session, own
 	}, true, nil
 }
 
+// arrivalRouteFollowingOwner returns the route of an arrival whose route is
+// configured to follow its owner. The landing runway can lie in the area of a
+// later sector, so the position does not show how far the strip has come. The
+// complete route is returned for trimming by owner. Once the aircraft has
+// vacated and nobody on the route has the strip, the tower is done with it and
+// the position decides which later step comes next, if it is in one of them.
+func arrivalRouteFollowingOwner(strip *models.Strip, session *models.Session, runways []string, ownership routeOwnership, radio routeRadioState) (config.ResolvedRoute, bool) {
+	towerSector, ok := config.GetArrivalTowerSector(runways)
+	if !ok {
+		return config.ResolvedRoute{}, false
+	}
+	route, ok := config.ComputeToStand(runways, towerSector, helpers.ValueOrDefault(strip.Stand))
+	if !ok || !route.FollowOwner {
+		return config.ResolvedRoute{}, false
+	}
+	if strip.Bay != shared.BAY_TWY_ARR && strip.Bay != shared.BAY_STAND {
+		return route, true
+	}
+	owner := vatsim.NormalizeFrequency(helpers.ValueOrDefault(strip.Owner))
+	onRoute := owner != "" && slices.ContainsFunc(route.Path, func(sector string) bool {
+		stage, ok := resolveRouteStage(strip, session, sector, ownership, route.OwnerOverrides, radio, true)
+		return ok && vatsim.NormalizeFrequency(stage.Owner) == owner
+	})
+	if !onRoute && len(route.Path) > 1 {
+		route.Path = route.Path[1:]
+		region, err := config.GetRegionForPosition(helpers.ValueOrDefault(strip.PositionLatitude), helpers.ValueOrDefault(strip.PositionLongitude))
+		if err == nil {
+			if sector, err := config.GetSectorFromRegion(region, true); err == nil {
+				if index := slices.Index(route.Path, sector); index >= 0 {
+					route.Path = route.Path[index:]
+				}
+			}
+		}
+	}
+	return route, true
+}
+
 func departureIsOutsideRouteArea(strip *models.Strip) bool {
 	if strip == nil || strip.PositionLatitude == nil || strip.PositionLongitude == nil ||
 		(*strip.PositionLatitude == 0 && *strip.PositionLongitude == 0) {
@@ -944,6 +983,9 @@ func resolveCurrentRouteStageIndex(stages []resolvedRouteStage, currentOwner str
 		}
 	}
 	history = append(history, normalizedCurrent)
+	// Freeing and assuming a strip again records the same owner twice. That is
+	// one visit, not a second pass through a sector the route visits twice.
+	history = slices.Compact(history)
 
 	bestIndex := -1
 	bestMatched := -1

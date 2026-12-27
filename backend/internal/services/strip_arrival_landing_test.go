@@ -400,6 +400,39 @@ func TestHandleArrivalPositionUpdate_MovesToTwyArrWhenExitingRunway(t *testing.T
 	assert.Equal(t, shared.BAY_TWY_ARR, out.bay, "strip must move to TWY_ARR after vacating runway")
 }
 
+// The remaining route can depend on whether the arrival has vacated, so it is
+// refreshed after the bay has changed. A failing refresh keeps the transition.
+func TestHandleArrivalPositionUpdate_RefreshesTheRouteAfterVacating(t *testing.T) {
+	for _, routeErr := range []error{nil, errors.New("route service unavailable")} {
+		injectTestRunway(t)
+
+		aldt := "1000"
+		strip := &models.Strip{
+			ID: 63, Callsign: "NAX203", Bay: shared.BAY_RWY_ARR,
+			Destination: "EKCH",
+			CdmData:     &models.CdmData{Aldt: &aldt},
+		}
+		svc, _, out := buildLandingDetectionSvc(t, strip, noCoordRepo())
+		var baysAtRefresh []string
+		svc.SetRouteRecalculator(&testutil.MockServer{
+			UpdateRouteForStripCtxFn: func(_ context.Context, callsign string, _ int32, sendUpdate bool) error {
+				assert.Equal(t, strip.Callsign, callsign)
+				assert.True(t, sendUpdate)
+				baysAtRefresh = append(baysAtRefresh, out.bay)
+				return routeErr
+			},
+		})
+
+		for range 2 {
+			require.NoError(t, svc.handleArrivalPositionUpdate(context.Background(), landingTestSession, strip.Callsign, outsideLat, outsideLon, int64(lowAltitude), strip))
+		}
+
+		assert.Equal(t, []string{shared.BAY_TWY_ARR}, baysAtRefresh, "the route is refreshed once, after the move")
+		_, retry := svc.routeRefreshPending.Load(newPositionRouteRefreshKey(landingTestSession, strip.Callsign))
+		assert.Equal(t, routeErr != nil, retry, "a failed refresh is retried on the next position update")
+	}
+}
+
 func TestHandleArrivalPositionUpdate_MovesToTwyArrFromFinal(t *testing.T) {
 	injectTestRunway(t)
 

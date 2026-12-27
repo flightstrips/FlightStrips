@@ -161,6 +161,9 @@ func (s *StripService) executeControllerWorkflow(ctx context.Context, session in
 		if err := s.MoveToBay(ctx, session, callsign, targetBay, true); err != nil {
 			return err
 		}
+		if shared.IsArrivalBay(targetBay) {
+			s.refreshRouteAfterArrivalBayChange(ctx, session, callsign)
+		}
 	} else if s.publisher != nil {
 		shared.PublishStripUpdate(ctx, s.publisher, session, callsign)
 	}

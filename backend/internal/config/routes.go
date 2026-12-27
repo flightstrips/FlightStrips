@@ -179,12 +179,14 @@ type Route struct {
 	Active         []string          `yaml:"active"`          // runways that must be active for this route to match
 	RequireAll     bool              `yaml:"require_all"`     // if true, all Active runways must be present (default: any)
 	OwnerOverrides map[string]string `yaml:"owner_overrides"` // matched sector -> sector whose owner should be used
+	FollowOwner    bool              `yaml:"follow_owner"`    // if true, an arrival's progress follows its owner rather than its position
 }
 
 type ResolvedRoute struct {
 	Path           []string // Remaining path from the current sector.
 	FullPath       []string // Complete path of the selected route.
 	OwnerOverrides map[string]string
+	FollowOwner    bool
 }
 
 // RouteCandidateDiagnostics describes why a configured runway route was or
@@ -463,6 +465,7 @@ func resolveRouteSelection(route Route, startIdx int) ResolvedRoute {
 		Path:           fullPath[startIdx:],
 		FullPath:       fullPath,
 		OwnerOverrides: cloneStringMap(route.OwnerOverrides),
+		FollowOwner:    route.FollowOwner,
 	}
 }
 

@@ -1015,9 +1015,9 @@ func TestComputeRouteStateForStrip_04LApronCombinedPositions(t *testing.T) {
 	}
 }
 
-func TestEKCHArrivalRoute_30RestFromGWAUsesTEOverride(t *testing.T) {
+func TestEKCHArrivalRoute_22LRestFromGWAUsesTEOverride(t *testing.T) {
 
-	route, ok := config.ComputeToStand([]string{"30"}, "GWA", "A12")
+	route, ok := config.ComputeToStand([]string{"22L"}, "GWA", "A12")
 	require.True(t, ok)
 	assert.Equal(t, []string{"GWA", "AA"}, route.Path)
 	assert.Equal(t, "TE", route.OwnerOverrides["GWA"])
@@ -1058,7 +1058,6 @@ func TestEKCHArrivalRoute_CargoAtGroundEastHasNoFollowingHandover(t *testing.T) 
 	}{
 		{name: "22L group", active: []string{"22L"}},
 		{name: "04L group", active: []string{"04L"}},
-		{name: "runway 30 group", active: []string{"30"}},
 	}
 
 	for _, tc := range testCases {
@@ -1088,7 +1087,6 @@ func TestEKCHArrivalRoute_W1UsesLandingTowerThenGWAChain(t *testing.T) {
 		{name: "22R from TW", active: []string{"22R"}, currentSector: "TW", expectedPath: []string{"TW", "TE", "GWA"}, landingTower: "TW", crossedTower: "TE"},
 		{name: "04L from TW", active: []string{"04L"}, currentSector: "TW", expectedPath: []string{"TW", "TE", "GWA"}, landingTower: "TW", crossedTower: "TE"},
 		{name: "04L from TE", active: []string{"04L"}, currentSector: "TE", expectedPath: []string{"TE", "GWA"}, landingTower: "TW", crossedTower: "TE"},
-		{name: "30 from TE", active: []string{"30"}, currentSector: "TE", expectedPath: []string{"TE", "TW", "GWA"}, landingTower: "TE", crossedTower: "TW"},
 	}
 
 	for _, tc := range testCases {

@@ -420,6 +420,9 @@
         "require_all": {
           "type": "boolean"
         },
+        "follow_owner": {
+          "type": "boolean"
+        },
         "owner_overrides": {
           "type": "object",
           "additionalProperties": {

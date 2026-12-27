@@ -27,7 +27,7 @@ func TestComputeRouteStateRecordsRouteSectors(t *testing.T) {
 	owners := []*models.SectorOwner{
 		{Position: "121.730", Sector: []string{"SQ", "AA"}, Identifier: "B"},
 		{Position: "121.905", Sector: []string{"AD", "GWD"}, Identifier: "C"},
-		{Position: "118.105", Sector: []string{"TW", "TE"}, Identifier: "TW"},
+		{Position: "118.105", Sector: []string{"TE"}, Identifier: "TE"},
 	}
 
 	tests := []struct {
@@ -35,7 +35,7 @@ func TestComputeRouteStateRecordsRouteSectors(t *testing.T) {
 		stand string
 		want  []string
 	}{
-		{name: "west stand bypasses the apron", stand: "W1", want: []string{"SQ", "GW", "TW"}},
+		{name: "west stand bypasses the apron", stand: "W1", want: []string{"SQ", "GW", "TE"}},
 		{name: "terminal stand passes APRON DEP", stand: "A12"},
 	}
 	for _, test := range tests {
@@ -128,7 +128,7 @@ func TestUpdateRouteForStripPublishesSectorChangeAfterPersistence(t *testing.T) 
 		Runway:       stringPtr("12"),
 		RouteSectors: []string{"SQ", "AD", "TW"},
 	}
-	wantRoute := []string{"SQ", "GW", "TW"}
+	wantRoute := []string{"SQ", "GW", "TE"}
 	writeErr := errors.New("route state write failed")
 	frontendHub := &testutil.MockFrontendHub{}
 	repo := &testutil.MockStripRepository{

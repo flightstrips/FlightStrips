@@ -909,6 +909,22 @@ routes:
     path: [GE, GWA]
     owner_overrides:
       GE: GWA
+  # Runway 12/30 is a taxiway unless it is in use. While landing on it, East
+  # stands reach 22R via the apron instead.
+  - name: East stands to runway 22R while landing 12
+    forRunway: 22R
+    forStandRanges:
+      - G1-G999
+    active: [22R, "12"]
+    require_all: true
+    path: [SQ, GE, AD, GW, TW]
+  - name: East stands to runway 22R while landing 30
+    forRunway: 22R
+    forStandRanges:
+      - G1-G999
+    active: [22R, "30"]
+    require_all: true
+    path: [SQ, GE, AD, GW, TW]
 
 message_areas:
   CLR-DEL:   [EKCH_CL_DEL, EKCH_AA_GND]

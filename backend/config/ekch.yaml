@@ -653,12 +653,12 @@ routes:
       - 142
       - 141
     active: [22R]
-    path: [SQ, GE, GW, TE]
+    path: [SQ, GE, GW, TW]
   - name: East and South stands to runway 04L
     forRunway: 04L
     forStandRanges: *east_south_stands
     active: [04L]
-    path: [SQ, GE, GW, TE]
+    path: [SQ, GE, GW, TW]
   - name: East and South stands to runway 04R
     forRunway: 04R
     forStandRanges: *east_south_stands
@@ -694,7 +694,7 @@ routes:
     forRunway: 04R
     forStandRanges: *west_stands
     active: [04R]
-    path: [SQ, GW, TW]
+    path: [SQ, GW, TE]
   - name: West stand to runway 30
     forRunway: "30"
     forStandRanges: *west_stands
@@ -704,7 +704,7 @@ routes:
     forRunway: 22L
     forStandRanges: *west_stands
     active: [22L]
-    path: [SQ, GW, AD, TW]
+    path: [SQ, GW, AD, TE]
   - name: West stand to runway 12
     forRunway: "12"
     forStandRanges: *west_stands

@@ -32,7 +32,7 @@ func TestEndingTransferWithoutAcceptanceAppliesPendingRouteChange(t *testing.T) 
 	}{
 		{
 			"stand", delivery, func(strip *models.Strip) { strip.Stand = stringPtr("G105") },
-			[]string{apron, groundWest, towerWest}, []string{groundEast, groundWest, towerEast},
+			[]string{apron, groundWest, towerWest}, []string{groundEast, groundWest, towerWest},
 		},
 		{
 			"runway", apron, func(strip *models.Strip) { strip.Runway = stringPtr("22L") },

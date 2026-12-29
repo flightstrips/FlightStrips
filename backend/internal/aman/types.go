@@ -442,6 +442,8 @@ type Prediction struct {
 	// RouteFeederETA preserves the physical feeder estimate from this prediction
 	// while the controller-facing feeder clock follows a planned holding release.
 	RouteFeederETA *FeederETAState
+	// TerminalDigest identifies the geometry for a basic join without a progress cursor.
+	TerminalDigest string
 	// HoldingPlanBlockedBy identifies a protected earlier release that makes
 	// this flight's current runway slot incompatible with the holding queue.
 	// It blocks automatic advancement, never publication of the calculated EAT.
@@ -1178,6 +1180,8 @@ type AMANFlight struct {
 	GoAroundConfirmation   *GoAroundConfirmation
 	Lifecycle              *LifecycleState
 	UpdatedAt              time.Time
+	// LastSlotReviewAt keeps the automatic retry interval across restarts.
+	LastSlotReviewAt *time.Time
 }
 
 // STARFamilyIdentity returns the explicit sequencing identity when present,

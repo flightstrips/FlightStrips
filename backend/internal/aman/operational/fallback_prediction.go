@@ -161,7 +161,7 @@ func (s *Service) fallbackPredictionForRunway(ctx context.Context, state aman.Ai
 	if prior == nil {
 		prior = flight.RouteProgress
 	}
-	updated, err := s.applyProjectedPrediction(ctx, state, flight, observation, now, projectedPrediction{projection: projection, version: snapshot.Manifest.Version, resolved: resolved, prior: prior, previousObservation: previous, directChanged: confirmedDirectChanged(flight.ActiveRouteFact, prior, projection), fallbackReason: strings.TrimSpace(reason)})
+	updated, err := s.applyProjectedPrediction(ctx, state, flight, observation, now, projectedPrediction{projection: projection, version: snapshot.Manifest.Version, terminalDigest: snapshot.Manifest.TerminalDigest, resolved: resolved, prior: prior, previousObservation: previous, directChanged: confirmedDirectChanged(flight.ActiveRouteFact, prior, projection), fallbackReason: strings.TrimSpace(reason)})
 	if err != nil {
 		return flight, err
 	}

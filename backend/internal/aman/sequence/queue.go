@@ -252,30 +252,7 @@ func GenerateWithVacancyPromotions(input Input, offers []aman.QueueOffer, at tim
 			return !accepted
 		})
 	}
-	// Report changes against the original committed reservations, rather than
-	// the intermediate baseline used to validate vacancy opportunities.
-	originals := make(map[aman.Callsign]Flight, len(input.Flights))
-	for _, flight := range input.Flights {
-		originals[flight.Callsign] = flight
-	}
-	result.Movements = []SlotMovement{}
-	finalEntries := make(map[aman.Callsign]CandidateEntry, len(result.Entries))
-	for _, entry := range result.Entries {
-		finalEntries[entry.Callsign] = entry
-		if movement := movementFor(preparedFlight{Flight: originals[entry.Callsign]}, entry); movement != nil {
-			result.Movements = append(result.Movements, *movement)
-		}
-	}
-	for index := range promotions {
-		promotion := &promotions[index]
-		promotion.From = *originals[promotion.Callsign].CurrentSlot
-		if entry, exists := finalEntries[promotion.Callsign]; exists {
-			promotion.To = aman.Slot{
-				Time: entry.Time, RunwayGroupID: entry.RunwayGroupID, Sequence: entry.Sequence,
-				Revision: input.Revision, Reason: string(entry.Reason),
-			}
-		}
-	}
+	reportSlotMovements(input, &result, promotions)
 	// Reapplying an Unstable flight's earlier target after baseline allocation
 	// can land it back in its committed slot. Do not audit that as a new move.
 	promotions = slices.DeleteFunc(promotions, func(p VacancyPromotion) bool {
@@ -882,4 +859,31 @@ func slotsEqual(left, right *aman.Slot) bool {
 		return left == nil && right == nil
 	}
 	return left.Time.Equal(right.Time) && left.RunwayGroupID == right.RunwayGroupID && left.Sequence == right.Sequence && left.Revision == right.Revision && left.Reason == right.Reason
+}
+
+func reportSlotMovements(input Input, result *Result, promotions []VacancyPromotion) {
+	// Report changes against the original committed reservations, rather than
+	// the intermediate baseline used to validate vacancy opportunities.
+	originals := make(map[aman.Callsign]Flight, len(input.Flights))
+	for _, flight := range input.Flights {
+		originals[flight.Callsign] = flight
+	}
+	result.Movements = []SlotMovement{}
+	finalEntries := make(map[aman.Callsign]CandidateEntry, len(result.Entries))
+	for _, entry := range result.Entries {
+		finalEntries[entry.Callsign] = entry
+		if movement := movementFor(preparedFlight{Flight: originals[entry.Callsign]}, entry); movement != nil {
+			result.Movements = append(result.Movements, *movement)
+		}
+	}
+	for index := range promotions {
+		promotion := &promotions[index]
+		promotion.From = *originals[promotion.Callsign].CurrentSlot
+		if entry, exists := finalEntries[promotion.Callsign]; exists {
+			promotion.To = aman.Slot{
+				Time: entry.Time, RunwayGroupID: entry.RunwayGroupID, Sequence: entry.Sequence,
+				Revision: input.Revision, Reason: string(entry.Reason),
+			}
+		}
+	}
 }

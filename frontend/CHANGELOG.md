@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.23.2](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.23.1...frontend/v2.23.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **navigation:** update Danish airport data to AIRAC 2613 ([#1621](https://github.com/flightstrips/FlightStrips/issues/1621)) ([4ddf04b](https://github.com/flightstrips/FlightStrips/commit/4ddf04bb3ba86d468b6890a1d00baf75b4ccab8d)), refs [#1613](https://github.com/flightstrips/FlightStrips/issues/1613)
+
 ## [2.23.1](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.23.0...frontend/v2.23.1) (2026-12-26)
 
 

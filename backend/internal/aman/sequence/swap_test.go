@@ -57,6 +57,66 @@ func TestLocalReorderKeepsReachablePromotedFollowers(t *testing.T) {
 	}
 }
 
+func TestHoldingSwapRequiresTimeForTheSTARButNotAnotherLap(t *testing.T) {
+	now := testTime()
+	entered := now.Add(-time.Minute)
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{continuousCPHPolicy(now)}}
+	for i, id := range []aman.Callsign{"FIRST", "SECOND"} {
+		slot := now.Add(time.Duration(7+10*i) * time.Minute)
+		f := queueFlight(id, "A", now.Add(25*time.Minute), "M", i+1, slot)
+		f.SelectedSTARFamily, f.STARFamily = "TUDLO", "TUDLO"
+		f.HoldingQueueID, f.ActiveHoldingSince, f.HoldingQueueTime = "HOLD", &entered, &entered
+		f.HoldingTransit, f.HoldingSlotProtected = 13*time.Minute, true
+		f.PromotionNotBefore = &f.OperationalTETA
+		input.Flights = append(input.Flights, f)
+	}
+	cmd := aman.SwapFlightsCommand{Metadata: aman.CommandMetadata{CommandID: "swap", ExpectedRevision: 7}, Callsign: "FIRST", OtherCallsign: "SECOND"}
+	decision, err := sequence.ApplyHoldingSwap(input, cmd, now)
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"SECOND", "FIRST"}, entryIDs(decision.Candidate))
+	require.Equal(t, now.Add(13*time.Minute+time.Second), decision.Candidate.Entries[0].Time)
+	require.Equal(t, now.Add(17*time.Minute), decision.Candidate.Entries[1].Time)
+}
+
+func TestHoldingSwapFitsWakeSpacingAheadOfFixedArrival(t *testing.T) {
+	now := testTime()
+	start := now.Add(20 * time.Minute)
+	input := sequence.Input{Revision: 7, Policies: []sequence.Policy{continuousCPHPolicy(now)}}
+	for i, id := range []aman.Callsign{"HEAVY", "OTHER", "LIGHTER", "FIXED"} {
+		slot := start.Add([]time.Duration{0, 120 * time.Second, 210 * time.Second, 300 * time.Second}[i])
+		f := queueFlight(id, "A", slot, "M", i+1, slot)
+		f.SelectedSTARFamily, f.STARFamily = "ERNOV", "ERNOV"
+		f.ProtectCurrentSlot, f.UsePhysicalTimeForGaps, f.PromotionNotBefore = true, true, &start
+		if i == 0 || i == 2 {
+			f.SelectedSTARFamily, f.STARFamily = "TUDLO", "TUDLO"
+			f.HoldingQueueID, f.ActiveHoldingSince, f.HoldingQueueTime = "HOLD", &now, &now
+			f.HoldingTransit = 15 * time.Minute
+			f.OperationalTETA = start.Add(9 * time.Minute)
+			f.PromotionNotBefore = &f.OperationalTETA
+			f.FreezeReason, f.CapturedSlot = aman.FreezeSuperstable, f.CurrentSlot
+		}
+		input.Flights = append(input.Flights, f)
+	}
+	input.Flights[0].WakeCategory = "H"
+	input.Flights[3].FreezeReason, input.Flights[3].CapturedSlot = aman.FreezeManual, input.Flights[3].CurrentSlot
+	cmd := aman.SwapFlightsCommand{Metadata: aman.CommandMetadata{CommandID: "swap", ExpectedRevision: 7}, Callsign: "LIGHTER", OtherCallsign: "HEAVY"}
+	decision, err := sequence.ApplyHoldingSwap(input, cmd, now)
+	require.NoError(t, err)
+	require.Equal(t, []aman.Callsign{"LIGHTER", "OTHER", "HEAVY", "FIXED"}, entryIDs(decision.Candidate))
+	for i, entry := range decision.Candidate.Entries {
+		require.Equal(t, start.Add([]time.Duration{0, 90 * time.Second, 180 * time.Second, 300 * time.Second}[i]), entry.Time)
+		require.Nil(t, policyFlight(t, decision.Input, entry.Callsign).ManualOrder)
+	}
+	require.Equal(t, start.Add(180*time.Second), decision.Input.Flights[0].CapturedSlot.Time)
+	require.Equal(t, start, input.Flights[0].CapturedSlot.Time)
+	require.Equal(t, start.Add(120*time.Second), input.Flights[1].CurrentSlot.Time)
+	// No room remains when the arrival between the holders cannot advance.
+	late := start.Add(120 * time.Second)
+	input.Flights[1].PromotionNotBefore = &late
+	_, err = sequence.ApplyHoldingSwap(input, cmd, now)
+	require.Error(t, err)
+}
+
 func TestSwapExchangesNonAdjacentPositionsAndRetainsOtherOrder(t *testing.T) {
 	start := testTime()
 	input := withCommittedSlots(t, sequence.Input{Revision: 11, Policies: []sequence.Policy{wtcPolicy("A", start, 60), simplePolicy("B", start, 60)}, Flights: []sequence.Flight{

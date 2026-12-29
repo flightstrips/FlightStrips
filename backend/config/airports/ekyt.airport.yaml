@@ -1,4 +1,4 @@
-# AIRAC 2611/1 sector-derived definition. Sector stand preferences enabled; TEXT PILOT deferred in #1097.
+# AIRAC 2613/1 sector-derived definition. Sector stand preferences enabled; TEXT PILOT deferred in #1097.
 $schema: ../../internal/config/airport-configuration.schema.json
 schema_version: flightstrips-airport/v1
 kind: airport
@@ -265,4 +265,4 @@ services:
 validation: {}
 provenance:
 - path: backend/config/ekyt/source.json
-  sha256: c5d9d94153e5b2051c14827f249201907f9066925609beea735681dd6e5beb42
+  sha256: 30aa6b07e78f21a068afbdcf53daca3e0fbc8ae237777c846d523a77b56a387b

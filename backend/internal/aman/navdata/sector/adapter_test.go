@@ -118,7 +118,7 @@ func TestLocalSectorTerminalCompatibility(t *testing.T) {
 	if path == "" {
 		t.Skip("set FLIGHTSTRIPS_TEST_SECTOR_FILE to check a local SCT")
 	}
-	config, err := terminal.LoadFile("../../../../config/aman/ekch-terminal-2612.json")
+	config, err := terminal.LoadFile("../../../../config/aman/ekch-terminal-2613.json")
 	require.NoError(t, err)
 	now := func() time.Time { return config.Dataset.EffectiveFrom.Add(time.Hour) }
 	a, err := Load(path, config, now)

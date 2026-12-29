@@ -7,7 +7,7 @@ import {resolve} from "node:path";
 import type {AMANState} from "../../src/api/aman";
 
 const backend = "http://127.0.0.1:4180";
-const epoch = "2026-11-26T18:00:00.000Z";
+const epoch = "2026-12-24T18:00:00.000Z";
 interface NativeMessage {generated_at: string; values: Array<{callsign: string; data_status: string; gain_loss_seconds?: number}>}
 const hasNativeGuidance = (event: NativeMessage, callsign: string) => event.values?.some(value => value.callsign === callsign && value.data_status === "fresh" && value.gain_loss_seconds !== undefined);
 
@@ -343,7 +343,7 @@ test("aircraft lookup and feeder ETA edits across clients", async ({page, reques
   await insertion.getByRole("button", {name:"Close", exact:true}).click();
   await expect(browser).toBeVisible();
   await browser.getByRole("button", {name:"Edit ETA-FF…"}).click();
-  await browser.getByLabel("TNO ETA (UTC)").fill("2026-11-26T18:17:00");
+  await browser.getByLabel("TNO ETA (UTC)").fill("2026-12-24T18:17:00");
   await settledRevision(request, () => state?.revision);
   await browser.getByRole("button", {name:"Set feeder ETA"}).click();
   await expect(browser.getByText("18:17:00",{exact:true})).toBeVisible();
@@ -390,8 +390,8 @@ test("reviewed runway GAP across clients and reconnect", async ({page, request, 
   await openAMAN(observer);
   const readOnly = await manage(observer);
   const dialog = await manage(page);
-  await dialog.getByLabel("Start (UTC)").fill("2026-11-26T19:00");
-  await dialog.getByLabel("End (UTC)").fill("2026-11-26T19:04");
+  await dialog.getByLabel("Start (UTC)").fill("2026-12-24T19:00");
+  await dialog.getByLabel("End (UTC)").fill("2026-12-24T19:04");
   await dialog.getByLabel("Operational reason").fill("Departure spacing");
   await settledRevision(request, () => state?.revision);
   await testInfo.attach("runway-management", {body: await dialog.screenshot(), contentType:"image/png"});

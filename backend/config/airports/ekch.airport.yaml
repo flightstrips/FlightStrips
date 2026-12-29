@@ -1648,7 +1648,7 @@ services:
   aman:
     availability: deployment
     terminal:
-      repo_path: backend/config/aman/ekch-terminal-2612.json
+      repo_path: backend/config/aman/ekch-terminal-2613.json
     boundary:
       repo_path: backend/config/aman/boundaries/EKCH.json
     controllerSequencingFamilies:
@@ -1913,4 +1913,4 @@ provenance:
 - path: backend/config/ekch_regions.json
   sha256: 772d29347e535ee6a3d9d058105ad9c9bc8fe2e1639bd8036c66541bcf9a1ddb
 - path: backend/internal/navigation/config.go
-  sha256: 64cc92d95d2f8a87e2fad492d0c951cc7638637575116ad6f97a3053f685a66d
+  sha256: 9a09b7ca7cc0e876c4a7def091407e4587a7faf0a9ed7cc4643c35fb458e5596

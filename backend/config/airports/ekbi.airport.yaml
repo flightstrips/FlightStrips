@@ -1,4 +1,4 @@
-# AIRAC 2611/1 sector definition with Naviair APDC stand 36. Sector stand preferences enabled; TEXT PILOT deferred: #1097.
+# AIRAC 2613/1 sector definition with Naviair APDC stand 36. Sector stand preferences enabled; TEXT PILOT deferred: #1097.
 $schema: ../../internal/config/airport-configuration.schema.json
 schema_version: flightstrips-airport/v1
 kind: airport
@@ -273,4 +273,4 @@ services:
 validation: {}
 provenance:
 - path: backend/config/ekbi/source.json
-  sha256: 8b7c51997636e577ec472690da127f0dcda362b5a8648ac48f0edbfa9ad728e8
+  sha256: f11ba42d6bf384e3b5979dd3521f20567ac33b74293a036954ec4dbc33d742f9

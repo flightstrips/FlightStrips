@@ -11,7 +11,7 @@ import (
 )
 
 func TestCommittedSequence(t *testing.T) {
-	cfg, err := terminal.LoadFile("../../../config/aman/ekch-terminal-2612.json")
+	cfg, err := terminal.LoadFile("../../../config/aman/ekch-terminal-2613.json")
 	if err != nil {
 		t.Fatal(err)
 	}

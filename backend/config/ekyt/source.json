@@ -1,19 +1,19 @@
 {
   "airport": "EKYT",
-  "sector_package": "EKDK-Copenhagen_20261030104048-261101-0001",
-  "airac": "2611/1",
+  "sector_package": "EKDK-Copenhagen_20261224184724-261301-0001",
+  "airac": "2613/1",
   "sources": [
     {
-      "file": "EKDK-Copenhagen_20261030104048-261101-0001.sct",
-      "sha256": "184adfa221f7d61eb1e3d5e7aa76c14891dd5161060e91840a4ec80edc3ba39c",
+      "file": "EKDK-Copenhagen_20261224184724-261301-0001.sct",
+      "sha256": "977d1dd1d2b583a873e854198206d151d363310d643053be3e135e6252ebf077",
       "sections": [
         "AIRPORT",
         "RUNWAY"
       ]
     },
     {
-      "file": "EKDK-Copenhagen_20261030104048-261101-0001.ese",
-      "sha256": "d6a2f660834616fd0dd637032c0f8df7be520ecbddfda5ea530067b140d77e9d",
+      "file": "EKDK-Copenhagen_20261224184724-261301-0001.ese",
+      "sha256": "a193d750ad5b1e9e28324d60501d261800508d852c10e04531825202bb32a03c",
       "sections": [
         "POSITIONS",
         "SIDSSTARS",

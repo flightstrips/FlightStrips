@@ -185,8 +185,49 @@ func Reduce(config Config, flight aman.AMANFlight, input Input) (Result, error) 
 
 	candidate, reason := routineOperational(config, flight, previousState, input)
 	setOperational(&flight, input.Raw, candidate, reason)
+	// A slow initial climb can put the first estimate hours behind the
+	// aircraft. Only bypass the routine limit for a sustained earlier ETA.
+	if reason == aman.OperationalReasonRateLimited && !input.ReleaseFreeze {
+		if physical, ok := RecoveryEstimate(flight, input.Raw.GeneratedAt); ok && candidate.Sub(physical) > 10*time.Minute {
+			setOperational(&flight, input.Raw, physical, aman.OperationalReasonSmoothed)
+		}
+	}
 
 	return result(config, flight), nil
+}
+
+// RecoveryEstimate returns the physical median shared by prediction recovery
+// and automatic slot review. Require independent observations from this update
+// and the preceding window, even when recalculation reuses a radar point.
+func RecoveryEstimate(f aman.AMANFlight, now time.Time) (time.Time, bool) {
+	if f.State != aman.StateAirborne && f.State != aman.StateUnstable ||
+		!f.SequenceDisposition.Participates() || f.DataStatus != aman.DataFresh || f.RetainedTimingUnavailable() ||
+		f.Prediction.IsPreliminary() || !f.Prediction.GeneratedAt.Equal(now) ||
+		f.PredictionFilter != nil && (f.PredictionFilter.Unreliable || f.PredictionFilter.Pending != nil) ||
+		f.FreezeReason != aman.FreezeNone || f.ManualOrder != nil || f.ManualPosition != nil ||
+		f.FeederETA != nil && f.FeederETA.Source == aman.FeederETASourceManual ||
+		f.HoldingClearance != nil || f.HoldingReleaseReservation != nil || aman.ConfirmedActiveHoldingSince(f) != nil ||
+		f.ApproachRelease != nil || f.TMAEntry != nil && (f.TMAEntry.LastContainment == aman.TMAInside || f.TMAEntry.HasBeenInside) {
+		return time.Time{}, false
+	}
+	samples := f.RawTETASamples
+	if len(samples) != smoothingWindowSize {
+		return time.Time{}, false
+	}
+	last := samples[len(samples)-1]
+	if !last.GeneratedAt.Equal(now) || !last.ObservedAt.Equal(f.Prediction.InputObservedAt) ||
+		!last.TETA.Equal(f.Prediction.RawTETA) || last.ObservedAt.After(now) ||
+		now.Sub(last.ObservedAt) > time.Minute || now.Sub(samples[0].ObservedAt) > 4*time.Minute {
+		return time.Time{}, false
+	}
+	for i, sample := range samples {
+		if i > 0 && !sample.ObservedAt.After(samples[i-1].ObservedAt) ||
+			sample.TETA.Sub(last.TETA).Abs() >= 2*time.Minute {
+			return time.Time{}, false
+		}
+	}
+	physical, ok := aman.SmoothedPhysicalPrediction(f)
+	return physical, ok && physical.After(now.Add(10*time.Minute))
 }
 
 // ApplyManualOperationalTETA applies an authorized controller selection

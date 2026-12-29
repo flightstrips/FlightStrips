@@ -241,7 +241,8 @@ func TestArrivalPromotionRetriesWhenAMANPublishesAfterOrdering(t *testing.T) {
 				Stage: currentStage, ETA: &now, Source: "MANUAL", Manual: currentStage == StageAssigned,
 			}))
 
-			latestETA := now.Add(30 * time.Minute)
+			// AMAN projections can carry finer precision than the stand's timestamptz.
+			latestETA := now.Add(30*time.Minute + 123_456_789*time.Nanosecond)
 			ordered := &arrivalPriorityRefresh{
 				ArrivalLifecycleService: lifecycle,
 				publish: func() {
@@ -283,10 +284,54 @@ func TestArrivalPromotionRetriesWhenAMANPublishesAfterOrdering(t *testing.T) {
 			require.GreaterOrEqual(t, len(ordered.priorities), 2)
 			assert.Equal(t, arrivalStagePriority(StageConfirmed), ordered.priorities[0])
 			assert.Equal(t, arrivalStagePriority(currentStage), ordered.priorities[1])
-			for _, result := range published {
-				assert.False(t, result.NotifyEuroscope)
-			}
+			require.Len(t, published, 1, "only the accepted ETA should be published")
+			assert.False(t, published[0].NotifyEuroscope)
+			require.NotNil(t, current.ETA)
+			assert.True(t, current.ETA.Equal(latestETA.Truncate(time.Microsecond)))
+
+			require.NoError(t, reconciler.ReconcileSession(ctx, session))
+			reloaded, err := assignments.GetAssignment(ctx, session, callsign)
+			require.NoError(t, err)
+			assert.Equal(t, current.Version, reloaded.Version)
+			assert.Len(t, published, 1, "a repeated snapshot must not republish the assignment")
+			strip := loadStrip(t, strips, session, callsign)
+			require.NotNil(t, strip.ArrivalETA)
+			assert.True(t, strip.ArrivalETA.Time.Equal(latestETA))
 		})
+	}
+}
+
+func TestArrivalTimingRefreshPersistsMicrosecondAndSourceChangesOnce(t *testing.T) {
+	pool, queries := testdata.SetupTestDB(t)
+	ctx := t.Context()
+	lifecycle, _, session, assignments, strips, clock := arrivalLifecycleFixture(t, pool, queries, "", "", nil)
+	const callsign = "SAS910"
+	seedTestArrivalStrip(t, queries, session, callsign)
+	eta := clock.current().Add(45 * time.Minute)
+	setArrivalETA(t, strips, session, callsign, eta)
+	flight := arrivalFlight(callsign, 1)
+	process := func() *models.StandAssignment {
+		t.Helper()
+		require.NoError(t, lifecycle.ProcessArrival(ctx, session, loadStrip(t, strips, session, callsign), flight))
+		current, err := assignments.GetAssignment(ctx, session, callsign)
+		require.NoError(t, err)
+		return current
+	}
+
+	initial := process()
+	eta = eta.Add(time.Microsecond)
+	for _, source := range []string{vatsim.ETAFiled, compatibility.ArrivalETASource} {
+		_, err := strips.UpdateArrivalETA(ctx, session, callsign, models.ArrivalETA{
+			Time: eta, Source: source, CalculatedAt: clock.current(),
+		})
+		require.NoError(t, err)
+		updated := process()
+		require.Equal(t, initial.Version+1, updated.Version)
+		require.NotNil(t, updated.ETA)
+		assert.True(t, updated.ETA.Equal(eta))
+		assert.Equal(t, &source, updated.ETASource)
+		assert.Equal(t, updated.Version, process().Version)
+		initial = updated
 	}
 }
 

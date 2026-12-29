@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.23.1](https://github.com/flightstrips/FlightStrips/compare/backend/v3.23.0...backend/v3.23.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **navigation:** update Danish airport data to AIRAC 2613 ([#1621](https://github.com/flightstrips/FlightStrips/issues/1621)) ([4ddf04b](https://github.com/flightstrips/FlightStrips/commit/4ddf04bb3ba86d468b6890a1d00baf75b4ccab8d)), refs [#1613](https://github.com/flightstrips/FlightStrips/issues/1613)
+* **session:** recognize the published Kastrup Final callsign ([#1622](https://github.com/flightstrips/FlightStrips/issues/1622)) ([7a962c7](https://github.com/flightstrips/FlightStrips/commit/7a962c750bf2638a3d31357480e8c8daef77f1d4)), refs [#1614](https://github.com/flightstrips/FlightStrips/issues/1614)
+
 ## [3.23.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.22.0...backend/v3.23.0) (2026-12-26)
 
 

@@ -107,11 +107,20 @@ type fallbackImporter struct {
 func (f *fallbackImporter) Refresh(ctx context.Context, request materializer.Request) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	// A route-only refresh reuses the active references. Never attach a
+	// replacement sector to that old revision, even temporarily.
+	current, currentErr := f.retained.GeometryReader().ActiveVersion(ctx, request.Airport)
+	local, localErr := f.routes.local.LatestVersion(ctx)
+	fileChanged := currentErr == nil && localErr == nil && strings.HasPrefix(current.SourceRevision, "sector-") && !current.Equal(local)
+	if fileChanged && !f.routes.primaryRequiresCatalog {
+		f.active = f.local
+		return f.local.Refresh(ctx, request)
+	}
 	err := f.primary.Refresh(ctx, request)
 	if f.routes.primaryRequiresCatalog && ctx.Err() == nil {
 		f.routes.catalogUnavailable.Store(err != nil)
 	}
-	if err == nil && f.routes.primaryRequiresCatalog {
+	if err == nil {
 		f.active = f.primary
 		return nil
 	}
@@ -119,15 +128,6 @@ func (f *fallbackImporter) Refresh(ctx context.Context, request materializer.Req
 		return ctx.Err()
 	}
 	// Preserve a usable current manifest and its route keys across an outage.
-	current, currentErr := f.retained.GeometryReader().ActiveVersion(ctx, request.Airport)
-	local, localErr := f.routes.local.LatestVersion(ctx)
-	fileChanged := currentErr == nil && localErr == nil && strings.HasPrefix(current.SourceRevision, "sector-") && !current.Equal(local)
-	// A route-only provider can refresh the old cache successfully even
-	// when the installed sector has changed within the same cycle.
-	if err == nil && !fileChanged {
-		f.active = f.primary
-		return nil
-	}
 	if !fileChanged {
 		if retainedErr := f.retained.Refresh(ctx, request); retainedErr == nil {
 			f.active = f.retained
@@ -140,9 +140,7 @@ func (f *fallbackImporter) Refresh(ctx context.Context, request materializer.Req
 	if fallbackErr := f.local.Refresh(ctx, request); fallbackErr != nil {
 		return errors.Join(err, fallbackErr)
 	}
-	if err != nil {
-		slog.WarnContext(ctx, "Navigation provider unavailable; activated sector fallback", "airport", request.Airport, "error", err)
-	}
+	slog.WarnContext(ctx, "Navigation provider unavailable; activated sector fallback", "airport", request.Airport, "error", err)
 	return nil
 }
 

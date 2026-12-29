@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -29,7 +30,10 @@ type point struct {
 	id       navdata.FixID
 	position navdata.Coordinate
 }
-type segment struct{ from, to navdata.Coordinate }
+type segment struct{ From, To navdata.Coordinate }
+
+// ErrCycleMismatch distinguishes a split installation from malformed data.
+var ErrCycleMismatch = errors.New("sector and terminal AIRAC cycles differ")
 
 type Adapter struct {
 	allowExpired bool
@@ -166,8 +170,11 @@ func Read(r io.Reader, config terminal.Configuration, now func() time.Time) (*Ad
 		}
 		a.airways[record.name] = append(a.airways[record.name], segment{from, to})
 	}
-	if cycle == "" || cycle != config.Dataset.Cycle {
+	if cycle == "" || config.Dataset.Cycle == "" {
 		return nil, fmt.Errorf("sector AIRAC %q does not match terminal cycle %q", cycle, config.Dataset.Cycle)
+	}
+	if cycle != config.Dataset.Cycle {
+		return nil, fmt.Errorf("sector AIRAC %q does not match terminal cycle %q: %w", cycle, config.Dataset.Cycle, ErrCycleMismatch)
 	}
 	a.version = navdata.DatasetVersion{Cycle: cycle, SourceRevision: fmt.Sprintf("sector-%x", hash.Sum(nil)), EffectiveFrom: config.Dataset.EffectiveFrom, EffectiveUntil: config.Dataset.EffectiveUntil}
 	if err := a.version.Validate(); err != nil {

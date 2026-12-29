@@ -2,6 +2,7 @@ package navigation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -61,7 +62,46 @@ func Assemble(config Config, pool *pgxpool.Pool) (*Source, error) {
 		return nil, fmt.Errorf("load navigation terminal configuration: %w", err)
 	}
 	cache := postgres.NewNavigationCache(pool)
-	importer, arrivals, err := assembleMaterializer(config, terminalConfig, cache, airacnet.NewPostgresCheckpoints(pool))
+	var local *sector.Adapter
+	if config.SectorFilePath != "" {
+		if config.Now == nil {
+			config.Now = time.Now
+		}
+		local, err = sector.LoadFallback(config.SectorFilePath, terminalConfig, config.Now)
+		var data []byte
+		future := err == nil && config.Now().Before(terminalConfig.Dataset.EffectiveFrom)
+		restore := errors.Is(err, sector.ErrCycleMismatch) || future
+		if restore {
+			// Resolve both inputs before constructing any consumer, including
+			// AMAN and EFB, which take their own copy of the terminal settings.
+			mismatch := err
+			if future {
+				mismatch = fmt.Errorf("AIRAC %s is not yet effective", terminalConfig.Dataset.Cycle)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			active, readErr := cache.ActiveGeometrySnapshot(ctx, terminalConfig.Airport)
+			if readErr == nil {
+				data, readErr = cache.ActiveLocalPair(ctx, terminalConfig.Airport, active.ManifestRevision)
+			}
+			if readErr == nil {
+				local, terminalConfig, readErr = sector.RestoreCheckpoint(ctx, data, active, config.Now)
+			}
+			if readErr != nil {
+				return nil, fmt.Errorf("cannot restore last working AIRAC pair: %w", errors.Join(mismatch, readErr))
+			}
+			slog.Warn("Navigation retained the last working AIRAC pair during a partial update", "airport", terminalConfig.Airport, "cycle", terminalConfig.Dataset.Cycle, "error", mismatch)
+		} else if err != nil {
+			return nil, fmt.Errorf("load navigation sector: %w", err)
+		} else {
+			data, err = local.Checkpoint()
+			if err != nil {
+				return nil, fmt.Errorf("prepare navigation sector checkpoint: %w", err)
+			}
+		}
+		cache = cache.WithLocalPair(data, restore, local.CanJoin)
+	}
+	importer, arrivals, err := buildImporter(config, terminalConfig, local, cache, airacnet.NewPostgresCheckpoints(pool))
 	if err != nil {
 		return nil, fmt.Errorf("initialize navigation materializer: %w", err)
 	}
@@ -80,16 +120,7 @@ type materializerCache interface {
 	navdata.GeometrySnapshotReader
 }
 
-func assembleMaterializer(config Config, terminalConfig terminal.Configuration, cache materializerCache, checkpoints airacnet.CheckpointStore) (Importer, *viff.Adapter, error) {
-	config = config.Normalize()
-	var local *sector.Adapter
-	if config.SectorFilePath != "" {
-		var err error
-		local, err = sector.LoadFallback(config.SectorFilePath, terminalConfig, config.Now)
-		if err != nil {
-			return nil, nil, err
-		}
-	}
+func buildImporter(config Config, terminalConfig terminal.Configuration, local *sector.Adapter, cache materializerCache, checkpoints airacnet.CheckpointStore) (Importer, *viff.Adapter, error) {
 	if config.Source == SourceSector {
 		if local == nil {
 			return nil, nil, fmt.Errorf("sector navigation source requires a sector file")

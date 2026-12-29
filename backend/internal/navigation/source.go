@@ -85,7 +85,7 @@ func assembleMaterializer(config Config, terminalConfig terminal.Configuration, 
 	var local *sector.Adapter
 	if config.SectorFilePath != "" {
 		var err error
-		local, err = sector.Load(config.SectorFilePath, terminalConfig, config.Now)
+		local, err = sector.LoadFallback(config.SectorFilePath, terminalConfig, config.Now)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -100,11 +100,11 @@ func assembleMaterializer(config Config, terminalConfig terminal.Configuration, 
 	deps := materializer.Dependencies{Cache: cache, Terminal: terminalConfig, Now: config.Now}
 	var arrivals *viff.Adapter
 	if config.Source == SourceVIFF {
-		resolver, err := viff.New(viff.Config{BaseURL: config.VIFFBaseURL, APIKey: config.VIFFAPIKey, HTTPClient: config.HTTPClient, References: cache, Now: config.Now})
+		resolver, err := viff.New(viff.Config{BaseURL: config.VIFFBaseURL, APIKey: config.VIFFAPIKey, HTTPClient: config.HTTPClient, References: cache, Now: config.Now, AllowExpiredTerminal: terminalConfig.CoversDataset})
 		if err != nil {
 			return nil, nil, err
 		}
-		deps.Routes, deps.CachedReferences = resolver, cache
+		deps.Routes, deps.CachedReferences, deps.AllowExpiredLocal = resolver, cache, true
 		arrivals = resolver
 	} else {
 		source, err := airacnet.New(airacnet.Config{Now: config.Now, HTTPClient: config.HTTPClient, Checkpoints: checkpoints})
@@ -126,7 +126,7 @@ func assembleMaterializer(config Config, terminalConfig terminal.Configuration, 
 	if err != nil {
 		return nil, nil, err
 	}
-	retained, err := materializer.New(materializer.Dependencies{CachedReferences: cache, Routes: local, Cache: cache, Terminal: terminalConfig, Now: config.Now})
+	retained, err := materializer.New(materializer.Dependencies{AllowExpiredLocal: true, CachedReferences: cache, Routes: local, Cache: cache, Terminal: terminalConfig, Now: config.Now})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -168,6 +168,8 @@ func (s *Source) Start(ctx context.Context) {
 	refresh := func() {
 		if err := s.Materializer.Refresh(ctx, materializer.Request{Airport: s.Terminal.Airport}); err != nil && ctx.Err() == nil {
 			slog.Warn("Navigation refresh failed", "airport", s.Terminal.Airport, "source", s.routeSource, "error", err)
+		} else if h := s.Materializer.Health(s.Terminal.Airport); h.Reason == materializer.ReasonDatasetExpired && h.ActiveVersion != nil {
+			slog.Warn("Navigation is using an expired AIRAC fallback", "airport", s.Terminal.Airport, "cycle", h.ActiveVersion.Cycle, "effective_until", h.ActiveVersion.EffectiveUntil)
 		}
 	}
 	refresh()

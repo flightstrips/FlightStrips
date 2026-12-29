@@ -76,6 +76,10 @@ func TestStartupSourceFailureReportsUsableActiveCache(t *testing.T) {
 	require.Equal(t, ReasonSourceUnavailable, health.Reason)
 	require.True(t, health.CacheReady)
 	require.Equal(t, data.Version, *health.ActiveVersion)
+
+	clock = data.Version.EffectiveFrom.Add(-time.Second)
+	require.Error(t, m.Refresh(t.Context(), Request{Airport: "EKCH"}))
+	require.False(t, m.Health("EKCH").CacheReady)
 }
 
 func TestStartupEmptyAndExpiredDatasetsHaveStableHealth(t *testing.T) {

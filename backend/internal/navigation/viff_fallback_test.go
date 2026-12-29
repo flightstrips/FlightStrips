@@ -78,6 +78,14 @@ func TestVIFFPrimaryFallsBackForControllerAmendmentsUntilFeedCatchesUp(t *testin
 	require.NoError(t, err)
 	require.Equal(t, "2609", version.Cycle)
 	require.True(t, importer.Health("EKCH").CacheReady)
+	require.Empty(t, importer.Health("EKCH").Reason)
+	// A process still running the older sector file cannot roll the
+	// manifest back after its replacement has activated the current cycle.
+	require.Error(t, previous.Refresh(t.Context(), materializer.Request{Airport: "EKCH"}))
+	require.False(t, previous.Health("EKCH").CacheReady)
+	active, err := cache.ActiveVersion(t.Context(), "EKCH")
+	require.NoError(t, err)
+	require.Equal(t, version, active)
 	require.Zero(t, requests.Load(), "rollover uses the sector file without an online catalog")
 	entry, group := navdata.FixID("SOK"), aman.RunwayGroupID("SOUTH")
 	q := navdata.RouteQuery{Version: version, Callsign: "EDIT123", Origin: "ENGM", Destination: "EKCH", FiledRoute: "ENROUTE DCT SOK", TerminalEntry: &entry, RunwayGroup: &group}
@@ -124,6 +132,19 @@ func TestVIFFPrimaryFallsBackForControllerAmendmentsUntilFeedCatchesUp(t *testin
 	_, recovered := materialize(q)
 	require.Equal(t, "viff", recovered.Provenance.SourceID)
 	require.Equal(t, navdata.FixID("EDIT"), *recovered.Legs[1].ToFix)
+
+	// A matching cached terminal can still resolve a fresh vIFF response
+	// after expiry, even without an installed sector file.
+	now = terminal.Dataset.EffectiveUntil
+	cfg.SectorFilePath = ""
+	cached, _, err := assembleMaterializer(cfg, terminal, cache, nil)
+	require.NoError(t, err)
+	require.NoError(t, cached.Refresh(t.Context(), materializer.Request{Airport: "EKCH"}))
+	require.Equal(t, materializer.ReasonDatasetExpired, cached.Health("EKCH").Reason)
+	source.Materializer = cached
+	_, expired := materialize(q)
+	require.Equal(t, "viff", expired.Provenance.SourceID)
+	require.Equal(t, version, expired.Version)
 }
 
 func TestVIFFStaleRouteDoesNotHideUnresolvableControllerAmendment(t *testing.T) {

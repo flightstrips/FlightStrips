@@ -32,14 +32,15 @@ type point struct {
 type segment struct{ from, to navdata.Coordinate }
 
 type Adapter struct {
-	version    navdata.DatasetVersion
-	provenance navdata.Provenance
-	terminal   terminal.Configuration
-	fixes      map[navdata.FixID]navdata.Coordinate
-	ambiguous  map[navdata.FixID]bool
-	airports   map[navdata.AirportID]navdata.Coordinate
-	airways    map[string][]segment
-	now        func() time.Time
+	allowExpired bool
+	version      navdata.DatasetVersion
+	provenance   navdata.Provenance
+	terminal     terminal.Configuration
+	fixes        map[navdata.FixID]navdata.Coordinate
+	ambiguous    map[navdata.FixID]bool
+	airports     map[navdata.AirportID]navdata.Coordinate
+	airways      map[string][]segment
+	now          func() time.Time
 }
 
 func Load(path string, config terminal.Configuration, now func() time.Time) (*Adapter, error) {
@@ -49,6 +50,18 @@ func Load(path string, config terminal.Configuration, now func() time.Time) (*Ad
 	}
 	defer f.Close()
 	return Read(f, config, now)
+}
+
+// LoadFallback lets the navigation importer continue using the installed
+// sector and its matching terminal configuration after their effective end.
+// Validation tools using Load or Read still require an effective cycle.
+func LoadFallback(path string, config terminal.Configuration, now func() time.Time) (*Adapter, error) {
+	a, err := Load(path, config, now)
+	if err != nil {
+		return nil, err
+	}
+	a.allowExpired = true
+	return a, nil
 }
 
 // Read uses only navigation sections. Comments and map annotations are data,
@@ -244,7 +257,10 @@ func (a *Adapter) compatible(ctx context.Context, version navdata.DatasetVersion
 	if version.Cycle != a.version.Cycle || !version.EffectiveFrom.Equal(a.version.EffectiveFrom) || !version.EffectiveUntil.Equal(a.version.EffectiveUntil) {
 		return &aman.DomainError{Class: navdata.ErrorDatasetMismatch, Message: "sector and active terminal datasets differ"}
 	}
-	if now := a.now().UTC(); now.Before(a.version.EffectiveFrom) || !now.Before(a.version.EffectiveUntil) {
+	if strings.HasPrefix(version.SourceRevision, "sector-") && version.SourceRevision != a.version.SourceRevision {
+		return &aman.DomainError{Class: navdata.ErrorDatasetMismatch, Message: "sector file revision differs from active dataset"}
+	}
+	if now := a.now().UTC(); now.Before(a.version.EffectiveFrom) || !a.allowExpired && !now.Before(a.version.EffectiveUntil) {
 		return &aman.DomainError{Class: navdata.ErrorDatasetMismatch, Message: "sector dataset is not currently effective"}
 	}
 	return nil

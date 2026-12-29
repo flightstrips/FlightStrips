@@ -30,6 +30,9 @@ const (
 // Dependencies are explicit so replacing a provider only changes application
 // composition. None of these interfaces imply an HTTP transport.
 type Dependencies struct {
+	// Only the installed sector or validated local terminal cache may
+	// supply an expired cycle. Remote catalog candidates remain strict.
+	AllowExpiredLocal bool
 	// CachedReferences selects route-only acquisition. Terminal references are
 	// validated and reactivated locally; no catalog source is contacted.
 	CachedReferences navdata.GeometrySnapshotReader
@@ -135,6 +138,11 @@ func (m *Materializer) Refresh(ctx context.Context, request Request) error {
 			if len(request.ProcedureKinds) > 0 || len(request.FixIDs) > 0 {
 				return currentErr
 			}
+		} else if m.deps.Now().Before(current.Candidate.Version.EffectiveFrom) ||
+			m.deps.Terminal.Airport == request.Airport && !m.deps.Terminal.CoversDataset(request.Airport, current.Candidate.Version) {
+			// Keep the revision for the activation transaction, but do not
+			// advertise incompatible geometry if the replacement fails.
+			m.invalidateActive(request.Airport, ReasonCandidateInvalid)
 		} else {
 			m.recordActive(request.Airport, current.Candidate.Version)
 		}
@@ -152,8 +160,17 @@ func (m *Materializer) Refresh(ctx context.Context, request Request) error {
 		return m.failed(request.Airport, ReasonCandidateInvalid, false, false, err)
 	}
 	m.recordAvailable(request.Airport, version)
-	if !m.deps.Now().UTC().Before(version.EffectiveUntil) {
-		return m.failed(request.Airport, ReasonDatasetExpired, false, false, fmt.Errorf("dataset %s is expired", version.Cycle))
+	now := m.deps.Now().UTC()
+	if now.Before(version.EffectiveFrom) {
+		return m.failed(request.Airport, ReasonCandidateInvalid, false, false, fmt.Errorf("dataset %s is not yet effective", version.Cycle))
+	}
+	if !now.Before(version.EffectiveUntil) {
+		if !m.deps.AllowExpiredLocal || currentErr == nil && current.Candidate.Version.EffectiveFrom.After(version.EffectiveFrom) {
+			return m.failed(request.Airport, ReasonDatasetExpired, false, false, fmt.Errorf("cannot activate expired dataset %s", version.Cycle))
+		}
+		if currentErr != nil && !isNotFound(currentErr) {
+			return m.failed(request.Airport, ReasonCandidateInvalid, false, false, currentErr)
+		}
 	}
 	if currentErr == nil && !current.Candidate.Version.Equal(version) && len(request.ProcedureKinds) > 0 {
 		return m.failed(request.Airport, ReasonCandidateInvalid, false, false, errors.New("typed refresh cannot combine fragment revisions across datasets"))
@@ -324,6 +341,9 @@ func (m *Materializer) Health(airport navdata.AirportID) Health {
 	if value.ActiveVersion != nil {
 		clone := *value.ActiveVersion
 		value.ActiveVersion = &clone
+		if value.Reason == "" && !m.deps.Now().UTC().Before(clone.EffectiveUntil) {
+			value.Reason = ReasonDatasetExpired
+		}
 	}
 	if value.AvailableVersion != nil {
 		clone := *value.AvailableVersion

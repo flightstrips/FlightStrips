@@ -322,6 +322,8 @@ func TestReconciliationPopulatesResolvedTerminalIdentities(t *testing.T) {
 			fixes: []navdata.Fix{{ID: origin, Position: navdata.Coordinate{LatitudeDeg: 55, LongitudeDeg: 12}}, {ID: star, Position: navdata.Coordinate{LatitudeDeg: 55.1, LongitudeDeg: 12.1}}, {ID: feederFix, Position: navdata.Coordinate{LatitudeDeg: 55.2, LongitudeDeg: 12.2}}},
 		},
 		Terminal: terminal.Configuration{
+			Airport:       "EKCH",
+			Dataset:       terminal.DatasetCompatibility{Cycle: version.Cycle, EffectiveFrom: version.EffectiveFrom, EffectiveUntil: version.EffectiveUntil},
 			ConfigVersion: "test-v1",
 			Feeders:       []terminal.Feeder{{ID: "TESPI"}},
 			RunwayGroups:  []terminal.RunwayGroup{{ID: group}},

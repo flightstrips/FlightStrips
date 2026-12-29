@@ -109,6 +109,9 @@ func (s *Service) fallbackPredictionForRunway(ctx context.Context, state aman.Ai
 	if err != nil {
 		return flight, err
 	}
+	if err := s.checkNavigationVersion(navdata.AirportID(state.Airport), snapshot.Manifest.Version, now); err != nil {
+		return flight, err
+	}
 	if err := trajectory.ValidateTerminalFallbackGeometry(snapshot, path); err != nil {
 		return flight, err
 	}

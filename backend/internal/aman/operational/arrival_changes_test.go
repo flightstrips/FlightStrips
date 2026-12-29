@@ -181,7 +181,8 @@ func arrivalChangeFixture(now time.Time) (*Service, aman.AirportState, aman.Flig
 		fixes: []navdata.Fix{{ID: origin, Position: navdata.Coordinate{LatitudeDeg: 55, LongitudeDeg: 12}}, {ID: entry, Position: navdata.Coordinate{LatitudeDeg: 55.1, LongitudeDeg: 12.1}}, {ID: hold, Position: navdata.Coordinate{LatitudeDeg: 55.2, LongitudeDeg: 12.2}}, {ID: end, Position: navdata.Coordinate{LatitudeDeg: 55.3, LongitudeDeg: 12.3}}},
 	}, holdings: []navdata.HoldingPattern{{ID: id, Fix: hold}}}
 	service := &Service{deps: Dependencies{Materializer: materializer, Geometry: geometry, Wind: unavailableWind{}, Mode: aman.ModeAuthoritative,
-		Terminal: terminal.Configuration{Airport: "EKCH", ConfigVersion: "test", Feeders: []terminal.Feeder{{ID: "MONAK"}, {ID: "TESPI"}}, RunwayGroups: []terminal.RunwayGroup{{ID: group}}},
+		Terminal: terminal.Configuration{Airport: "EKCH", ConfigVersion: "test", Feeders: []terminal.Feeder{{ID: "MONAK"}, {ID: "TESPI"}}, RunwayGroups: []terminal.RunwayGroup{{ID: group}},
+			Dataset: terminal.DatasetCompatibility{Cycle: version.Cycle, EffectiveFrom: version.EffectiveFrom, EffectiveUntil: version.EffectiveUntil}},
 	}}
 	altitude, groundspeed, revision := 10000, 300.0, uint64(7)
 	observation := aman.FlightObservation{Callsign: "SAS123", Origin: "ESSA", Destination: "EKCH", FiledRoute: stringPointer("DCT MONAK"), AssignedSTAR: stringPointer("TESPI1A"), WakeCategory: stringPointer("L"),

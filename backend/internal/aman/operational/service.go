@@ -709,6 +709,18 @@ func observedWeatherProfile(profile predictor.WindProfile, request predictor.Win
 	return true
 }
 
+// A failed refresh leaves the previous manifest on disk. Check it before
+// reusing a route, projecting onto the terminal or reporting readiness.
+func (s *Service) checkNavigationVersion(airport navdata.AirportID, version navdata.DatasetVersion, now time.Time) error {
+	if now.Before(version.EffectiveFrom) {
+		return fmt.Errorf("active navigation dataset %s is not yet effective", version.Cycle)
+	}
+	if !s.deps.Terminal.CoversDataset(airport, version) {
+		return fmt.Errorf("active navigation dataset %s is incompatible with configured terminal", version.Cycle)
+	}
+	return nil
+}
+
 func (s *Service) observeNavigationCache(ctx context.Context, airport string) {
 	updatedAt := s.deps.Now().UTC()
 	if s.tmaGeometryErr != nil {
@@ -717,14 +729,27 @@ func (s *Service) observeNavigationCache(ctx context.Context, airport string) {
 		s.mu.Unlock()
 		return
 	}
-	_, err := s.deps.Geometry.ActiveGeometrySnapshot(ctx, navdata.AirportID(airport))
+	snapshot, err := s.deps.Geometry.ActiveGeometrySnapshot(ctx, navdata.AirportID(airport))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil {
 		s.health.navigation = componentHealth(aman.HealthUnavailable, "navigation_cache_unavailable", updatedAt)
 		return
 	}
-	s.health.navigation = componentHealth(aman.HealthReady, "", updatedAt)
+	version := snapshot.Manifest.Version
+	if s.deps.Terminal.Airport == navdata.AirportID(airport) && len(snapshot.TerminalPaths) == 0 {
+		s.health.navigation = componentHealth(aman.HealthUnavailable, "terminal_geometry_invalid", updatedAt)
+		return
+	}
+	if s.checkNavigationVersion(navdata.AirportID(airport), version, updatedAt) != nil {
+		s.health.navigation = componentHealth(aman.HealthUnavailable, "navigation_dataset_incompatible", updatedAt)
+		return
+	}
+	reason := ""
+	if !updatedAt.Before(version.EffectiveUntil) {
+		reason = "AIRAC_EXPIRED"
+	}
+	s.health.navigation = componentHealth(aman.HealthReady, reason, updatedAt)
 }
 
 func (s *Service) reconcileAirport(ctx context.Context, airport string) error {
@@ -1521,6 +1546,9 @@ func (s *Service) reconcileFlightPrimary(ctx context.Context, state aman.Airport
 	if err != nil {
 		return flight, err
 	}
+	if err := s.checkNavigationVersion(navdata.AirportID(observation.Destination), version, now); err != nil {
+		return flight, err
+	}
 	terminalPath, err := s.deps.Geometry.TerminalPath(ctx, navdata.AirportID(observation.Destination), feeder, group)
 	if err != nil {
 		return flight, err
@@ -1753,6 +1781,16 @@ func (s *Service) applyProjectedPrediction(ctx context.Context, state aman.Airpo
 		reason := "basic_terminal_estimate:" + route.fallbackReason
 		raw.DegradationReason = &reason
 		raw.Sources = []string{surveillanceRETASource(observation), "cached-terminal-fallback", "terminal-config:" + s.deps.Terminal.ConfigVersion}
+	}
+	if !now.Before(version.EffectiveUntil) {
+		reason := "AIRAC_EXPIRED"
+		if raw.DegradationReason != nil && *raw.DegradationReason != "" {
+			reason += "," + *raw.DegradationReason
+		}
+		raw.DegradationReason = &reason
+		if raw.Confidence == aman.ConfidenceHigh {
+			raw.Confidence = aman.ConfidenceMedium
+		}
 	}
 	if resolved.inferred {
 		reason := aman.STARRunwayInferred

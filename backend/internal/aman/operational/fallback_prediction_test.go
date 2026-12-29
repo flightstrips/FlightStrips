@@ -31,6 +31,77 @@ func fallbackFixture(t *testing.T, now time.Time) (*Service, aman.AirportState, 
 	return service, state, observation
 }
 
+func TestExpiredAIRACReportsDegradationAndKeepsRouteTiming(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
+	service, state, observation, _ := arrivalChangeFixture(now)
+	observation.AircraftType, observation.WakeCategory = stringPointer("B738"), stringPointer("M")
+	geometry := service.deps.Geometry.(arrivalChangeGeometry)
+	geometry.version.EffectiveUntil = now
+	geometry.path.Coverage, geometry.path.Digest = navdata.CoverageComplete, "validated-terminal"
+	service.deps.Terminal.Dataset = terminal.DatasetCompatibility{Cycle: geometry.version.Cycle, EffectiveFrom: geometry.version.EffectiveFrom, EffectiveUntil: now}
+	geometry.path.Version, geometry.route.Version = geometry.version, geometry.version
+	service.deps.Geometry = geometry
+	f, err := service.reconcileFlight(t.Context(), state, newFlight(observation, now), observation, now)
+	require.NoError(t, err)
+	require.NotNil(t, f.Prediction)
+	require.Equal(t, aman.PredictionBasisPerformanceWind, f.Prediction.Basis)
+	require.Equal(t, geometry.version.Cycle, f.Prediction.DatasetVersion)
+	require.Contains(t, *f.Prediction.DegradationReason, "AIRAC_EXPIRED")
+	require.NotEqual(t, aman.ConfidenceHigh, f.Prediction.Confidence)
+	require.NotNil(t, f.Prediction.HoldingFixETA)
+	require.NotNil(t, f.ActiveRouteKey)
+	service.deps.Now = func() time.Time { return now }
+	service.observeNavigationCache(t.Context(), state.Airport)
+	require.Equal(t, aman.HealthReady, service.health.navigation.Status)
+	require.Equal(t, "AIRAC_EXPIRED", service.health.navigation.Reason)
+	// A persisted route can outlive a rejected navigation refresh.
+	for _, cycle := range []string{"2611", ""} {
+		service.deps.Terminal.Dataset.Cycle = cycle
+		_, err = service.reconcileFlight(t.Context(), state, f, observation, now)
+		require.ErrorContains(t, err, "incompatible")
+		service.observeNavigationCache(t.Context(), state.Airport)
+		require.Equal(t, aman.HealthUnavailable, service.health.navigation.Status)
+	}
+}
+
+type missingTerminalGeometry struct{ arrivalChangeGeometry }
+
+func (g missingTerminalGeometry) ActiveGeometrySnapshot(ctx context.Context, airport navdata.AirportID) (navdata.ActiveGeometrySnapshot, error) {
+	snapshot, err := g.arrivalChangeGeometry.ActiveGeometrySnapshot(ctx, airport)
+	snapshot.TerminalPaths = nil
+	return snapshot, err
+}
+
+func TestExpiredAIRACWithoutTerminalPathsIsUnavailable(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
+	service, state, _ := fallbackFixture(t, now)
+	geometry := service.deps.Geometry.(arrivalChangeGeometry)
+	geometry.version.EffectiveUntil = now
+	service.deps.Terminal.Dataset = terminal.DatasetCompatibility{Cycle: geometry.version.Cycle, EffectiveFrom: geometry.version.EffectiveFrom, EffectiveUntil: now}
+	service.deps.Geometry = missingTerminalGeometry{geometry}
+	service.deps.Now = func() time.Time { return now }
+	service.observeNavigationCache(t.Context(), state.Airport)
+	require.Equal(t, aman.HealthUnavailable, service.health.navigation.Status)
+	require.Equal(t, "terminal_geometry_invalid", service.health.navigation.Reason)
+}
+
+func TestBasicPredictionRejectsFutureAIRACWithFreshSurveillance(t *testing.T) {
+	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
+	service, state, observation := fallbackFixture(t, now)
+	geometry := service.deps.Geometry.(arrivalChangeGeometry)
+	geometry.version.EffectiveFrom = now.Add(time.Second)
+	geometry.path.Version, geometry.route.Version = geometry.version, geometry.version
+	service.deps.Geometry = geometry
+	f := newFlight(observation, now)
+	_, err := service.reconcileFlight(t.Context(), state, f, observation, now)
+	require.ErrorContains(t, err, "not yet effective")
+	_, err = service.fallbackPredictionForRunway(t.Context(), state, f, observation, nil, geometry.path.RunwayGroup, now, "insertion")
+	require.ErrorContains(t, err, "not yet effective")
+	service.deps.Now = func() time.Time { return now }
+	service.observeNavigationCache(t.Context(), state.Airport)
+	require.Equal(t, aman.HealthUnavailable, service.health.navigation.Status)
+}
+
 func TestProviderFailureProducesFreshFallbackAndFeederETA(t *testing.T) {
 	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	service, state, observation := fallbackFixture(t, now)

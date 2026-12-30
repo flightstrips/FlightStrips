@@ -15,7 +15,7 @@ import type { SeparationSettings, ViewerSettings } from "@/lib/settings"
 import { cn } from "@/lib/utils"
 import type { FinalAirportOption, FinalConfig } from "@/separation/finals"
 
-export type SettingsSection = "playback" | "separation" | "final" | "privacy" | "keyboard"
+export type SettingsSection = "playback" | "separation" | "final" | "privacy" | "keyboard" | "credits"
 
 export const SETTINGS_SECTIONS: readonly { id: SettingsSection; label: string }[] = [
   { id: "playback", label: "Playback" },
@@ -23,6 +23,7 @@ export const SETTINGS_SECTIONS: readonly { id: SettingsSection; label: string }[
   { id: "final", label: "Final approach" },
   { id: "privacy", label: "Privacy & data" },
   { id: "keyboard", label: "Keyboard" },
+  { id: "credits", label: "Credits" },
 ]
 
 /** Reduced separation on final: sector present (runways known) and the airports it can apply to (runways + traffic). */
@@ -127,6 +128,14 @@ function SwitchRow({ id, label, checked, onChange, hint }: { id: string; label: 
         </p>
       )}
     </div>
+  )
+}
+
+function CreditLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className="text-foreground underline underline-offset-2">
+      {children}
+    </a>
   )
 }
 
@@ -374,6 +383,19 @@ export function SettingsDialog({ open, onOpenChange, section, onSectionChange, s
                     <Keyboard /> Keyboard shortcuts
                   </Button>
                 )}
+              </Section>
+            </TabsContent>
+
+            <TabsContent value="credits">
+              <Section title="Credits" description="Work by others that is used in the viewer.">
+                <div className="space-y-1">
+                  <h4 className="text-sm font-medium">Aircraft icons</h4>
+                  <p className="text-xs text-muted-foreground">
+                    By <CreditLink href="https://github.com/VATSIM-Radar/vatsim-radar">VATSIM Radar</CreditLink>, licensed under{" "}
+                    <CreditLink href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</CreditLink>. The icons are
+                    recoloured and resized for the map.
+                  </p>
+                </div>
               </Section>
             </TabsContent>
           </div>

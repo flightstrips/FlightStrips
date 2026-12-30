@@ -3,7 +3,9 @@
 Radar and historical FlightStrips boards share one playback timeline at
 `https://playback.flightstrips.dk`. This browser package incorporates the
 [ESplayback](https://github.com/flightstrips/esplayback) viewer; its MIT licence
-is retained in `LICENSE`. The real strip layouts are built from the sibling
+is retained in `LICENSE`. The aircraft icons are from
+[VATSIM Radar](https://github.com/VATSIM-Radar/vatsim-radar) under CC BY-NC 4.0; see
+`src/assets/aircraft/README.md`. The real strip layouts are built from the sibling
 FlightStrips frontend, using its existing store and presentation.
 
 ## Use

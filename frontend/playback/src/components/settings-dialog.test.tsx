@@ -37,10 +37,18 @@ describe("Settings dialog", () => {
     const { user } = setup()
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument()
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
-    expect(tabs).toEqual(["Playback", "Separation", "Final approach", "Privacy & data", "Keyboard"])
+    expect(tabs).toEqual(["Playback", "Separation", "Final approach", "Privacy & data", "Keyboard", "Credits"])
     expect(screen.getByRole("tab", { name: "Playback" })).toHaveAttribute("aria-selected", "true")
     await user.click(screen.getByRole("tab", { name: "Keyboard" }))
     expect(screen.getByRole("switch", { name: "Single-key shortcuts" })).toBeInTheDocument()
+  })
+
+  it("credits: names the source and licence of the aircraft icons and says they were changed", async () => {
+    const { user } = setup()
+    await user.click(screen.getByRole("tab", { name: "Credits" }))
+    expect(screen.getByRole("link", { name: "VATSIM Radar" })).toHaveAttribute("href", "https://github.com/VATSIM-Radar/vatsim-radar")
+    expect(screen.getByRole("link", { name: "CC BY-NC 4.0" })).toHaveAttribute("href", "https://creativecommons.org/licenses/by-nc/4.0/")
+    expect(screen.getByText(/recoloured and resized/)).toBeInTheDocument()
   })
 
   it("playback: position source and transition altitude", async () => {

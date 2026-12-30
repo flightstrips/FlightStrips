@@ -1,6 +1,7 @@
 import type { AircraftState } from "@/lib/core-types"
 import type { Session } from "@/lib/core-types"
 import type { SectorState } from "@/control/types"
+import { aircraftImage } from "./aircraft-icon"
 import { assignedFields, requestedLevel, trackingText, typeText, verticalTrend } from "./control-format"
 import { DEFAULT_TRANSITION_ALTITUDE, formatLevelShort } from "./level"
 
@@ -11,6 +12,8 @@ export interface PointProps {
   id: string
   callsign: string
   heading: number
+  /** Map image of the position symbol (type and colour). */
+  image: string
   level: string
   speed: string
   extra: string
@@ -89,6 +92,7 @@ export function buildPointCollection(states: readonly AircraftState[], selectedI
         id: s.trackId,
         callsign: s.callsign,
         heading: Number.isFinite(s.heading) ? s.heading : 0,
+        image: aircraftImage(s.flightPlan?.aircraft, s.control?.state ?? "", selected),
         level: alt,
         speed: spd,
         extra: selected ? (opts?.selectedExtra ?? "") : "",

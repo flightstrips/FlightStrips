@@ -162,8 +162,9 @@ value) and `progress.tsx` (forwards `value` to Radix so `aria-valuenow` exists).
 * Basemap: Protomaps flavor re-tinted by `scopeFlavor()` in `src/lib/map-style.ts` for the dark/black/grayscale
   flavors: scope background `#12161a`, land `#171c20`, water `#10151a`, roads `#242b30`-`#323d44`, boundaries
   `#4a565d`, labels `#76828a`. Light flavors ship unchanged.
-* Aircraft: light airliner silhouette `#d5dade` with a near-black outline, rotated to heading. Selected = green
-  `#22d07a` + ring.
+* Aircraft: VATSIM Radar icon of the filed type (`src/assets/aircraft`, credited in Settings → Credits), light
+  `#d5dade` with a near-black outline, rotated to heading and sized by type. An unknown type, or an icon that has not
+  loaded, shows an airliner silhouette. Selected = green `#22d07a` + ring.
 * Labels: callsign; when zoomed in, a second line with level, trend, cleared level and ground speed, and a third
   with what is assigned (heading or direct, speed, rate) when anything is. Aircraft we have assumed show these
   lines at every zoom. The selected aircraft gets the extended label on a backing box, joined to the symbol by a

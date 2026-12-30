@@ -19,7 +19,7 @@ import type { TrafficController } from "@/lib/traffic-controller"
 import type { MapConfig } from "@/lib/config"
 import type { LabelMode, LeaderSettings } from "@/lib/settings"
 import { basemapLayerIds, basemapLayerVisible, buildStyle, type BasemapMode } from "@/lib/map-style"
-import { ACCENT, AIRCRAFT_FILL, SECTOR_FILL, renderAircraftIcon } from "@/lib/aircraft-icon"
+import { ACCENT, provideAircraftImage } from "@/lib/aircraft-icon"
 import { AircraftTags } from "@/lib/aircraft-tags"
 import { DEFAULT_TRANSITION_ALTITUDE } from "@/lib/level"
 import { boundsOfStates, buildLeaderCollection, buildPointCollection, buildTrailCollection, type BoundsTuple } from "@/lib/geo"
@@ -300,6 +300,8 @@ export function MapView({
     const states = statesRef.current
     const opts = { visibility: vis, selectedExtra: extra, transitionAltitude: ta }
     const points = buildPointCollection(states, sel, opts)
+    // Images go in before the data: the map holds back every symbol while one is missing and the basemap sprite loads.
+    for (const { properties } of points.features) provideAircraftImage(map, properties.image, () => mapRef.current === map)
     ;(map.getSource(SRC_POINTS) as GeoJSONSource | undefined)?.setData(points as never)
     tagsRef.current?.setPoints(points.features)
     if (rulerRef.current.ruler) pushRuler()
@@ -487,14 +489,6 @@ export function MapView({
     // Aircraft sources/layers are added on 'style.load' (not 'load'): 'load' waits for every source, so a failing
     // basemap archive would otherwise leave the map without traffic. Idempotent, safe if the style is reloaded.
     const setupAircraft = () => {
-      for (const [name, color] of [
-        ["aircraft", AIRCRAFT_FILL],
-        ...Object.entries(SECTOR_FILL).map(([state, fill]) => [`aircraft-${state}`, fill] as const),
-        ["aircraft-selected", ACCENT],
-      ] as const) {
-        const img = renderAircraftIcon(color)
-        if (img && !map.hasImage(name)) map.addImage(name, img, { pixelRatio: 2 })
-      }
       const empty = { type: "FeatureCollection", features: [] } as const
       if (!map.getSource(SRC_AIRSPACE)) map.addSource(SRC_AIRSPACE, { type: "geojson", data: latest.current.airspace as never })
       if (!map.getSource(SRC_PROC_LINES)) map.addSource(SRC_PROC_LINES, { type: "geojson", data: latest.current.procedures.lines as never })
@@ -815,13 +809,7 @@ export function MapView({
         type: "symbol",
         source: SRC_POINTS,
         layout: {
-          // The position symbol takes the flight sector colour; without sector states it stays the neutral silhouette.
-          "icon-image": [
-            "case",
-            ["==", ["get", "selected"], 1], "aircraft-selected",
-            ["!=", ["get", "state"], ""], ["concat", "aircraft-", ["get", "state"]],
-            "aircraft",
-          ],
+          "icon-image": ["get", "image"],
           "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.32, 8, 0.45, 12, 0.6],
           "icon-rotate": ["get", "heading"],
           "icon-rotation-alignment": "map",

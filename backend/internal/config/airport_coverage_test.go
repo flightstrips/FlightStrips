@@ -33,10 +33,13 @@ func TestCoverageRadioCarriageAndConfiguredFallback(t *testing.T) {
 	require.Equal(t, []string{"tower"}, d.CoverageResponsibilities([]CoverageParticipant{app, area})["area"])
 	area.TunedFrequencies = nil
 	require.NotContains(t, d.CoverageResponsibilities([]CoverageParticipant{app, area}), "area")
-	area.Callsign = "UNCONFIGURED_CTR"
+	area.Callsign = "ZZ_UNCONFIGURED_CTR"
 	area.PrimaryFrequency = "121.000"
 	area.TunedFrequencies = []string{"118.000"}
 	require.Equal(t, []string{"tower"}, d.CoverageResponsibilities([]CoverageParticipant{app, area})["area"])
+	area.Callsign = "UNCONFIGURED_CTR"
+	require.NotContains(t, d.CoverageResponsibilities([]CoverageParticipant{app, area}), "area", "a callsign from another region cannot match by frequency")
+	area.Callsign = "ZZ_UNCONFIGURED_CTR"
 	area.Observer = true
 	require.NotContains(t, d.CoverageResponsibilities([]CoverageParticipant{app, area}), "area")
 	area.Observer = false

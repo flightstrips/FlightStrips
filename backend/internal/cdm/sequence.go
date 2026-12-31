@@ -679,6 +679,7 @@ func recoverExpiredTsat(strip *models.Strip, now time.Time) bool {
 		return false
 	}
 	updated := data.Clone()
+	keepFiledEobt(updated)
 	applyAutoSyncedTobtUpdate(updated, truncateCDMClockValue(addMinutes(timeToClock(now), 10)))
 	updated.TobtAutoAdjusted = true
 	updated.Tsat = nil

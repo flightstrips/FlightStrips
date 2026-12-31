@@ -180,6 +180,15 @@ func rememberFiledEobt(data *models.CdmData, filed string) {
 	}
 }
 
+// keepFiledEobt records the current EOBT as filed before an adjustment replaces
+// it. Data stored before FiledEobt existed would otherwise lose the adjustment
+// when EuroScope next reports the unchanged flight plan.
+func keepFiledEobt(data *models.CdmData) {
+	if helpers.ValueOrDefault(data.FiledEobt) == "" {
+		rememberFiledEobt(data, helpers.ValueOrDefault(data.EffectiveEobt()))
+	}
+}
+
 // PrepareEuroscopeLogonSync applies the initial logon threshold to the filed
 // estimate, including a pilot- or controller-confirmed TOBT. After a reconnect
 // with the same filed EOBT it applies to the current estimates instead, so an
@@ -226,6 +235,7 @@ func (c *ActionService) HandleClearanceTobt(ctx context.Context, session int32, 
 		return nil
 	}
 	updated := data.Clone()
+	keepFiledEobt(updated)
 	applyAutoSyncedTobtUpdate(updated, tobt)
 	if applyTobtRecalculationPolicy(updated, tobt) {
 		updated.MarkLocalRecalculationPending()
@@ -313,6 +323,7 @@ func (c *ActionService) normalizeMasterFlightEobt(ctx context.Context, session i
 		return false, nil
 	}
 
+	keepFiledEobt(updated)
 	updated.Eobt = &normalizedEobt
 	previousTobt := helpers.ValueOrDefault(updated.EffectiveTobt())
 	shouldAlignTobtWithEobt := shouldSyncEobtToTobt(normalizedEobt, now)
@@ -663,6 +674,7 @@ func (c *ActionService) handleReadyRequest(ctx context.Context, session int32, c
 	updated.Status = &rea
 	currentEobt := normalizeCalculationClock(helpers.ValueOrDefault(updated.EffectiveEobt()))
 	if currentEobt == "" || !isAfterOrEqual(readyTime, currentEobt) {
+		keepFiledEobt(updated)
 		updated.Eobt = &readyTime
 	}
 	updated.ReadySyncPending = s.client.isValid && s.usesViffSession(session)

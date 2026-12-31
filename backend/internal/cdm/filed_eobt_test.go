@@ -200,3 +200,68 @@ func TestPeriodicEobtCheckOnlyAdjustsLocalDepartures(t *testing.T) {
 	assert.Equal(t, map[string]string{"DEP": "1230"}, updated)
 	assertNoFlightPlanAmendment(t, hub)
 }
+
+func TestAdjustmentBeforeFirstSyncKeepsDataStoredBeforeFiledEobtExisted(t *testing.T) {
+	now := time.Now().UTC()
+	at := func(minutes int) *string {
+		return stringPtr(now.Add(time.Duration(minutes) * time.Minute).Format("1504"))
+	}
+	for name, tc := range map[string]struct {
+		data   *models.CdmData
+		adjust func(*testing.T, *Service, **models.CdmData)
+	}{
+		"clearance": {
+			data: &models.CdmData{Eobt: at(40), Tobt: at(40)},
+			adjust: func(t *testing.T, service *Service, _ **models.CdmData) {
+				require.NoError(t, service.HandleClearanceTobt(context.Background(), 7, "SAS123"))
+			},
+		},
+		"READY": {
+			data: &models.CdmData{Eobt: at(4), Tobt: at(4), Tsat: at(5), Ctot: at(20)},
+			adjust: func(t *testing.T, service *Service, _ **models.CdmData) {
+				require.NoError(t, service.HandleReadyRequest(context.Background(), 7, "SAS123", "EKCH_CL_DEL", "ATC"))
+			},
+		},
+		"periodic check": {
+			data: &models.CdmData{Eobt: at(120), Tobt: at(120)},
+			adjust: func(t *testing.T, service *Service, stored **models.CdmData) {
+				_, err := service.normalizeMasterFlightEobt(context.Background(), 7, "SAS123", *stored, now)
+				require.NoError(t, err)
+			},
+		},
+		"expired TSAT": {
+			data: &models.CdmData{Eobt: at(-15), Tobt: at(-15), Tsat: at(-12)},
+			adjust: func(t *testing.T, _ *Service, stored **models.CdmData) {
+				strip := &models.Strip{Callsign: "SAS123", CdmData: *stored}
+				require.True(t, recoverExpiredTsat(strip, now))
+				*stored = strip.CdmData
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stored := tc.data
+			filed := valueOrEmpty(stored.Eobt)
+			repo := &testutil.MockStripRepository{
+				GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
+					return &models.Strip{Callsign: "SAS123", Origin: "EKCH"}, nil
+				},
+				GetCdmDataForCallsignFn: func(context.Context, int32, string) (*models.CdmData, error) { return stored.Clone(), nil },
+				SetCdmDataFn: func(_ context.Context, _ int32, _ string, data *models.CdmData) (int64, error) {
+					stored = data.Clone()
+					return 1, nil
+				},
+			}
+			service := newTestCdmService(newTestClientWithAirportMasters(nil), withMilestoneAcknowledgements(repo), milestoneTestSessions(), nil)
+			service.client.isValid = false
+			markSessionNonLive(service, 7)
+
+			tc.adjust(t, service, &stored)
+			require.NotEqual(t, filed, valueOrEmpty(stored.Eobt))
+			require.Equal(t, filed, valueOrEmpty(stored.FiledEobt))
+
+			synced := service.PrepareEuroscopeEobtSync(7, stored, filed, time.Now().UTC())
+			assert.Equal(t, valueOrEmpty(stored.Eobt), valueOrEmpty(synced.Eobt))
+			assert.Equal(t, valueOrEmpty(stored.Tobt), valueOrEmpty(synced.Tobt))
+		})
+	}
+}

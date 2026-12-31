@@ -254,7 +254,7 @@ func (c *SyncService) syncCdmData(ctx context.Context, session *models.Session) 
 		}
 	}
 
-	normalized, err := s.normalizeMasterLookupEobts(ctx, session.ID, lookup, time.Now().UTC())
+	normalized, err := s.normalizeExistingMasterSessionEobts(ctx, session.ID, airport, time.Now().UTC())
 	if err != nil {
 		return err
 	}

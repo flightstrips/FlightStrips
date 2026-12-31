@@ -199,8 +199,6 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 	needsPdcValidation := false
 	squawkMembershipChanged := false
 	restartLifecycle := lifecycle.Restart
-	correctedEobt := ""
-	eobtClamped := false
 	observedPushback := false
 	initialPushbackTiming := snapshotPushbackTransitionTiming(existingStrip)
 	previousBay := ""
@@ -229,13 +227,7 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 
 		cdmData := internalModels.NewLegacyCdmData(&strip.Eobt, nil, nil, nil, nil, nil, &strip.Eobt, nil)
 		if isLocalCdmDeparture(strip.Origin, airport) {
-			var normalizedEobt string
-			cdmData, normalizedEobt, eobtClamped = s.prepareEuroscopeLogonSync(session, &internalModels.CdmData{}, strip.Eobt, time.Now().UTC())
-			if eobtClamped && normalizedEobt != strings.TrimSpace(strip.Eobt) {
-				correctedEobt = normalizedEobt
-			} else {
-				eobtClamped = false
-			}
+			cdmData = s.prepareEuroscopeLogonSync(session, &internalModels.CdmData{}, strip.Eobt, time.Now().UTC())
 		}
 
 		newStrip := &internalModels.Strip{
@@ -483,13 +475,7 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 		if restartLifecycle {
 			cdmData = internalModels.NewLegacyCdmData(&strip.Eobt, nil, nil, nil, nil, nil, &strip.Eobt, nil)
 			if isLocalCdmDeparture(origin, airport) {
-				var normalizedEobt string
-				cdmData, normalizedEobt, eobtClamped = s.prepareEuroscopeLogonSync(session, &internalModels.CdmData{}, strip.Eobt, time.Now().UTC())
-				if eobtClamped && normalizedEobt != strings.TrimSpace(strip.Eobt) {
-					correctedEobt = normalizedEobt
-				} else {
-					eobtClamped = false
-				}
+				cdmData = s.prepareEuroscopeLogonSync(session, &internalModels.CdmData{}, strip.Eobt, time.Now().UTC())
 			}
 			pdcData = (&internalModels.PdcData{}).Normalize()
 			nextOwners = []string{}
@@ -510,16 +496,10 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 			language = nil
 		} else if strip.Eobt != "" {
 			if isLocalCdmDeparture(origin, airport) {
-				var normalizedEobt string
 				if existingStrip.EuroscopeSeenAt == nil {
-					cdmData, normalizedEobt, eobtClamped = s.prepareEuroscopeLogonSync(session, cdmData, strip.Eobt, time.Now().UTC())
+					cdmData = s.prepareEuroscopeLogonSync(session, cdmData, strip.Eobt, time.Now().UTC())
 				} else {
-					cdmData, normalizedEobt, eobtClamped = s.prepareEuroscopeEobtSync(session, cdmData, strip.Eobt, time.Now().UTC())
-				}
-				if eobtClamped && normalizedEobt != strings.TrimSpace(strip.Eobt) {
-					correctedEobt = normalizedEobt
-				} else {
-					eobtClamped = false
+					cdmData = s.prepareEuroscopeEobtSync(session, cdmData, strip.Eobt, time.Now().UTC())
 				}
 			} else {
 				cdmData = prepareEuroscopeEobtWithoutCdm(cdmData, strip.Eobt, time.Now().UTC())
@@ -705,7 +685,6 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 
 		if !primaryChange {
 			amanStrip.Version = existingStrip.Version
-			s.sendCorrectedEuroscopeEobt(ctx, session, cid, strip.Callsign, correctedEobt, eobtClamped)
 			return s.observeSyncedStrip(ctx, amanStrip, existingStrip)
 		}
 
@@ -809,7 +788,6 @@ func (s *StripService) syncEuroscopeStrip(ctx context.Context, session int32, ci
 			return err
 		}
 	}
-	s.sendCorrectedEuroscopeEobt(ctx, session, cid, strip.Callsign, correctedEobt, eobtClamped)
 
 	if syncState != nil {
 		if routeNeedsUpdate {
@@ -1008,20 +986,18 @@ func (s *StripService) FlushHoldingClearances(ctx context.Context) error {
 	return nil
 }
 
-func (s *StripService) prepareEuroscopeEobtSync(session int32, data *internalModels.CdmData, eobt string, now time.Time) (*internalModels.CdmData, string, bool) {
+func (s *StripService) prepareEuroscopeEobtSync(session int32, data *internalModels.CdmData, eobt string, now time.Time) *internalModels.CdmData {
 	if s.cdmService != nil {
 		return s.cdmService.PrepareEuroscopeEobtSync(session, data, eobt, now)
 	}
-	return prepareEuroscopeEobtWithoutCdm(data, eobt, now), strings.TrimSpace(eobt), false
+	return prepareEuroscopeEobtWithoutCdm(data, eobt, now)
 }
 
-func (s *StripService) prepareEuroscopeLogonSync(session int32, data *internalModels.CdmData, eobt string, now time.Time) (*internalModels.CdmData, string, bool) {
+func (s *StripService) prepareEuroscopeLogonSync(session int32, data *internalModels.CdmData, eobt string, now time.Time) *internalModels.CdmData {
 	if service, ok := s.cdmService.(interface {
 		PrepareEuroscopeLogonSync(*internalModels.CdmData, string, time.Time) *internalModels.CdmData
 	}); ok {
-		updated := service.PrepareEuroscopeLogonSync(data, eobt, now)
-		normalizedEobt := helpers.ValueOrDefault(updated.EffectiveEobt())
-		return updated, normalizedEobt, normalizedEobt != strings.TrimSpace(eobt)
+		return service.PrepareEuroscopeLogonSync(data, eobt, now)
 	}
 	return s.prepareEuroscopeEobtSync(session, data, eobt, now)
 }
@@ -1059,16 +1035,6 @@ func hasProtectedSyncedTobt(data *internalModels.CdmData, previousEobt string) b
 		return true
 	}
 	return !(confirmedBy == internalModels.TobtConfirmedByATC && currentTobt == strings.TrimSpace(previousEobt))
-}
-
-func (s *StripService) sendCorrectedEuroscopeEobt(ctx context.Context, session int32, cid string, callsign string, correctedEobt string, clamped bool) {
-	if !clamped || correctedEobt == "" || s.esCommander == nil {
-		return
-	}
-	if dispatchErr := shared.DispatchCommand(ctx, session, euroscope.EobtEvent{Callsign: callsign, Eobt: correctedEobt}, func() { s.esCommander.SendEobt(session, cid, callsign, correctedEobt) }); dispatchErr != nil {
-		slog.WarnContext(ctx, "Command binding unavailable", slog.Any("error", dispatchErr))
-		return
-	}
 }
 
 func isLocalCdmDeparture(origin string, airport string) bool {

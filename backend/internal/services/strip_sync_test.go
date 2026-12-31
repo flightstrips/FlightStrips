@@ -265,7 +265,7 @@ func TestSyncEuroscopeStrip_ExistingStripAcceptsActiveHoldAndUpdatesSyncState(t 
 	assert.Equal(t, updatedStrip.HoldEat, existingStrip.HoldEat)
 }
 
-func TestSyncEuroscopeStrip_PreparesInitialEobtBeforePersistingAndCorrectsEuroscope(t *testing.T) {
+func TestSyncEuroscopeStrip_PreparesInitialEobtBeforePersistingWithoutAmendingFlightPlan(t *testing.T) {
 	ctx := context.Background()
 	const (
 		session       = int32(1)
@@ -288,7 +288,7 @@ func TestSyncEuroscopeStrip_PreparesInitialEobtBeforePersistingAndCorrectsEurosc
 
 	svc, _, esHub := newSyncTestFixture(t, nil, stripRepo)
 	cdmService := &spyStripCdmService{
-		prepareEobtSyncFn: func(gotSession int32, data *models.CdmData, eobt string, _ time.Time) (*models.CdmData, string, bool) {
+		prepareEobtSyncFn: func(gotSession int32, data *models.CdmData, eobt string, _ time.Time) *models.CdmData {
 			assert.Equal(t, session, gotSession)
 			assert.Equal(t, rawEobt, eobt)
 			updated := data.Clone()
@@ -299,7 +299,7 @@ func TestSyncEuroscopeStrip_PreparesInitialEobtBeforePersistingAndCorrectsEurosc
 			updated.TobtAutoSynced = true
 			updated.TobtConfirmedBy = nil
 			updated.TobtManuallyConfirmed = false
-			return updated, correctedEobt, true
+			return updated
 		},
 	}
 	svc.SetCdmService(cdmService)
@@ -319,11 +319,7 @@ func TestSyncEuroscopeStrip_PreparesInitialEobtBeforePersistingAndCorrectsEurosc
 	assert.Empty(t, helpers.ValueOrDefault(createdStrip.CdmData.TobtConfirmedBy))
 	assert.False(t, createdStrip.CdmData.TobtManuallyConfirmed)
 	assert.Equal(t, 1, cdmService.prepareEobtSyncCalls)
-	require.Len(t, esHub.Eobts, 1)
-	assert.Equal(t, session, esHub.Eobts[0].Session)
-	assert.Equal(t, cid, esHub.Eobts[0].Cid)
-	assert.Equal(t, callsign, esHub.Eobts[0].Callsign)
-	assert.Equal(t, correctedEobt, esHub.Eobts[0].Eobt)
+	assert.Empty(t, esHub.Eobts, "VATSIM locks the pilot out of a plan amended by ATC")
 }
 
 func TestPrepareEuroscopeEobtWithoutCdm_PreservesManualConfirmation(t *testing.T) {

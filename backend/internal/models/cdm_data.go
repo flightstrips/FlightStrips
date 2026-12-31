@@ -82,14 +82,17 @@ type CdmData struct {
 	Aobt              *string `json:"aobt,omitempty"`
 	// StartupGiven is set when startup was given by a START REQ transfer. A pushback also
 	// records AOBT, so AOBT alone does not tell whether startup was given.
-	StartupGiven              bool               `json:"startupGiven,omitempty"`
-	AobtViffPending           bool               `json:"aobtViffPending,omitempty"`
-	Atot                      *string            `json:"atot,omitempty"`
-	AtotViffPending           bool               `json:"atotViffPending,omitempty"`
-	Asat                      *string            `json:"asat,omitempty"`
-	Asrt                      *string            `json:"asrt,omitempty"`
-	Tsac                      *string            `json:"tsac,omitempty"`
-	Eobt                      *string            `json:"eobt,omitempty"`
+	StartupGiven    bool    `json:"startupGiven,omitempty"`
+	AobtViffPending bool    `json:"aobtViffPending,omitempty"`
+	Atot            *string `json:"atot,omitempty"`
+	AtotViffPending bool    `json:"atotViffPending,omitempty"`
+	Asat            *string `json:"asat,omitempty"`
+	Asrt            *string `json:"asrt,omitempty"`
+	Tsac            *string `json:"tsac,omitempty"`
+	Eobt            *string `json:"eobt,omitempty"`
+	// FiledEobt is the network flight-plan EOBT that Eobt was last derived from.
+	// Automatic adjustments only change Eobt, so the two can differ.
+	FiledEobt                 *string            `json:"filedEobt,omitempty"`
 	Aldt                      *string            `json:"aldt,omitempty"`
 	Status                    *string            `json:"status,omitempty"`
 	DeIce                     *string            `json:"deIce,omitempty"`
@@ -148,6 +151,7 @@ func (d *CdmData) Clone() *CdmData {
 	clone.Asrt = cloneStringPointer(d.Asrt)
 	clone.Tsac = cloneStringPointer(d.Tsac)
 	clone.Eobt = cloneStringPointer(d.Eobt)
+	clone.FiledEobt = cloneStringPointer(d.FiledEobt)
 	clone.Aldt = cloneStringPointer(d.Aldt)
 	clone.Status = cloneStringPointer(d.Status)
 	clone.DeIce = cloneStringPointer(d.DeIce)

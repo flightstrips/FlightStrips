@@ -9,12 +9,11 @@ import (
 
 type StripCdmService interface {
 	shared.CdmService
-	PrepareEuroscopeEobtSync(session int32, data *internalModels.CdmData, eobt string, now time.Time) (*internalModels.CdmData, string, bool)
+	PrepareEuroscopeEobtSync(session int32, data *internalModels.CdmData, eobt string, now time.Time) *internalModels.CdmData
 }
 
 type StripEuroscopeCommander interface {
 	shared.EuroscopeStripCommander
-	SendEobt(session int32, cid string, callsign string, eobt string)
 }
 
 type StripLifecycleStore interface {

@@ -142,6 +142,23 @@ func TestReturnedAircraftGetsItsCdmDataBack(t *testing.T) {
 			})
 		}
 	}
+
+	t.Run("full sync", func(t *testing.T) {
+		hub := newAircraftDisconnectTestHub(&aircraftAliveStripService{})
+		hub.send = make(chan internalMessage, 2)
+		hub.server.(*testutil.MockServer).StripRepoVal = &testutil.MockStripRepository{
+			GetCdmDataForCallsignFn: func(context.Context, int32, string) (*models.CdmData, error) {
+				return &models.CdmData{Eobt: &eobt, FiledEobt: &filed}, nil
+			},
+		}
+		client := &Client{hub: hub, session: 42, airport: "EKCH"}
+		hub.scheduleAircraftDisconnect(42, "SAS123", time.Minute)
+		service := newEuroscopeSyncServiceForClient(client)
+		require.NoError(t, service.syncStripsFromEvent(context.Background(), EuroscopeSyncRequest{Session: 42, Airport: "EKCH"},
+			[]eventseuroscope.Strip{{Callsign: "SAS123"}}))
+		require.Len(t, hub.send, 1)
+		assert.Equal(t, eobt, (<-hub.send).message.(eventseuroscope.CdmUpdateEvent).Eobt)
+	})
 }
 
 func TestReturnedAircraftWithoutReadableCdmDataStillReturns(t *testing.T) {

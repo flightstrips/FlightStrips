@@ -231,14 +231,23 @@ func (hub *Hub) clearEuroscopeSeen(ctx context.Context, session int32, callsign 
 }
 
 // publishRecoveredAircraft restores an aircraft that returned after a reported
-// disconnect. Plugins drop its CDM data on disconnect and would otherwise show
-// the filed EOBT instead of the adjusted one until the next CDM change.
+// disconnect for the session's frontend and EuroScope clients.
 func (hub *Hub) publishRecoveredAircraft(ctx context.Context, session int32, callsign string) {
 	if hub.server == nil {
 		return
 	}
 	if frontendHub := hub.server.GetFrontendHub(); frontendHub != nil {
 		shared.PublishStripUpdate(ctx, frontendHub, session, callsign)
+	}
+	hub.resendCdmData(ctx, session, callsign)
+}
+
+// resendCdmData gives plugins the stored CDM data of a returned aircraft. They
+// drop it on disconnect and would otherwise show the filed EOBT instead of the
+// adjusted one until the next CDM change.
+func (hub *Hub) resendCdmData(ctx context.Context, session int32, callsign string) {
+	if hub.server == nil {
+		return
 	}
 	strips := hub.server.GetStripRepository()
 	if strips == nil {

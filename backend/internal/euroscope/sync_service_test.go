@@ -184,6 +184,7 @@ type syncRuntimeSpy struct {
 	isMaster                bool
 	cancelDisconnectResult  bool
 	cancelDisconnectCalls   []string
+	resendCdmCalls          []string
 }
 
 func (s *syncRuntimeSpy) CancelOfflineTimer(_ int32, _ string) {}
@@ -191,6 +192,10 @@ func (s *syncRuntimeSpy) CancelOfflineTimer(_ int32, _ string) {}
 func (s *syncRuntimeSpy) CancelAircraftDisconnect(_ int32, callsign string) bool {
 	s.cancelDisconnectCalls = append(s.cancelDisconnectCalls, callsign)
 	return s.cancelDisconnectResult
+}
+
+func (s *syncRuntimeSpy) ResendCdmData(_ context.Context, _ int32, callsign string) {
+	s.resendCdmCalls = append(s.resendCdmCalls, callsign)
 }
 
 func (s *syncRuntimeSpy) EvaluateClientRunwayState(session int32, cid, callsign string, current, master pkgModels.ActiveRunways, isMaster bool) runwayClientEvaluation {
@@ -323,6 +328,7 @@ func TestSyncStripsFromEventQueuesUpdateWhenPendingDisconnectIsCancelled(t *test
 	stripService := &syncStripServiceSpy{
 		syncStripFn: func(context.Context, int32, string, interface{}, string) error {
 			assert.Equal(t, []string{callsign}, runtime.cancelDisconnectCalls, "disconnect worker must stop before the strip is marked seen")
+			assert.Empty(t, runtime.resendCdmCalls, "CDM data must be read after the strip is synced")
 			return nil
 		},
 	}
@@ -341,6 +347,12 @@ func TestSyncStripsFromEventQueuesUpdateWhenPendingDisconnectIsCancelled(t *test
 	require.NoError(t, err)
 	assert.Equal(t, []string{callsign}, runtime.cancelDisconnectCalls)
 	assert.Contains(t, syncState.SortedStripUpdates(), callsign)
+	assert.Equal(t, []string{callsign}, runtime.resendCdmCalls)
+
+	runtime.cancelDisconnectResult = false
+	stripService.syncStripFn = nil
+	require.NoError(t, service.syncStripsFromEvent(ctx, EuroscopeSyncRequest{Session: session, Airport: "EKCH"}, []esEvents.Strip{{Callsign: "SAS456"}}))
+	assert.Equal(t, []string{callsign}, runtime.resendCdmCalls, "aircraft that never left keep their CDM data")
 }
 
 func TestEuroscopeSyncServiceApplySync_MasterRunwaysRecalculateSession(t *testing.T) {

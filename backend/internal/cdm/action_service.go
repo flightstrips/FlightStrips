@@ -86,20 +86,19 @@ func (c *ActionService) HandleEobtUpdate(ctx context.Context, session int32, cal
 	now := time.Now().UTC()
 	before := snapshotCdm(cdmData)
 	prepared := c.prepareEobtUpdate(session, cdmData, eobt, now, true)
-	if prepared.previousEobt == prepared.normalizedEobt && !prepared.shouldForceRecalculate && !prepared.markerChanged {
-		if prepared.clamped && eobt != prepared.normalizedEobt {
-			c.pushCorrectedEobtToEuroscope(ctx, session, callsign, prepared.normalizedEobt)
-		}
+	// The controller's value is written to the flight plan by the caller, so
+	// EuroScope reporting it back is not a new estimate.
+	filedChanged := eobt != "" && helpers.ValueOrDefault(cdmData.FiledEobt) != eobt
+	if filedChanged {
+		prepared.updated.FiledEobt = &eobt
+	}
+	if prepared.previousEobt == prepared.normalizedEobt && !prepared.shouldForceRecalculate && !prepared.markerChanged && !filedChanged {
 		return nil
 	}
 
 	if err := s.persistCdmUpdate(ctx, session, callsign, before, prepared.updated); err != nil {
 		return err
 	}
-	if prepared.clamped && eobt != prepared.normalizedEobt {
-		c.pushCorrectedEobtToEuroscope(ctx, session, callsign, prepared.normalizedEobt)
-	}
-
 	if prepared.shouldTriggerRecalculate {
 		s.TriggerRecalculate(ctx, session, strip.Origin)
 		if prepared.shouldSyncTobt {
@@ -109,16 +108,19 @@ func (c *ActionService) HandleEobtUpdate(ctx context.Context, session int32, cal
 	return nil
 }
 
-func (c *ActionService) prepareEobtUpdate(session int32, data *models.CdmData, eobt string, now time.Time, replaceCapMarker bool) preparedEobtUpdate {
+// prepareEobtUpdate applies the EOBT cap and lets an unconfirmed TOBT follow a
+// new estimate. Without a new estimate the TOBT only moves when the cap applies,
+// because READY and similar actions can change the EOBT on its own.
+func (c *ActionService) prepareEobtUpdate(session int32, data *models.CdmData, eobt string, now time.Time, newEstimate bool) preparedEobtUpdate {
 	updated := data.Clone()
 	normalizedEobt, clamped := c.normalizeMasterEobtValue(session, eobt, now)
-	markerChanged := setEobtCapReasonMarker(updated, clamped, replaceCapMarker)
+	markerChanged := setEobtCapReasonMarker(updated, clamped, true)
 	shouldForceRecalculate := shouldForceRecalculateForStaleSequence(updated, now)
 	previousEobt := helpers.ValueOrDefault(updated.EffectiveEobt())
 	previousTobt := helpers.ValueOrDefault(updated.EffectiveTobt())
 	updated.Eobt = &normalizedEobt
 	shouldAlignTobtWithEobt := shouldSyncEobtToTobt(normalizedEobt, now)
-	shouldSyncTobt := shouldAlignTobtWithEobt && !hasProtectedConfirmedTobt(updated, previousEobt)
+	shouldSyncTobt := (newEstimate || clamped) && shouldAlignTobtWithEobt && !hasProtectedConfirmedTobt(updated, previousEobt)
 	shouldTriggerRecalculate := clamped || shouldAlignTobtWithEobt || shouldForceRecalculate
 	if shouldSyncTobt {
 		applyAutoSyncedTobtUpdate(updated, normalizedEobt)
@@ -144,22 +146,65 @@ func (c *ActionService) prepareEobtUpdate(session int32, data *models.CdmData, e
 // EOBT actions before an incoming EuroScope strip is persisted. This keeps the
 // initial session sync from bypassing master-session clamping and confirmation
 // metadata cleanup.
-func (c *ActionService) PrepareEuroscopeEobtSync(session int32, data *models.CdmData, eobt string, now time.Time) (*models.CdmData, string, bool) {
-	if data != nil && data.TobtAutoAdjusted && strings.TrimSpace(eobt) == helpers.ValueOrDefault(data.EffectiveEobt()) {
-		return data.Clone(), strings.TrimSpace(eobt), false
+//
+// The result is internal to FlightStrips. It must never be written back to the
+// flight plan: VATSIM treats that as an ATC amendment and locks the pilot out.
+func (c *ActionService) PrepareEuroscopeEobtSync(session int32, data *models.CdmData, eobt string, now time.Time) *models.CdmData {
+	filed := strings.TrimSpace(eobt)
+	unchanged := filedEobtApplied(data, filed)
+	eobt = filed
+	if unchanged {
+		eobt = helpers.ValueOrDefault(data.EffectiveEobt())
 	}
-	prepared := c.prepareEobtUpdate(session, data, strings.TrimSpace(eobt), now.UTC(), true)
-	return prepared.updated, prepared.normalizedEobt, prepared.clamped
+	var updated *models.CdmData
+	if data != nil && data.TobtAutoAdjusted && eobt == helpers.ValueOrDefault(data.EffectiveEobt()) {
+		updated = data.Clone()
+	} else {
+		updated = c.prepareEobtUpdate(session, data, eobt, now.UTC(), !unchanged).updated
+	}
+	rememberFiledEobt(updated, filed)
+	return updated
+}
+
+// filedEobtApplied reports whether data already reflects this filed EOBT. The
+// flight plan keeps the pilot's value after an automatic adjustment, so an
+// unchanged filed EOBT must not replace the adjusted estimates.
+func filedEobtApplied(data *models.CdmData, filed string) bool {
+	return data != nil && filed != "" && helpers.ValueOrDefault(data.FiledEobt) == filed &&
+		helpers.ValueOrDefault(data.EffectiveEobt()) != "" && helpers.ValueOrDefault(data.EffectiveTobt()) != ""
+}
+
+func rememberFiledEobt(data *models.CdmData, filed string) {
+	if filed != "" {
+		data.FiledEobt = &filed
+	}
+}
+
+// keepFiledEobt records the current EOBT as filed before an adjustment replaces
+// it. Data stored before FiledEobt existed would otherwise lose the adjustment
+// when EuroScope next reports the unchanged flight plan.
+func keepFiledEobt(data *models.CdmData) {
+	if helpers.ValueOrDefault(data.FiledEobt) == "" {
+		rememberFiledEobt(data, helpers.ValueOrDefault(data.EffectiveEobt()))
+	}
 }
 
 // PrepareEuroscopeLogonSync applies the initial logon threshold to the filed
-// estimate, including a pilot- or controller-confirmed TOBT.
+// estimate, including a pilot- or controller-confirmed TOBT. After a reconnect
+// with the same filed EOBT it applies to the current estimates instead, so an
+// aircraft keeps its place in the sequence.
 func (c *ActionService) PrepareEuroscopeLogonSync(data *models.CdmData, eobt string, now time.Time) *models.CdmData {
 	updated := data.Clone()
+	filed := strings.TrimSpace(eobt)
+	unchanged := filedEobtApplied(updated, filed)
+	if unchanged {
+		eobt = helpers.ValueOrDefault(updated.EffectiveEobt())
+	}
+	rememberFiledEobt(updated, filed)
 	eobt = truncateCDMClockValue(normalizeCalculationClock(eobt))
 	updated.Eobt = &eobt
 	tobt := eobt
-	if isExplicitlyConfirmedTobt(updated) {
+	if unchanged || isExplicitlyConfirmedTobt(updated) {
 		tobt = normalizeCalculationClock(helpers.ValueOrDefault(updated.EffectiveTobt()))
 		if _, valid := parseClock(tobt); !valid || minutesBetween(timeToClock(now), tobt) <= 40 {
 			return updated
@@ -190,15 +235,13 @@ func (c *ActionService) HandleClearanceTobt(ctx context.Context, session int32, 
 		return nil
 	}
 	updated := data.Clone()
+	keepFiledEobt(updated)
 	applyAutoSyncedTobtUpdate(updated, tobt)
 	if applyTobtRecalculationPolicy(updated, tobt) {
 		updated.MarkLocalRecalculationPending()
 	}
 	if err := c.service.persistCdmUpdate(ctx, session, callsign, snapshotCdm(data), updated); err != nil {
 		return err
-	}
-	if helpers.ValueOrDefault(data.EffectiveEobt()) != tobt {
-		c.pushCorrectedEobtToEuroscope(ctx, session, callsign, tobt)
 	}
 	c.service.TriggerRecalculate(ctx, session, strip.Origin)
 	c.pushTobtAsync(ctx, session, callsign, current, tobt)
@@ -257,27 +300,6 @@ func (c *ActionService) normalizeExistingMasterSessionEobts(ctx context.Context,
 	return normalizedAny, nil
 }
 
-func (c *ActionService) normalizeMasterLookupEobts(ctx context.Context, session int32, lookup map[string]*models.CdmData, now time.Time) (bool, error) {
-	s := c.service
-	if len(lookup) == 0 {
-		return false, nil
-	}
-
-	normalizedAny := false
-	for callsign, data := range lookup {
-		if strings.TrimSpace(callsign) == "" || data == nil {
-			continue
-		}
-		normalized, err := s.normalizeMasterFlightEobt(ctx, session, callsign, data, now)
-		if err != nil {
-			return normalizedAny, err
-		}
-		normalizedAny = normalizedAny || normalized
-	}
-
-	return normalizedAny, nil
-}
-
 func (c *ActionService) normalizeMasterFlightEobt(ctx context.Context, session int32, callsign string, data *models.CdmData, now time.Time) (bool, error) {
 	s := c.service
 	if data == nil {
@@ -301,6 +323,7 @@ func (c *ActionService) normalizeMasterFlightEobt(ctx context.Context, session i
 		return false, nil
 	}
 
+	keepFiledEobt(updated)
 	updated.Eobt = &normalizedEobt
 	previousTobt := helpers.ValueOrDefault(updated.EffectiveTobt())
 	shouldAlignTobtWithEobt := shouldSyncEobtToTobt(normalizedEobt, now)
@@ -313,7 +336,6 @@ func (c *ActionService) normalizeMasterFlightEobt(ctx context.Context, session i
 	if err := s.persistCdmUpdate(ctx, session, callsign, before, updated); err != nil {
 		return false, err
 	}
-	c.pushCorrectedEobtToEuroscope(ctx, session, callsign, normalizedEobt)
 	if shouldSyncTobt {
 		c.pushTobtAsync(ctx, session, callsign, previousTobt, normalizedEobt)
 	}
@@ -652,6 +674,7 @@ func (c *ActionService) handleReadyRequest(ctx context.Context, session int32, c
 	updated.Status = &rea
 	currentEobt := normalizeCalculationClock(helpers.ValueOrDefault(updated.EffectiveEobt()))
 	if currentEobt == "" || !isAfterOrEqual(readyTime, currentEobt) {
+		keepFiledEobt(updated)
 		updated.Eobt = &readyTime
 	}
 	updated.ReadySyncPending = s.client.isValid && s.usesViffSession(session)
@@ -1317,44 +1340,6 @@ func (c *ActionService) pushAobtAsync(ctx context.Context, session int32, callsi
 			)
 		}
 	}()
-}
-
-func (c *ActionService) pushCorrectedEobtToEuroscope(ctx context.Context, session int32, callsign, eobt string) {
-	s := c.service
-	if strings.TrimSpace(eobt) == "" {
-		return
-	}
-
-	if _, human := shared.HumanCommand(ctx); human {
-		if err := shared.DispatchCommand(ctx, session, euroscopeEvents.EobtEvent{Callsign: callsign, Eobt: eobt}, nil); err != nil {
-			slog.WarnContext(ctx, "CDM command binding unavailable", slog.Any("error", err))
-		}
-		return
-	}
-	if _, production := s.euroscopeHub.(shared.AutomaticCommandBindingProvider); production {
-		_ = shared.DispatchEuroscopeCommand(ctx, s.euroscopeHub, session, "", euroscopeEvents.EobtEvent{Callsign: callsign, Eobt: eobt}, nil)
-		return
-	}
-	masterCallsign := strings.TrimSpace(s.euroscopeHub.GetMasterCallsign(session))
-	if masterCallsign != "" {
-		controller, err := s.controllerRepo.GetByCallsign(ctx, session, masterCallsign)
-		if err == nil && controller != nil && controller.Cid != nil && strings.TrimSpace(*controller.Cid) != "" {
-			s.euroscopeHub.SendEobt(session, strings.TrimSpace(*controller.Cid), callsign, eobt)
-			return
-		}
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			slog.Warn("Failed to resolve master controller CID for EOBT sync",
-				slog.Int("session", int(session)),
-				slog.String("master_callsign", masterCallsign),
-				slog.Any("error", err),
-			)
-		}
-	}
-
-	s.euroscopeHub.Broadcast(session, euroscopeEvents.EobtEvent{
-		Callsign: callsign,
-		Eobt:     eobt,
-	})
 }
 
 func (c *ActionService) finalizeClxTobtUpdate(ctx context.Context, session int32, callsign string, airport string, shouldTriggerRecalculate bool) error {

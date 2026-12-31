@@ -52,6 +52,7 @@ type EuroscopeSyncResult struct {
 type euroscopeSyncRuntime interface {
 	CancelOfflineTimer(session int32, positionName string)
 	CancelAircraftDisconnect(session int32, callsign string) bool
+	ResendCdmData(ctx context.Context, session int32, callsign string)
 	EvaluateClientRunwayState(session int32, cid, callsign string, current, master models.ActiveRunways, isMaster bool) runwayClientEvaluation
 	ResyncSessionRunwayMismatchTargets(session int32, masterCID string, master models.ActiveRunways)
 	CurrentMasterStatus(session int32, cid, callsign string) (hasMaster bool, isMaster bool)
@@ -76,6 +77,12 @@ func (r euroscopeSyncHubRuntime) CancelAircraftDisconnect(session int32, callsig
 		return r.hub.cancelAircraftDisconnect(session, callsign)
 	}
 	return false
+}
+
+func (r euroscopeSyncHubRuntime) ResendCdmData(ctx context.Context, session int32, callsign string) {
+	if r.hub != nil {
+		r.hub.resendCdmData(ctx, session, callsign)
+	}
 }
 
 func (r euroscopeSyncHubRuntime) EvaluateClientRunwayState(session int32, cid, callsign string, current, master models.ActiveRunways, isMaster bool) runwayClientEvaluation {
@@ -556,6 +563,7 @@ func (s *EuroscopeSyncService) syncStripsFromEvent(ctx context.Context, request 
 			if syncState := shared.GetSyncState(ctx); syncState != nil {
 				syncState.MarkStripUpdate(strip.Callsign)
 			}
+			s.runtime.ResendCdmData(ctx, request.Session, strip.Callsign)
 		}
 	}
 	return nil

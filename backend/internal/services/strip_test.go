@@ -25,7 +25,7 @@ type spyStripCdmService struct {
 	called               bool
 	recalcTriggered      bool
 	prepareEobtSyncCalls int
-	prepareEobtSyncFn    func(session int32, data *models.CdmData, eobt string, now time.Time) (*models.CdmData, string, bool)
+	prepareEobtSyncFn    func(session int32, data *models.CdmData, eobt string, now time.Time) *models.CdmData
 	syncAsatErr          error
 	syncAsatFn           func()
 	deiceAcknowledged    bool
@@ -52,14 +52,14 @@ func (s *spyStripCdmService) HandleReadyRequest(_ context.Context, _ int32, _ st
 func (s *spyStripCdmService) HandleEobtUpdate(_ context.Context, _ int32, _ string, _ string, _ string, _ string) error {
 	panic("unexpected")
 }
-func (s *spyStripCdmService) PrepareEuroscopeEobtSync(session int32, data *models.CdmData, eobt string, now time.Time) (*models.CdmData, string, bool) {
+func (s *spyStripCdmService) PrepareEuroscopeEobtSync(session int32, data *models.CdmData, eobt string, now time.Time) *models.CdmData {
 	s.prepareEobtSyncCalls++
 	if s.prepareEobtSyncFn != nil {
 		return s.prepareEobtSyncFn(session, data, eobt, now)
 	}
 	updated := data.Clone()
 	updated.Eobt = &eobt
-	return updated, eobt, false
+	return updated
 }
 func (s *spyStripCdmService) HandleTobtUpdate(_ context.Context, _ int32, _ string, _ string, _ string, _ string) error {
 	panic("unexpected")

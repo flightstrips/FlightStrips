@@ -143,7 +143,7 @@ func TestInboundPollingSharedLifecycleAndRateLimit(t *testing.T) {
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`[{"callsign":"SAS1","departure":"EGLL","arrival":"EKCH","ctot":"1200","atot":"1145"}]`))}, nil
 		})}))
-		s := newCdmService(client, nil, &testutil.MockSessionRepository{ListFn: func(context.Context) ([]*models.Session, error) { return nil, nil }}, nil, testCdmPublisher{}, nil, nil)
+		s := newCdmService(client, nil, &testutil.MockSessionRepository{ListFn: func(context.Context) ([]*models.Session, error) { return nil, nil }}, testCdmPublisher{}, nil, nil)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		s.inbound.start(ctx)

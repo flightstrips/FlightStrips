@@ -26,17 +26,16 @@ import (
 const slowRecalculationThreshold = 250 * time.Millisecond
 
 type sequencingCandidate struct {
-	strip         *models.Strip
-	input         CalcInput
-	baseTime      string
-	naturalTtot   string
-	slot          SlotEntry
-	hasSlot       bool
-	hasCtot       bool
-	improvement   bool
-	started       bool
-	staleBase     bool
-	recoveredEobt string
+	strip       *models.Strip
+	input       CalcInput
+	baseTime    string
+	naturalTtot string
+	slot        SlotEntry
+	hasSlot     bool
+	hasCtot     bool
+	improvement bool
+	started     bool
+	staleBase   bool
 }
 
 type SequenceService struct {
@@ -169,24 +168,20 @@ func (s *SequenceService) recalculateAirport(ctx context.Context, session int32,
 		if strip == nil || shouldSkipStrip(strip) {
 			continue
 		}
-		recoveredEobt := ""
-		if recoverExpiredTsat(strip, now) {
-			recoveredEobt = valueOrEmpty(strip.CdmData.EffectiveEobt())
-		}
+		recoverExpiredTsat(strip, now)
 		calcInput := buildCalcInput(strip, config)
 		slot, hasSlot := existingSlotEntry(strip)
 		candidates = append(candidates, sequencingCandidate{
-			strip:         strip,
-			input:         calcInput,
-			baseTime:      selectCalculationBase(calcInput),
-			naturalTtot:   unconstrainedTtot(calcInput, config, now),
-			slot:          slot,
-			hasSlot:       hasSlot,
-			hasCtot:       strings.TrimSpace(valueOrEmpty(strip.EffectiveCtot())) != "",
-			improvement:   strip.CdmData != nil && strip.CdmData.IsImprovementOnlyRecalculation(),
-			started:       stripHasStarted(strip),
-			staleBase:     shouldInvalidateStaleTobt(calcInput, nowHHMMSS),
-			recoveredEobt: recoveredEobt,
+			strip:       strip,
+			input:       calcInput,
+			baseTime:    selectCalculationBase(calcInput),
+			naturalTtot: unconstrainedTtot(calcInput, config, now),
+			slot:        slot,
+			hasSlot:     hasSlot,
+			hasCtot:     strings.TrimSpace(valueOrEmpty(strip.EffectiveCtot())) != "",
+			improvement: strip.CdmData != nil && strip.CdmData.IsImprovementOnlyRecalculation(),
+			started:     stripHasStarted(strip),
+			staleBase:   shouldInvalidateStaleTobt(calcInput, nowHHMMSS),
 		})
 	}
 	span.SetAttributes(attribute.Int("candidate_count", len(candidates)))
@@ -379,15 +374,6 @@ func (s *SequenceService) recalculateAirport(ctx context.Context, session int32,
 				return fmt.Errorf("failed to persist recalculated CDM data for %s session %d", strip.Callsign, session)
 			}
 			strip.CdmData = updated
-			if candidate.recoveredEobt != "" {
-				// CDM updates only change the plugin's timing cache. Correct the
-				// flight plan too, including during silent recalculation, so the
-				// next EuroScope strip sync cannot undo this persisted recovery.
-				event := euroscopeEvents.EobtEvent{Callsign: strip.Callsign, Eobt: candidate.recoveredEobt}
-				if err := shared.DispatchEuroscopeCommand(ctx, s.euroscopeHub, session, "", event, func() { s.euroscopeHub.Broadcast(session, event) }); err != nil {
-					return err
-				}
-			}
 			if notify {
 				frontendUpdates = append(frontendUpdates, shared.BuildFrontendCdmDataEvent(strip.Callsign, updated))
 				euroscopeUpdates = append(euroscopeUpdates, shared.BuildEuroscopeCdmUpdateEvent(strip.Callsign, updated))
@@ -693,6 +679,7 @@ func recoverExpiredTsat(strip *models.Strip, now time.Time) bool {
 		return false
 	}
 	updated := data.Clone()
+	keepFiledEobt(updated)
 	applyAutoSyncedTobtUpdate(updated, truncateCDMClockValue(addMinutes(timeToClock(now), 10)))
 	updated.TobtAutoAdjusted = true
 	updated.Tsat = nil

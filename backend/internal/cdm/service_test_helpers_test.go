@@ -1,8 +1,10 @@
 package cdm
 
 import (
+	"FlightStrips/internal/models"
 	"FlightStrips/internal/repository"
 	"FlightStrips/internal/shared"
+	"FlightStrips/internal/testutil"
 	euroscopeEvents "FlightStrips/pkg/events/euroscope"
 	frontendEvents "FlightStrips/pkg/events/frontend"
 	"context"
@@ -17,10 +19,7 @@ func (testCdmPublisher) SendInboundDepartures(int32, frontendEvents.InboundDepar
 
 type testCdmEuroscope struct{}
 
-func (testCdmEuroscope) Broadcast(int32, euroscopeEvents.OutgoingMessage)            {}
 func (testCdmEuroscope) BroadcastCdmUpdates(int32, []euroscopeEvents.CdmUpdateEvent) {}
-func (testCdmEuroscope) GetMasterCallsign(int32) string                              { return "" }
-func (testCdmEuroscope) SendEobt(int32, string, string, string)                      {}
 
 type testCdmValidationReevaluator struct{}
 
@@ -32,16 +31,37 @@ func (testCdmValidationReevaluator) ReevaluateCtotValidationsForSession(context.
 	return nil
 }
 
-func newTestCdmService(client *Client, stripRepo CdmStripStore, sessionRepo repository.SessionRepository, controllerRepo repository.ControllerRepository) *Service {
+func newTestCdmService(client *Client, stripRepo CdmStripStore, sessionRepo repository.SessionRepository, _ repository.ControllerRepository) *Service {
+	if mock, ok := stripRepo.(*testutil.MockStripRepository); ok {
+		listDeparturesFromCdmRows(mock)
+	}
 	return newCdmService(
 		client,
 		stripRepo,
 		sessionRepo,
-		controllerRepo,
 		testCdmPublisher{},
 		testCdmEuroscope{},
 		testCdmValidationReevaluator{},
 	)
+}
+
+// listDeparturesFromCdmRows lets sync tests that only describe CDM rows serve
+// the same data to the periodic EOBT check, which reads the airport's departures.
+func listDeparturesFromCdmRows(mock *testutil.MockStripRepository) {
+	if mock.ListByOriginFn != nil || mock.GetCdmDataFn == nil {
+		return
+	}
+	mock.ListByOriginFn = func(ctx context.Context, session int32, origin string) ([]*models.Strip, error) {
+		rows, err := mock.GetCdmDataFn(ctx, session)
+		if err != nil {
+			return nil, err
+		}
+		strips := make([]*models.Strip, 0, len(rows))
+		for _, row := range rows {
+			strips = append(strips, &models.Strip{Callsign: row.Callsign, Session: session, Origin: origin, CdmData: row.Data})
+		}
+		return strips, nil
+	}
 }
 
 func newTestSequenceService(stripRepo CdmSequenceStripStore, sessionRepo repository.SessionRepository, configProvider ConfigProvider, frontend shared.CdmEventPublisher, euroscope CdmEuroscope) *SequenceService {

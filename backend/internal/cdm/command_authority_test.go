@@ -4,7 +4,6 @@ import (
 	"FlightStrips/internal/models"
 	"FlightStrips/internal/shared"
 	"FlightStrips/internal/testutil"
-	es "FlightStrips/pkg/events/euroscope"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -16,18 +15,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCDMCorrectionAndDeferredWorkRetainHumanAuthority(t *testing.T) {
+func TestCDMDeferredWorkRetainsHumanAuthority(t *testing.T) {
 	b := &testutil.MockCommandBinding{SessionID: 7, CIDValue: "OWN"}
 	ctx, err := shared.WithHumanCommand(context.Background(), b)
 	require.NoError(t, err)
 	ctx = detachedContext(ctx)
-	hub := &testutil.MockEuroscopeHub{GetMasterCallsignFn: func(int32) string { t.Fatal("human correction consulted master"); return "MASTER" }}
-	c := &ActionService{service: &Service{euroscopeHub: hub}}
-	c.pushCorrectedEobtToEuroscope(ctx, 7, "SAS123", "1234")
-	require.Equal(t, []es.OutgoingMessage{es.EobtEvent{Callsign: "SAS123", Eobt: "1234"}}, b.Sent())
+	c := &ActionService{service: &Service{euroscopeHub: &testutil.MockEuroscopeHub{}}}
 	b.Unavailable.Store(true)
-	c.pushCorrectedEobtToEuroscope(ctx, 7, "SAS123", "1300")
-	require.Len(t, b.Sent(), 1)
 	require.Error(t, c.PushTobt(ctx, 7, "SAS123", "1300"))
 	require.Error(t, c.sendPendingAobt(ctx, 7, "SAS123"))
 	require.Error(t, c.sendPendingAtot(ctx, 7, "SAS123"))

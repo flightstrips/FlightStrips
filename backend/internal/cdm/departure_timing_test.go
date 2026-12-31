@@ -11,7 +11,6 @@ import (
 
 	"FlightStrips/internal/models"
 	"FlightStrips/internal/testutil"
-	euroscopeEvents "FlightStrips/pkg/events/euroscope"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -54,11 +53,11 @@ func TestLogonTobtThresholdIncludesConfirmedEstimates(t *testing.T) {
 	}
 }
 
-func TestClearanceTobtAlignsEobtAfterPersistenceIncludingConfirmedEstimates(t *testing.T) {
+func TestClearanceTobtAlignsEobtWithoutAmendingFlightPlanIncludingConfirmedEstimates(t *testing.T) {
 	for _, source := range []string{"", models.TobtConfirmedByPilot, models.TobtConfirmedByATC} {
 		t.Run("confirmation="+source, func(t *testing.T) {
 			future := time.Now().UTC().Add(40 * time.Minute).Format("1504")
-			data := &models.CdmData{Tobt: &future, Eobt: &future}
+			data := &models.CdmData{Tobt: &future, Eobt: &future, FiledEobt: &future}
 			if source != "" {
 				data.TobtConfirmedBy = &source
 				data.TobtManuallyConfirmed = true
@@ -77,18 +76,8 @@ func TestClearanceTobtAlignsEobtAfterPersistenceIncludingConfirmedEstimates(t *t
 					return 1, nil
 				},
 			}
-			hub := &testutil.MockEuroscopeHub{
-				GetMasterCallsignFn: func(int32) string {
-					assert.True(t, persisted, "EOBT must be sent after persistence")
-					return "EKCH_CL_DEL"
-				},
-			}
-			controllers := &testutil.MockControllerRepository{
-				GetByCallsignFn: func(context.Context, int32, string) (*models.Controller, error) {
-					return &models.Controller{Cid: stringPtr("12345")}, nil
-				},
-			}
-			service := newTestCdmService(newTestClientWithAirportMasters(nil), withMilestoneAcknowledgements(repo), milestoneTestSessions(), controllers)
+			hub := &testutil.MockEuroscopeHub{}
+			service := newTestCdmService(newTestClientWithAirportMasters(nil), withMilestoneAcknowledgements(repo), milestoneTestSessions(), &testutil.MockControllerRepository{})
 			service.client.isValid = false
 			setTestCdmEuroscope(service, hub)
 			require.NoError(t, service.HandleClearanceTobt(context.Background(), 779, "SAS779"))
@@ -97,8 +86,11 @@ func TestClearanceTobtAlignsEobtAfterPersistenceIncludingConfirmedEstimates(t *t
 			assert.Nil(t, data.TobtConfirmedBy)
 			assert.Equal(t, *data.Tobt, *data.Eobt)
 			assert.InDelta(t, 15, minutesBetween(time.Now().UTC().Format("1504"), *data.Tobt), 1)
-			require.Len(t, hub.Eobts, 1)
-			assert.Equal(t, *data.Eobt, hub.Eobts[0].Eobt)
+			assertNoFlightPlanAmendment(t, hub)
+
+			synced := service.PrepareEuroscopeEobtSync(779, data, future, time.Now().UTC())
+			assert.Equal(t, *data.Tobt, *synced.Tobt, "the unchanged flight plan must not undo CLD")
+			assert.Equal(t, *data.Eobt, *synced.Eobt)
 		})
 	}
 }
@@ -528,33 +520,22 @@ func TestPeriodicSequenceRecoversTsatBeforeInvalidation(t *testing.T) {
 	assert.Nil(t, strip.EffectiveTsat())
 }
 
-func TestExpiredTsatRecoverySyncsFlightPlanEobtAfterPersistence(t *testing.T) {
+func TestExpiredTsatRecoverySurvivesSyncWithoutAmendingFlightPlan(t *testing.T) {
 	for _, notify := range []bool{false, true} {
 		for _, failPersistence := range []bool{false, true} {
 			t.Run(fmt.Sprintf("notify=%t/fail_persistence=%t", notify, failPersistence), func(t *testing.T) {
 				ctx := context.Background()
 				now := time.Date(2026, 10, 11, 12, 0, 0, 0, time.UTC)
 				stored := &models.CdmData{
-					Tobt: stringPtr("1140"), Eobt: stringPtr("1230"), Tsat: stringPtr("115100"), Ttot: stringPtr("120100"),
+					Tobt: stringPtr("1140"), Eobt: stringPtr("1230"), FiledEobt: stringPtr("1230"), Tsat: stringPtr("115100"), Ttot: stringPtr("120100"),
 					TobtConfirmedBy: stringPtr(models.TobtConfirmedByPilot), TobtManuallyConfirmed: true,
 				}
 				hub := &testutil.MockEuroscopeHub{}
-				corrections := func() []string {
-					var values []string
-					for _, message := range hub.Broadcasts {
-						if event, ok := message.(euroscopeEvents.EobtEvent); ok {
-							assert.Equal(t, "SAS779", event.Callsign)
-							values = append(values, event.Eobt)
-						}
-					}
-					return values
-				}
 				repo := &testutil.MockStripRepository{
 					ListByOriginFn: func(context.Context, int32, string) ([]*models.Strip, error) {
 						return []*models.Strip{{Callsign: "SAS779", Origin: "EKCH", Runway: stringPtr("22R"), EuroscopeSeenAt: &now, CdmData: stored.Clone()}}, nil
 					},
 					SetCdmDataFn: func(_ context.Context, _ int32, _ string, data *models.CdmData) (int64, error) {
-						assert.Empty(t, corrections(), "flight-plan EOBT must not be sent before persistence succeeds")
 						if failPersistence {
 							return 0, fmt.Errorf("persistence failed")
 						}
@@ -573,24 +554,22 @@ func TestExpiredTsatRecoverySyncsFlightPlanEobtAfterPersistence(t *testing.T) {
 				err := recalculate()
 				if failPersistence {
 					require.ErrorContains(t, err, "persistence failed")
-					assert.Empty(t, corrections())
 					assert.Equal(t, "1230", valueOrEmpty(stored.Eobt))
 					return
 				}
 				require.NoError(t, err)
-				require.Equal(t, []string{"1210"}, corrections())
 				assert.Equal(t, "1210", valueOrEmpty(stored.Tobt))
 				assert.Equal(t, "1210", valueOrEmpty(stored.Eobt))
-				// EuroScope updates the actual flight plan through EobtEvent;
-				// the next strip sync now echoes the recovered EOBT.
+				// The flight plan still carries the pilot's EOBT, so the next
+				// strip sync must not undo the recovery.
 				action := &ActionService{service: newTestCdmService(newTestClientWithAirportMasters(nil), repo, milestoneTestSessions(), &testutil.MockControllerRepository{})}
-				updated, eobt, clamped := action.PrepareEuroscopeEobtSync(779, stored, corrections()[0], now)
-				assert.False(t, clamped)
-				assert.Equal(t, "1210", eobt)
+				updated := action.PrepareEuroscopeEobtSync(779, stored, "1230", now)
+				assert.Equal(t, "1210", valueOrEmpty(updated.Eobt))
 				assert.Equal(t, "1210", valueOrEmpty(updated.Tobt))
 				stored = updated
 				require.NoError(t, recalculate())
-				assert.Equal(t, []string{"1210"}, corrections(), "unchanged recovery must not resend the flight-plan command")
+				assert.Equal(t, "1210", valueOrEmpty(stored.Eobt))
+				assertNoFlightPlanAmendment(t, hub)
 			})
 		}
 	}

@@ -95,6 +95,9 @@ func TestSyncCdmData_AcceptsAndClearsRequestedTobt(t *testing.T) {
 					Data:     existing.Clone(),
 				}}, nil
 			},
+			ListByOriginFn: func(context.Context, int32, string) ([]*models.Strip, error) {
+				return []*models.Strip{{Callsign: callsign, Origin: "EKCH", CdmData: persisted.Clone()}}, nil
+			},
 			SetCdmDataFn: func(_ context.Context, session int32, gotCallsign string, data *models.CdmData) (int64, error) {
 				if session != sessionID || gotCallsign != callsign {
 					t.Fatalf("unexpected persistence target %d %s", session, gotCallsign)
@@ -450,7 +453,6 @@ func TestSyncCdmData_MasterSession_NormalizesExistingFarFutureEobt(t *testing.T)
 	const sessionID = int32(90)
 	const callsign = "SAS190"
 	const airport = "EKCH"
-	const masterCid = "777888"
 	now := time.Now().UTC()
 	rawFutureEobt := truncateCDMClockValue(addMinutes(timeToClock(now), 60))
 	expectedClamped := truncateCDMClockValue(addMinutes(timeToClock(now), masterEobtClampTarget))
@@ -473,27 +475,15 @@ func TestSyncCdmData_MasterSession_NormalizesExistingFarFutureEobt(t *testing.T)
 		Tobt: testStringPtr(currentTobt),
 	}).Normalize()
 	var persisted *models.CdmData
-	euroscopeHub := &testutil.MockEuroscopeHub{
-		GetMasterCallsignFn: func(int32) string {
-			return "EKCH_A_TWR"
-		},
-	}
-	controllerRepo := &testutil.MockControllerRepository{
-		GetByCallsignFn: func(_ context.Context, session int32, callsign string) (*models.Controller, error) {
-			if session != sessionID {
-				t.Fatalf("unexpected session %d", session)
-			}
-			if callsign != "EKCH_A_TWR" {
-				t.Fatalf("unexpected callsign %s", callsign)
-			}
-			return &models.Controller{Cid: testStringPtr(masterCid)}, nil
-		},
-	}
+	euroscopeHub := &testutil.MockEuroscopeHub{}
 	service := newTestCdmService(
 		NewClient(WithAPIKey("test-key"), WithBaseURL(server.URL)),
 		&testutil.MockStripRepository{
 			GetCdmDataFn: func(context.Context, int32) ([]*models.CdmDataRow, error) {
-				return []*models.CdmDataRow{{Callsign: callsign, Data: initial.Clone()}}, nil
+				return []*models.CdmDataRow{
+					{Callsign: callsign, Data: initial.Clone()},
+					{Callsign: "BAW190", Data: initial.Clone()}, // arrival; persisting it fails the test
+				}, nil
 			},
 			GetByCallsignFn: func(_ context.Context, gotSession int32, gotCallsign string) (*models.Strip, error) {
 				if gotSession != sessionID || gotCallsign != callsign {
@@ -528,7 +518,7 @@ func TestSyncCdmData_MasterSession_NormalizesExistingFarFutureEobt(t *testing.T)
 			},
 		},
 		&testutil.MockSessionRepository{},
-		controllerRepo,
+		&testutil.MockControllerRepository{},
 	)
 	setTestCdmEuroscope(service, euroscopeHub)
 
@@ -557,19 +547,13 @@ func TestSyncCdmData_MasterSession_NormalizesExistingFarFutureEobt(t *testing.T)
 	if persisted.Calculation.ReasonMarkers[0].Kind != eobtCappedReasonKind {
 		t.Fatalf("expected first reason marker %q, got %#v", eobtCappedReasonKind, persisted.Calculation.ReasonMarkers)
 	}
-	if len(euroscopeHub.Eobts) != 1 {
-		t.Fatalf("expected one EuroScope EOBT sync-back, got %d", len(euroscopeHub.Eobts))
-	}
-	if euroscopeHub.Eobts[0].Cid != masterCid || euroscopeHub.Eobts[0].Eobt != expectedClamped {
-		t.Fatalf("unexpected EuroScope EOBT sync-back: %#v", euroscopeHub.Eobts[0])
-	}
+	assertNoFlightPlanAmendment(t, euroscopeHub)
 }
 
 func TestSyncCdmData_MasterSession_NormalizesEmptyEobt(t *testing.T) {
 	const sessionID = int32(93)
 	const callsign = "SAS193"
 	const airport = "EKCH"
-	const masterCid = "777891"
 	now := time.Now().UTC()
 	expectedClamped := truncateCDMClockValue(addMinutes(timeToClock(now), masterEobtClampTarget))
 	currentTobt := expectedClamped
@@ -590,22 +574,7 @@ func TestSyncCdmData_MasterSession_NormalizesEmptyEobt(t *testing.T) {
 		Tobt: testStringPtr(currentTobt),
 	}).Normalize()
 	var persisted *models.CdmData
-	euroscopeHub := &testutil.MockEuroscopeHub{
-		GetMasterCallsignFn: func(int32) string {
-			return "EKCH_A_TWR"
-		},
-	}
-	controllerRepo := &testutil.MockControllerRepository{
-		GetByCallsignFn: func(_ context.Context, session int32, callsign string) (*models.Controller, error) {
-			if session != sessionID {
-				t.Fatalf("unexpected session %d", session)
-			}
-			if callsign != "EKCH_A_TWR" {
-				t.Fatalf("unexpected callsign %s", callsign)
-			}
-			return &models.Controller{Cid: testStringPtr(masterCid)}, nil
-		},
-	}
+	euroscopeHub := &testutil.MockEuroscopeHub{}
 	service := newTestCdmService(
 		NewClient(WithAPIKey("test-key"), WithBaseURL(server.URL)),
 		&testutil.MockStripRepository{
@@ -645,7 +614,7 @@ func TestSyncCdmData_MasterSession_NormalizesEmptyEobt(t *testing.T) {
 			},
 		},
 		&testutil.MockSessionRepository{},
-		controllerRepo,
+		&testutil.MockControllerRepository{},
 	)
 	setTestCdmEuroscope(service, euroscopeHub)
 
@@ -674,19 +643,13 @@ func TestSyncCdmData_MasterSession_NormalizesEmptyEobt(t *testing.T) {
 	if persisted.Calculation.ReasonMarkers[0].Kind != eobtCappedReasonKind {
 		t.Fatalf("expected first reason marker %q, got %#v", eobtCappedReasonKind, persisted.Calculation.ReasonMarkers)
 	}
-	if len(euroscopeHub.Eobts) != 1 {
-		t.Fatalf("expected one EuroScope EOBT sync-back, got %d", len(euroscopeHub.Eobts))
-	}
-	if euroscopeHub.Eobts[0].Cid != masterCid || euroscopeHub.Eobts[0].Eobt != expectedClamped {
-		t.Fatalf("unexpected EuroScope EOBT sync-back: %#v", euroscopeHub.Eobts[0])
-	}
+	assertNoFlightPlanAmendment(t, euroscopeHub)
 }
 
 func TestSyncCdmData_MasterSession_KeepsFreshCtotWhenEobtNormalizationAlsoRuns(t *testing.T) {
 	const sessionID = int32(91)
 	const callsign = "SAS191"
 	const airport = "EKCH"
-	const masterCid = "777889"
 	now := time.Now().UTC()
 	rawFutureEobt := truncateCDMClockValue(addMinutes(timeToClock(now), 60))
 	currentTobt := truncateCDMClockValue(addMinutes(timeToClock(now), 35))
@@ -722,22 +685,7 @@ func TestSyncCdmData_MasterSession_KeepsFreshCtotWhenEobtNormalizationAlsoRuns(t
 	}).Normalize()
 	var persisted *models.CdmData
 	var persistCount int
-	euroscopeHub := &testutil.MockEuroscopeHub{
-		GetMasterCallsignFn: func(int32) string {
-			return "EKCH_A_TWR"
-		},
-	}
-	controllerRepo := &testutil.MockControllerRepository{
-		GetByCallsignFn: func(_ context.Context, session int32, callsign string) (*models.Controller, error) {
-			if session != sessionID {
-				t.Fatalf("unexpected session %d", session)
-			}
-			if callsign != "EKCH_A_TWR" {
-				t.Fatalf("unexpected callsign %s", callsign)
-			}
-			return &models.Controller{Cid: testStringPtr(masterCid)}, nil
-		},
-	}
+	euroscopeHub := &testutil.MockEuroscopeHub{}
 	service := newTestCdmService(
 		NewClient(WithAPIKey("test-key"), WithBaseURL(server.URL)),
 		&testutil.MockStripRepository{
@@ -755,6 +703,13 @@ func TestSyncCdmData_MasterSession_KeepsFreshCtotWhenEobtNormalizationAlsoRuns(t
 					Runway:   testStringPtr("22R"),
 				}, nil
 			},
+			ListByOriginFn: func(context.Context, int32, string) ([]*models.Strip, error) {
+				current := initial
+				if persisted != nil {
+					current = persisted
+				}
+				return []*models.Strip{{Callsign: callsign, Session: sessionID, Origin: airport, CdmData: current.Clone()}}, nil
+			},
 			SetCdmDataFn: func(_ context.Context, session int32, gotCallsign string, data *models.CdmData) (int64, error) {
 				if session != sessionID || gotCallsign != callsign {
 					t.Fatalf("unexpected persistence target %d %s", session, gotCallsign)
@@ -768,7 +723,7 @@ func TestSyncCdmData_MasterSession_KeepsFreshCtotWhenEobtNormalizationAlsoRuns(t
 			},
 		},
 		&testutil.MockSessionRepository{},
-		controllerRepo,
+		&testutil.MockControllerRepository{},
 	)
 	setTestCdmEuroscope(service, euroscopeHub)
 
@@ -800,16 +755,13 @@ func TestSyncCdmData_MasterSession_KeepsFreshCtotWhenEobtNormalizationAlsoRuns(t
 	if got := valueOrEmpty(persisted.EcfmpID); got != "REGUL" {
 		t.Fatalf("expected the fresh CTOT regulation reason to be retained, got %q", got)
 	}
-	if len(euroscopeHub.Eobts) != 1 {
-		t.Fatalf("expected one EuroScope EOBT sync-back, got %d", len(euroscopeHub.Eobts))
-	}
+	assertNoFlightPlanAmendment(t, euroscopeHub)
 }
 
 func TestSyncCdmData_MasterSession_DoesNotOverwriteConfirmedTobtDuringEobtNormalization(t *testing.T) {
 	const sessionID = int32(92)
 	const callsign = "SAS192"
 	const airport = "EKCH"
-	const masterCid = "777890"
 	now := time.Now().UTC()
 	rawFutureEobt := truncateCDMClockValue(addMinutes(timeToClock(now), 60))
 	currentTobt := "0000"
@@ -835,22 +787,7 @@ func TestSyncCdmData_MasterSession_DoesNotOverwriteConfirmedTobtDuringEobtNormal
 		TobtManuallyConfirmed: true,
 	}).Normalize()
 	var persisted *models.CdmData
-	euroscopeHub := &testutil.MockEuroscopeHub{
-		GetMasterCallsignFn: func(int32) string {
-			return "EKCH_A_TWR"
-		},
-	}
-	controllerRepo := &testutil.MockControllerRepository{
-		GetByCallsignFn: func(_ context.Context, session int32, callsign string) (*models.Controller, error) {
-			if session != sessionID {
-				t.Fatalf("unexpected session %d", session)
-			}
-			if callsign != "EKCH_A_TWR" {
-				t.Fatalf("unexpected callsign %s", callsign)
-			}
-			return &models.Controller{Cid: testStringPtr(masterCid)}, nil
-		},
-	}
+	euroscopeHub := &testutil.MockEuroscopeHub{}
 	service := newTestCdmService(
 		NewClient(WithAPIKey("test-key"), WithBaseURL(server.URL)),
 		&testutil.MockStripRepository{
@@ -890,7 +827,7 @@ func TestSyncCdmData_MasterSession_DoesNotOverwriteConfirmedTobtDuringEobtNormal
 			},
 		},
 		&testutil.MockSessionRepository{},
-		controllerRepo,
+		&testutil.MockControllerRepository{},
 	)
 	setTestCdmEuroscope(service, euroscopeHub)
 
@@ -913,9 +850,7 @@ func TestSyncCdmData_MasterSession_DoesNotOverwriteConfirmedTobtDuringEobtNormal
 	if !persisted.TobtManuallyConfirmed {
 		t.Fatalf("expected TOBT manual confirmation to be preserved, got %#v", persisted)
 	}
-	if len(euroscopeHub.Eobts) != 1 {
-		t.Fatalf("expected one EuroScope EOBT sync-back, got %d", len(euroscopeHub.Eobts))
-	}
+	assertNoFlightPlanAmendment(t, euroscopeHub)
 }
 
 func TestSyncCdmData_UsesNestedCtotForFrontendUpdate(t *testing.T) {

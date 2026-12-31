@@ -24,7 +24,6 @@ type Service struct {
 	client                 *Client
 	stripRepo              CdmStripStore
 	sessionRepo            repository.SessionRepository
-	controllerRepo         repository.ControllerRepository
 	publisher              shared.CdmEventPublisher
 	euroscopeHub           CdmEuroscope
 	configProvider         ConfigProvider
@@ -44,18 +43,16 @@ type StripValidationReevaluator interface {
 	ReevaluateCtotValidationsForSession(ctx context.Context, session int32, publish bool) error
 }
 
+// CdmEuroscope deliberately offers no way to amend a flight plan. CDM adjusts
+// its own estimates, and VATSIM locks a plan for the pilot once ATC amends it.
 type CdmEuroscope interface {
-	Broadcast(session int32, message euroscopeEvents.OutgoingMessage)
 	BroadcastCdmUpdates(session int32, events []euroscopeEvents.CdmUpdateEvent)
-	GetMasterCallsign(session int32) string
-	SendEobt(session int32, cid string, callsign string, eobt string)
 }
 
 type ServiceDependencies struct {
 	Client                *Client
 	Strips                CdmStripStore
 	Sessions              repository.SessionRepository
-	Controllers           repository.ControllerRepository
 	Frontend              shared.CdmEventPublisher
 	Euroscope             CdmEuroscope
 	ValidationReevaluator StripValidationReevaluator
@@ -78,7 +75,6 @@ func NewCdmService(deps ServiceDependencies) (*Service, error) {
 		{"client", deps.Client},
 		{"strip store", deps.Strips},
 		{"session repository", deps.Sessions},
-		{"controller repository", deps.Controllers},
 		{"frontend publisher", deps.Frontend},
 		{"EuroScope publisher", deps.Euroscope},
 		{"validation reevaluator", deps.ValidationReevaluator},
@@ -93,19 +89,17 @@ func NewCdmService(deps ServiceDependencies) (*Service, error) {
 		deps.Client,
 		deps.Strips,
 		deps.Sessions,
-		deps.Controllers,
 		deps.Frontend,
 		deps.Euroscope,
 		deps.ValidationReevaluator,
 	), nil
 }
 
-func newCdmService(client *Client, stripRepo CdmStripStore, sessionRepo repository.SessionRepository, controllerRepo repository.ControllerRepository, publisher shared.CdmEventPublisher, euroscopeHub CdmEuroscope, validationReevaluator StripValidationReevaluator) *Service {
+func newCdmService(client *Client, stripRepo CdmStripStore, sessionRepo repository.SessionRepository, publisher shared.CdmEventPublisher, euroscopeHub CdmEuroscope, validationReevaluator StripValidationReevaluator) *Service {
 	service := &Service{
 		client:                client,
 		stripRepo:             stripRepo,
 		sessionRepo:           sessionRepo,
-		controllerRepo:        controllerRepo,
 		publisher:             publisher,
 		euroscopeHub:          euroscopeHub,
 		validationReevaluator: validationReevaluator,
@@ -152,7 +146,7 @@ func (s *Service) HandleEobtUpdate(ctx context.Context, session int32, callsign 
 	return s.actionService.HandleEobtUpdate(ctx, session, callsign, eobt, sourcePosition, sourceRole)
 }
 
-func (s *Service) PrepareEuroscopeEobtSync(session int32, data *models.CdmData, eobt string, now time.Time) (*models.CdmData, string, bool) {
+func (s *Service) PrepareEuroscopeEobtSync(session int32, data *models.CdmData, eobt string, now time.Time) *models.CdmData {
 	return s.actionService.PrepareEuroscopeEobtSync(session, data, eobt, now)
 }
 
@@ -170,10 +164,6 @@ func (s *Service) normalizeMasterEobtValue(session int32, eobt string, now time.
 
 func (s *Service) normalizeExistingMasterSessionEobts(ctx context.Context, session int32, airport string, now time.Time) (bool, error) {
 	return s.actionService.normalizeExistingMasterSessionEobts(ctx, session, airport, now)
-}
-
-func (s *Service) normalizeMasterLookupEobts(ctx context.Context, session int32, lookup map[string]*models.CdmData, now time.Time) (bool, error) {
-	return s.actionService.normalizeMasterLookupEobts(ctx, session, lookup, now)
 }
 
 func (s *Service) normalizeMasterFlightEobt(ctx context.Context, session int32, callsign string, data *models.CdmData, now time.Time) (bool, error) {
@@ -335,10 +325,6 @@ func (s *Service) ReadPushbackCtot(ctx context.Context, session int32, callsign 
 
 func (s *Service) pushAobtAsync(session int32, callsign, aobt string) {
 	s.actionService.pushAobtAsync(context.Background(), session, callsign, aobt)
-}
-
-func (s *Service) pushCorrectedEobtToEuroscope(session int32, callsign, eobt string) {
-	s.actionService.pushCorrectedEobtToEuroscope(context.Background(), session, callsign, eobt)
 }
 
 func (s *Service) persistCdmUpdate(ctx context.Context, session int32, callsign string, before cdmSnapshot, updated *models.CdmData) error {

@@ -6,6 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"FlightStrips/internal/shared"
+	"FlightStrips/pkg/events/euroscope"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const aircraftDisconnectRetryDelay = 5 * time.Second
@@ -223,6 +228,45 @@ func (hub *Hub) clearEuroscopeSeen(ctx context.Context, session int32, callsign 
 		return errors.New("strip repository is unavailable")
 	}
 	return hub.server.GetStripRepository().ClearEuroscopeSeen(ctx, session, callsign)
+}
+
+// publishRecoveredAircraft restores an aircraft that returned after a reported
+// disconnect for the session's frontend and EuroScope clients.
+func (hub *Hub) publishRecoveredAircraft(ctx context.Context, session int32, callsign string) {
+	if hub.server == nil {
+		return
+	}
+	if frontendHub := hub.server.GetFrontendHub(); frontendHub != nil {
+		shared.PublishStripUpdate(ctx, frontendHub, session, callsign)
+	}
+	hub.resendCdmData(ctx, session, callsign)
+}
+
+// resendCdmData gives plugins the stored CDM data of a returned aircraft. They
+// drop it on disconnect and would otherwise show the filed EOBT instead of the
+// adjusted one until the next CDM change.
+func (hub *Hub) resendCdmData(ctx context.Context, session int32, callsign string) {
+	if hub.server == nil {
+		return
+	}
+	strips := hub.server.GetStripRepository()
+	if strips == nil {
+		return
+	}
+	data, err := strips.GetCdmDataForCallsign(ctx, session, callsign)
+	if err != nil {
+		// An aircraft whose strip was not admitted has no CDM data to restore.
+		if !errors.Is(err, pgx.ErrNoRows) {
+			slog.WarnContext(ctx, "Failed to restore CDM data for returned aircraft",
+				slog.String("callsign", callsign),
+				slog.Int("session", int(session)),
+				slog.Any("error", err))
+		}
+		return
+	}
+	if data != nil {
+		hub.BroadcastCdmUpdates(session, []euroscope.CdmUpdateEvent{shared.BuildEuroscopeCdmUpdateEvent(callsign, data)})
+	}
 }
 
 // cancelAircraftDisconnect cancels and joins a pending worker. On return, that

@@ -494,7 +494,6 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 		Client:                cdmClient,
 		Strips:                stripRepo,
 		Sessions:              sessionRepo,
-		Controllers:           controllerRepo,
 		Frontend:              frontendHub,
 		Euroscope:             euroscopeHub,
 		ValidationReevaluator: stripService,

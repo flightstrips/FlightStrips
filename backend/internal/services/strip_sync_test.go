@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"FlightStrips/internal/cdm"
 	"FlightStrips/internal/config"
 	"FlightStrips/internal/models"
 	"FlightStrips/internal/shared"
@@ -265,7 +266,7 @@ func TestSyncEuroscopeStrip_ExistingStripAcceptsActiveHoldAndUpdatesSyncState(t 
 	assert.Equal(t, updatedStrip.HoldEat, existingStrip.HoldEat)
 }
 
-func TestSyncEuroscopeStrip_PreparesInitialEobtBeforePersistingAndCorrectsEuroscope(t *testing.T) {
+func TestSyncEuroscopeStrip_PreparesInitialEobtBeforePersistingWithoutAmendingFlightPlan(t *testing.T) {
 	ctx := context.Background()
 	const (
 		session       = int32(1)
@@ -288,7 +289,7 @@ func TestSyncEuroscopeStrip_PreparesInitialEobtBeforePersistingAndCorrectsEurosc
 
 	svc, _, esHub := newSyncTestFixture(t, nil, stripRepo)
 	cdmService := &spyStripCdmService{
-		prepareEobtSyncFn: func(gotSession int32, data *models.CdmData, eobt string, _ time.Time) (*models.CdmData, string, bool) {
+		prepareEobtSyncFn: func(gotSession int32, data *models.CdmData, eobt string, _ time.Time) *models.CdmData {
 			assert.Equal(t, session, gotSession)
 			assert.Equal(t, rawEobt, eobt)
 			updated := data.Clone()
@@ -299,7 +300,7 @@ func TestSyncEuroscopeStrip_PreparesInitialEobtBeforePersistingAndCorrectsEurosc
 			updated.TobtAutoSynced = true
 			updated.TobtConfirmedBy = nil
 			updated.TobtManuallyConfirmed = false
-			return updated, correctedEobt, true
+			return updated
 		},
 	}
 	svc.SetCdmService(cdmService)
@@ -319,11 +320,70 @@ func TestSyncEuroscopeStrip_PreparesInitialEobtBeforePersistingAndCorrectsEurosc
 	assert.Empty(t, helpers.ValueOrDefault(createdStrip.CdmData.TobtConfirmedBy))
 	assert.False(t, createdStrip.CdmData.TobtManuallyConfirmed)
 	assert.Equal(t, 1, cdmService.prepareEobtSyncCalls)
-	require.Len(t, esHub.Eobts, 1)
-	assert.Equal(t, session, esHub.Eobts[0].Session)
-	assert.Equal(t, cid, esHub.Eobts[0].Cid)
-	assert.Equal(t, callsign, esHub.Eobts[0].Callsign)
-	assert.Equal(t, correctedEobt, esHub.Eobts[0].Eobt)
+	assert.Empty(t, esHub.Eobts, "VATSIM locks the pilot out of a plan amended by ATC")
+}
+
+// Runs the real CDM rules through strip persistence: the pilot's plan keeps its
+// EOBT, so every later sync reports the same far-future value.
+func TestSyncEuroscopeStrip_KeepsAdjustedEobtWhileFlightPlanIsUnchanged(t *testing.T) {
+	ctx := context.Background()
+	filed := time.Now().UTC().Add(2 * time.Hour).Format("1504")
+	var stored *models.Strip
+	stripRepo := &testutil.MockStripRepository{
+		GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
+			if stored == nil {
+				return nil, pgx.ErrNoRows
+			}
+			current := *stored
+			current.CdmData = stored.CdmData.Clone()
+			return &current, nil
+		},
+		CreateFn: func(_ context.Context, strip *models.Strip) error { stored = strip; return nil },
+		UpdateFn: func(_ context.Context, strip *models.Strip) (int64, error) { stored = strip; return 1, nil },
+	}
+	svc, frontendHub, esHub := newSyncTestFixture(t, nil, stripRepo)
+	cdmService, err := cdm.NewCdmService(cdm.ServiceDependencies{
+		Client: cdm.NewClient(), Strips: stripRepo, Sessions: &testutil.MockSessionRepository{},
+		Frontend: frontendHub, Euroscope: esHub, ValidationReevaluator: svc,
+	})
+	require.NoError(t, err)
+	svc.SetCdmService(&syncTimingCdmService{service: cdmService})
+	sync := func(route string) {
+		require.NoError(t, svc.syncEuroscopeStrip(ctx, 1, "1234567", euroscope.Strip{
+			Callsign: "SAS123", Origin: "EKCH", Destination: "ESSA", Eobt: filed, Route: route,
+		}, "EKCH"))
+	}
+
+	sync("NEXEN")
+	require.NotNil(t, stored)
+	adjusted := helpers.ValueOrDefault(stored.CdmData.Eobt)
+	require.NotEqual(t, filed, adjusted)
+	require.Equal(t, filed, helpers.ValueOrDefault(stored.CdmData.FiledEobt))
+
+	sync("NEXEN DCT")
+	assert.Equal(t, "NEXEN DCT", helpers.ValueOrDefault(stored.Route))
+	assert.Equal(t, adjusted, helpers.ValueOrDefault(stored.CdmData.Eobt))
+	assert.Equal(t, adjusted, helpers.ValueOrDefault(stored.CdmData.Tobt))
+
+	stored.EuroscopeSeenAt = nil // the aircraft disconnected and its strip was retained
+	sync("NEXEN DCT")
+	assert.Equal(t, adjusted, helpers.ValueOrDefault(stored.CdmData.Eobt))
+	assert.Equal(t, adjusted, helpers.ValueOrDefault(stored.CdmData.Tobt))
+	assert.Empty(t, esHub.Eobts)
+}
+
+// syncTimingCdmService uses the real EOBT rules without starting recalculation.
+type syncTimingCdmService struct {
+	spyStripCdmService
+	service *cdm.Service
+}
+
+func (s *syncTimingCdmService) PrepareEuroscopeEobtSync(session int32, data *models.CdmData, eobt string, now time.Time) *models.CdmData {
+	return s.service.PrepareEuroscopeEobtSync(session, data, eobt, now)
+}
+
+func (s *syncTimingCdmService) PrepareEuroscopeLogonSync(data *models.CdmData, eobt string, now time.Time) *models.CdmData {
+	return s.service.PrepareEuroscopeLogonSync(data, eobt, now)
 }
 
 func TestPrepareEuroscopeEobtWithoutCdm_PreservesManualConfirmation(t *testing.T) {

@@ -698,10 +698,9 @@ func TestHandleEobtUpdate_ExpiredTsatMarksRecalculationAndStillSyncsTobt(t *test
 	assert.Equal(t, earlierFutureEobt, frontendHub.CdmUpdates[0].Tobt)
 }
 
-func TestHandleEobtUpdate_MasterSession_ClampsFarFutureValueSyncsBackAndMarksReason(t *testing.T) {
+func TestHandleEobtUpdate_MasterSession_ClampsFarFutureValueMarksReasonWithoutAmendingFlightPlan(t *testing.T) {
 	const sessionID = int32(146)
 	const callsign = "SAS128"
-	const masterCid = "123456"
 	now := time.Now().UTC()
 	currentEobt := "1000"
 	currentTobt := addMinutes(timeToClock(now), 20)
@@ -735,20 +734,9 @@ func TestHandleEobtUpdate_MasterSession_ClampsFarFutureValueSyncsBackAndMarksRea
 		},
 	}
 
-	controllerRepo := &testutil.MockControllerRepository{
-		GetByCallsignFn: func(_ context.Context, session int32, callsign string) (*models.Controller, error) {
-			assert.Equal(t, sessionID, session)
-			assert.Equal(t, "EKCH_A_TWR", callsign)
-			return &models.Controller{Cid: testStringPtr(masterCid)}, nil
-		},
-	}
-	euroscopeHub := &testutil.MockEuroscopeHub{
-		GetMasterCallsignFn: func(int32) string {
-			return "EKCH_A_TWR"
-		},
-	}
+	euroscopeHub := &testutil.MockEuroscopeHub{}
 
-	service := newTestCdmService(newTestClientWithAirportMasters(nil), stripRepo, &testutil.MockSessionRepository{}, controllerRepo)
+	service := newTestCdmService(newTestClientWithAirportMasters(nil), stripRepo, &testutil.MockSessionRepository{}, &testutil.MockControllerRepository{})
 	service.client.isValid = false
 	setTestCdmEuroscope(service, euroscopeHub)
 	markSessionNonLive(service, sessionID)
@@ -767,9 +755,7 @@ func TestHandleEobtUpdate_MasterSession_ClampsFarFutureValueSyncsBackAndMarksRea
 	require.Len(t, persisted.Calculation.ReasonMarkers, 1)
 	assert.Equal(t, eobtCappedReasonKind, persisted.Calculation.ReasonMarkers[0].Kind)
 	assert.Equal(t, eobtCappedReasonMessage, persisted.Calculation.ReasonMarkers[0].Message)
-	require.Len(t, euroscopeHub.Eobts, 1)
-	assert.Equal(t, masterCid, euroscopeHub.Eobts[0].Cid)
-	assert.Equal(t, expectedClamped, euroscopeHub.Eobts[0].Eobt)
+	assertNoFlightPlanAmendment(t, euroscopeHub)
 }
 
 func TestPrepareEuroscopeEobtSync_MasterSessionClampsBeforeInitialSequenceAndLeavesTobtUnconfirmed(t *testing.T) {
@@ -780,10 +766,8 @@ func TestPrepareEuroscopeEobtSync_MasterSessionClampsBeforeInitialSequenceAndLea
 
 	service := newTestCdmService(newTestClientWithAirportMasters(nil), &testutil.MockStripRepository{}, &testutil.MockSessionRepository{}, &testutil.MockControllerRepository{})
 
-	updated, corrected, clamped := service.PrepareEuroscopeEobtSync(sessionID, &models.CdmData{}, rawFutureEobt, now)
+	updated := service.PrepareEuroscopeEobtSync(sessionID, &models.CdmData{}, rawFutureEobt, now)
 
-	require.True(t, clamped)
-	assert.Equal(t, expectedClamped, corrected)
 	assert.Equal(t, expectedClamped, valueOrEmpty(updated.Eobt))
 	assert.Equal(t, expectedClamped, valueOrEmpty(updated.Tobt))
 	assert.True(t, updated.TobtAutoSynced)
@@ -803,11 +787,9 @@ func TestPrepareEuroscopeEobtSync_MasterSessionClampsSweatboxZeroEobt(t *testing
 
 	service := newTestCdmService(newTestClientWithAirportMasters(nil), &testutil.MockStripRepository{}, &testutil.MockSessionRepository{}, &testutil.MockControllerRepository{})
 
-	updated, corrected, clamped := service.PrepareEuroscopeEobtSync(sessionID, &models.CdmData{}, "0", now)
+	updated := service.PrepareEuroscopeEobtSync(sessionID, &models.CdmData{}, "0", now)
 
-	require.True(t, clamped)
 	assert.Equal(t, "2207", expectedClamped)
-	assert.Equal(t, expectedClamped, corrected)
 	assert.Equal(t, expectedClamped, valueOrEmpty(updated.Eobt))
 	assert.Equal(t, expectedClamped, valueOrEmpty(updated.Tobt))
 	assert.True(t, updated.TobtAutoSynced)
@@ -827,15 +809,14 @@ func TestPrepareEuroscopeEobtSync_ClearsLegacyAutoConfirmationButPreservesManual
 	service := newTestCdmService(newTestClientWithAirportMasters(nil), &testutil.MockStripRepository{}, &testutil.MockSessionRepository{}, &testutil.MockControllerRepository{})
 
 	t.Run("legacy auto-follow metadata is cleared", func(t *testing.T) {
-		updated, corrected, clamped := service.PrepareEuroscopeEobtSync(sessionID, &models.CdmData{
+		updated := service.PrepareEuroscopeEobtSync(sessionID, &models.CdmData{
 			Eobt:            &previousEobt,
 			Tobt:            &previousEobt,
 			TobtSetBy:       &setBy,
 			TobtConfirmedBy: &atc,
 		}, rawFutureEobt, now)
 
-		require.True(t, clamped)
-		assert.Equal(t, expectedClamped, corrected)
+		assert.Equal(t, expectedClamped, valueOrEmpty(updated.Eobt))
 		assert.Equal(t, expectedClamped, valueOrEmpty(updated.Tobt))
 		assert.True(t, updated.TobtAutoSynced)
 		assert.False(t, updated.TobtManuallyConfirmed)
@@ -844,7 +825,7 @@ func TestPrepareEuroscopeEobtSync_ClearsLegacyAutoConfirmationButPreservesManual
 	})
 
 	t.Run("manual confirmation remains protected", func(t *testing.T) {
-		updated, corrected, clamped := service.PrepareEuroscopeEobtSync(sessionID, &models.CdmData{
+		updated := service.PrepareEuroscopeEobtSync(sessionID, &models.CdmData{
 			Eobt:                  &previousEobt,
 			Tobt:                  &previousEobt,
 			TobtSetBy:             &setBy,
@@ -852,8 +833,6 @@ func TestPrepareEuroscopeEobtSync_ClearsLegacyAutoConfirmationButPreservesManual
 			TobtManuallyConfirmed: true,
 		}, rawFutureEobt, now)
 
-		require.True(t, clamped)
-		assert.Equal(t, expectedClamped, corrected)
 		assert.Equal(t, expectedClamped, valueOrEmpty(updated.Eobt))
 		assert.Equal(t, previousEobt, valueOrEmpty(updated.Tobt))
 		assert.False(t, updated.TobtAutoSynced)
@@ -866,7 +845,6 @@ func TestPrepareEuroscopeEobtSync_ClearsLegacyAutoConfirmationButPreservesManual
 func TestHandleEobtUpdate_MasterSession_ClampsEmptyValueToNowPlus30(t *testing.T) {
 	const sessionID = int32(149)
 	const callsign = "SAS131"
-	const masterCid = "123457"
 	now := time.Now().UTC()
 	currentEobt := "1000"
 	currentTobt := addMinutes(timeToClock(now), 20)
@@ -899,20 +877,9 @@ func TestHandleEobtUpdate_MasterSession_ClampsEmptyValueToNowPlus30(t *testing.T
 		},
 	}
 
-	controllerRepo := &testutil.MockControllerRepository{
-		GetByCallsignFn: func(_ context.Context, session int32, callsign string) (*models.Controller, error) {
-			assert.Equal(t, sessionID, session)
-			assert.Equal(t, "EKCH_A_TWR", callsign)
-			return &models.Controller{Cid: testStringPtr(masterCid)}, nil
-		},
-	}
-	euroscopeHub := &testutil.MockEuroscopeHub{
-		GetMasterCallsignFn: func(int32) string {
-			return "EKCH_A_TWR"
-		},
-	}
+	euroscopeHub := &testutil.MockEuroscopeHub{}
 
-	service := newTestCdmService(newTestClientWithAirportMasters(nil), stripRepo, &testutil.MockSessionRepository{}, controllerRepo)
+	service := newTestCdmService(newTestClientWithAirportMasters(nil), stripRepo, &testutil.MockSessionRepository{}, &testutil.MockControllerRepository{})
 	service.client.isValid = false
 	setTestCdmEuroscope(service, euroscopeHub)
 
@@ -930,9 +897,7 @@ func TestHandleEobtUpdate_MasterSession_ClampsEmptyValueToNowPlus30(t *testing.T
 	require.Len(t, persisted.Calculation.ReasonMarkers, 1)
 	assert.Equal(t, eobtCappedReasonKind, persisted.Calculation.ReasonMarkers[0].Kind)
 	assert.Equal(t, eobtCappedReasonMessage, persisted.Calculation.ReasonMarkers[0].Message)
-	require.Len(t, euroscopeHub.Eobts, 1)
-	assert.Equal(t, masterCid, euroscopeHub.Eobts[0].Cid)
-	assert.Equal(t, expectedClamped, euroscopeHub.Eobts[0].Eobt)
+	assertNoFlightPlanAmendment(t, euroscopeHub)
 }
 
 func TestHandleEobtUpdate_DoesNotOverwriteConfirmedTobt(t *testing.T) {

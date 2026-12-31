@@ -556,8 +556,8 @@ func (c *Client) processAircraftPosition(ctx context.Context, callsign string, p
 		return err
 	}
 	c.rememberAircraftPosition(callsign, position)
-	if recoveredFromDisconnect && c.hub.server != nil && c.hub.server.GetFrontendHub() != nil {
-		shared.PublishStripUpdate(ctx, c.hub.server.GetFrontendHub(), c.session, callsign)
+	if recoveredFromDisconnect {
+		c.hub.publishRecoveredAircraft(ctx, c.session, callsign)
 	}
 	return nil
 }

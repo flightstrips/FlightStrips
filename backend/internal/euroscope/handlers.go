@@ -520,8 +520,8 @@ func handleStripUpdateEvent(ctx context.Context, client *Client, message Message
 		}
 		recoveredFromDisconnect := client.hub.cancelAircraftDisconnect(client.session, strip.Callsign)
 		client.queuePositionOnlyUpdate(ctx, *strip)
-		if recoveredFromDisconnect && client.hub.server != nil && client.hub.server.GetFrontendHub() != nil {
-			client.hub.server.GetFrontendHub().SendStripUpdate(client.session, strip.Callsign)
+		if recoveredFromDisconnect {
+			client.hub.publishRecoveredAircraft(ctx, client.session, strip.Callsign)
 		}
 		return nil
 	}
@@ -548,8 +548,8 @@ func handleStripUpdateEvent(ctx context.Context, client *Client, message Message
 	if err != nil {
 		return err
 	}
-	if recoveredFromDisconnect && client.hub.server != nil && client.hub.server.GetFrontendHub() != nil {
-		client.hub.server.GetFrontendHub().SendStripUpdate(client.session, strip.Callsign)
+	if recoveredFromDisconnect {
+		client.hub.publishRecoveredAircraft(ctx, client.session, strip.Callsign)
 	}
 	return nil
 }

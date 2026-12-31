@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.24.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.23.2...frontend/v2.24.0) (2026-12-31)
+
+
+### Features
+
+* **playback:** show aircraft icons matching the filed type ([#1638](https://github.com/flightstrips/FlightStrips/issues/1638)) ([bcf8a66](https://github.com/flightstrips/FlightStrips/commit/bcf8a6642146d981c2f98a1d3a56c2c2f8a67434)), refs [#1637](https://github.com/flightstrips/FlightStrips/issues/1637)
+
 ## [2.23.2](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.23.1...frontend/v2.23.2) (2026-12-29)
 
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.23.2](https://github.com/flightstrips/FlightStrips/compare/backend/v3.23.1...backend/v3.23.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **cdm:** stop automatic timing adjustments from locking pilots' flight plans ([#1641](https://github.com/flightstrips/FlightStrips/issues/1641)) ([61708b3](https://github.com/flightstrips/FlightStrips/commit/61708b38df6a5a2dc50d5dbe92de7d3a474dad88))
+* **session:** keep EKBI available when a foreign controller shares its frequency ([#1599](https://github.com/flightstrips/FlightStrips/issues/1599)) ([2971382](https://github.com/flightstrips/FlightStrips/commit/2971382ebddfabfa4ba311d7db98473592daffca))
+
 ## [3.23.1](https://github.com/flightstrips/FlightStrips/compare/backend/v3.23.0...backend/v3.23.1) (2026-12-29)
 
 

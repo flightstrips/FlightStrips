@@ -480,7 +480,10 @@ func TestSyncCdmData_MasterSession_NormalizesExistingFarFutureEobt(t *testing.T)
 		NewClient(WithAPIKey("test-key"), WithBaseURL(server.URL)),
 		&testutil.MockStripRepository{
 			GetCdmDataFn: func(context.Context, int32) ([]*models.CdmDataRow, error) {
-				return []*models.CdmDataRow{{Callsign: callsign, Data: initial.Clone()}}, nil
+				return []*models.CdmDataRow{
+					{Callsign: callsign, Data: initial.Clone()},
+					{Callsign: "BAW190", Data: initial.Clone()}, // arrival; persisting it fails the test
+				}, nil
 			},
 			GetByCallsignFn: func(_ context.Context, gotSession int32, gotCallsign string) (*models.Strip, error) {
 				if gotSession != sessionID || gotCallsign != callsign {

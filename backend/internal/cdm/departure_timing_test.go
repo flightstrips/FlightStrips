@@ -57,7 +57,7 @@ func TestClearanceTobtAlignsEobtWithoutAmendingFlightPlanIncludingConfirmedEstim
 	for _, source := range []string{"", models.TobtConfirmedByPilot, models.TobtConfirmedByATC} {
 		t.Run("confirmation="+source, func(t *testing.T) {
 			future := time.Now().UTC().Add(40 * time.Minute).Format("1504")
-			data := &models.CdmData{Tobt: &future, Eobt: &future}
+			data := &models.CdmData{Tobt: &future, Eobt: &future, FiledEobt: &future}
 			if source != "" {
 				data.TobtConfirmedBy = &source
 				data.TobtManuallyConfirmed = true
@@ -87,6 +87,10 @@ func TestClearanceTobtAlignsEobtWithoutAmendingFlightPlanIncludingConfirmedEstim
 			assert.Equal(t, *data.Tobt, *data.Eobt)
 			assert.InDelta(t, 15, minutesBetween(time.Now().UTC().Format("1504"), *data.Tobt), 1)
 			assertNoFlightPlanAmendment(t, hub)
+
+			synced := service.PrepareEuroscopeEobtSync(779, data, future, time.Now().UTC())
+			assert.Equal(t, *data.Tobt, *synced.Tobt, "the unchanged flight plan must not undo CLD")
+			assert.Equal(t, *data.Eobt, *synced.Eobt)
 		})
 	}
 }

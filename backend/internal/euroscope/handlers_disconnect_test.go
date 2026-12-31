@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"FlightStrips/internal/models"
 	"FlightStrips/internal/shared"
 	"FlightStrips/internal/testutil"
 	eventseuroscope "FlightStrips/pkg/events/euroscope"
@@ -81,9 +82,80 @@ func newAircraftDisconnectTestHub(stripService shared.StripService) *Hub {
 		aircraftDisconnectTimers: make(map[string]*aircraftDisconnectEntry),
 		server: &testutil.MockServer{
 			FrontendHubVal: frontendHub,
-			StripRepoVal:   &testutil.MockStripRepository{},
+			StripRepoVal: &testutil.MockStripRepository{
+				GetCdmDataForCallsignFn: func(context.Context, int32, string) (*models.CdmData, error) { return nil, nil },
+			},
 		},
 	}
+}
+
+func TestReturnedAircraftGetsItsCdmDataBack(t *testing.T) {
+	eobt, filed, tsat := "1230", "1400", "1235"
+	stripUpdate := func(client *Client) error {
+		return handleStripUpdateEvent(context.Background(), client, Message{Message: mustMarshalMessage(t, &eventseuroscope.StripUpdateEvent{
+			Strip: &eventseuroscope.Strip{Callsign: "SAS123"},
+		})})
+	}
+	for name, handle := range map[string]func(*Client) error{
+		"strip update": stripUpdate,
+		"unchanged strip update": func(client *Client) error {
+			client.rememberOperationalStrip(eventseuroscope.Strip{Callsign: "SAS123"})
+			return stripUpdate(client)
+		},
+		"position update": func(client *Client) error {
+			return client.processAircraftPosition(context.Background(), "SAS123", cachedAircraftPosition{lat: 55.6})
+		},
+	} {
+		for _, retained := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s retained=%t", name, retained), func(t *testing.T) {
+				hub := newAircraftDisconnectTestHub(&aircraftAliveStripService{})
+				hub.send = make(chan internalMessage, 2)
+				hub.server.(*testutil.MockServer).StripRepoVal = &testutil.MockStripRepository{
+					GetCdmDataForCallsignFn: func(_ context.Context, session int32, callsign string) (*models.CdmData, error) {
+						assert.Equal(t, int32(42), session)
+						assert.Equal(t, "SAS123", callsign)
+						return &models.CdmData{Eobt: &eobt, FiledEobt: &filed, Tobt: &eobt, Tsat: &tsat}, nil
+					},
+				}
+				client := &Client{hub: hub, session: 42, airport: "EKCH"}
+				hub.master[42] = client
+				t.Cleanup(client.stopPendingPositionUpdates)
+				if retained {
+					hub.aircraftDisconnects = map[string]struct{}{"42:SAS123": {}}
+				} else {
+					hub.scheduleAircraftDisconnect(42, "SAS123", time.Minute)
+				}
+
+				require.NoError(t, handle(client))
+				require.Len(t, hub.send, 1)
+				sent := <-hub.send
+				assert.Equal(t, int32(42), sent.session)
+				assert.Nil(t, sent.cid, "every EuroScope client dropped the CDM data")
+				update := sent.message.(eventseuroscope.CdmUpdateEvent)
+				assert.Equal(t, "SAS123", update.Callsign)
+				assert.Equal(t, eobt, update.Eobt)
+				assert.Equal(t, tsat, update.Tsat)
+				assert.Len(t, hub.server.GetFrontendHub().(*testutil.MockFrontendHub).StripUpdates, 1)
+
+				require.NoError(t, handle(client))
+				assert.Empty(t, hub.send, "CDM data is only resent after a disconnect")
+			})
+		}
+	}
+}
+
+func TestReturnedAircraftWithoutReadableCdmDataStillReturns(t *testing.T) {
+	hub := newAircraftDisconnectTestHub(&aircraftAliveStripService{})
+	hub.server.(*testutil.MockServer).StripRepoVal = &testutil.MockStripRepository{
+		GetCdmDataForCallsignFn: func(context.Context, int32, string) (*models.CdmData, error) {
+			return nil, errors.New("database unavailable")
+		},
+	}
+	client := &Client{hub: hub, session: 42, airport: "EKCH"}
+	hub.master[42] = client
+	hub.scheduleAircraftDisconnect(42, "SAS123", time.Minute)
+	require.NoError(t, client.processAircraftPosition(context.Background(), "SAS123", cachedAircraftPosition{lat: 55.6}))
+	assert.Len(t, hub.server.GetFrontendHub().(*testutil.MockFrontendHub).StripUpdates, 1)
 }
 
 func mustMarshalMessage(t *testing.T, payload proto.Message) []byte {

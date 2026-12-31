@@ -65,10 +65,72 @@ func TestReconnectWithUnchangedFiledEobt(t *testing.T) {
 	assert.Equal(t, "1230", valueOrEmpty(soon.Eobt))
 	assert.Equal(t, "1230", valueOrEmpty(soon.Tobt))
 
-	// An estimate that passed while the pilot was away is no longer useful.
-	late := action.PrepareEuroscopeLogonSync(adjusted, "1400", logon.Add(50*time.Minute))
-	assert.Equal(t, "1320", valueOrEmpty(late.Eobt))
-	assert.Equal(t, "1320", valueOrEmpty(late.Tobt))
+	// The pilot still filed 1400, but the aircraft was planned for 1230.
+	late := action.PrepareEuroscopeLogonSync(adjusted, "1400", logon.Add(35*time.Minute))
+	assert.Equal(t, "1230", valueOrEmpty(late.Eobt))
+	assert.Equal(t, "1230", valueOrEmpty(late.Tobt))
+
+	refiled := action.PrepareEuroscopeLogonSync(adjusted, "1240", logon.Add(10*time.Minute))
+	assert.Equal(t, "1240", valueOrEmpty(refiled.Eobt))
+	assert.Equal(t, "1240", valueOrEmpty(refiled.Tobt))
+}
+
+func TestReconnectKeepsSlotAfterEstimatePassed(t *testing.T) {
+	now := time.Date(2026, 12, 31, 12, 17, 0, 0, time.UTC)
+	for name, data := range map[string]*models.CdmData{
+		"valid TSAT":     {Tobt: stringPtr("1215"), Tsat: stringPtr("1216"), Ttot: stringPtr("1226")},
+		"CTOT":           {Tobt: stringPtr("1215"), Tsat: stringPtr("1235"), Ctot: stringPtr("1245")},
+		"off block":      {Tobt: stringPtr("1215"), Tsat: stringPtr("1215"), Aobt: stringPtr("1216")},
+		"confirmed TOBT": {Tobt: stringPtr("1220"), TobtConfirmedBy: stringPtr("PILOT"), TobtManuallyConfirmed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data.Eobt = stringPtr("1215")
+			data.FiledEobt = stringPtr("1400")
+			assert.Equal(t, data, (&ActionService{}).PrepareEuroscopeLogonSync(data, "1400", now))
+		})
+	}
+}
+
+func TestReadyTobtSurvivesUnchangedFiledEobt(t *testing.T) {
+	now := time.Now().UTC()
+	at := func(minutes int) *string {
+		return stringPtr(now.Add(time.Duration(minutes) * time.Minute).Format("1504"))
+	}
+	stored := &models.CdmData{Eobt: at(4), Tobt: at(4), FiledEobt: at(4), Tsat: at(5), Ctot: at(20)}
+	tobt := *stored.Tobt
+	repo := &testutil.MockStripRepository{
+		GetByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) {
+			return &models.Strip{Callsign: "SAS123", Origin: "EKCH"}, nil
+		},
+		GetCdmDataForCallsignFn: func(context.Context, int32, string) (*models.CdmData, error) { return stored.Clone(), nil },
+		SetCdmDataFn: func(_ context.Context, _ int32, _ string, data *models.CdmData) (int64, error) {
+			stored = data.Clone()
+			return 1, nil
+		},
+	}
+	hub := &testutil.MockEuroscopeHub{}
+	service := newTestCdmService(newTestClientWithAirportMasters(nil), withMilestoneAcknowledgements(repo), milestoneTestSessions(), nil)
+	service.client.isValid = false
+	setTestCdmEuroscope(service, hub)
+	markSessionNonLive(service, 7)
+
+	require.NoError(t, service.HandleReadyRequest(context.Background(), 7, "SAS123", "EKCH_CL_DEL", "ATC"))
+	require.Equal(t, tobt, valueOrEmpty(stored.Tobt))
+	require.NotEqual(t, tobt, valueOrEmpty(stored.Eobt), "an early READY moves only the EOBT")
+
+	synced := service.PrepareEuroscopeEobtSync(7, stored, valueOrEmpty(stored.FiledEobt), time.Now().UTC())
+	assert.Equal(t, tobt, valueOrEmpty(synced.Tobt))
+	assert.Equal(t, valueOrEmpty(stored.Eobt), valueOrEmpty(synced.Eobt))
+	assertNoFlightPlanAmendment(t, hub)
+}
+
+func TestFiledEobtIsRecordedForDataStoredBeforeItExisted(t *testing.T) {
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	stored := &models.CdmData{Eobt: stringPtr("1230"), Tobt: stringPtr("1230"), Tsat: stringPtr("1232"), TobtAutoAdjusted: true}
+	synced := (&ActionService{}).PrepareEuroscopeEobtSync(1, stored, "1230", now)
+	assert.Equal(t, "1230", valueOrEmpty(synced.FiledEobt))
+	synced.FiledEobt = nil
+	assert.Equal(t, stored, synced)
 }
 
 func TestControllerEobtIsNotReappliedWhenEuroscopeReportsIt(t *testing.T) {

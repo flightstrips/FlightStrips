@@ -108,16 +108,19 @@ func (c *ActionService) HandleEobtUpdate(ctx context.Context, session int32, cal
 	return nil
 }
 
-func (c *ActionService) prepareEobtUpdate(session int32, data *models.CdmData, eobt string, now time.Time, replaceCapMarker bool) preparedEobtUpdate {
+// prepareEobtUpdate applies the EOBT cap and lets an unconfirmed TOBT follow a
+// new estimate. Without a new estimate the TOBT only moves when the cap applies,
+// because READY and similar actions can change the EOBT on its own.
+func (c *ActionService) prepareEobtUpdate(session int32, data *models.CdmData, eobt string, now time.Time, newEstimate bool) preparedEobtUpdate {
 	updated := data.Clone()
 	normalizedEobt, clamped := c.normalizeMasterEobtValue(session, eobt, now)
-	markerChanged := setEobtCapReasonMarker(updated, clamped, replaceCapMarker)
+	markerChanged := setEobtCapReasonMarker(updated, clamped, true)
 	shouldForceRecalculate := shouldForceRecalculateForStaleSequence(updated, now)
 	previousEobt := helpers.ValueOrDefault(updated.EffectiveEobt())
 	previousTobt := helpers.ValueOrDefault(updated.EffectiveTobt())
 	updated.Eobt = &normalizedEobt
 	shouldAlignTobtWithEobt := shouldSyncEobtToTobt(normalizedEobt, now)
-	shouldSyncTobt := shouldAlignTobtWithEobt && !hasProtectedConfirmedTobt(updated, previousEobt)
+	shouldSyncTobt := (newEstimate || clamped) && shouldAlignTobtWithEobt && !hasProtectedConfirmedTobt(updated, previousEobt)
 	shouldTriggerRecalculate := clamped || shouldAlignTobtWithEobt || shouldForceRecalculate
 	if shouldSyncTobt {
 		applyAutoSyncedTobtUpdate(updated, normalizedEobt)
@@ -148,15 +151,16 @@ func (c *ActionService) prepareEobtUpdate(session int32, data *models.CdmData, e
 // flight plan: VATSIM treats that as an ATC amendment and locks the pilot out.
 func (c *ActionService) PrepareEuroscopeEobtSync(session int32, data *models.CdmData, eobt string, now time.Time) *models.CdmData {
 	filed := strings.TrimSpace(eobt)
+	unchanged := filedEobtApplied(data, filed)
 	eobt = filed
-	if filedEobtApplied(data, filed) {
+	if unchanged {
 		eobt = helpers.ValueOrDefault(data.EffectiveEobt())
 	}
 	var updated *models.CdmData
 	if data != nil && data.TobtAutoAdjusted && eobt == helpers.ValueOrDefault(data.EffectiveEobt()) {
 		updated = data.Clone()
 	} else {
-		updated = c.prepareEobtUpdate(session, data, eobt, now.UTC(), true).updated
+		updated = c.prepareEobtUpdate(session, data, eobt, now.UTC(), !unchanged).updated
 	}
 	rememberFiledEobt(updated, filed)
 	return updated
@@ -164,10 +168,10 @@ func (c *ActionService) PrepareEuroscopeEobtSync(session int32, data *models.Cdm
 
 // filedEobtApplied reports whether data already reflects this filed EOBT. The
 // flight plan keeps the pilot's value after an automatic adjustment, so an
-// unchanged filed EOBT must not replace the adjusted estimate.
+// unchanged filed EOBT must not replace the adjusted estimates.
 func filedEobtApplied(data *models.CdmData, filed string) bool {
 	return data != nil && filed != "" && helpers.ValueOrDefault(data.FiledEobt) == filed &&
-		helpers.ValueOrDefault(data.EffectiveEobt()) != ""
+		helpers.ValueOrDefault(data.EffectiveEobt()) != "" && helpers.ValueOrDefault(data.EffectiveTobt()) != ""
 }
 
 func rememberFiledEobt(data *models.CdmData, filed string) {
@@ -177,21 +181,21 @@ func rememberFiledEobt(data *models.CdmData, filed string) {
 }
 
 // PrepareEuroscopeLogonSync applies the initial logon threshold to the filed
-// estimate, including a pilot- or controller-confirmed TOBT. A reconnect with
-// the same filed EOBT keeps an adjusted estimate that has not passed yet.
+// estimate, including a pilot- or controller-confirmed TOBT. After a reconnect
+// with the same filed EOBT it applies to the current estimates instead, so an
+// aircraft keeps its place in the sequence.
 func (c *ActionService) PrepareEuroscopeLogonSync(data *models.CdmData, eobt string, now time.Time) *models.CdmData {
 	updated := data.Clone()
 	filed := strings.TrimSpace(eobt)
-	if filedEobtApplied(updated, filed) {
-		if current := helpers.ValueOrDefault(updated.EffectiveEobt()); shouldTriggerClockRecalculation(current, now) {
-			eobt = current
-		}
+	unchanged := filedEobtApplied(updated, filed)
+	if unchanged {
+		eobt = helpers.ValueOrDefault(updated.EffectiveEobt())
 	}
 	rememberFiledEobt(updated, filed)
 	eobt = truncateCDMClockValue(normalizeCalculationClock(eobt))
 	updated.Eobt = &eobt
 	tobt := eobt
-	if isExplicitlyConfirmedTobt(updated) {
+	if unchanged || isExplicitlyConfirmedTobt(updated) {
 		tobt = normalizeCalculationClock(helpers.ValueOrDefault(updated.EffectiveTobt()))
 		if _, valid := parseClock(tobt); !valid || minutesBetween(timeToClock(now), tobt) <= 40 {
 			return updated

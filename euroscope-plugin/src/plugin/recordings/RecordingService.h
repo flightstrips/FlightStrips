@@ -1,6 +1,8 @@
 #pragma once
 #include "CaptureSpool.h"
 #include "RecordingSession.h"
+#include "RetrySchedule.h"
+#include "UnsavedSessions.h"
 #include "euroscope/EuroScopePlugIn.h"
 #include "plugin/IFlightStripsPlugin.h"
 #include "authentication/IAuthenticationService.h"
@@ -29,6 +31,13 @@ namespace FlightStrips::recordings {
             std::string websocketUrl, std::filesystem::path spoolRoot, bool enabled);
         ~RecordingService() override;
         void Stop();
+        // UI thread only. While on, new sessions stay on this computer until
+        // they are saved; off, every session uploads as it is captured. Off
+        // until the plugin asks the controller.
+        void HoldNewSessions(bool hold) {holdNewSessions=hold;}
+        // UI thread only. Uploads the running session from its start, and the
+        // rest of it as it is captured.
+        void SaveSession();
         void OnTimer(int counter) override;
         // EuroScope's UI thread only.
         [[nodiscard]] std::optional<RecordingSession> CurrentSession() const;
@@ -41,10 +50,20 @@ namespace FlightStrips::recordings {
         std::weak_ptr<FlightStripsPlugin> plugin;
         std::shared_ptr<authentication::IAuthenticationService> authentication;
         CaptureSpool spool;
+        // Sessions nobody saved yet. Outside the spool, because earlier plugin
+        // versions upload everything they find there.
+        CaptureSpool unsavedSpool;
         std::string apiOrigin;
         bool enabled;
         // The session/event buffer belongs exclusively to EuroScope's UI thread.
         std::string recordingId, sessionOwner, controllerCallsign, sessionToken;
+        bool holdNewSessions=false;
+        // Whether the running session is unsaved.
+        bool held=false;
+        // The last session that was unsaved. Kept when it ends, so that an
+        // answer about it that arrives just then still counts.
+        std::string heldSession;
+        DiscardedSession discarded;
         std::size_t bufferedBytes=0;
         long long startedAt=0, sequence=0, lastFlush=0;
         long long lastSweep=0, lastStamp=0;
@@ -57,17 +76,33 @@ namespace FlightStrips::recordings {
         nlohmann::json events=nlohmann::json::array();
         std::mutex mutex;
         std::condition_variable changed;
-        std::deque<PendingBatch> pendingWrites;
+        struct PendingWrite {PendingBatch batch;bool held;};
+        std::deque<PendingWrite> pendingWrites;
+        // The running session if it is unsaved, and the id of the current or
+        // last session if it uploads.
+        std::optional<SessionSummary> unsavedSession;
+        std::string uploadingSession;
+        // The running session if it was saved, but could not be moved yet. The
+        // server must still hear of it to keep its strip boards.
+        std::string unmovedSession;
+        // The server's last answer about an unsaved running session.
+        std::string answeredSession;
+        SessionStatus answer=SessionStatus::Unknown;
         std::string uploadToken, uploadOwner, workerError;
-        bool diskReady=false, drainRequested=false, drainDone=false;
+        bool diskReady=false, unsavedReady=false, drainRequested=false, drainDone=false;
         std::atomic_bool stopping=false;
         std::thread diskWorker, uploadWorker;
         void Flush(bool end=false, bool interrupted=false);
         void Add(const char* type, const std::string& callsign, nlohmann::json data);
         void PersistLoop();
         void UploadLoop();
-        // Returns true when the queue should back off and retry.
-        bool UploadPending(const std::string& token, const std::string& owner, bool& reportedRefusal, bool reportDelay);
+        // Upload thread only.
+        RetrySchedule waitingUploads;
+        // Returns true when the queue should back off and retry. more is set
+        // when a full pass succeeded, so there may be more to upload.
+        bool UploadPending(const std::string& token, const std::string& owner, const std::string& first,
+                           bool& reportedRefusal, bool reportDelay, bool draining, bool& more);
+        void SyncUnsaved(UnsavedSessions& sessions, const std::string& token, const std::string& owner, bool force);
         void LearnServerClock(long long serverSeconds, long long sentAt, long long receivedAt);
         long long Stamp();
         void ReportError(const char* message);

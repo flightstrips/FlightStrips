@@ -48,7 +48,8 @@ namespace FlightStrips::recordings {
     RecordingService::RecordingService(std::weak_ptr<FlightStripsPlugin> plugin,
         std::shared_ptr<authentication::IAuthenticationService> authentication,
         std::string websocketUrl,std::filesystem::path root,bool enabled)
-        : plugin(std::move(plugin)),authentication(std::move(authentication)),spool(std::move(root)),
+        : plugin(std::move(plugin)),authentication(std::move(authentication)),spool(root),
+          unsavedSpool(root.parent_path()/"unsaved-session-recordings"),
           apiOrigin(Origin(std::move(websocketUrl))),enabled(enabled && !apiOrigin.empty()) {
         if (this->enabled) {
             diskWorker=std::thread(&RecordingService::PersistLoop,this);
@@ -108,6 +109,7 @@ namespace FlightStrips::recordings {
         if (!enabled || stopping.load()) return;
         const auto sdk=plugin.lock();if (!sdk) return;
         std::string token,owner,error;
+        auto status=SessionStatus::Unknown;
         const auto authState=authentication->GetAuthenticationState();
         if (authState==authentication::AUTHENTICATED || authState==authentication::REFRESH) {
             token=authentication->GetAccessToken();
@@ -118,20 +120,32 @@ namespace FlightStrips::recordings {
             const std::lock_guard lock(mutex);
             uploadToken=token;uploadOwner=owner;
             error=std::move(workerError);workerError.clear();
+            if (!heldSession.empty() && answeredSession==heldSession) status=answer;
         }
         if (!error.empty()) sdk->Error(error);
         const auto me=sdk->ControllerMyself();
-        const bool active=!owner.empty() && me.IsValid() &&
+        const bool connected=me.IsValid() &&
             CanRecordController(sdk->GetConnectionType(),sdk->GetConnectionState(),me.GetFacility());
+        const bool active=!owner.empty() && connected;
         const std::string callsign=me.IsValid() ? me.GetCallsign() : "";
+        if (status==SessionStatus::Save) SaveSession();
+        else if (status==SessionStatus::Discarded) {
+            // Ending it lets the uploader delete its files once all are written.
+            discarded={sessionOwner,controllerCallsign};
+            heldSession.clear();
+            Flush(true);
+        }
         // Measured in the recording's own (server-corrected) stamps, so a clock
         // offset cannot carry a session past the server's 48-hour limit.
         const auto recordedFor=std::max(Now()+serverOffset.load(),lastStamp)-startedAt;
         if (!recordingId.empty() && (!active || owner!=sessionOwner || callsign!=controllerCallsign || recordedFor>47LL*60*60*1000)) Flush(true);
-        if (active && recordingId.empty()) {
+        const bool blocked=discarded.Blocks(connected,owner,callsign);
+        if (active && recordingId.empty() && !blocked) {
+            held=holdNewSessions;
             sessionOwner=owner;controllerCallsign=callsign;sessionToken=token;
             recordingId=RandomId();startedAt=Now()+serverOffset.load();lastStamp=startedAt;
             sequence=0;lastSweep=0;knownTargets.clear();sentPlans.clear();
+            heldSession=held ? recordingId : std::string{};
             Flush(); // Register the session immediately, before the initial radar sweep.
             // Iterate the SDK target collection, independent of FlightStrips
             // membership/range/airport and with SDK handles kept on the UI thread.
@@ -139,7 +153,8 @@ namespace FlightStrips::recordings {
                 RadarTargetPositionEvent(target,false);
             for (auto plan=sdk->FlightPlanSelectFirst();plan.IsValid();plan=sdk->FlightPlanSelectNext(plan))
                 FlightPlanEvent(plan);
-            sdk->Information("Session recording started (radar and FlightStrips activity).");
+            sdk->Information(held ? "This session's radar stays on this computer until you save the session."
+                : "Session recording started (radar and FlightStrips activity).");
         }
         if (!recordingId.empty() && Now()-lastSweep>=5000) {
             std::unordered_set<std::string> visible;
@@ -151,8 +166,16 @@ namespace FlightStrips::recordings {
                 if (!visible.contains(callsign)) Add("disconnect",callsign,nlohmann::json::object());
             knownTargets=std::move(visible);lastSweep=Now();
         }
-        if (!recordingId.empty() && (!events.empty() || Now()-lastFlush>=10000)) Flush();
+        // An unsaved session is written in larger batches: it uploads all at
+        // once if it is saved, and nobody follows it meanwhile.
+        if (!recordingId.empty() && ((!held && !events.empty()) || Now()-lastFlush>=10000)) Flush();
         changed.notify_all();
+    }
+    void RecordingService::SaveSession() {
+        if (recordingId.empty() || !held) return;
+        held=false;heldSession.clear();
+        // The disk worker moves the session to the upload queue before this write.
+        Flush();
     }
     void RecordingService::Flush(bool end,bool interrupted) {
         if (recordingId.empty()) return;
@@ -167,7 +190,11 @@ namespace FlightStrips::recordings {
         if (interrupted) batch["interrupted"]=true;
         {
             const std::lock_guard lock(mutex);
-            pendingWrites.push_back({{},sessionOwner,recordingId,sequence++,checkpoint,std::move(batch)});
+            pendingWrites.push_back({{{},sessionOwner,recordingId,sequence++,checkpoint,std::move(batch)},held});
+            unsavedSession.reset();
+            if (!end && (held || unmovedSession==recordingId)) unsavedSession=SessionSummary{sessionOwner,recordingId,controllerCallsign,startedAt,checkpoint,std::nullopt};
+            // Also once it has ended, so that its end is sent first.
+            uploadingSession=held ? std::string{} : recordingId;
         }
         lastFlush=Now();
         if (end) recordingId.clear();
@@ -251,23 +278,38 @@ namespace FlightStrips::recordings {
     }
     void RecordingService::PersistLoop() {
         try {
-            if (spool.RecoverInterrupted()>0)
+            if (spool.RecoverInterrupted(&stopping)>0)
                 ReportError("Unreadable session recording files were moved to the spool's quarantine folder; the remaining sessions continue uploading.");
         }
         catch (...) {ReportError("Session recording recovery failed; local files were retained.");}
         { const std::lock_guard lock(mutex);diskReady=true; }
         changed.notify_all();
+        try {
+            if (unsavedSpool.RecoverInterrupted(&stopping)>0)
+                ReportError("Unreadable files of unsaved sessions were set aside; the rest of those sessions can still be saved.");
+        }
+        catch (...) {ReportError("Recovery of unsaved sessions failed; local files were retained.");}
+        { const std::lock_guard lock(mutex);unsavedReady=true; }
+        std::string reportedMove;
         for (;;) {
-            PendingBatch batch;
+            PendingWrite write;
             {
                 std::unique_lock lock(mutex);
                 changed.wait(lock,[this]{return stopping.load() || !pendingWrites.empty();});
                 if (pendingWrites.empty()) {if (stopping.load()) return;continue;}
-                batch=pendingWrites.front();
+                write=pendingWrites.front();
             }
             try {
-                spool.Persist(batch.owner,batch.recordingId,batch.sequence,batch.batch);
-                {const std::lock_guard lock(mutex);pendingWrites.pop_front();}
+                const auto& batch=write.batch;
+                std::string unmoved;
+                if (write.held) unsavedSpool.Persist(batch.owner,batch.recordingId,batch.sequence,batch.batch);
+                else if (PersistSaved(unsavedSpool,spool,batch)) reportedMove.clear();
+                else {
+                    unmoved=batch.recordingId;
+                    if (reportedMove!=unmoved) ReportError("Saving the session is delayed, for example because another program has one of its files open; it will retry automatically.");
+                    reportedMove=unmoved;
+                }
+                {const std::lock_guard lock(mutex);unmovedSession=unmoved;pendingWrites.pop_front();}
                 changed.notify_all();
             } catch (...) {
                 ReportError("Session recording could not write its local spool; check free space and permissions.");
@@ -279,14 +321,15 @@ namespace FlightStrips::recordings {
     }
     void RecordingService::UploadLoop() {
         int retrySeconds=1;
-        long long lastProbe=0;
-        bool reportedRefusal=false;
+        long long lastProbe=0,sweepTime=0;
+        bool reportedRefusal=false,more=false;
+        UnsavedSessions unsavedSessions(unsavedSpool,spool);
         while (!stopping.load()) {
-            std::string token,owner;
-            bool draining=false;
+            std::string token,owner,first;
+            bool draining=false,checkUnsaved=false;
             {
                 std::unique_lock lock(mutex);
-                changed.wait_for(lock,std::chrono::seconds(retrySeconds),[this]{return stopping.load() || drainRequested;});
+                changed.wait_for(lock,std::chrono::seconds(more ? 0 : retrySeconds),[this]{return stopping.load() || drainRequested;});
                 if (stopping.load()) return;
                 if (!diskReady) {
                     changed.wait(lock,[this]{return stopping.load() || diskReady;});
@@ -296,9 +339,11 @@ namespace FlightStrips::recordings {
                 // On shutdown, upload the final batch once the disk worker wrote it.
                 if (draining) changed.wait(lock,[this]{return stopping.load() || pendingWrites.empty();});
                 if (stopping.load()) return;
-                token=uploadToken;owner=uploadOwner;
+                token=uploadToken;owner=uploadOwner;first=uploadingSession;
+                checkUnsaved=unsavedReady;
             }
             bool failed=false;
+            more=false;
             if (!token.empty() && !owner.empty()) {
                 // Learn the server clock before the first batch, so a recording
                 // started on a skewed PC clock is stamped in server time.
@@ -308,8 +353,25 @@ namespace FlightStrips::recordings {
                     LearnServerClock(probe.date,sentAt,Now());
                     // Unreachable server: try again in a minute, not every second.
                     lastProbe=probe.date>0 ? Now() : Now()-29LL*60*1000;
+                    // Not from an error page, which may come from a proxy.
+                    if (probe.date>0 && probe.status_code==200) sweepTime=probe.date*1000;
                 }
-                failed=UploadPending(token,owner,reportedRefusal,retrySeconds==1);
+                failed=UploadPending(token,owner,first,reportedRefusal,retrySeconds==1,draining,more);
+                if (checkUnsaved) SyncUnsaved(unsavedSessions,token,owner,draining);
+                if (checkUnsaved && sweepTime>0 && !draining) {
+                    // The server decides when an unsaved session expires, 30 days
+                    // after its end or after the request to save it. This is for
+                    // controllers who do not sign in here again: that request came
+                    // at most 30 days after the end, so nothing can be saved after
+                    // 60. Only by the server's clock: this computer's may be wrong.
+                    try {
+                        if (const auto left=unsavedSpool.RemoveOlderThan(sweepTime-60LL*24*60*60*1000,&stopping);left>0)
+                            Logger::Error("{} unsaved sessions could not be checked for expiry",left);
+                    } catch (const std::exception& error) {
+                        Logger::Error("Unsaved sessions could not be checked for expiry: {}",error.what());
+                    }
+                    sweepTime=0;
+                }
             }
             retrySeconds=failed ? std::min(retrySeconds*2,60) : 1;
             if (draining) {
@@ -318,17 +380,57 @@ namespace FlightStrips::recordings {
             }
         }
     }
-    bool RecordingService::UploadPending(const std::string& token,const std::string& owner,bool& reportedRefusal,bool reportDelay) {
+    void RecordingService::SyncUnsaved(UnsavedSessions& sessions,const std::string& token,const std::string& owner,bool force) {
+        std::optional<SessionSummary> running;
+        {const std::lock_guard lock(mutex);running=unsavedSession;}
+        const auto answered=[this](const auto& send) -> std::optional<nlohmann::json> {
+            const auto sentAt=Now();
+            const auto response=send();
+            LearnServerClock(response.date,sentAt,Now());
+            if (response.status_code!=200) return std::nullopt;
+            auto body=nlohmann::json::parse(response.content,nullptr,false);
+            if (body.is_discarded()) return std::nullopt;
+            return body;
+        };
+        const auto url=apiOrigin+"/api/recordings/unsaved";
+        const UnsavedSessions::Server server{
+            [&](const std::string& id,const nlohmann::json& session) {
+                return answered([&]{return http::Http::PutJson(url+"/"+id,session.dump(),token,stopping);});
+            },
+            [&] {return answered([&]{return http::Http::GetWithBearer(url,token,stopping);});}};
+        try {
+            const auto nowMs=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            const auto status=sessions.Sync(owner,running,nowMs,force,server);
+            if (running && status!=SessionStatus::Unknown) {
+                const std::lock_guard lock(mutex);
+                answeredSession=running->recordingId;answer=status;
+            }
+        } catch (const std::exception& error) {
+            Logger::Error("Unsaved sessions could not be checked: {}",error.what());
+        }
+    }
+    bool RecordingService::UploadPending(const std::string& token,const std::string& owner,const std::string& first,
+                                         bool& reportedRefusal,bool reportDelay,bool draining,bool& more) {
         const auto refused=[&](const char* message) {
             if (!reportedRefusal) ReportError(message);
             reportedRefusal=true;
         };
         try {
             std::size_t quarantined=0;
-            const auto batches=spool.Pending(owner,&quarantined);
+            const auto steadyMs=[] {return std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();};
+            const auto batches=spool.Pending(owner,&quarantined,first,
+                draining ? std::vector<std::string>{} : waitingUploads.Waiting(steadyMs()));
             if (quarantined>0) ReportError("Unreadable session recording files were moved to the spool's quarantine folder; the remaining batches continue uploading.");
+            // A recording that has to wait does not hold up the others.
+            std::string waiting;
+            const auto wait=[&](const PendingBatch& batch) {
+                waiting=batch.recordingId;
+                return waitingUploads.Wait(waiting,steadyMs());
+            };
             for (const auto& batch : batches) {
                 if (stopping.load()) return true;
+                if (batch.recordingId==waiting) continue;
                 // A logout/account switch pauses the old owner's queue.
                 { const std::lock_guard lock(mutex);if (owner!=uploadOwner || token!=uploadToken) return false; }
                 const auto sentAt=Now();
@@ -338,13 +440,14 @@ namespace FlightStrips::recordings {
                 switch (response.status_code) {
                 case 204:
                     spool.Acknowledge(batch);
+                    waitingUploads.Done(batch.recordingId);
                     continue;
                 case 400:
                 case 413: {
                     // Stamped ahead of the server by more than its 5-minute
                     // allowance (before the clock was learned): accepted later.
                     const auto serverNow=response.date>0 ? response.date*1000 : Now();
-                    if (batch.batch.value("startedAt",0LL)>serverNow+4*60*1000 || batch.capturedThrough>serverNow+4*60*1000) return true;
+                    if (batch.batch.value("startedAt",0LL)>serverNow+4*60*1000 || batch.capturedThrough>serverNow+4*60*1000) {wait(batch);continue;}
                     if (!batch.batch.value("events",nlohmann::json::array()).empty()) {
                         // Keep the sequence contiguous: retry without the
                         // refused events; the original goes to quarantine.
@@ -366,8 +469,8 @@ namespace FlightStrips::recordings {
                         try {expected=std::stoll(response.content.substr(at+prefix.size()));}
                         catch (const std::exception&) {}
                     }
-                    if (expected<0 || expected>=batch.sequence) return true;
-                    if (spool.FillGap(batch,expected)==0) return true; // Still queued here: retry later.
+                    // Supplying nothing means it is still queued here: retry later.
+                    if (expected<0 || expected>=batch.sequence || spool.FillGap(batch,expected)==0) {wait(batch);continue;}
                     return false;
                 }
                 case 409:
@@ -376,14 +479,18 @@ namespace FlightStrips::recordings {
                     spool.Quarantine(batch.path);
                     refused("The server refused a session recording batch; it was moved to the spool's quarantine folder.");
                     continue;
+                case 404:
+                    // Concerns this recording only: its id belongs to someone else.
+                    if (wait(batch)) ReportError("Session upload is delayed; recording batches are retained locally and will retry automatically.");
+                    continue;
                 default:
-                    // 401/403/404/408/429, 5xx and network failures are
+                    // 401/403/408/429, 5xx and network failures are
                     // transient or fixed by signing in again: retry with backoff.
-                    // A deleted recording answers 204, so 404 does not loop forever.
                     if (reportDelay) ReportError("Session upload is delayed; recording batches are retained locally and will retry automatically.");
                     return true;
                 }
             }
+            more=batches.size()>=CaptureSpool::MaxPending;
             return false;
         } catch (const std::exception& error) {
             Logger::Error("Session recording spool upload exception: {}",error.what());

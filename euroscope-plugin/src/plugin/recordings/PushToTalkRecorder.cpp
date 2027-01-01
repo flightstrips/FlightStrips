@@ -11,6 +11,7 @@ namespace FlightStrips::recordings {
         active_ = true;
         linked_ = voice_ = pressed_ = false;
         presses_.clear();
+        stored_.clear();
     }
     void PushToTalkRecorder::Stop(const Micros now) { End(now, "recording-stopped"); active_ = false; }
     void PushToTalkRecorder::LinkUp(const Micros now) { End(now, "link-lost"); linked_ = true; voice_ = false; }
@@ -26,6 +27,7 @@ namespace FlightStrips::recordings {
         if (!active_ || !linked_ || !voice_ || pressed_) return;
         presses_.push_back({.frequencies = std::move(frequencies), .begin = now});
         pressed_ = true;
+        stored_.clear();
     }
     void PushToTalkRecorder::Expire(const Micros now) {
         if (pressed_ && now > presses_.back().begin + kMaxPress) End(now, "too-long");
@@ -36,9 +38,14 @@ namespace FlightStrips::recordings {
         auto& press = presses_.back();
         press.end = std::clamp(now, press.begin, press.begin + kMaxPress);
         press.endReason = reason;
-        // Audio captured after the end may have arrived before it was known.
-        const auto frames = static_cast<std::size_t>(MicrosToFrames(press.end - press.begin));
-        if (press.samples.size() > frames) press.samples.resize(frames);
+        // Audio captured after the end may have arrived before it was known. Cut
+        // by capture time as well as by length.
+        const auto frames = MicrosToFrames(press.end - press.begin);
+        auto size = std::min(static_cast<long long>(press.samples.size()), frames);
+        for (const auto& packet : stored_)
+            if (packet.position + packet.count > frames) size = std::min(size, packet.index + std::max(0LL, frames - packet.position));
+        press.samples.resize(static_cast<std::size_t>(size));
+        stored_.clear();
     }
     void PushToTalkRecorder::Push(const Micros start, const std::span<const std::int16_t> samples) {
         for (auto& press : presses_) {
@@ -61,6 +68,7 @@ namespace FlightStrips::recordings {
             if (count <= 0) continue;
             const auto kept = samples.subspan(static_cast<std::size_t>(skip), static_cast<std::size_t>(count));
             press.samples.insert(press.samples.end(), kept.begin(), kept.end());
+            if (open) stored_.push_back({size, position, count});
         }
     }
     std::vector<RadioTransmission> PushToTalkRecorder::Take(const Micros now, const bool all) {

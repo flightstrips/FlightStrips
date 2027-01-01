@@ -28,7 +28,11 @@ namespace FlightStrips::recordings {
             Micros look = 2'000'000;
             // How long something may be missing before the controller is told.
             Micros trackAudioMissing = 120'000'000, connectionMissing = 30'000'000, microphoneMissing = 30'000'000;
+            // How often written audio is made readable and free disk space is checked.
+            Micros flush = 5'000'000;
             std::uintmax_t minimumFreeBytes = 2ULL << 30;
+            std::function<std::uintmax_t(const std::filesystem::path&)> freeBytes =
+                [](const std::filesystem::path& path) { return std::filesystem::space(path).available; };
         };
         using Enabled = std::function<bool()>;
         using CurrentSession = std::function<std::optional<RecordingSession>()>;

@@ -1,3 +1,4 @@
+#include "CaptureClock.h"
 #include "RadioAudioPlatform.h"
 #include "Logger.hpp"
 #include <windows.h>
@@ -59,7 +60,8 @@ namespace FlightStrips::recordings {
         };
 
         // Reference counted: Windows may still call it after we stopped waiting.
-        class Activation final : public ActivationHandler {
+        // Not final, because ComPtr derives from it in debug builds.
+        class Activation : public ActivationHandler {
         public:
             explicit Activation(const DWORD processId) : parameters_{.processId = processId} {
                 variant_.vt = VT_BLOB;
@@ -75,7 +77,13 @@ namespace FlightStrips::recordings {
                 auto hr = activate(kProcessLoopbackDevice, __uuidof(IAudioClient), &variant_, this, operation.GetAddressOf());
                 if (FAILED(hr)) return hr;
                 const std::array<HANDLE, 2> events{done_, stop};
-                if (WaitForMultipleObjects(2, events.data(), FALSE, kActivationTimeoutMs) != WAIT_OBJECT_0) return E_ABORT;
+                if (WaitForMultipleObjects(2, events.data(), FALSE, kActivationTimeoutMs) != WAIT_OBJECT_0) {
+                    // Windows will still call this object, so the plugin's code
+                    // must stay loaded. This reference is deliberately never freed.
+                    HMODULE self = nullptr;
+                    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&CreateWindowsRadioAudio), &self);
+                    return E_ABORT;
+                }
                 HRESULT activated = E_FAIL;
                 ComPtr<IUnknown> result;
                 hr = operation->GetActivateResult(&activated, result.GetAddressOf());
@@ -99,8 +107,9 @@ namespace FlightStrips::recordings {
                 if (left == 0) delete this;
                 return left;
             }
-        private:
+        protected:
             virtual ~Activation() = default;
+        private:
             std::atomic<ULONG> references_ = 1;
             Handle done_{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
             LoopbackParameters parameters_;
@@ -163,36 +172,45 @@ namespace FlightStrips::recordings {
                 client->Stop();
                 return hr;
             }
+            // Reads everything that is waiting before handing any of it on, because
+            // its age is only known once nothing more is waiting.
             HRESULT Drain(IAudioCaptureClient& packets) {
+                packets_.clear();
+                samples_.clear();
                 for (;;) {
+                    const auto now = AudioClock();
                     UINT32 waiting = 0;
                     if (const auto hr = packets.GetNextPacketSize(&waiting); FAILED(hr)) return hr;
-                    if (waiting == 0) return S_OK;
+                    if (waiting == 0) {
+                        clock_.Correct(packets_, now);
+                        break;
+                    }
                     BYTE* data = nullptr;
                     UINT32 frames = 0;
                     DWORD flags = 0;
                     UINT64 counter = 0;
                     if (const auto hr = packets.GetBuffer(&data, &frames, &flags, nullptr, &counter); FAILED(hr)) return hr;
-                    samples_.assign(frames, 0);
+                    const auto offset = samples_.size();
+                    samples_.resize(offset + frames);
                     if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT) && data)
-                        std::copy_n(reinterpret_cast<const std::int16_t*>(data), frames, samples_.begin());
+                        std::copy_n(reinterpret_cast<const std::int16_t*>(data), frames, samples_.begin() + static_cast<std::ptrdiff_t>(offset));
                     if (const auto hr = packets.ReleaseBuffer(frames); FAILED(hr)) return hr;
-                    if (frames > 0) sink_(StartOf(frames, flags, counter), samples_);
+                    // The performance counter, in units of 100 ns.
+                    if (frames > 0) packets_.push_back({static_cast<Micros>(counter/10), frames, !(flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR)});
                 }
-            }
-            // The counter is the performance counter in units of 100 ns. Some
-            // drivers report nonsense, and push-to-talk depends on this time.
-            static Micros StartOf(const UINT32 frames, const DWORD flags, const UINT64 counter) {
-                const auto now = AudioClock();
-                const auto start = static_cast<Micros>(counter/10);
-                if ((flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) || start > now || now - start > 2'000'000)
-                    return now - FramesToMicros(frames);
-                return start;
+                std::span<const std::int16_t> rest(samples_);
+                for (const auto& packet : packets_) {
+                    sink_(packet.start, rest.first(static_cast<std::size_t>(packet.frames)));
+                    rest = rest.subspan(static_cast<std::size_t>(packet.frames));
+                }
+                return S_OK;
             }
             const char* name_;
             DWORD flags_;
             Open open_;
             AudioSink sink_;
+            CaptureClock clock_;
+            std::vector<CapturedPacket> packets_;
             std::vector<std::int16_t> samples_;
             std::atomic_bool failed_ = false;
             Handle stop_{CreateEventW(nullptr, TRUE, FALSE, nullptr)}, ready_{CreateEventW(nullptr, FALSE, FALSE, nullptr)};

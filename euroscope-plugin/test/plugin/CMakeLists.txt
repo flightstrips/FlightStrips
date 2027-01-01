@@ -59,6 +59,7 @@ set(ALL_FILES
         recordings/RecordingServiceTest.cpp
         recordings/PushToTalkRecorderTest.cpp
         recordings/TrackAudioFeedTest.cpp
+        recordings/CaptureClockTest.cpp
         recordings/RadioAudioFilesTest.cpp
         recordings/RadioAudioServiceTest.cpp
         recordings/WindowsRadioAudioTest.cpp

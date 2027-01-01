@@ -7,7 +7,6 @@
 namespace FlightStrips::recordings {
     namespace {
         constexpr std::size_t kMaxWaitingFrames = kAudioRate*30;
-        constexpr Micros kFlushEvery = 5'000'000;
         constexpr std::chrono::hours kCleanEvery{6};
 
         constexpr auto kStarted = "Radio audio recording started: TrackAudio sound, and your microphone during push-to-talk, are saved on this PC.";
@@ -24,9 +23,9 @@ namespace FlightStrips::recordings {
     }
 
     RadioAudioService::RadioAudioService(std::filesystem::path root, std::shared_ptr<RadioAudioPlatform> platform, Connect connect,
-        Enabled enabled, CurrentSession session, Notify notify, const Options options)
+        Enabled enabled, CurrentSession session, Notify notify, Options options)
         : root_(std::move(root)), platform_(std::move(platform)), connect_(std::move(connect)), enabled_(std::move(enabled)),
-          current_(std::move(session)), notify_(std::move(notify)), options_(options) {
+          current_(std::move(session)), notify_(std::move(notify)), options_(std::move(options)) {
         worker_ = std::thread(&RadioAudioService::Run, this);
     }
     RadioAudioService::~RadioAudioService() { Stop(); }
@@ -166,7 +165,7 @@ namespace FlightStrips::recordings {
         }
     }
     void RadioAudioService::CheckSpace() const {
-        if (std::filesystem::space(root_).available < options_.minimumFreeBytes) throw std::runtime_error("too little free disk space");
+        if (options_.freeBytes(root_) < options_.minimumFreeBytes) throw std::runtime_error("too little free disk space");
     }
     void RadioAudioService::Open(Recording& recording, const RecordingSession& session) {
         if (!IsFolderName(session.owner) || !IsFolderName(session.id)) throw std::runtime_error("unexpected session name");
@@ -225,7 +224,7 @@ namespace FlightStrips::recordings {
         for (const auto& chunk : received) recording.files->Received(chunk.start, chunk.samples);
         for (const auto& transmission : transmissions) recording.files->Add(transmission);
         if (now >= recording.nextFlush) {
-            recording.nextFlush = now + kFlushEvery;
+            recording.nextFlush = now + options_.flush;
             recording.files->Flush();
             CheckSpace();
         }
@@ -302,7 +301,9 @@ namespace FlightStrips::recordings {
         if (failed || microphone != recording.microphoneId) {
             recording.microphone.reset();
             recording.microphoneId = microphone;
-            if (!microphone.empty())
+            // Checked again, so that turning it off in the meantime never opens it.
+            const std::lock_guard lock(mutex_);
+            if (!microphone.empty() && recording_ && voice_)
                 recording.microphone = platform_->CaptureMicrophone(microphone, [this](const Micros start, const auto samples) { OnMicrophone(start, samples); });
         }
         if (!microphone.empty() && !failed) recording.microphoneSeen = now;

@@ -236,8 +236,8 @@ TEST_F(RadioAudioServiceTest, TurningOffStopsAtOnceAndOnAgainContinues) {
     { const std::lock_guard lock(fake->mutex); stale = fake->microphoneSink; }
     enabled = false;
     service->Update();
-    const auto off = AudioClock();
-    stale(off, std::vector<std::int16_t>(480, kPrivate));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    stale(AudioClock(), std::vector<std::int16_t>(480, kPrivate));
     EXPECT_TRUE(Eventually([&] { return !fake->microphoneSink && !fake->output; }));
     EXPECT_TRUE(Eventually([&] { return !AudioFiles(directory, "transmitted").empty(); }));
     EXPECT_FALSE(Has(Saved(), kPrivate));
@@ -265,6 +265,9 @@ TEST_F(RadioAudioServiceTest, ALostConnectionStopsSavingWithoutAMessage) {
     AudioSink sink;
     { const std::lock_guard lock(fake->mutex); sink = fake->microphoneSink; fake->sent.clear(); }
     fake->status = websocket::WEBSOCKET_STATUS_DISCONNECTED;
+    // The loss is noticed when the next audio arrives, and nothing captured after that is kept.
+    sink(AudioClock(), std::vector<std::int16_t>(480, kWanted));
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
     sink(AudioClock(), std::vector<std::int16_t>(480, kPrivate));
     ConnectVoice();
     Speak(kPrivate, 3);
@@ -340,6 +343,41 @@ TEST_F(RadioAudioServiceTest, ANewSessionGetsItsOwnFolder) {
     EXPECT_EQ(AudioFiles(directory, "received").size(), 1U);
     EXPECT_TRUE(AudioFiles(directory, "transmitted").empty());
     EXPECT_EQ(AudioFiles(root/"1234567"/"bbbb-2", "transmitted").size(), 1U);
+}
+
+TEST_F(RadioAudioServiceTest, ASessionChangeEndsAPushToTalkThatIsStillHeld) {
+    Start();
+    ConnectVoice();
+    Message(kPress);
+    Speak(kWanted);
+    { const std::lock_guard lock(fake->mutex); fake->sent.clear(); }
+    session = RecordingSession{"bbbb-2", "1234567", "EKCH_A_GND", 1'800'000'000'000, 0};
+    service->Update();
+    ConnectVoice();
+    Speak(kPrivate);
+    Message(kRelease);
+    service->Stop();
+    EXPECT_TRUE(Has(Saved(), kWanted));
+    EXPECT_FALSE(Has(Saved(), kPrivate));
+    EXPECT_EQ(ReadIndex(directory, "transmission").at(0)["endReason"], "recording-stopped");
+    EXPECT_TRUE(AudioFiles(root/"1234567"/"bbbb-2", "transmitted").empty());
+    EXPECT_TRUE(ReadIndex(root/"1234567"/"bbbb-2", "transmission").empty());
+}
+
+TEST_F(RadioAudioServiceTest, StopsWhenTheDiskFillsUpWhileRecording) {
+    const auto free = std::make_shared<std::atomic<std::uintmax_t>>(1000);
+    options.flush = 20'000;
+    options.minimumFreeBytes = 500;
+    options.freeBytes = [free](const std::filesystem::path&) { return free->load(); };
+    Start();
+    ConnectVoice();
+    Play(&FakeTrackAudio::output, kReceived);
+    ASSERT_TRUE(Eventually([&] { return AudioFiles(directory, "received").size() == 1; }));
+    *free = 499;
+    EXPECT_TRUE(EventuallyTold("recording stopped"));
+    EXPECT_TRUE(Eventually([&] { return !fake->output && !fake->microphoneSink; }));
+    EXPECT_EQ(ReadSamples(AudioFiles(directory, "received").at(0)), std::vector<std::int16_t>(480, kReceived));
+    EXPECT_EQ(Told("recording stopped"), 1);
 }
 
 TEST_F(RadioAudioServiceTest, UnsupportedWindowsIsExplainedOnce) {

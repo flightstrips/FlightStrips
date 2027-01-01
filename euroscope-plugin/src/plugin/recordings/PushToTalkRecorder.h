@@ -35,10 +35,15 @@ namespace FlightStrips::recordings {
         std::vector<RadioTransmission> Take(Micros now, bool all = false);
         [[nodiscard]] bool Pressed() const { return pressed_; }
     private:
+        // Where a stored packet begins: in the samples, and in frames after the
+        // press by capture time. These drift apart by the jitter that is ignored.
+        struct Stored { long long index, position, count; };
         void End(Micros now, const char* reason);
         bool active_ = false, linked_ = false, voice_ = false;
         // True when the last entry of presses_ has not ended yet.
         bool pressed_ = false;
         std::deque<RadioTransmission> presses_;
+        // For the press that has not ended yet.
+        std::vector<Stored> stored_;
     };
 }

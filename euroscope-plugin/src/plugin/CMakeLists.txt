@@ -172,6 +172,7 @@ set(ALL_FILES
         recordings/RecordingService.cpp
         recordings/RecordingSession.h
         recordings/RadioTransmission.h
+        recordings/CaptureClock.h
         recordings/PushToTalkRecorder.h
         recordings/PushToTalkRecorder.cpp
         recordings/TrackAudioFeed.h

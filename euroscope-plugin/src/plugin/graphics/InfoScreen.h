@@ -12,6 +12,8 @@
 #include "websocket/WebSocketService.h"
 #include "vacs/VacsService.h"
 
+namespace FlightStrips::recordings { class RadioAudioService; }
+
 namespace FlightStrips {
     class FlightStripsPlugin;
     namespace flightplan {
@@ -32,6 +34,7 @@ namespace FlightStrips::graphics {
                             const std::shared_ptr<runway::RunwayService>& runwayService,
                             std::shared_ptr<PdcClearancePopupState> pdcPopup,
                             std::shared_ptr<vacs::VacsService> vacsService,
+                            std::weak_ptr<recordings::RadioAudioService> radioAudioService,
                             FlightStripsPlugin* plugin);
 
 
@@ -63,6 +66,7 @@ namespace FlightStrips::graphics {
         std::shared_ptr<PdcClearancePopupState> m_pdcPopup;
         FlightStripsPlugin *m_plugin;
         std::shared_ptr<vacs::VacsService> vacsService_;
+        std::weak_ptr<recordings::RadioAudioService> radioAudioService_;
         bool HandleVacsClick(int objectType, const char* objectId, POINT point, int button);
 
         RECT menubar;

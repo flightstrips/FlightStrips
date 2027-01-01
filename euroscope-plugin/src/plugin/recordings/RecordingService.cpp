@@ -100,6 +100,10 @@ namespace FlightStrips::recordings {
         const std::lock_guard lock(mutex);
         workerError=message;
     }
+    std::optional<RecordingSession> RecordingService::CurrentSession() const {
+        if (recordingId.empty()) return std::nullopt;
+        return RecordingSession{recordingId,sessionOwner,controllerCallsign,startedAt,serverOffset.load()};
+    }
     void RecordingService::OnTimer(int) {
         if (!enabled || stopping.load()) return;
         const auto sdk=plugin.lock();if (!sdk) return;
@@ -135,7 +139,7 @@ namespace FlightStrips::recordings {
                 RadarTargetPositionEvent(target,false);
             for (auto plan=sdk->FlightPlanSelectFirst();plan.IsValid();plan=sdk->FlightPlanSelectNext(plan))
                 FlightPlanEvent(plan);
-            sdk->Information("Session recording started (radar and FlightStrips activity; no audio).");
+            sdk->Information("Session recording started (radar and FlightStrips activity).");
         }
         if (!recordingId.empty() && Now()-lastSweep>=5000) {
             std::unordered_set<std::string> visible;

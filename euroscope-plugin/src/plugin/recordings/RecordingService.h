@@ -1,5 +1,6 @@
 #pragma once
 #include "CaptureSpool.h"
+#include "RecordingSession.h"
 #include "euroscope/EuroScopePlugIn.h"
 #include "plugin/IFlightStripsPlugin.h"
 #include "authentication/IAuthenticationService.h"
@@ -11,6 +12,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -28,6 +30,8 @@ namespace FlightStrips::recordings {
         ~RecordingService() override;
         void Stop();
         void OnTimer(int counter) override;
+        // EuroScope's UI thread only.
+        [[nodiscard]] std::optional<RecordingSession> CurrentSession() const;
         void RadarTargetPositionEvent(EuroScopePlugIn::CRadarTarget target, bool isRangeOnly) override;
         void RadarTargetOutOfRangeEvent(EuroScopePlugIn::CRadarTarget target) override;
         void FlightPlanEvent(EuroScopePlugIn::CFlightPlan plan) override;

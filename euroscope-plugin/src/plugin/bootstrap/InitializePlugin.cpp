@@ -1,4 +1,5 @@
 #include "InitializePlugin.h"
+#include "recordings/RadioAudioService.h"
 #include "recordings/RecordingService.h"
 #include "vacs/VacsService.h"
 #include "vacs/VacsRelay.h"
@@ -102,6 +103,23 @@ namespace FlightStrips {
         const auto weakWebSocket = std::weak_ptr<websocket::WebSocketService>(this->container->webSocketService);
         this->container->messageHandlers->RegisterHandler(std::make_shared<vacs::VacsRelay>(this->container->vacsService, weakWebSocket));
         const auto weakPlugin = std::weak_ptr<FlightStripsPlugin>(this->container->plugin);
+        // After the recording service, so that both see the same session in a timer tick.
+        this->container->radioAudioService = std::make_shared<recordings::RadioAudioService>(
+            this->container->filesystem->GetLocalFilePath("session-audio"),
+            recordings::CreateWindowsRadioAudio(),
+            [](message_callback onMessage, on_connected_callback onConnected) {
+                // TrackAudio's port is fixed.
+                return std::make_unique<websocket::WebSocket>("ws://127.0.0.1:49080/ws", std::move(onMessage), std::move(onConnected), true);
+            },
+            [config = this->container->userConfig] { return config->GetRadioAudioRecording(); },
+            [weakRecording = std::weak_ptr<recordings::RecordingService>(this->container->recordingService)] {
+                const auto recording = weakRecording.lock();
+                return recording ? recording->CurrentSession() : std::nullopt;
+            },
+            [weakPlugin](const std::string& message) {
+                if (const auto plugin = weakPlugin.lock()) plugin->Information(message);
+            });
+        this->container->timedEventHandlers->RegisterHandler(this->container->radioAudioService);
         this->container->amanGainLossHandler = std::make_shared<TagItems::AMANGainLossHandler>(
             this->container->amanGainLossStore,
             [weakWebSocket](const std::string& airport) -> std::optional<std::string> {
@@ -269,6 +287,8 @@ namespace FlightStrips {
     }
 
     void InitializePlugin::EuroScopeCleanup() {
+        this->container->radioAudioService->Stop();
+        this->container->radioAudioService.reset();
         this->container->recordingService->Stop();
         this->container->recordingService.reset();
         this->container->vacsService->Stop();

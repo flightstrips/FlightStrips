@@ -57,6 +57,11 @@ set(ALL_FILES
         plugin/VisibleControllersTest.cpp
         plugin/LookupAuditTest.cpp
         recordings/RecordingServiceTest.cpp
+        recordings/PushToTalkRecorderTest.cpp
+        recordings/TrackAudioFeedTest.cpp
+        recordings/RadioAudioFilesTest.cpp
+        recordings/RadioAudioServiceTest.cpp
+        recordings/WindowsRadioAudioTest.cpp
 
         # Handlers
         handlers/AircraftSelectionHandlerTest.cpp

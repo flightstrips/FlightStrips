@@ -170,6 +170,18 @@ set(ALL_FILES
         recordings/CaptureSpool.cpp
         recordings/RecordingService.h
         recordings/RecordingService.cpp
+        recordings/RecordingSession.h
+        recordings/RadioTransmission.h
+        recordings/PushToTalkRecorder.h
+        recordings/PushToTalkRecorder.cpp
+        recordings/TrackAudioFeed.h
+        recordings/TrackAudioFeed.cpp
+        recordings/RadioAudioFiles.h
+        recordings/RadioAudioFiles.cpp
+        recordings/RadioAudioPlatform.h
+        recordings/WindowsRadioAudio.cpp
+        recordings/RadioAudioService.h
+        recordings/RadioAudioService.cpp
         vacs/VacsClient.cpp
         vacs/VacsClient.h
         vacs/VacsService.cpp

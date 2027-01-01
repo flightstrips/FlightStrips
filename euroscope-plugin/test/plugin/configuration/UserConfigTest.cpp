@@ -206,3 +206,18 @@ TEST_F(UserConfigRoundTripTest, ContinuousHoldGuidanceDefaultsOffAndPersistsBoth
     EXPECT_FALSE(restored.GetContinuousHoldGuidance());
     EXPECT_TRUE(restored.GetPreferSweatboxSession());
 }
+
+TEST_F(UserConfigRoundTripTest, RadioAudioRecordingDefaultsOffAndPersistsBothChoices) {
+    UserConfig(tmpPath).SetPreferSweatboxSession(true);
+    UserConfig existing(tmpPath);
+    EXPECT_FALSE(existing.GetRadioAudioRecording());
+    existing.SetRadioAudioRecording(true);
+
+    UserConfig reopened(tmpPath);
+    EXPECT_TRUE(reopened.GetRadioAudioRecording());
+    reopened.SetRadioAudioRecording(false);
+
+    UserConfig restored(tmpPath);
+    EXPECT_FALSE(restored.GetRadioAudioRecording());
+    EXPECT_TRUE(restored.GetPreferSweatboxSession());
+}

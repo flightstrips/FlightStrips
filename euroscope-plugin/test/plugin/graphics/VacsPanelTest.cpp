@@ -106,6 +106,9 @@ TEST(VacsPanelTest, RenderNativeScalePreviewsWithActualEuroScopeFont) {
         data.continuousHoldGuidance = true;
         render(L"native-preview/expanded-hold-guidance.png", false);
         data.continuousHoldGuidance = false;
+        data.radioAudioRecording = true;
+        render(L"native-preview/expanded-radio-audio.png", false);
+        data.radioAudioRecording = false;
         render(L"native-preview/mini-ready.png", true);
         data.vacsMiniPreference = false; render(L"native-preview/mini-header.png", true); data.vacsMiniPreference = true;
         data.vacsView = {vacs::State::Incoming, "EKDK_UC_CTR (2)", "EKDK_UC_CTR (2)", "Two waiting", "incoming", false, true, 2};

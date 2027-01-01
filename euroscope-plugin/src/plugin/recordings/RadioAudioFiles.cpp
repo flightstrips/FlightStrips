@@ -184,6 +184,19 @@ namespace FlightStrips::recordings {
         return true;
     }
 
+    void RadioAudioFiles::Remove(const std::filesystem::path& root, const std::string& owner, const std::string& recordingId) {
+        namespace fs = std::filesystem;
+        const auto session = root/owner/recordingId;
+        if (!fs::is_directory(session) || fs::is_symlink(session)) return;
+        std::vector<fs::path> files;
+        for (const auto& file : fs::directory_iterator(session)) {
+            // First what permits the upload, in case a later file is in use.
+            if (IsUpload(file.path())) files.insert(files.begin(), file.path());
+            else if (IsClip(file.path().filename()) || file.path().filename() == kIndex) files.push_back(file.path());
+        }
+        for (const auto& file : files) fs::remove(file);
+        if (fs::is_empty(session)) fs::remove(session);
+    }
     void RadioAudioFiles::RemoveBefore(const std::filesystem::path& root, const std::filesystem::file_time_type limit) {
         namespace fs = std::filesystem;
         std::error_code error;

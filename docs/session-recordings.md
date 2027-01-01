@@ -5,9 +5,10 @@ https://github.com/flightstrips/FlightStrips/issues/1355 (automatic capture),
 https://github.com/flightstrips/FlightStrips/issues/1362 (board replay),
 https://github.com/flightstrips/FlightStrips/issues/1363 (external uploads).
 
-With the API enabled, the EuroScope plugin automatically records signed-in LIVE
-controllers above observer level on a direct connection, unless they stop it
-(see [The recording icon](#the-recording-icon)). In a multi-screen setup,
+With the API enabled, the EuroScope plugin captures the sessions of signed-in LIVE
+controllers above observer level on a direct connection, and asks whether to record
+them (see [Asking the controller](#asking-the-controller)). Until they say yes, a
+session is [unsaved](#unsaved-sessions). In a multi-screen setup,
 only the primary EuroScope instance records. Opening or closing a proxy client
 leaves the primary recording running.
 
@@ -36,6 +37,31 @@ addresses, private messages and VACS data are removed recursively. CIDs and
 attribution fields (for example who created an AMAN gap or decided a request) are
 kept, so a replay shows who made each change.
 
+## Asking the controller
+
+Issue: https://github.com/flightstrips/FlightStrips/issues/1644.
+
+The plugin asks in a window on every radar screen, also while its panel is minimized or
+closed. It does not block EuroScope, and no answer means no.
+
+- **Record this session?** appears once the server has answered that the session is unsaved.
+  **Record** saves it from its start. Unsaved sessions before it in the same time online, for
+  example from before EuroScope restarted, are saved with it only if the question mentioned
+  them; otherwise they are asked about later. **Not now** leaves all of them unsaved. Either answer covers the
+  time online: until the controller is disconnected for over 10 minutes, another controller
+  signs in or EuroScope restarts.
+- **Save your session?** appears 15 seconds after an unsaved session ended, only while
+  disconnected, so never while controlling. **Save** uploads it. **Discard** deletes it here and on the server, with its radio audio. **Later** asks again
+  when EuroScope next starts, as does closing EuroScope. Sessions less than 10 minutes apart are
+  one question, and connecting again withdraws it until that session ends too.
+
+Answers about ended sessions, and a save that cannot be completed at once, are stored as an
+empty file, `saved` or `discarded`, in the session's folder. They are carried out at the next
+contact with the server, also after a crash. A discard counts as done only on the API's own
+answer, not on a proxy's 404. The plugin asks nothing on proxy instances, as
+an observer, in SWEATBOX or in playback, and nothing about sessions the server could not be
+asked about. What is asked is decided in `RecordingQuestion.cpp`.
+
 ## The recording icon
 
 Issue: https://github.com/flightstrips/FlightStrips/issues/1658.
@@ -43,7 +69,8 @@ Issue: https://github.com/flightstrips/FlightStrips/issues/1658.
 While there is a session that could be recorded, the title bar of the plugin panel has a
 record button, also when the panel is minimized: a ring with a red center while the session is
 recorded, with "REC" beside it, crossed out while it is not. It opens a window to stop or start recording, so that one
-accidental click does neither.
+accidental click does neither. Starting while the session is unsaved records it from its start,
+and saves the unsaved sessions before it, as long as each break was under 10 minutes.
 
 Stopping ends the recording as a disconnect does. Radar and radio audio are no longer captured,
 and the recording stays as it is. Starting again makes a new recording. The choice lasts as long
@@ -57,7 +84,8 @@ Issue: https://github.com/flightstrips/FlightStrips/issues/1647.
 
 Off by default. The controller turns it on with **Record radio audio** under
 **Settings** in the plugin panel (`[recordings] radio_audio` in the plugin's user settings). It then
-follows the session recording: it starts and ends with it. Uploading it is a [separate choice](#upload).
+follows the session, recorded or unsaved: it starts and ends with it. Uploading it is a
+[separate choice](#upload), and only happens for a recorded session.
 It needs Windows 11; the plugin still loads on older versions.
 
 - **Received:** WASAPI process loopback of `trackaudio.exe` and its child
@@ -83,7 +111,8 @@ Files are written to `session-audio/<CID>/<recording ID>/` beside the plugin, in
   received, the callsign.
 
 Times are epoch milliseconds on the same clock as the session's radar data.
-Audio is deleted 30 days after the session's last audio was written. The plugin
+Audio is deleted when the controller discards the session in the plugin, and otherwise
+30 days after the session's last audio was written. For the latter, the plugin
 checks when it starts and every six hours while it runs, also when the setting is
 off. Recording stops when less than
 2 GiB is free.
@@ -529,8 +558,8 @@ resume for everyone during a rollback.
 
 A controller can save a session late because its radar waits on their computer and its
 FlightStrips activity waits on the server. For that, the plugin registers a session it has
-not uploaded. The plugin can do this, but uploads every session until it can ask the
-controller.
+not uploaded. Every session starts like this, unless the controller already chose to record
+this time online.
 
 An unsaved session's files are beside the plugin under `unsaved-session-recordings/<CID>/`, not
 in `session-recordings`, where earlier plugin versions upload everything they find. It is

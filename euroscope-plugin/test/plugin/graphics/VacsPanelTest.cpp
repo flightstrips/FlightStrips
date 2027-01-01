@@ -104,11 +104,22 @@ TEST(VacsPanelTest, RenderNativeScalePreviewsWithActualEuroScopeFont) {
                 EXPECT_TRUE(shortened.ends_with("..."));
                 EXPECT_EQ(painter.FitStringToWidth("Answer", {0, 0, 46, 14}, true), "Answer");
                 EXPECT_EQ(painter.FitStringToWidth("Reject", {0, 0, 47, 14}, true), "Reject");
-                for (const auto state : {recordings::RecordingState::Recording, recordings::RecordingState::Off}) {
-                    const auto content = graphics::BuildRecordingWindow(state);
-                    const auto layout = graphics::CalculateRecordingWindowLayout(*content, {0, 0});
-                    for (std::size_t i = 0; i < content->lines.size(); ++i) {
-                        EXPECT_EQ(painter.FitStringToWidth(content->lines[i], layout.lines[i], true), content->lines[i]);
+                // A 12 character callsign on the day with the longest name.
+                const recordings::SessionSummary longest{"1234567", "id", "EKCH_DEP_APP", 1'798'740'120'000, 1'798'743'720'000, 1'798'743'720'000};
+                auto other = longest; other.controllerCallsign = "EKDK_UC_CTR";
+                for (const auto& content : {*graphics::BuildRecordingWindow(recordings::RecordingState::Recording, graphics::RadioAudio::Uploaded),
+                                            *graphics::BuildRecordingWindow(recordings::RecordingState::Kept, graphics::RadioAudio::Uploaded),
+                                            *graphics::BuildRecordingWindow(recordings::RecordingState::Off, graphics::RadioAudio::Uploaded),
+                                            graphics::BuildRecordingQuestion({}, graphics::RadioAudio::OnThisPc),
+                                            graphics::BuildRecordingQuestion({recordings::RecordingQuestion::Kind::Save, {longest}}, graphics::RadioAudio::Uploaded),
+                                            graphics::BuildRecordingQuestion({recordings::RecordingQuestion::Kind::Record, {longest}}, graphics::RadioAudio::OnThisPc),
+                                            graphics::BuildRecordingQuestion({recordings::RecordingQuestion::Kind::Save, {other, longest}}, graphics::RadioAudio::OnThisPc)}) {
+                    const auto layout = graphics::CalculateRecordingWindowLayout(content, {0, 0});
+                    for (std::size_t i = 0; i < content.lines.size(); ++i) {
+                        EXPECT_EQ(painter.FitStringToWidth(content.lines[i], layout.lines[i], true), content.lines[i]);
+                    }
+                    for (std::size_t i = 0; i < content.buttons.size(); ++i) {
+                        EXPECT_EQ(painter.FitStringToWidth(content.buttons[i].label, layout.buttons[i], true), content.buttons[i].label);
                     }
                 }
                 for (const auto state : {vacs::State::Incoming, vacs::State::Outgoing, vacs::State::Connecting, vacs::State::Connected}) {

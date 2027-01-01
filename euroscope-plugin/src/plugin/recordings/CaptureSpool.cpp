@@ -73,7 +73,7 @@ namespace FlightStrips::recordings {
             name << std::setw(12) << std::setfill('0') << sequence;
             return name.str();
         }
-        constexpr auto SavedMarker="saved";
+        constexpr auto SavedMarker="saved", DiscardedMarker="discarded";
         bool SafeComponent(const std::string& value) {
             return !value.empty() && value.size() <= 64 &&
                 std::all_of(value.begin(), value.end(), [](unsigned char ch) {
@@ -382,13 +382,17 @@ namespace FlightStrips::recordings {
                 batch->batch.at("startedAt").get<long long>(),batch->capturedThrough,batch->batch.at("endedAt").get<long long>()};
         } catch (const nlohmann::json::exception&) {return std::nullopt;}
     }
-    void CaptureSpool::MarkSaved(const std::string& owner, const std::string& id) const {
+    void CaptureSpool::Mark(const std::string& owner, const std::string& id, const char* marker) const {
         if (!SafeComponent(owner) || !SafeComponent(id)) throw std::invalid_argument("Invalid recording spool identity");
-        if (std::filesystem::exists(root/owner/id)) WriteDurably(root/owner/id/SavedMarker,"");
+        if (std::filesystem::exists(root/owner/id)) WriteDurably(root/owner/id/marker,"");
     }
-    bool CaptureSpool::IsMarkedSaved(const std::string& owner, const std::string& id) const {
-        return SafeComponent(owner) && SafeComponent(id) && std::filesystem::exists(root/owner/id/SavedMarker);
+    bool CaptureSpool::IsMarked(const std::string& owner, const std::string& id, const char* marker) const {
+        return SafeComponent(owner) && SafeComponent(id) && std::filesystem::exists(root/owner/id/marker);
     }
+    void CaptureSpool::MarkSaved(const std::string& owner, const std::string& id) const {Mark(owner,id,SavedMarker);}
+    bool CaptureSpool::IsMarkedSaved(const std::string& owner, const std::string& id) const {return IsMarked(owner,id,SavedMarker);}
+    void CaptureSpool::MarkDiscarded(const std::string& owner, const std::string& id) const {Mark(owner,id,DiscardedMarker);}
+    bool CaptureSpool::IsMarkedDiscarded(const std::string& owner, const std::string& id) const {return IsMarked(owner,id,DiscardedMarker);}
     bool CaptureSpool::MoveTo(const CaptureSpool& destination, const std::string& owner, const std::string& id) const {
         if (!SafeComponent(owner) || !SafeComponent(id)) throw std::invalid_argument("Invalid recording spool identity");
         const auto source=root/owner/id, target=destination.root/owner/id;
@@ -398,17 +402,17 @@ namespace FlightStrips::recordings {
             // One rename, so a crash leaves the session entirely here or there.
             std::filesystem::rename(source,target);
             std::error_code ignored;
-            std::filesystem::remove(target/SavedMarker,ignored);
+            for (const auto* marker : {SavedMarker,DiscardedMarker}) std::filesystem::remove(target/marker,ignored);
             return true;
         }
         std::vector<std::filesystem::path> files;
         for (const auto& entry : std::filesystem::directory_iterator(source)) files.push_back(entry.path());
         for (const auto& file : files)
-            if (file.filename()!=SavedMarker && !std::filesystem::exists(target/file.filename())) std::filesystem::rename(file,target/file.filename());
+            if (file.filename()!=SavedMarker && file.filename()!=DiscardedMarker && !std::filesystem::exists(target/file.filename())) std::filesystem::rename(file,target/file.filename());
         std::filesystem::remove_all(source);
         return true;
     }
-    void CaptureSpool::Remove(const std::string& owner, const std::string& id) const {
+    void CaptureSpool::Remove(const std::string& owner, const std::string& id, const std::atomic_bool* stop) const {
         if (!SafeComponent(owner) || !SafeComponent(id)) throw std::invalid_argument("Invalid recording spool identity");
         // The folder goes last: while it is there, a failed removal is repeated.
         if (std::filesystem::exists(root/"quarantine")) {
@@ -416,6 +420,17 @@ namespace FlightStrips::recordings {
             for (const auto& entry : std::filesystem::directory_iterator(root/"quarantine"))
                 if (entry.path().filename().string().starts_with(owner+"-"+id+"-")) files.push_back(entry.path());
             for (const auto& file : files) std::filesystem::remove(file);
+        }
+        if (!std::filesystem::exists(root/owner/id)) return;
+        // By name, so that the last batch and the markers, which say what the
+        // session is and that it must go, are the last to go.
+        std::vector<std::filesystem::path> files;
+        for (const auto& entry : std::filesystem::directory_iterator(root/owner/id)) files.push_back(entry.path());
+        std::sort(files.begin(),files.end());
+        for (const auto& file : files) {
+            // Not between the last batch and the markers, which have no extension.
+            if (stop && stop->load() && file.has_extension()) return;
+            std::filesystem::remove_all(file);
         }
         std::filesystem::remove_all(root/owner/id);
     }

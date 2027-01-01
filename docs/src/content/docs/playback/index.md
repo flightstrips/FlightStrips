@@ -10,8 +10,8 @@ FlightStrips Playback replays a controller session after the event. It shows the
 
 Open it at [playback.flightstrips.dk](https://playback.flightstrips.dk). Use it to debrief after a busy evening, review training, or find out how a situation developed.
 
-:::caution[Live sessions are recorded automatically]
-While you are signed in to the FlightStrips plugin and control on the live network, your session is recorded. You can [stop the recording](#stop-recording-a-session) at any time. See [Recorded data and privacy](/playback/recorded-data/) for what is stored and how to delete it.
+:::caution[Plugin 2.11.0 and older records automatically]
+Later versions [ask you first](#choose-what-is-recorded). In 2.11.0 and older, your session is recorded while you are signed in to the FlightStrips plugin and control on the live network, and you cannot stop it. See [Recorded data and privacy](/playback/recorded-data/) for what is stored and how to delete it.
 :::
 
 ## Who can use it
@@ -25,14 +25,13 @@ While you are signed in to the FlightStrips plugin and control on the live netwo
 
 ## Which sessions are recorded
 
-The plugin starts recording by itself when all of these are true:
+The plugin can record a session when all of these are true:
 
 - you use plugin version 2.9.0 or later and are signed in to it;
 - EuroScope has a direct connection to the live network, and the plugin's session mode is **LIVE**;
-- you are connected as a controller, not as an observer;
-- you did not [stop recording](#stop-recording-a-session).
+- you are connected as a controller, not as an observer.
 
-EuroScope shows **Session recording started (radar and FlightStrips activity).** when recording begins. Recording ends when you stop it, disconnect, change callsign, sign out of the plugin, or one of the conditions above no longer applies. After 47 hours, the plugin ends the recording and starts a new one. If you run several EuroScope windows with proxy connections, only the main one records.
+EuroScope shows a message that starts with **Session recording started** when recording begins. Recording ends when you stop it, disconnect, change callsign, sign out of the plugin, or one of the conditions above no longer applies. After 47 hours, the plugin ends the recording and starts a new one. If you run several EuroScope windows with proxy connections, only the main one records.
 
 Sweatbox, EuroScope playback, observer and proxy connections are not recorded.
 
@@ -41,6 +40,25 @@ Session recordings contain no audio unless you choose it. You can [save your rad
 Plugin versions 2.9.0 and 2.9.1 also recorded proxy connections. Update to 2.9.2 or later to avoid this.
 
 The strip board is available for the parts of a session where the plugin showed **Connected**. The web app does not need to be open. Otherwise the session contains radar only.
+
+## Choose what is recorded
+
+You need a plugin version later than 2.11.0. When you connect, it asks **Record this session?**
+
+- **Record**: the session is uploaded while you control, from the moment you connected. If you have unsaved sessions just before it, with breaks of less than 10 minutes, the question says so, and they are uploaded too.
+- **Not now**, or no answer: the session is not recorded. Its radar stays on your computer and its strip changes on the FlightStrips server for 30 days, so you can still decide to save it.
+
+Your answer also applies after you change position or reconnect within 10 minutes. After a longer break, or after you restart EuroScope, the plugin asks again.
+
+You can change your mind while you control, for example to show something to a mentor. Select the record button at the top of the FlightStrips panel, then **Start recording**. The session is then recorded from its start, not from that moment. Your sessions before it, for example on other positions, are saved too if each break was less than 10 minutes.
+
+If you did not record the session, the plugin asks **Save your session?** shortly after you disconnect. It does not ask while you control.
+
+- **Save**: the whole session is uploaded and appears in Playback. Keep EuroScope open until it is uploaded, or it continues the next time you start EuroScope.
+- **Discard**: the session is deleted from your computer and from FlightStrips, with its radio audio. You cannot undo this.
+- **Later**: the plugin asks again the next time you start EuroScope.
+
+A session you neither save nor discard is deleted 30 days after it ended. See [what is kept of it](/playback/recorded-data/#sessions-you-did-not-save).
 
 ## Stop recording a session
 
@@ -53,7 +71,7 @@ You see no button when there is nothing to record, for example as an observer.
 
 To stop, select the button and then **Stop recording**. Radio audio stops too. What was recorded until then is kept as a session in Playback, and you can [delete it](/playback/recorded-data/#delete-a-session) there. FlightStrips still stores [strip and board changes](/playback/recorded-data/#strip-changes-without-a-recorded-session) while you control. To continue, select the button and then **Start recording**. This creates a new session; the time in between is missing.
 
-Recording stays stopped when you change position, sign out of the plugin for a while, or reconnect within 10 minutes. After a longer break, or after you restart EuroScope, recording starts by itself again.
+Recording stays stopped when you change position, sign out of the plugin for a while, or reconnect within 10 minutes. After a longer break, or after you restart EuroScope, the plugin asks again.
 
 ## Next steps
 

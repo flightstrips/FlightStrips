@@ -9,7 +9,7 @@ namespace FlightStrips::recordings {
         constexpr auto kOpen = "open", kOff = "off", kRefused = "refused";
         constexpr std::size_t kMaxTransmissions = 200; // the server takes 500
 
-        constexpr auto kUploading = "This session's radio audio is uploaded with the session. Only you can play it, in Playback.";
+        constexpr auto kUploading = "This session's radio audio is uploaded with the session, if you record or save it. Only you can play it, in Playback.";
         constexpr auto kFull = "The rest of this session's radio audio is not uploaded: there is no more room for it on the server. It is still saved on this PC.";
 
         long long Now() {

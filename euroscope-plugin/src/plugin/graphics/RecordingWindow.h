@@ -10,6 +10,7 @@
 #include "Graphics.h"
 #include "euroscope/EuroScopePlugIn.h"
 #include "recordings/RecordingChoice.h"
+#include "recordings/RecordingQuestion.h"
 
 namespace FlightStrips::graphics {
     // Shared by all radar screens, so that each shows the same.
@@ -17,6 +18,8 @@ namespace FlightStrips::graphics {
         bool isOpen{false};
         // Empty until the window is first opened.
         std::optional<POINT> position;
+        // Where the controller moved a question to, if they did.
+        std::optional<POINT> questionPosition;
         // How to redraw each radar screen.
         std::map<const void*, std::function<void()>> screens;
 
@@ -29,8 +32,10 @@ namespace FlightStrips::graphics {
     };
     struct RecordingWindowContent {
         // At most 42 characters each: a longer one wraps over its neighbors.
-        std::vector<const char*> lines;
+        std::vector<std::string> lines;
         std::vector<RecordingWindowButton> buttons;
+        // The question's number, which comes back with a click on a button.
+        std::string question;
     };
     struct RecordingWindowLayout {
         RECT window{};
@@ -39,8 +44,13 @@ namespace FlightStrips::graphics {
         std::vector<RECT> buttons;
     };
 
+    // What the controller chose under Settings.
+    enum class RadioAudio { Off, OnThisPc, Uploaded };
     // Empty when there is nothing to record.
-    [[nodiscard]] std::optional<RecordingWindowContent> BuildRecordingWindow(recordings::RecordingState state);
+    [[nodiscard]] std::optional<RecordingWindowContent> BuildRecordingWindow(recordings::RecordingState state, RadioAudio radioAudio);
+    [[nodiscard]] RecordingWindowContent BuildRecordingQuestion(const recordings::RecordingQuestion& question, RadioAudio radioAudio);
+    // At the top in the middle, whether or not the panel is open.
+    [[nodiscard]] POINT PlaceRecordingQuestion(const RECT& radarArea);
     [[nodiscard]] RecordingWindowLayout CalculateRecordingWindowLayout(const RecordingWindowContent& content, POINT position);
     // Below the title bar, or above or beside it when there is no room, so that
     // a second click on the icon cannot hit a button of the window.

@@ -7,31 +7,106 @@
 
 namespace FlightStrips::graphics {
     using recordings::RecordingState;
+    using Kind = recordings::RecordingQuestion::Kind;
+
+    namespace {
+        // 31 December 2026 18:02 UTC.
+        constexpr long long Start = 1'798'740'120'000, Hour = 3'600'000;
+        recordings::SessionSummary Session(const std::string& callsign, const long long from, const long long to) {
+            return {"1234567", callsign, callsign, from, to, to};
+        }
+        const std::vector TwoPositions{Session("EKDK_UC_CTR", Start, Start + Hour), Session("EKCH_A_TWR", Start + Hour, Start + 7*Hour)};
+        // Every content the window can have.
+        std::vector<RecordingWindowContent> AllContents() {
+            std::vector<RecordingWindowContent> contents;
+            for (const auto radioAudio : {RadioAudio::Off, RadioAudio::OnThisPc, RadioAudio::Uploaded}) {
+                for (const auto state : {RecordingState::Recording, RecordingState::Kept, RecordingState::Off}) contents.push_back(*BuildRecordingWindow(state, radioAudio));
+                contents.push_back(BuildRecordingQuestion({}, radioAudio));
+                contents.push_back(BuildRecordingQuestion({Kind::Record, TwoPositions}, radioAudio));
+                contents.push_back(BuildRecordingQuestion({Kind::Save, TwoPositions}, radioAudio));
+            }
+            return contents;
+        }
+    }
 
     TEST(RecordingWindowTest, OffersOnlyTheActionThatApplies) {
-        EXPECT_FALSE(BuildRecordingWindow(RecordingState::Unavailable));
-        const auto recording = BuildRecordingWindow(RecordingState::Recording);
+        EXPECT_FALSE(BuildRecordingWindow(RecordingState::Unavailable, RadioAudio::Off));
+        const auto recording = BuildRecordingWindow(RecordingState::Recording, RadioAudio::Off);
         ASSERT_TRUE(recording);
         ASSERT_EQ(recording->buttons.size(), 2U);
         EXPECT_EQ(recording->buttons[0].objectId, InfoScreenObjectIds::RecordingStop);
         EXPECT_EQ(recording->buttons[1].objectId, InfoScreenObjectIds::RecordingClose);
-        const auto off = BuildRecordingWindow(RecordingState::Off);
+        const auto off = BuildRecordingWindow(RecordingState::Off, RadioAudio::Off);
         ASSERT_TRUE(off);
         ASSERT_EQ(off->buttons.size(), 2U);
         EXPECT_EQ(off->buttons[0].objectId, InfoScreenObjectIds::RecordingStart);
         EXPECT_EQ(off->buttons[1].objectId, InfoScreenObjectIds::RecordingClose);
+        const auto kept = BuildRecordingWindow(RecordingState::Kept, RadioAudio::Off);
+        ASSERT_TRUE(kept);
+        EXPECT_EQ(kept->buttons[0].objectId, InfoScreenObjectIds::RecordingStart);
+        EXPECT_NE(kept->lines, off->lines);
+    }
+
+    TEST(RecordingWindowTest, QuestionsSayWhatTheyAreAbout) {
+        const auto record = BuildRecordingQuestion({}, RadioAudio::Off);
+        ASSERT_EQ(record.buttons.size(), 2U);
+        EXPECT_EQ(record.buttons[0].objectId, InfoScreenObjectIds::RecordingStart);
+        EXPECT_EQ(record.buttons[1].objectId, InfoScreenObjectIds::RecordingDecline);
+        EXPECT_EQ(BuildRecordingQuestion({}, RadioAudio::OnThisPc).lines.size(), record.lines.size() + 1);
+        const auto earlier = BuildRecordingQuestion({Kind::Record, TwoPositions}, RadioAudio::Off);
+        EXPECT_EQ(earlier.lines[0], "Record this session and those before it?");
+        EXPECT_EQ(earlier.lines[2], "31 Dec 18:02 UTC. If not, you can still");
+        EXPECT_EQ(earlier.buttons[0].objectId, InfoScreenObjectIds::RecordingStart);
+        EXPECT_EQ(BuildRecordingQuestion({Kind::Save, TwoPositions, 7}, RadioAudio::Off).question, "7");
+        EXPECT_TRUE(BuildRecordingWindow(RecordingState::Kept, RadioAudio::Off)->question.empty());
+        const auto save = BuildRecordingQuestion({Kind::Save, {TwoPositions[0]}}, RadioAudio::Off);
+        ASSERT_EQ(save.buttons.size(), 3U);
+        EXPECT_EQ(save.buttons[0].objectId, InfoScreenObjectIds::RecordingSave);
+        EXPECT_EQ(save.buttons[1].objectId, InfoScreenObjectIds::RecordingDiscard);
+        EXPECT_EQ(save.buttons[2].objectId, InfoScreenObjectIds::RecordingLater);
+        EXPECT_EQ(save.lines[1], "EKDK_UC_CTR, 31 Dec 18:02-19:02 UTC");
+        EXPECT_EQ(BuildRecordingQuestion({Kind::Save, TwoPositions}, RadioAudio::Off).lines[1], "EKCH_A_TWR +1, 31 Dec 18:02-01:02 UTC");
+    }
+
+    TEST(RecordingWindowTest, SaysWhetherRadioAudioIsUploaded) {
+        const auto says = [](const RecordingWindowContent& content, const char* text) {
+            std::string all;
+            for (const auto& line : content.lines) all += line + ' ';
+            return all.find(text) != std::string::npos;
+        };
+        for (const auto& question : {recordings::RecordingQuestion{}, recordings::RecordingQuestion{Kind::Record, TwoPositions}}) {
+            EXPECT_FALSE(says(BuildRecordingQuestion(question, RadioAudio::Off), "audio"));
+            EXPECT_TRUE(says(BuildRecordingQuestion(question, RadioAudio::OnThisPc), "stays on this PC."));
+            EXPECT_TRUE(says(BuildRecordingQuestion(question, RadioAudio::Uploaded), "audio is then uploaded too."));
+            EXPECT_FALSE(says(BuildRecordingQuestion(question, RadioAudio::Uploaded), "if saved, stays"));
+        }
+        for (const auto state : {RecordingState::Kept, RecordingState::Off}) {
+            EXPECT_FALSE(says(*BuildRecordingWindow(state, RadioAudio::OnThisPc), "audio"));
+            EXPECT_TRUE(says(*BuildRecordingWindow(state, RadioAudio::Uploaded), "audio is then uploaded too."));
+        }
+        const recordings::RecordingQuestion save{Kind::Save, TwoPositions};
+        EXPECT_TRUE(says(BuildRecordingQuestion(save, RadioAudio::OnThisPc), "Save uploads its radar and strips to"));
+        EXPECT_TRUE(says(BuildRecordingQuestion(save, RadioAudio::Uploaded), "Save uploads its radar, strips and any radio audio"));
+    }
+
+    TEST(RecordingWindowTest, AQuestionOpensInTheMiddleOfAnyScreen) {
+        for (const RECT area : {RECT{0, 0, 1920, 1080}, RECT{200, 30, 900, 500}}) {
+            const auto window = CalculateRecordingWindowLayout(BuildRecordingQuestion({}, RadioAudio::OnThisPc), PlaceRecordingQuestion(area)).window;
+            EXPECT_EQ(window.left - area.left, area.right - window.right);
+            EXPECT_GT(window.top, area.top);
+            EXPECT_LT(window.bottom, area.bottom);
+        }
     }
 
     TEST(RecordingWindowTest, KeepsEverythingInsideAndApart) {
-        for (const auto state : {RecordingState::Recording, RecordingState::Off}) {
-            const auto content = BuildRecordingWindow(state);
-            ASSERT_TRUE(content);
+        for (const auto& contents : AllContents()) {
+            const auto* content = &contents;
             const auto layout = CalculateRecordingWindowLayout(*content, {400, 300});
             EXPECT_EQ(layout.window.left, 400);
             EXPECT_EQ(layout.window.top, 300);
             ASSERT_EQ(layout.lines.size(), content->lines.size());
             ASSERT_EQ(layout.buttons.size(), content->buttons.size());
-            for (const auto* line : content->lines) EXPECT_LE(std::string(line).size(), 42U) << line;
+            for (const auto& line : content->lines) EXPECT_LE(line.size(), 42U) << line;
             auto previous = layout.header;
             for (const auto& line : layout.lines) {
                 EXPECT_GE(line.top, previous.bottom);
@@ -50,9 +125,8 @@ namespace FlightStrips::graphics {
 
     TEST(RecordingWindowTest, NeverOpensOverItsIcon) {
         const RECT radarArea{0, 0, 1920, 1080};
-        for (const auto state : {RecordingState::Recording, RecordingState::Off}) {
-            const auto content = BuildRecordingWindow(state);
-            ASSERT_TRUE(content);
+        for (const auto& contents : AllContents()) {
+            const auto* content = &contents;
             for (const int top : {0, 400, 900, 950, 1000, 1040, 1065}) {
                 const RECT menubar{400, top, 400 + PanelWidth, top + 15};
                 const auto window = CalculateRecordingWindowLayout(*content, PlaceRecordingWindow(*content, menubar, radarArea)).window;
@@ -65,7 +139,7 @@ namespace FlightStrips::graphics {
 
     TEST(RecordingWindowTest, OpensBesideItsIconOnAVeryLowScreen) {
         const RECT radarArea{0, 0, 1000, 150};
-        const auto content = BuildRecordingWindow(RecordingState::Recording);
+        const auto content = BuildRecordingWindow(RecordingState::Recording, RadioAudio::Off);
         ASSERT_TRUE(content);
         for (const int left : {0, 400, 1000 - PanelWidth}) {
             const RECT menubar{left, 80, left + PanelWidth, 95};

@@ -174,6 +174,8 @@ set(ALL_FILES
         recordings/UnsavedSessions.h
         recordings/UnsavedSessions.cpp
         recordings/RecordingChoice.h
+        recordings/RecordingQuestion.cpp
+        recordings/RecordingQuestion.h
         recordings/RecordingService.h
         recordings/RecordingService.cpp
         recordings/RecordingSession.h

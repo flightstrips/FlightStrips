@@ -23,13 +23,23 @@ An uploaded log includes your CID, the start and end times, radar positions and 
 
 Private messages, VACS data, sign-in tokens, passwords, email addresses and local IP addresses are not stored in a recording. Audio is stored only if you [turn on its upload](#upload-radio-audio).
 
+### Sessions you did not save
+
+In plugin versions later than 2.11.0, a session you did not choose to record is kept for 30 days after it ended, so that you can still [save it](/playback/#choose-what-is-recorded). Its radar positions and flight plans stay in the `unsaved-session-recordings` folder beside the plugin on your computer. FlightStrips stores its strip and board changes, with your CID, callsign and the times of the session. Nobody can open it in Playback, not even you, until you save it.
+
+**Discard** in the plugin deletes both parts. If FlightStrips cannot be reached at that moment, this happens the next time the plugin has contact.
+
+The plugin deletes the files of an expired session the next time you are signed in to it. If you no longer use it, delete the folder yourself.
+
+### Files on your computer
+
 The plugin keeps unsent data, data the server refused, and a small part of sent sessions, in the `session-recordings` folder beside the plugin on your computer.
 
 ### Radio audio
 
-The plugin can also save your TrackAudio sound on your PC while it records a session. This is off until you turn it on. It needs Windows 11.
+The plugin can also save your TrackAudio sound on your PC during a session, also one you did not choose to record. This is off until you turn it on. It needs Windows 11.
 
-To turn it on, select **Record radio audio** in the FlightStrips panel in EuroScope. In plugin versions later than 2.11.0, it is under **Settings**. Select it again to stop immediately. Your session recording continues.
+To turn it on, select **Record radio audio** in the FlightStrips panel in EuroScope. In plugin versions later than 2.11.0, it is under **Settings**. Select it again to stop immediately. This does not change your session recording.
 
 When it is on, the plugin saves:
 
@@ -39,7 +49,7 @@ When it is on, the plugin saves:
 
 Sound from other programs is not saved. Windows shows that EuroScope uses your microphone while TrackAudio is connected to voice. You do not hear yourself.
 
-The files are in the `session-audio` folder beside the plugin, in one folder per session. The plugin deletes a session's audio when its newest file is more than 30 days old. It checks when EuroScope starts and every six hours while it runs, also when the setting is off. If you stop using the plugin, or want to delete the audio earlier, delete the folder yourself. Deleting a session in Playback does not delete the audio on your PC.
+The files are in the `session-audio` folder beside the plugin, in one folder per session. The plugin deletes a session's audio when its newest file is more than 30 days old. It checks when EuroScope starts and every six hours while it runs, also when the setting is off. If you stop using the plugin, or want to delete the audio earlier, delete the folder yourself. **Discard** in the plugin deletes the audio of that session. Deleting a session in Playback does not delete the audio on your PC.
 
 ### Upload radio audio
 
@@ -60,7 +70,7 @@ Uploading needs about 180 kB per minute of sound. The plugin compresses it with 
 
 ### Strip changes without a recorded session
 
-FlightStrips also stores strip and board changes with your CID when your plugin is connected to a live board but does not record the session, for example after you stop recording or with a plugin older than 2.9.0. They do not appear in **My sessions**, so you cannot delete them there. They are normally deleted after about two days. They can stay longer if an earlier session of yours on the same position never got an end, for example after a crash.
+FlightStrips also stores strip and board changes with your CID when your plugin is connected to a live board but does not record the session, for example after you stop recording or with a plugin older than 2.9.0. This does not include [sessions you did not save](#sessions-you-did-not-save), which are kept longer. They do not appear in **My sessions**, so you cannot delete them there. They are normally deleted after about two days. They can stay longer if an earlier session of yours on the same position never got an end, for example after a crash.
 
 ### Other controllers in your recording
 
@@ -95,6 +105,6 @@ Deleting your session does not remove recordings that belong to other controller
 
 To stop saving radio audio, clear **Record radio audio** in the FlightStrips panel. In plugin versions later than 2.11.0, it is under **Settings**. To stop only its upload, clear **Upload radio audio**. The rest of this section is about the session recording.
 
-You can [stop the recording](/playback/#stop-recording-a-session) each time you control. There is currently no setting to turn recording off for good. Making recording a choice is tracked in [issue 1383](https://github.com/flightstrips/FlightStrips/issues/1383). You can also delete your sessions afterwards. This does not remove [strip changes stored without a recorded session](#strip-changes-without-a-recorded-session).
+In plugin versions later than 2.11.0, a session is only recorded if you [choose so](/playback/#choose-what-is-recorded), and you can [stop it](/playback/#stop-recording-a-session). There is currently no setting to always or never record; the plugin asks each time. This is tracked in [issue 1646](https://github.com/flightstrips/FlightStrips/issues/1646). You can also delete your sessions afterwards. This does not remove [strip changes stored without a recorded session](#strip-changes-without-a-recorded-session).
 
 For how FlightStrips handles data in general, see [Data handling](https://flightstrips.dk/data-handling) and the [Privacy policy](https://flightstrips.dk/privacy).

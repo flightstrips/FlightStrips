@@ -74,8 +74,10 @@ namespace FlightStrips::graphics {
         std::weak_ptr<recordings::RecordingService> recordingService_;
         std::shared_ptr<RecordingWindowState> recordingWindow_;
         [[nodiscard]] recordings::RecordingState GetRecordingState() const;
+        [[nodiscard]] std::optional<recordings::RecordingQuestion> GetRecordingQuestion() const;
+        [[nodiscard]] RadioAudio GetRadioAudio() const;
         void DrawRecordingWindowIfOpen();
-        bool HandleRecordingClick(int objectType, int button);
+        bool HandleRecordingClick(int objectType, const char* objectId, int button);
         bool HandleVacsClick(int objectType, const char* objectId, POINT point, int button);
 
         // Where the controller put the panel. The title bar is elsewhere while

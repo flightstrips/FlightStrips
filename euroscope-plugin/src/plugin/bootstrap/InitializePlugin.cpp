@@ -101,6 +101,7 @@ namespace FlightStrips {
             this->container->plugin, this->container->authenticationService,
             this->container->appConfig->GetBaseUrl(),
             this->container->filesystem->GetLocalFilePath("session-recordings"),
+            this->container->filesystem->GetLocalFilePath("session-audio"),
             this->container->appConfig->GetApiEnabled());
         this->container->timedEventHandlers->RegisterHandler(this->container->recordingService);
         const auto weakWebSocket = std::weak_ptr<websocket::WebSocketService>(this->container->webSocketService);

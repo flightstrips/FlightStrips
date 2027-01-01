@@ -1,6 +1,7 @@
 #pragma once
 #include "CaptureSpool.h"
 #include "RecordingChoice.h"
+#include "RecordingQuestion.h"
 #include "RecordingSession.h"
 #include "RetrySchedule.h"
 #include "UnsavedSessions.h"
@@ -34,23 +35,26 @@ namespace FlightStrips::recordings {
     public:
         RecordingService(std::weak_ptr<FlightStripsPlugin> plugin,
             std::shared_ptr<authentication::IAuthenticationService> authentication,
-            std::string websocketUrl, std::filesystem::path spoolRoot, bool enabled);
+            std::string websocketUrl, std::filesystem::path spoolRoot, std::filesystem::path audioRoot, bool enabled);
         ~RecordingService() override;
         void Stop();
-        // UI thread only. While on, new sessions stay on this computer until
-        // they are saved; off, every session uploads as it is captured. Off
-        // until the plugin asks the controller.
-        void HoldNewSessions(bool hold) {holdNewSessions=hold;}
-        // UI thread only. Uploads the running session from its start, and the
-        // rest of it as it is captured.
-        void SaveSession();
         // UI thread only. What the controller is told.
         [[nodiscard]] RecordingState State() const;
-        // Called on the UI thread when the state changed, at once after a stop.
+        // UI thread only. What to ask the controller now.
+        [[nodiscard]] const std::optional<RecordingQuestion>& Question() const {return questions.Current();}
+        // Called on the UI thread when the state or the question changed, at
+        // once after an answer.
         void OnStateChange(std::function<void()> changed) {onStateChange=std::move(changed);}
-        // UI thread only. Starts within a second. An unsaved session is saved
-        // from its start.
+        // UI thread only. Uploads the running session and those before it in
+        // this time online from their start, and the rest as it is captured. If
+        // it answers a question, those it did not mention stay unsaved and are
+        // asked about later.
+        // Without a session, a new one starts within a second.
         void StartRecording();
+        // UI thread only. Answers to the current question.
+        void DeclineRecording();
+        void DecideEnded(bool save);
+        void AskAboutEndedLater();
         // UI thread only. Ends the recording; what it has is kept. Nothing more
         // is captured until StartRecording or the next time online.
         void StopRecording();
@@ -69,17 +73,26 @@ namespace FlightStrips::recordings {
         // Sessions nobody saved yet. Outside the spool, because earlier plugin
         // versions upload everything they find there.
         CaptureSpool unsavedSpool;
+        std::filesystem::path audioRoot;
         std::string apiOrigin;
         bool enabled;
         // The session/event buffer belongs exclusively to EuroScope's UI thread.
         std::string recordingId, sessionOwner, controllerCallsign, sessionToken;
-        bool holdNewSessions=false;
         // Whether the running session is unsaved.
         bool held=false;
         // The last session that was unsaved. Kept when it ends, so that an
         // answer about it that arrives just then still counts.
         std::string heldSession;
         RecordingChoice choice;
+        RecordingQuestions questions;
+        // Set after the controller started recording: earlier sessions of this
+        // time online are saved too, but none that started before this, because
+        // the question did not mention those. The server can confirm an earlier
+        // session only after the answer.
+        std::optional<long long> saveFrom;
+        // Ended sessions the controller answered about. The server's list of
+        // undecided ones can be from before that.
+        std::unordered_set<std::string> decidedSessions;
         // Whether there is a session that could be recorded.
         bool available=false;
         RecordingState toldState=RecordingState::Unavailable;
@@ -98,6 +111,14 @@ namespace FlightStrips::recordings {
         std::condition_variable changed;
         struct PendingWrite {PendingBatch batch;bool held;};
         std::deque<PendingWrite> pendingWrites;
+        // About unsaved sessions. Written before any batch: a full disk can hold
+        // those up, and must not hold up an answer.
+        struct Decision {std::string owner, recordingId;bool save;};
+        std::deque<Decision> decisions;
+        // Ended sessions that nobody decided about, by the server's last answer.
+        std::vector<SessionSummary> undecidedSessions;
+        // A decision is on disk and has to be carried out.
+        bool decisionMade=false;
         // The running session if it is unsaved, and the id of the current or
         // last session if it uploads.
         std::optional<SessionSummary> unsavedSession;
@@ -113,6 +134,17 @@ namespace FlightStrips::recordings {
         std::atomic_bool stopping=false;
         std::thread diskWorker, uploadWorker;
         void TellState();
+        void Changed();
+        bool UpdateQuestion(const std::string& owner, bool offline);
+        // Uploads the running session from its start, and the rest of it as it
+        // is captured.
+        void SaveSession();
+        void Decide(const std::vector<SessionSummary>& sessions, bool save);
+        // Saves the sessions before the running one in this time online. Returns
+        // whether there were any.
+        bool SaveEarlier();
+        // The signed-in controller's, as far as the server answered.
+        std::vector<SessionSummary> Undecided(const std::string& owner);
         void Flush(bool end=false, bool interrupted=false);
         void Add(const char* type, const std::string& callsign, nlohmann::json data);
         void PersistLoop();

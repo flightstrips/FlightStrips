@@ -324,23 +324,6 @@ namespace FlightStrips::recordings {
         EXPECT_TRUE(unsaved.Ended(owner,"c"));
     }
 
-    TEST(DiscardedSessionTest, NothingIsCapturedUntilTheControllerIsGone) {
-        DiscardedSession none;
-        EXPECT_FALSE(none.Blocks(true,owner,"EKCH_A_APP"));
-        const DiscardedSession discarded{owner,"EKCH_A_APP"};
-        auto session=discarded;
-        EXPECT_TRUE(session.Blocks(true,owner,"EKCH_A_APP"));
-        // Signed out while still connected, then back.
-        EXPECT_TRUE(session.Blocks(true,"","EKCH_A_APP"));
-        EXPECT_TRUE(session.Blocks(true,owner,"EKCH_A_APP"));
-        EXPECT_FALSE(session.Blocks(false,owner,"EKCH_A_APP"));
-        EXPECT_FALSE(session.Blocks(true,owner,"EKCH_A_APP"));
-        session=discarded;
-        EXPECT_FALSE(session.Blocks(true,owner,"EKCH_A_TWR"));
-        session=discarded;
-        EXPECT_FALSE(session.Blocks(true,"7654321","EKCH_A_APP"));
-    }
-
 #ifndef _WIN32
     TEST_F(UnsavedSessionsTest, WhatFollowsASaveIsOnDiskEvenIfTheSessionCannotBeMoved) {
         const auto unsaved=Unsaved(),uploads=Uploads();

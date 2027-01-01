@@ -671,6 +671,8 @@ namespace FlightStrips {
                     ptr->pdcPopup,
                     ptr->vacsService,
                     ptr->radioAudioService,
+                    ptr->recordingService,
+                    ptr->recordingWindow,
                     this);
             }
 

@@ -34,6 +34,7 @@
 #include "tag_items/DeIceHandler.h"
 #include "tag_items/ClearanceStatusHandler.h"
 #include "graphics/PdcClearancePopupState.h"
+#include "graphics/RecordingWindow.h"
 #include "websocket/WebSocketService.h"
 
 namespace FlightStrips {
@@ -52,6 +53,7 @@ namespace FlightStrips {
         Logger::Debug("Logger initialized and loaded configuration!");
 
         this->container->pdcPopup = std::make_shared<graphics::PdcClearancePopupState>();
+        this->container->recordingWindow = std::make_shared<graphics::RecordingWindowState>();
         this->container->vacsService = std::make_shared<vacs::VacsService>(this->container->userConfig);
 
         this->container->connectionEventHandlers = std::make_shared<handlers::ConnectionEventHandlers>();
@@ -120,6 +122,12 @@ namespace FlightStrips {
                 if (const auto plugin = weakPlugin.lock()) plugin->Information(message);
             });
         this->container->timedEventHandlers->RegisterHandler(this->container->radioAudioService);
+        this->container->recordingService->OnStateChange(
+            [window = this->container->recordingWindow,
+             weakAudio = std::weak_ptr<recordings::RadioAudioService>(this->container->radioAudioService)] {
+                if (const auto audio = weakAudio.lock()) audio->Update();
+                window->Refresh();
+            });
         this->container->amanGainLossHandler = std::make_shared<TagItems::AMANGainLossHandler>(
             this->container->amanGainLossStore,
             [weakWebSocket](const std::string& airport) -> std::optional<std::string> {

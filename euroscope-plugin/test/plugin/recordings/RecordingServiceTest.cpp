@@ -14,6 +14,15 @@ namespace FlightStrips::recordings {
         EXPECT_FALSE(CanRecordController(EuroScopePlugIn::CONNECTION_TYPE_VIA_PROXY, state, 6));
     }
 
+    TEST(RecordingServiceTest, PlaybackAndSimulationsAreNotOnTheNetwork) {
+        EXPECT_TRUE(IsOnNetwork(CONNECTION_TYPE_DIRECT));
+        EXPECT_TRUE(IsOnNetwork(CONNECTION_TYPE_VIA_PROXY));
+        for (const auto type : {CONNECTION_TYPE_NO, CONNECTION_TYPE_PLAYBACK, CONNECTION_TYPE_SWEATBOX,
+                               CONNECTION_TYPE_SIMULATOR_CLIENT, CONNECTION_TYPE_SIMULATOR_SERVER}) {
+            EXPECT_FALSE(IsOnNetwork(type)) << type;
+        }
+    }
+
     TEST(RecordingServiceTest, ExcludesObserversAndNonLiveConnections) {
         ConnectionState state{.connection_type = CONNECTION_TYPE_DIRECT};
         EXPECT_FALSE(CanRecordController(CONNECTION_TYPE_DIRECT, state, 0));

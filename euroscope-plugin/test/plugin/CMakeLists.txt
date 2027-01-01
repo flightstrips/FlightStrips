@@ -64,6 +64,7 @@ set(ALL_FILES
         recordings/RadioAudioServiceTest.cpp
         recordings/WindowsRadioAudioTest.cpp
         recordings/UnsavedSessionsTest.cpp
+        recordings/RecordingChoiceTest.cpp
 
         # Handlers
         handlers/AircraftSelectionHandlerTest.cpp
@@ -88,6 +89,7 @@ set(ALL_FILES
         # Graphics
         graphics/InfoPanelTest.cpp
         graphics/PdcPopupTest.cpp
+        graphics/RecordingWindowTest.cpp
 
         # Network
         network/LocalIpAddressTest.cpp

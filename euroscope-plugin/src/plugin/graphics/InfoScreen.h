@@ -8,11 +8,12 @@
 #include "InfoPanel.h"
 #include "PdcPopup.h"
 #include "PdcClearancePopupState.h"
+#include "RecordingWindow.h"
 #include "authentication/AuthenticationService.h"
 #include "websocket/WebSocketService.h"
 #include "vacs/VacsService.h"
 
-namespace FlightStrips::recordings { class RadioAudioService; }
+namespace FlightStrips::recordings { class RadioAudioService; class RecordingService; }
 
 namespace FlightStrips {
     class FlightStripsPlugin;
@@ -35,6 +36,8 @@ namespace FlightStrips::graphics {
                             std::shared_ptr<PdcClearancePopupState> pdcPopup,
                             std::shared_ptr<vacs::VacsService> vacsService,
                             std::weak_ptr<recordings::RadioAudioService> radioAudioService,
+                            std::weak_ptr<recordings::RecordingService> recordingService,
+                            std::shared_ptr<RecordingWindowState> recordingWindow,
                             FlightStripsPlugin* plugin);
 
 
@@ -67,6 +70,11 @@ namespace FlightStrips::graphics {
         FlightStripsPlugin *m_plugin;
         std::shared_ptr<vacs::VacsService> vacsService_;
         std::weak_ptr<recordings::RadioAudioService> radioAudioService_;
+        std::weak_ptr<recordings::RecordingService> recordingService_;
+        std::shared_ptr<RecordingWindowState> recordingWindow_;
+        [[nodiscard]] recordings::RecordingState GetRecordingState() const;
+        void DrawRecordingWindowIfOpen();
+        bool HandleRecordingClick(int objectType, int button);
         bool HandleVacsClick(int objectType, const char* objectId, POINT point, int button);
 
         RECT menubar;

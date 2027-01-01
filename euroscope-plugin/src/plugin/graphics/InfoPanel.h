@@ -9,6 +9,7 @@
 #include "authentication/IAuthenticationService.h"
 #include "euroscope/EuroScopePlugIn.h"
 #include "plugin/IFlightStripsPlugin.h"
+#include "recordings/RecordingChoice.h"
 #include "websocket/WebSocketService.h"
 
 namespace FlightStrips::graphics {
@@ -26,6 +27,7 @@ namespace FlightStrips::graphics {
         bool showStats{true};
         bool continuousHoldGuidance{false};
         bool radioAudioRecording{false};
+        recordings::RecordingState recordingState{recordings::RecordingState::Unavailable};
         vacs::View vacsView{};
         bool vacsEnabled{false};
         bool vacsMiniPreference{false};

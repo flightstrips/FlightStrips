@@ -118,6 +118,8 @@ set(src__graphics
         graphics/PdcClearancePopupState.h
         graphics/PdcPopup.cpp
         graphics/PdcPopup.h
+        graphics/RecordingWindow.cpp
+        graphics/RecordingWindow.h
         graphics/Colors.h
         graphics/Graphics.cpp
         graphics/Graphics.h)
@@ -171,6 +173,7 @@ set(ALL_FILES
         recordings/RetrySchedule.h
         recordings/UnsavedSessions.h
         recordings/UnsavedSessions.cpp
+        recordings/RecordingChoice.h
         recordings/RecordingService.h
         recordings/RecordingService.cpp
         recordings/RecordingSession.h

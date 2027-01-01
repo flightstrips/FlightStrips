@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "graphics/InfoPanel.h"
 #include "graphics/InfoScreenObjectIds.h"
+#include "graphics/RecordingWindow.h"
 #include <filesystem>
 
 using namespace FlightStrips;
@@ -77,6 +78,13 @@ TEST(VacsPanelTest, RenderNativeScalePreviewsWithActualEuroScopeFont) {
                 EXPECT_EQ(painter.FitStringToWidth("G/L throughout hold", {19, 0, 155, 18}), "G/L throughout hold");
                 EXPECT_EQ(painter.FitStringToWidth("Answer", {0, 0, 46, 14}, true), "Answer");
                 EXPECT_EQ(painter.FitStringToWidth("Reject", {0, 0, 47, 14}, true), "Reject");
+                for (const auto state : {recordings::RecordingState::Recording, recordings::RecordingState::Off}) {
+                    const auto content = graphics::BuildRecordingWindow(state);
+                    const auto layout = graphics::CalculateRecordingWindowLayout(*content, {0, 0});
+                    for (std::size_t i = 0; i < content->lines.size(); ++i) {
+                        EXPECT_EQ(painter.FitStringToWidth(content->lines[i], layout.lines[i], true), content->lines[i]);
+                    }
+                }
                 for (const auto state : {vacs::State::Incoming, vacs::State::Outgoing, vacs::State::Connecting, vacs::State::Connected}) {
                     vacs::View view; view.state = state;
                     for (const bool minimized : {false, true}) {
@@ -109,6 +117,11 @@ TEST(VacsPanelTest, RenderNativeScalePreviewsWithActualEuroScopeFont) {
         data.radioAudioRecording = true;
         render(L"native-preview/expanded-radio-audio.png", false);
         data.radioAudioRecording = false;
+        data.recordingState = recordings::RecordingState::Recording;
+        render(L"native-preview/expanded-recording.png", false);
+        data.recordingState = recordings::RecordingState::Off;
+        render(L"native-preview/expanded-not-recording.png", false);
+        data.recordingState = recordings::RecordingState::Unavailable;
         render(L"native-preview/mini-ready.png", true);
         data.vacsMiniPreference = false; render(L"native-preview/mini-header.png", true); data.vacsMiniPreference = true;
         data.vacsView = {vacs::State::Incoming, "EKDK_UC_CTR (2)", "EKDK_UC_CTR (2)", "Two waiting", "incoming", false, true, 2};

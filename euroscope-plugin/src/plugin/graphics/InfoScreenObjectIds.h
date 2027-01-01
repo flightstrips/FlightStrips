@@ -20,6 +20,12 @@ namespace FlightStrips::graphics::InfoScreenObjectIds {
     inline constexpr int VacsCancel = 36;
     inline constexpr int VacsEnd = 37;
 
+    inline constexpr int RecordingIcon = 40;
+    inline constexpr int RecordingWindow = 41;
+    inline constexpr int RecordingStart = 42;
+    inline constexpr int RecordingStop = 43;
+    inline constexpr int RecordingClose = 44;
+
     inline constexpr int PdcPopupWindow = 10;
     inline constexpr int PdcSendButton = 11;
     inline constexpr int PdcRtButton = 12;

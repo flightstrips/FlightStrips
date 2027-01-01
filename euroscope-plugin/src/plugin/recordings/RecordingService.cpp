@@ -42,6 +42,10 @@ namespace FlightStrips::recordings {
         return connection==CONNECTION_TYPE_DIRECT && GetEffectiveSessionName(state)=="LIVE" && facility>0;
     }
 
+    bool IsOnNetwork(int connection) {
+        return connection==CONNECTION_TYPE_DIRECT || connection==CONNECTION_TYPE_VIA_PROXY;
+    }
+
     long long RecordingService::Now() {
         return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     }
@@ -105,6 +109,29 @@ namespace FlightStrips::recordings {
         if (recordingId.empty()) return std::nullopt;
         return RecordingSession{recordingId,sessionOwner,controllerCallsign,startedAt,serverOffset.load()};
     }
+    RecordingState RecordingService::State() const {
+        if (!available) return RecordingState::Unavailable;
+        return recordingId.empty() || held ? RecordingState::Off : RecordingState::Recording;
+    }
+    void RecordingService::StartRecording() {
+        choice.Start();
+        SaveSession();
+        TellState();
+    }
+    void RecordingService::StopRecording() {
+        choice.Stop();
+        const bool running=!recordingId.empty();
+        Flush(true);
+        // Now, not at the next timer: radio audio must stop with it.
+        TellState();
+        if (!running) return;
+        if (const auto sdk=plugin.lock()) sdk->Information("Session recording stopped. What was recorded is kept.");
+    }
+    void RecordingService::TellState() {
+        if (State()==toldState) return;
+        toldState=State();
+        if (onStateChange) onStateChange();
+    }
     void RecordingService::OnTimer(int) {
         if (!enabled || stopping.load()) return;
         const auto sdk=plugin.lock();if (!sdk) return;
@@ -128,10 +155,12 @@ namespace FlightStrips::recordings {
             CanRecordController(sdk->GetConnectionType(),sdk->GetConnectionState(),me.GetFacility());
         const bool active=!owner.empty() && connected;
         const std::string callsign=me.IsValid() ? me.GetCallsign() : "";
+        available=active;
+        choice.Update(IsOnNetwork(sdk->GetConnectionType()),owner,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
         if (status==SessionStatus::Save) SaveSession();
         else if (status==SessionStatus::Discarded) {
             // Ending it lets the uploader delete its files once all are written.
-            discarded={sessionOwner,controllerCallsign};
+            choice.Discarded(recordingId==heldSession,sessionOwner);
             heldSession.clear();
             Flush(true);
         }
@@ -139,8 +168,7 @@ namespace FlightStrips::recordings {
         // offset cannot carry a session past the server's 48-hour limit.
         const auto recordedFor=std::max(Now()+serverOffset.load(),lastStamp)-startedAt;
         if (!recordingId.empty() && (!active || owner!=sessionOwner || callsign!=controllerCallsign || recordedFor>47LL*60*60*1000)) Flush(true);
-        const bool blocked=discarded.Blocks(connected,owner,callsign);
-        if (active && recordingId.empty() && !blocked) {
+        if (active && recordingId.empty() && !choice.Stopped()) {
             held=holdNewSessions;
             sessionOwner=owner;controllerCallsign=callsign;sessionToken=token;
             recordingId=RandomId();startedAt=Now()+serverOffset.load();lastStamp=startedAt;
@@ -170,6 +198,7 @@ namespace FlightStrips::recordings {
         // once if it is saved, and nobody follows it meanwhile.
         if (!recordingId.empty() && ((!held && !events.empty()) || Now()-lastFlush>=10000)) Flush();
         changed.notify_all();
+        TellState();
     }
     void RecordingService::SaveSession() {
         if (recordingId.empty() || !held) return;

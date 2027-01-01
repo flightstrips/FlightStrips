@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.2](https://github.com/flightstrips/FlightStrips/compare/docs/v1.18.1...docs/v1.18.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **session:** keep EKBI available when a foreign controller shares its frequency ([#1599](https://github.com/flightstrips/FlightStrips/issues/1599)) ([2971382](https://github.com/flightstrips/FlightStrips/commit/2971382ebddfabfa4ba311d7db98473592daffca))
+
 ## [1.18.1](https://github.com/flightstrips/FlightStrips/compare/docs/v1.18.0...docs/v1.18.1) (2026-12-29)
 
 

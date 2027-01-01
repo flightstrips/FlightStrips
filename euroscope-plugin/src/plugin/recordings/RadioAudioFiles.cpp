@@ -117,9 +117,13 @@ namespace FlightStrips::recordings {
     }
     void RadioAudioFiles::Add(const RadioTransmission& transmission) {
         const auto startedAt = epoch_(transmission.begin);
+        // The clock may have been corrected in between, and received audio then
+        // continues in a file with the new time. A press is always one file.
+        const auto endedAt = transmission.samples.empty() ? std::max(startedAt, epoch_(transmission.end))
+                                                          : startedAt + (transmission.end - transmission.begin)/1000;
         nlohmann::json line{{"type", "transmission"}, {"direction", transmission.received ? "received" : "transmitted"},
             {"frequencies", transmission.frequencies}, {"startedAt", startedAt},
-            {"endedAt", startedAt + (transmission.end - transmission.begin)/1000}, {"endReason", transmission.endReason}};
+            {"endedAt", endedAt}, {"endReason", transmission.endReason}};
         if (!transmission.callsign.empty()) line["callsign"] = transmission.callsign;
         if (!transmission.samples.empty()) {
             const auto path = Name("transmitted", startedAt);

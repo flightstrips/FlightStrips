@@ -88,7 +88,9 @@ namespace FlightStrips::recordings {
     }
     long long RadioAudioService::Epoch(const Micros time) const {
         const std::lock_guard lock(mutex_);
-        // The mapping in force at that time, as for the session's radar data.
+        // The mapping in force at that time, as for the session's radar data. When
+        // the clock is set back, radar times stand still until it has caught up.
+        // Audio keeps the corrected time, so that it is right again after that.
         long long offset = clock_.empty() ? 0 : clock_.front().offset;
         for (const auto& mapping : clock_) if (mapping.from <= time) offset = mapping.offset;
         return time/1000 + offset;

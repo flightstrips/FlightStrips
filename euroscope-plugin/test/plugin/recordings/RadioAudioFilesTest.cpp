@@ -65,8 +65,15 @@ TEST_F(RadioAudioFilesTest, AClockCorrectionStartsANewFileEvenWithoutAPause) {
     RadioAudioFiles files(session, nlohmann::json::object(), [](const Micros time) { return kEpoch + time/1000 + (time >= kSecond ? 60'000 : 0); });
     Play(files, 0, 2*kSecond, 500);
     files.Close();
+    files.Add({.received = true, .callsign = "SAS123", .begin = 0, .end = 2*kSecond, .endReason = "released"});
+    files.Add({.begin = 0, .end = 2*kSecond, .endReason = "released", .samples = std::vector<std::int16_t>(2*kAudioRate, 9)});
+    const auto transmissions = ReadIndex(session, "transmission");
+    ASSERT_EQ(transmissions.size(), 2U);
+    EXPECT_EQ(transmissions[0]["startedAt"], kEpoch);
+    EXPECT_EQ(transmissions[0]["endedAt"], kEpoch + 62'000);
+    EXPECT_EQ(transmissions[1]["endedAt"], kEpoch + 2000);
     const auto audio = ReadIndex(session, "audio");
-    ASSERT_EQ(audio.size(), 2U);
+    ASSERT_EQ(audio.size(), 3U);
     EXPECT_EQ(audio[0]["startedAt"], kEpoch);
     EXPECT_EQ(audio[0]["endedAt"], kEpoch + 1000);
     EXPECT_EQ(audio[1]["startedAt"], kEpoch + 61'000);

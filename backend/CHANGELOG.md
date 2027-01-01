@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.24.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.23.2...backend/v3.24.0) (2027-01-01)
+
+
+### Features
+
+* **playback:** keep unsaved sessions until their controller decides ([#1649](https://github.com/flightstrips/FlightStrips/issues/1649)) ([c7a3536](https://github.com/flightstrips/FlightStrips/commit/c7a353636ef3ed4cc050c37e7af0e620ad464576))
+
 ## [3.23.2](https://github.com/flightstrips/FlightStrips/compare/backend/v3.23.1...backend/v3.23.2) (2026-12-31)
 
 

@@ -49,7 +49,8 @@ It needs Windows 11; the plugin still loads on older versions.
 - **Transmitted:** the plugin opens the microphone TrackAudio has in use, in
   shared mode, while TrackAudio is connected to voice. Audio is kept only between
   TrackAudio's `kTxBegin` and `kTxEnd`; everything else is dropped in memory. Each
-  press is cut to its exact end before it is written. A lost connection, lost
+  press is cut to its exact end before it is written. When it is uncertain whether
+  audio was captured during the press, it is dropped. A lost connection, lost
   voice, an unreadable message or 120 seconds of push-to-talk also end it, and only
   a new press starts it again. The sound has no radio effect.
 - **TrackAudio:** the plugin reads events from `ws://127.0.0.1:49080/ws` and sends

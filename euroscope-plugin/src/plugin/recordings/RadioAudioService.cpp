@@ -226,10 +226,11 @@ namespace FlightStrips::recordings {
         for (const auto& chunk : received) recording.files->Received(chunk.start, chunk.samples);
         for (const auto& transmission : transmissions) {
             recording.files->Add(transmission);
-            // The microphone is open but most of the press is missing, for
-            // example because its driver reports impossible times.
+            // The microphone had been open for a while but most of the press is
+            // missing, for example because its driver reports impossible times.
             const auto length = transmission.end - transmission.begin;
             if (!transmission.received && recording.microphone && length >= kNoticeableLoss &&
+                transmission.begin >= recording.microphoneOpened + options_.look &&
                 FramesToMicros(static_cast<long long>(transmission.samples.size())) < length/2) Tell(kNoMicrophone);
         }
         if (now >= recording.nextFlush) {
@@ -310,6 +311,7 @@ namespace FlightStrips::recordings {
         if (failed || !recording.microphone || microphone != recording.microphoneId) {
             recording.microphone.reset();
             recording.microphoneId = microphone;
+            recording.microphoneOpened = now;
             // Checked again, so that turning it off in the meantime never opens it.
             const std::lock_guard lock(mutex_);
             if (!microphone.empty() && recording_ && voice_)

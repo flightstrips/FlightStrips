@@ -355,6 +355,7 @@ TEST_F(RadioAudioServiceTest, SaysSoWhenMicrophoneTimesAreTooUncertainToUse) {
     ConnectVoice();
     AudioSink sink;
     { const std::lock_guard lock(fake->mutex); sink = fake->microphoneSink; }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
     Message(kPress);
     for (int i = 0; i < 11; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -364,6 +365,21 @@ TEST_F(RadioAudioServiceTest, SaysSoWhenMicrophoneTimesAreTooUncertainToUse) {
     Message(kRelease);
     EXPECT_TRUE(EventuallyTold("microphone could not be recorded"));
     EXPECT_TRUE(Saved().empty());
+}
+
+TEST_F(RadioAudioServiceTest, APressFromBeforeTheMicrophoneOpenedIsNotReportedAsAFault) {
+    options.microphoneMissing = 60'000'000;
+    fake->microphone.clear();
+    Start();
+    ASSERT_TRUE(Eventually([&] { return fake->sent.size() == 2; }));
+    Message(kVoiceOn);
+    Message(kPress);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    Message(kRelease);
+    { const std::lock_guard lock(fake->mutex); fake->microphone = L"headset"; }
+    ASSERT_TRUE(Eventually([&] { return static_cast<bool>(fake->microphoneSink); }));
+    ASSERT_TRUE(Eventually([&] { return !ReadIndex(directory, "transmission").empty(); }));
+    EXPECT_EQ(Told("microphone could not be recorded"), 0);
 }
 
 TEST_F(RadioAudioServiceTest, RecordsReceivedSoundWhenTheConnectionIsRefused) {

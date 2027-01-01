@@ -60,7 +60,7 @@ namespace FlightStrips::recordings {
             std::unique_ptr<AudioCapture> output, microphone;
             std::wstring microphoneId;
             bool requested = false;
-            Micros nextLook = 0, nextFlush = 0, processSince = 0, connectedAt = 0, microphoneSeen = 0;
+            Micros nextLook = 0, nextFlush = 0, processSince = 0, connectedAt = 0, microphoneSeen = 0, microphoneOpened = 0;
         };
         struct Chunk { Micros start; std::vector<std::int16_t> samples; };
 

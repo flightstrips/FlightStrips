@@ -490,12 +490,18 @@ func TestPostgresAnUploadingSessionKeepsItsActivityWhenALaterOneGoes(t *testing.
 	started := time.Now().UnixMilli() - 10_000
 	require.Equal(t, StatusUnsaved, keep(t, store, recordingID, started, started+1000, true))
 	require.Equal(t, StatusUnsaved, keep(t, store, otherRecordingID, started+500, started+2000, true))
+	// Compacted and journaled activity are removed by separate queries.
 	publish(t, pool, started+750, "strip_update", "BOTH", viewerA)
 	publish(t, pool, started+1500, "strip_update", "LATER", viewerA)
+	require.Equal(t, 2, compactAll(t, &Store{pool: pool, now: func() time.Time { return time.Now().Add(10 * time.Hour) }}, 2))
+	publish(t, pool, started+751, "strip_update", "BOTH", viewerA)
+	publish(t, pool, started+1501, "strip_update", "LATER", viewerA)
 	// Only the first batch has arrived: the checkpoint is far behind the end.
 	upload(t, store, recordingID, 0, started, false)
 	require.NoError(t, store.DiscardUnsaved(ctx, "1234567", otherRecordingID))
 	require.Equal(t, []string{"BOTH"}, journalLabels(t, pool, "1234567"))
+	require.Equal(t, 1, countRows(t, pool, "controller_activity_chunk_viewers v, unnest(v.offsets) o"))
+	require.Equal(t, 1, countRows(t, pool, "controller_activity_chunk_viewers v, unnest(v.offsets) o WHERE v.first_at+o<"+fmt.Sprint(started+1000)))
 }
 
 func TestPostgresExpiryRemovesActivityDespiteAnEarlierCrashedRecording(t *testing.T) {

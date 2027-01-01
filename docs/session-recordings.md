@@ -517,9 +517,9 @@ uploading, the library shows the session as being recorded.
 
 Discarding removes the session's activity at once, except what another recording or unsaved
 session of the same controller and callsign needs. A session without an end counts as lasting
-up to 48 hours here, or only to its last checkpoint if it began before the discarded one; a
-session that was saved later reaches at least as far as it was registered. Discarding
-leaves a tombstone, as a deletion does. Activity that was still waiting to be written at that
+up to 48 hours here, or only to its last checkpoint if it began before the discarded one.
+While an unsaved session is being uploaded, it reaches at least as far as it was registered.
+Discarding leaves a tombstone, as a deletion does. Activity that was still waiting to be written at that
 moment, or that follows while the controller stays online, is removed after two days, or with
 an earlier session without an end that began less than 48 hours before it. The last request
 counts: discarding a session that was asked to be saved, but has not started uploading,

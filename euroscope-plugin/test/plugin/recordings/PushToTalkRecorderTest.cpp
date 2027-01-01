@@ -78,6 +78,19 @@ TEST_F(PushToTalkRecorderTest, QuickPressesDoNotShareAudio) {
     }
 }
 
+TEST_F(PushToTalkRecorderTest, ASampleJustBeforeThePressIsLeftOut) {
+    recorder.Press(kSecond + 21, {});
+    // The second sample was said 20.8 microseconds after the first.
+    std::vector<std::int16_t> samples(480, kWanted);
+    samples[0] = samples[1] = kPrivate;
+    recorder.Push({kSecond, kSecond}, samples);
+    recorder.Release(2*kSecond);
+    const auto presses = recorder.Take(3*kSecond);
+    ASSERT_EQ(presses.size(), 1U);
+    EXPECT_EQ(Private(presses[0]), 0);
+    EXPECT_EQ(presses[0].samples.size(), 478U);
+}
+
 TEST_F(PushToTalkRecorderTest, AGapTooSmallToFillDoesNotLetLaterSpeechIn) {
     recorder.Press(0, {});
     // The first 15 ms never arrive, so the samples are stored 15 ms early.

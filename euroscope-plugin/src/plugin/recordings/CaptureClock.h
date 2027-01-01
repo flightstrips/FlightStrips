@@ -33,6 +33,8 @@ namespace FlightStrips::recordings {
             const auto delay = read - packet.start;
             // A time in the future is as useless as one the driver calls wrong.
             if (!packet.timed || delay < -maxAhead) times[i] = {read - kMaxCaptureDelay, read};
+            // Slightly ahead, which cannot be right either: it was read before then.
+            else if (delay < 0) times[i] = {read, packet.start};
             else if (delay <= kMaxCaptureDelay) times[i] = {packet.start, packet.start};
             else times[i] = {packet.start, read};
         }

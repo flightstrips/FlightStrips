@@ -16,6 +16,8 @@ namespace FlightStrips::recordings {
     inline constexpr int kAudioRate = 48000;
     inline constexpr Micros FramesToMicros(const long long frames) { return frames*1'000'000/kAudioRate; }
     inline constexpr long long MicrosToFrames(const Micros time) { return time*kAudioRate/1'000'000; }
+    // Rounded up, for how much audio to leave out.
+    inline constexpr long long FramesCovering(const Micros time) { return (time*kAudioRate + 999'999)/1'000'000; }
 
     // When the first sample of some audio was captured. The two differ when that is
     // uncertain.

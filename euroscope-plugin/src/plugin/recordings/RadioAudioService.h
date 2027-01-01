@@ -6,7 +6,6 @@
 #include "TrackAudioFeed.h"
 #include "handlers/TimedEventHandler.h"
 #include "websocket/WebSocket.h"
-#include <atomic>
 #include <condition_variable>
 #include <mutex>
 #include <set>
@@ -62,6 +61,10 @@ namespace FlightStrips::recordings {
             bool requested = false;
             Micros nextLook = 0, nextFlush = 0, processSince = 0, connectedAt = 0, microphoneSeen = 0, microphoneOpened = 0;
         };
+        // What to add to audio clock milliseconds to get the session's time, and
+        // since when. Kept because the session's clock can be corrected while
+        // audio from before that is still being written.
+        struct ClockMapping { Micros from; long long offset; };
         struct Chunk { Micros start; std::vector<std::int16_t> samples; };
 
         std::filesystem::path root_;
@@ -71,10 +74,9 @@ namespace FlightStrips::recordings {
         CurrentSession current_;
         Notify notify_;
         Options options_;
-        std::atomic<long long> clockOffset_ = 0;
 
         // Everything below is guarded by mutex_.
-        std::mutex mutex_;
+        mutable std::mutex mutex_;
         std::condition_variable changed_;
         std::optional<RecordingSession> session_;
         // Counts changes to session_, so that off and on again is noticed.
@@ -82,6 +84,7 @@ namespace FlightStrips::recordings {
         bool stopping_ = false;
         // False between the end of a session and the worker having started the next.
         bool recording_ = false, voice_ = false;
+        std::vector<ClockMapping> clock_;
         PushToTalkRecorder pushToTalk_;
         TrackAudioFeed feed_;
         std::vector<Chunk> received_;
@@ -103,10 +106,11 @@ namespace FlightStrips::recordings {
         void OnReceived(CaptureTime time, std::span<const std::int16_t> samples);
         void OnMicrophone(CaptureTime time, std::span<const std::int16_t> samples);
         void Tell(const std::string& message);
+        [[nodiscard]] long long Epoch(Micros time) const;
         // These need mutex_.
         void EndRecording(Micros now);
         void LinkLost(Micros now);
+        void UpdateClock(long long clockOffset);
         void TellLocked(const std::string& message);
-        [[nodiscard]] long long Epoch(Micros time) const;
     };
 }

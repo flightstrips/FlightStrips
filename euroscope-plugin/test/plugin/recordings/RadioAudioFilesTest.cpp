@@ -130,7 +130,9 @@ TEST_F(RadioAudioFilesTest, DeletesOnlyOldAudioItWrote) {
     put(owner/"new"/"index.jsonl", 29);
     put(owner/"new"/"transmitted-1.wav", 31);
     put(owner/"mixed"/"index.jsonl", 40);
-    put(owner/"mixed"/"notes.txt", 40);
+    put(owner/"mixed"/"received-2.wav", 40);
+    const std::vector<std::string> others{"notes.txt", "received-notes.wav", "transmitted-analysis.wav", "received-.wav", "received-2.wav.bak", "received-2-cut.wav"};
+    for (const auto& name : others) put(owner/"mixed"/name, 40);
     put(owner/"mixed"/fs::path(u8"Ærø \u6771.wav"), 40);
     put(owner/"loose.wav", 40);
     put(folder.path/"received-1.wav", 40);
@@ -140,7 +142,8 @@ TEST_F(RadioAudioFilesTest, DeletesOnlyOldAudioItWrote) {
     EXPECT_FALSE(fs::exists(owner/"old"));
     EXPECT_TRUE(fs::exists(owner/"new"/"transmitted-1.wav"));
     EXPECT_FALSE(fs::exists(owner/"mixed"/"index.jsonl"));
-    EXPECT_TRUE(fs::exists(owner/"mixed"/"notes.txt"));
+    EXPECT_FALSE(fs::exists(owner/"mixed"/"received-2.wav"));
+    for (const auto& name : others) EXPECT_TRUE(fs::exists(owner/"mixed"/name)) << name;
     EXPECT_TRUE(fs::exists(owner/"mixed"/fs::path(u8"Ærø \u6771.wav")));
     EXPECT_TRUE(fs::exists(owner/"loose.wav"));
     EXPECT_TRUE(fs::exists(folder.path/"received-1.wav"));

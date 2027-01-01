@@ -79,15 +79,17 @@ namespace FlightStrips::recordings {
                 if (FAILED(hr)) return hr;
                 const std::array<HANDLE, 2> events{done_, stop};
                 if (WaitForMultipleObjects(2, events.data(), FALSE, kActivationTimeoutMs) != WAIT_OBJECT_0) {
-                    // Windows will still call this object, so the plugin's code
-                    // must stay loaded. This reference is deliberately never freed.
-                    HMODULE self = nullptr;
-                    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&CreateWindowsRadioAudio), &self);
+                    KeepPluginLoaded();
                     return E_ABORT;
                 }
                 HRESULT activated = E_FAIL;
                 ComPtr<IUnknown> result;
                 hr = operation->GetActivateResult(&activated, result.GetAddressOf());
+                operation.Reset();
+                // Windows is still returning from ActivateCompleted, and then
+                // releases this object. The plugin must not be unloaded before that.
+                for (int i = 0; i < 25 && references_ > 1; ++i) Sleep(10);
+                if (references_ > 1) KeepPluginLoaded();
                 if (FAILED(hr)) return hr;
                 if (FAILED(activated)) return activated;
                 return result.As(&client);
@@ -111,6 +113,14 @@ namespace FlightStrips::recordings {
         protected:
             virtual ~Activation() = default;
         private:
+            // Windows will still call this object, so its code must stay loaded.
+            // The reference is never freed, and one is enough.
+            static void KeepPluginLoaded() {
+                static std::atomic_flag kept;
+                HMODULE self = nullptr;
+                if (!kept.test_and_set())
+                    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&CreateWindowsRadioAudio), &self);
+            }
             std::atomic<ULONG> references_ = 1;
             Handle done_{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
             LoopbackParameters parameters_;

@@ -49,14 +49,14 @@ namespace FlightStrips::recordings {
     }
     void PushToTalkRecorder::Push(const CaptureTime time, const std::span<const std::int16_t> samples) {
         const auto start = time.earliest;
-        // How much later it may have been, rounded up.
-        const auto uncertain = MicrosToFrames(time.latest - time.earliest + 999'999/kAudioRate);
+        // How much later it may have been.
+        const auto uncertain = FramesCovering(time.latest - time.earliest);
         for (auto& press : presses_) {
             const bool open = pressed_ && &press == &presses_.back();
             const auto limit = MicrosToFrames((open ? press.begin + kMaxPress : press.end) - press.begin);
             // Where the first sample belongs, in frames after the press began.
             auto position = start >= press.begin ? MicrosToFrames(start - press.begin)
-                                                 : -MicrosToFrames(press.begin - start + 999'999/kAudioRate);
+                                                 : -FramesCovering(press.begin - start);
             const long long skip = std::max(0LL, -position);
             position += skip;
             auto size = static_cast<long long>(press.samples.size());

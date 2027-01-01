@@ -67,8 +67,9 @@ Files are written to `session-audio/<CID>/<recording ID>/` beside the plugin, in
   received, the callsign.
 
 Times are epoch milliseconds on the same clock as the session's radar data.
-Audio is deleted 30 days after the session's last audio was written, also when the
-setting is off, as long as the plugin is used. Recording stops when less than
+Audio is deleted 30 days after the session's last audio was written. The plugin
+checks when it starts and every six hours while it runs, also when the setting is
+off. Recording stops when less than
 2 GiB is free.
 
 ## Configuration

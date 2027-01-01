@@ -235,6 +235,32 @@ TEST_F(RadioAudioServiceTest, TimesUseTheSessionsClock) {
     EXPECT_NEAR(static_cast<double>(lines[0]["startedAt"].get<long long>() - now), 3'600'000.0, 5000.0);
 }
 
+TEST_F(RadioAudioServiceTest, AClockCorrectionDoesNotMoveWhatWasAlreadyHeard) {
+    Start();
+    ConnectVoice();
+    Message(R"({"type":"kRxBegin","value":{"callsign":"SAS123","pFrequencyHz":118105000}})");
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    Play(&FakeTrackAudio::output, kReceived);
+    ASSERT_TRUE(Eventually([&] { return AudioFiles(directory, "received").size() == 1; }));
+    session->clockOffset = 60'000;
+    service->Update();
+    Message(R"({"type":"kRxEnd","value":{"callsign":"SAS123","pFrequencyHz":118105000}})");
+    Message(kPress);
+    Speak(kWanted, 2);
+    Message(kRelease);
+    service->Stop();
+    const auto lines = ReadIndex(directory, "transmission");
+    const auto audio = ReadIndex(directory, "audio");
+    ASSERT_EQ(lines.size(), 2U);
+    ASSERT_EQ(audio.size(), 2U);
+    const auto received = lines[0]["startedAt"].get<long long>();
+    for (const auto& line : audio) {
+        const bool isReceived = line["stream"] == "received";
+        // The press came after the correction, the reception before it.
+        EXPECT_NEAR(static_cast<double>(line["startedAt"].get<long long>() - received), isReceived ? 0.0 : 60'000.0, 5000.0);
+    }
+}
+
 TEST_F(RadioAudioServiceTest, TurningOffStopsAtOnceAndOnAgainContinues) {
     Start();
     ConnectVoice();

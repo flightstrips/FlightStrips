@@ -39,7 +39,7 @@ When it is on, the plugin saves:
 
 Sound from other programs is not saved. Windows shows that EuroScope uses your microphone while TrackAudio is connected to voice. You do not hear yourself.
 
-The files are in the `session-audio` folder beside the plugin, in one folder per session. The plugin deletes them after 30 days. To delete them earlier, delete the folder. Deleting a session in Playback does not delete the audio on your PC.
+The files are in the `session-audio` folder beside the plugin, in one folder per session. The plugin deletes a session's audio when its newest file is more than 30 days old. It checks when EuroScope starts and every six hours while it runs, also when the setting is off. If you stop using the plugin, or want to delete the audio earlier, delete the folder yourself. Deleting a session in Playback does not delete the audio on your PC.
 
 ### Strip changes without a recorded session
 

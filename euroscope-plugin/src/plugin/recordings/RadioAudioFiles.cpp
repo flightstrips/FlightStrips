@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
+#include <string_view>
 #include <system_error>
 
 namespace FlightStrips::recordings {
@@ -19,7 +20,14 @@ namespace FlightStrips::recordings {
         bool IsOurs(const std::filesystem::path& path) {
             // UTF-8, because other files may have names that fit no code page.
             const auto name = path.filename().u8string();
-            return name == u8"index.jsonl" || (name.ends_with(u8".wav") && (name.starts_with(u8"received-") || name.starts_with(u8"transmitted-")));
+            if (name == u8"index.jsonl") return true;
+            std::u8string_view time(name);
+            if (time.starts_with(u8"received-")) time.remove_prefix(9);
+            else if (time.starts_with(u8"transmitted-")) time.remove_prefix(12);
+            else return false;
+            if (!time.ends_with(u8".wav")) return false;
+            time.remove_suffix(4);
+            return !time.empty() && std::all_of(time.begin(), time.end(), [](const auto c) { return c >= u8'0' && c <= u8'9'; });
         }
     }
 

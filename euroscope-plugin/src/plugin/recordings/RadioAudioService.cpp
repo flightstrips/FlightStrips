@@ -2,6 +2,7 @@
 #include "Logger.hpp"
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace FlightStrips::recordings {
@@ -52,7 +53,7 @@ namespace FlightStrips::recordings {
             if (stopping_) return;
             // Turning it on again should explain again why it does not work.
             if (!enabled) noticed_.clear();
-            if (session) clockOffset_ = session->clockOffset;
+            if (session) UpdateClock(session->clockOffset);
             if (session && !platform_->Supported()) {
                 TellLocked(kUnsupported);
                 session.reset();
@@ -86,8 +87,22 @@ namespace FlightStrips::recordings {
         TellLocked(message);
     }
     long long RadioAudioService::Epoch(const Micros time) const {
-        const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-        return now + clockOffset_ - (AudioClock() - time)/1000;
+        const std::lock_guard lock(mutex_);
+        // The mapping in force at that time, as for the session's radar data.
+        long long offset = clock_.empty() ? 0 : clock_.front().offset;
+        for (const auto& mapping : clock_) if (mapping.from <= time) offset = mapping.offset;
+        return time/1000 + offset;
+    }
+    void RadioAudioService::UpdateClock(const long long clockOffset) {
+        // Also follows steps of the PC's own clock, but not rounding.
+        constexpr long long noticeable = 20;
+        constexpr std::size_t remembered = 100;
+        const auto now = AudioClock();
+        const auto system = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        const auto offset = system + clockOffset - now/1000;
+        if (!clock_.empty() && std::llabs(offset - clock_.back().offset) <= noticeable) return;
+        if (clock_.size() >= remembered) clock_.erase(clock_.begin());
+        clock_.push_back({now, offset});
     }
 
     void RadioAudioService::OnMessage(const std::string& message) {

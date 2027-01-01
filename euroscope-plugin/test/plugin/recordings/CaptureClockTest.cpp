@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <cstdlib>
 #include "recordings/CaptureClock.h"
 #include "recordings/PushToTalkRecorder.h"
 
@@ -26,12 +27,41 @@ TEST(CaptureClockTest, UsesTheDriversTimeWhenItAgreesAlsoAfterAStall) {
 TEST(CaptureClockTest, PassesOnBothTimesWhenTheyDisagree) {
     ExpectTime(TimesOf({{800'000, kFrames}}, 1'000'000)[0], 800'000, 990'000);
     ExpectTime(TimesOf({{1'200'000, kFrames}}, 1'000'000)[0], 940'000, 990'000);
+    ExpectTime(TimesOf({{1'000'000, kFrames}}, 1'000'000)[0], 990'000, 1'000'000);
 }
 
 TEST(CaptureClockTest, CountsBackOverAllWaitingAudioWhenADriverFlagsItsTimes) {
     const auto times = TimesOf({{7, kFrames, false}, {985'000, kFrames}}, 1'000'000);
     ExpectTime(times[0], 930'000, 980'000);
     ExpectTime(times[1], 985'000, 985'000);
+}
+
+// A driver that is a little ahead is noticed when its audio is read at once.
+TEST(CaptureClockTest, SpeechOutsideAPressIsNotSavedWhenTheDriverIsSlightlyAhead) {
+    constexpr Micros begin = 1'000'000, end = 1'100'000;
+    for (Micros error = 0; error <= 10'000; error += 1'000) {
+        for (const Micros offset : {0, 21, 3'333, 7'000}) {
+            PushToTalkRecorder recorder;
+            recorder.Start();
+            recorder.LinkUp(0);
+            recorder.Voice(true, 0);
+            recorder.Press(begin, {});
+            for (Micros at = 900'000 - offset; at < 1'200'000; at += kPacket) {
+                std::vector<std::int16_t> samples(kFrames);
+                for (long long i = 0; i < kFrames; ++i) {
+                    // In 1/48 microseconds, so that the expectation has no rounding.
+                    const auto said = at*48 + i*1000;
+                    samples[static_cast<std::size_t>(i)] = said >= begin*48 && said < end*48 ? kWanted : kPrivate;
+                }
+                recorder.Push(TimesOf({{at + error, kFrames}}, at + kPacket)[0], samples);
+            }
+            recorder.Release(end);
+            const auto presses = recorder.Take(end, true);
+            ASSERT_EQ(presses.size(), 1U);
+            EXPECT_EQ(std::count(presses[0].samples.begin(), presses[0].samples.end(), kPrivate), 0) << "error " << error << " offset " << offset;
+            EXPECT_GE(std::count(presses[0].samples.begin(), presses[0].samples.end(), kWanted), kAudioRate*85/1000) << "error " << error << " offset " << offset;
+        }
+    }
 }
 
 // A press from 1.0 s to 2.0 s with every combination of wrong driver times and
@@ -68,7 +98,7 @@ TEST(CaptureClockTest, SpeechOutsideAPressIsNeverSavedWhateverTheDriverSaysOrHow
                     wanted += std::count(press.samples.begin(), press.samples.end(), kWanted);
                 }
                 if (error == 0 && timed && delay <= kMaxCaptureDelay) EXPECT_EQ(wanted, kAudioRate) << "a good driver loses nothing, delay " << delay << " batch " << batch;
-                if (error == 0) EXPECT_GE(wanted, kAudioRate*3/4);
+                if (std::abs(error) <= 10'000) EXPECT_GE(wanted, kAudioRate*3/4);
             }
         }
     }

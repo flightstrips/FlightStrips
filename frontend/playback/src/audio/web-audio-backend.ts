@@ -1,12 +1,13 @@
 /**
- * Web Audio implementation of AudioBackend. Decodes WAV chunks fetched from the `esmedia` protocol and schedules them on the
- * AudioContext clock (sample-accurate `start(when, offset, duration)`), with one gain node per stream for mute/volume.
+ * Web Audio implementation of AudioBackend. Decodes WAV chunks fetched from the `esmedia` protocol, or Ogg Opus clips of a
+ * server recording (Safari reads those from 18.4), and schedules them on the AudioContext clock (sample-accurate
+ * `start(when, offset, duration)`), with one gain node per stream for mute/volume.
  *
  * The AudioContext is created lazily: browsers (and WebView2) start it suspended until a user gesture, so creating it at app
  * start would only log an autoplay warning. The first `resume()` (called by the scheduler from the Play click) creates it.
  */
 import type { AudioBackend, PlayableBuffer, ScheduleRequest, ScheduledSource } from "./scheduler"
-import type { StreamId } from "./types"
+import { UnreadableChunkError, type StreamId } from "./types"
 
 interface DecodedBuffer extends PlayableBuffer {
   readonly audioBuffer: AudioBuffer
@@ -14,6 +15,12 @@ interface DecodedBuffer extends PlayableBuffer {
 
 /** Seconds of fade when a source is cut off (pause, seek, speed change). Avoids a click without being audible as a tail. */
 const STOP_FADE_SEC = 0.012
+
+async function fetchChunk(url: string, signal: AbortSignal): Promise<ArrayBuffer> {
+  const res = await fetch(url, { signal })
+  if (!res.ok) throw new Error(`Could not read audio chunk (${res.status})`)
+  return res.arrayBuffer()
+}
 
 export class WebAudioBackend implements AudioBackend {
   private ctx: AudioContext | null = null
@@ -68,12 +75,12 @@ export class WebAudioBackend implements AudioBackend {
     if (ctx.state !== "running") await ctx.resume()
   }
 
-  async load(url: string, signal: AbortSignal): Promise<PlayableBuffer> {
-    const res = await fetch(url, { signal })
-    if (!res.ok) throw new Error(`Could not read audio chunk (${res.status})`)
-    const bytes = await res.arrayBuffer()
+  async load(url: string, signal: AbortSignal, read: (signal: AbortSignal) => Promise<ArrayBuffer> = (s) => fetchChunk(url, s)): Promise<PlayableBuffer> {
+    const bytes = await read(signal)
     if (signal.aborted) throw new DOMException("aborted", "AbortError")
-    const audioBuffer = await this.context().decodeAudioData(bytes)
+    const audioBuffer = await this.context().decodeAudioData(bytes).catch((reason: unknown) => {
+      throw new UnreadableChunkError("Could not decode audio chunk", { cause: reason })
+    })
     const decoded: DecodedBuffer = { durationSec: audioBuffer.duration, audioBuffer }
     return decoded
   }

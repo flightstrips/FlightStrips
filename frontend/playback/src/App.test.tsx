@@ -40,6 +40,7 @@ import { SIDEBAR_COLLAPSED_KEY } from "@/lib/layout-prefs"
 import { loadResume } from "@/lib/resume"
 import App from "./App"
 import { SETTLE_READS } from "@/server-recordings/live"
+import { AUDIO_POLL_MS } from "@/server-recordings/use-recording-audio"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
 // These tests render the whole App; under parallel load on a busy machine they come close to the 5 s default (App.* did so on
@@ -198,6 +199,7 @@ describe("App", () => {
     ]
     let served = 0
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (String(url).endsWith("/audio")) return new Response(null, { status: 404 })
       if (!String(url).includes("/live")) return new Response(JSON.stringify({ recordings: [summary] }), { headers: { "Content-Type": "application/json" } })
       const page = pages[Math.min(served++, pages.length - 1)]
       return new Response(JSON.stringify({ version: 1, id: summary.id, name: summary.name, startedAt, endedAt: null, controllerCallsign: "EKCH_TWR",
@@ -244,8 +246,72 @@ describe("App", () => {
       expect(reported("started")).toHaveLength(1)
       const polls = fetch.mock.calls.length
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-      expect(fetch.mock.calls.filter(([url]) => String(url).includes("/live"))).toHaveLength(4 + SETTLE_READS)
+      expect(fetch.mock.calls.filter(([url]) => String(url).includes("/live-1/live"))).toHaveLength(4 + SETTLE_READS)
       expect(fetch.mock.calls.length - polls).toBeLessThanOrEqual(2)
+    } finally {
+      fetch.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it("offers the radio audio of the controller's own session, and only then", async () => {
+    const user = userEvent.setup()
+    recordingAuth.value = { ...recordingAuth.value, configured: true, accountKey: "vatsim|123", name: "Controller", apiUrl: "https://backend.example", getToken: vi.fn(async () => "test-token") }
+    const startedAt = Date.UTC(2026, 11, 14, 18)
+    const summary = (id: string) => ({ id, name: `Session ${id}`, startedAt, endedAt: startedAt + 60_000, status: "complete", aircraftCount: 1, eventCount: 1 })
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const id = ["heard", "silent"].find((name) => String(url).includes(`/${name}`))
+      const body = String(url).endsWith("/audio") ? {
+        version: 1,
+        clips: id === "heard" ? [{ id: `received-${startedAt + 2000}`, stream: "received", startedAt: startedAt + 2000, durationMs: 9000 }] : [],
+        transmissions: id === "heard" ? [{ direction: "received", callsign: "SAS123", frequencies: [118_105_000], startedAt: startedAt + 2000, endedAt: startedAt + 9000, endReason: "released" }] : [],
+      } : id ? {
+        version: 1, ...summary(id), source: "plugin",
+        events: [{ time: startedAt, type: "position", callsign: "SAS123", data: { lat: 55.6, lon: 12.6, altitude: 10000, speed: 250, heading: 350 } }],
+      } : { recordings: [summary("heard"), summary("silent")] }
+      return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } })
+    })
+    try {
+      renderApp()
+      await openMySessions(user)
+      await user.click(await screen.findByRole("button", { name: "Replay Session heard" }))
+      expect(await screen.findByRole("group", { name: "Radio audio" })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Transmissions, 1 in this recording" })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Mute RX" })).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "Mute TX" })).toBeNull()
+      // Opening it loads no sound: that waits until it is played.
+      expect(fetch.mock.calls.some(([url]) => String(url).includes("/audio/"))).toBe(false)
+
+      await openMySessions(user)
+      await user.click(await screen.findByRole("button", { name: "Replay Session silent" }))
+      await waitFor(() => expect(fetch).toHaveBeenCalledWith("https://backend.example/api/recordings/silent/audio", expect.anything()))
+      await waitFor(() => expect(screen.queryByRole("group", { name: "Radio audio" })).toBeNull())
+    } finally { fetch.mockRestore() }
+  })
+
+  it("offers the radio audio of a live session as it arrives", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    recordingAuth.value = { ...recordingAuth.value, configured: true, accountKey: "vatsim|123", name: "Controller", apiUrl: "https://backend.example", getToken: vi.fn(async () => "test-token") }
+    const startedAt = Date.UTC(2026, 11, 14, 18)
+    const summary = { id: "a1", name: "Live EKCH_TWR", startedAt, endedAt: null, status: "recording", aircraftCount: 1, eventCount: 1 }
+    let clips: unknown[] = []
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => new Response(JSON.stringify(
+      String(url).endsWith("/audio") ? { version: 1, clips, transmissions: [] }
+        : String(url).includes("/a1/live") ? { version: 1, ...summary, source: "plugin", cursor: "c1", more: false, capturedThrough: startedAt + 30_000, controllerCallsign: "EKCH_TWR",
+          events: String(url).includes("cursor") ? [] : [{ time: startedAt, type: "position", callsign: "SAS123", data: { lat: 55.6, lon: 12.6, altitude: 3000, speed: 200, heading: 220 } }] }
+          : { recordings: [summary] }), { headers: { "Content-Type": "application/json" } }))
+    try {
+      renderApp()
+      await openMySessions(user)
+      await user.click(await screen.findByRole("button", { name: "Follow Live EKCH_TWR live" }))
+      await waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/a1/audio"))).toBe(true))
+      expect(screen.queryByRole("group", { name: "Radio audio" })).toBeNull()
+      clips = [{ id: `received-${startedAt + 2000}`, stream: "received", startedAt: startedAt + 2000, durationMs: 9000 }]
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUDIO_POLL_MS) })
+      expect(await screen.findByRole("group", { name: "Radio audio" })).toBeInTheDocument()
+      // The newest data holds no audio yet, which is not worth a warning.
+      expect(screen.queryByText(/Outside the recording|radar clock stopped/)).toBeNull()
     } finally {
       fetch.mockRestore()
       vi.useRealTimers()

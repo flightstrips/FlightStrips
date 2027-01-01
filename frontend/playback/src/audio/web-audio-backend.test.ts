@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { WebAudioBackend } from "./web-audio-backend"
 import { loadAudioGains, saveAudioGains } from "./audio-settings"
-import type { ChunkRecord } from "./types"
+import { UnreadableChunkError, type ChunkRecord } from "./types"
 
 function fakeContext() {
   const calls: unknown[][] = []
@@ -24,6 +24,31 @@ function fakeContext() {
 const chunk: ChunkRecord = { stream: "rx", path: "audio/rx/000001.wav", startMs: 0, durationMs: 60_000, sampleRate: 48000, channels: 2, frames: 2_880_000 }
 
 describe("WebAudioBackend", () => {
+  it("decodes what the given reader returns, without a fetch of its own", async () => {
+    const { ctx } = fakeContext()
+    const fetch = vi.spyOn(globalThis, "fetch")
+    const sound = new ArrayBuffer(3)
+    const read = vi.fn(async () => sound)
+    const { signal } = new AbortController()
+    try {
+      await expect(new WebAudioBackend(() => ctx as never).load("received-1", signal, read)).resolves.toMatchObject({ durationSec: 60 })
+      expect(read).toHaveBeenCalledExactlyOnceWith(signal)
+      expect(ctx.decodeAudioData).toHaveBeenCalledExactlyOnceWith(sound)
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      fetch.mockRestore()
+    }
+  })
+
+  it("tells sound it cannot decode from sound it could not get", async () => {
+    const { ctx } = fakeContext()
+    const backend = new WebAudioBackend(() => ctx as never)
+    const { signal } = new AbortController()
+    ctx.decodeAudioData.mockRejectedValueOnce(new DOMException("unsupported", "EncodingError"))
+    await expect(backend.load("received-1", signal, async () => new ArrayBuffer(1))).rejects.toBeInstanceOf(UnreadableChunkError)
+    await expect(backend.load("received-1", signal, async () => { throw new TypeError("Failed to fetch") })).rejects.not.toBeInstanceOf(UnreadableChunkError)
+  })
+
   it("creates no AudioContext until it is needed, and reports suspended meanwhile", () => {
     const factory = vi.fn()
     const b = new WebAudioBackend(factory as never)

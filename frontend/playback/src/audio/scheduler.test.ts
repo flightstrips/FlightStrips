@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { PlaybackEngine } from "@/lib/playback-engine"
 import { FakeBackend, FakeVisibility, FakeWorld } from "@/test/audio-fakes"
 import { bindEngineToScheduler } from "./engine-binding"
 import { mappingOf } from "./clock-map"
 import { AudioScheduler } from "./scheduler"
-import type { AudioTimeline, ChunkRecord } from "./types"
+import { UnreadableChunkError, type AudioTimeline, type ChunkRecord } from "./types"
 
 function rxChunks(count: number, skip: number[] = [], len = 60_000): ChunkRecord[] {
   return Array.from({ length: count }, (_, i) => i)
@@ -216,6 +216,50 @@ describe("chunk transitions", () => {
     const p = backend.positionAt("rx")!
     expect(p).toBeGreaterThan(30_000)
     expect(p).toBeLessThan(31_500)
+  })
+})
+
+describe("a session that is still being recorded", () => {
+  it("takes new chunks without interrupting what plays, and plays them when it gets there", async () => {
+    r = rig(timeline(rxChunks(1, [], 10_000), 10_000))
+    const { world, engine, backend } = r
+    engine.setRange(0, 60)
+    engine.play()
+    await flush()
+    world.advance(3000)
+    const playing = backend.sources.length
+    r.load(timeline(rxChunks(3, [1], 10_000), 30_000))
+    world.advance(200)
+    await flush()
+    expect(backend.sources.slice(0, playing).every((s) => s.stoppedAt === null)).toBe(true)
+    expect(Math.abs(backend.positionAt("rx")! - r.engineMs())).toBeLessThan(100)
+    expect(backend.loadCalls.filter((url) => url.endsWith("000001.wav"))).toHaveLength(1)
+    world.advance(12_000)
+    await flush()
+    expect(backend.positionAt("rx")).toBeNull() // nothing was recorded between the two
+    world.advance(7000)
+    await flush()
+    expect(Math.abs(backend.positionAt("rx")! - r.engineMs())).toBeLessThan(100)
+    expect(r.engineMs()).toBeGreaterThan(20_000)
+  })
+
+  it("reads chunks through the timeline's own reader when it has one", async () => {
+    const reads: (((signal: AbortSignal) => Promise<ArrayBuffer>) | undefined)[] = []
+    const readMedia = vi.fn(async (_path: string, _signal: AbortSignal) => new ArrayBuffer(1))
+    r = rig(timeline([], 1000))
+    const { backend, scheduler, engine } = r
+    const load = backend.load.bind(backend)
+    backend.load = (url: string, signal: AbortSignal, read?: (signal: AbortSignal) => Promise<ArrayBuffer>) => {
+      reads.push(read)
+      return load(url, signal)
+    }
+    scheduler.setTimeline({ ...timeline(rxChunks(1), 60_000, "s2"), readMedia })
+    engine.setRange(0, 60)
+    engine.play()
+    await flush()
+    const { signal } = new AbortController()
+    await reads[0]!(signal)
+    expect(readMedia).toHaveBeenCalledExactlyOnceWith("audio/rx/000001.wav", signal)
   })
 })
 
@@ -683,6 +727,25 @@ describe("unreadable chunk accounting", () => {
     }
     const attempts = backend.loadCalls.filter((u) => u === bad).length
     expect(attempts).toBeGreaterThanOrEqual(5)
+    expect(scheduler.getStatus().loadErrors).toBe(1)
+  })
+
+  it("does not load a chunk again that will never be readable", async () => {
+    r = rig(timeline([], 60_000))
+    const { world, engine, backend, scheduler } = r
+    let loads = 0
+    backend.load = async () => {
+      loads++
+      throw new UnreadableChunkError("gone")
+    }
+    r.load(timeline(rxChunks(1), 60_000, "s2"))
+    engine.play()
+    await flush()
+    for (let i = 0; i < 40; i++) {
+      world.advance(500)
+      await flush()
+    }
+    expect(loads).toBe(1)
     expect(scheduler.getStatus().loadErrors).toBe(1)
   })
 

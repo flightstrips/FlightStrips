@@ -31,7 +31,7 @@ describe("server recording worker", () => {
     const result = posted[0]
     expect(result.type).toBe("done")
     if (result.type !== "done") throw new Error("Expected worker success")
-    expect(result.summary.serverRecording).toEqual({ id: "recording", accountKey: "account" })
+    expect(result.summary.serverRecording).toEqual({ id: "recording", accountKey: "account", startedAt: expect.any(Number) })
     expect(result.tracks[0].time).toBeInstanceOf(Float64Array)
     expect([...result.tracks[0].time]).toEqual([5])
     expect(transfer.mock.calls[0]).toHaveLength(2)

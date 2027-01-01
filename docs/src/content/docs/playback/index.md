@@ -36,7 +36,7 @@ EuroScope shows **Session recording started (radar and FlightStrips activity).**
 
 Sweatbox, EuroScope playback, observer and proxy connections are not recorded.
 
-Session recordings contain no audio. You can choose to also [save your radio audio on your own PC](/playback/recorded-data/#radio-audio-on-your-pc). It is off until you turn it on, and you cannot play it in Playback yet.
+Session recordings contain no audio. You can choose to also [save your radio audio on your own PC](/playback/recorded-data/#radio-audio-on-your-pc). It is off until you turn it on, and the plugin does not upload it.
 
 Plugin versions 2.9.0 and 2.9.1 also recorded proxy connections. Update to 2.9.2 or later to avoid this.
 

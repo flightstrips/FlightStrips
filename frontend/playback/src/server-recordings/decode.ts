@@ -361,7 +361,7 @@ export class RecordingDecoder {
       trackingEvents: [], ...this.controlChanges(),
       activityEvents: this.activityEvents.slice(), stripEvents: this.stripEvents.slice(),
       serverRecording: {
-        id: this.expectedId, accountKey: this.accountKey,
+        id: this.expectedId, accountKey: this.accountKey, startedAt: this.startedAt,
         ...(live ? { live: true, open: this.open } : {}),
         ...(this.source ? { source: this.source } : {}),
       },

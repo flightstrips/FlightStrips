@@ -7,14 +7,19 @@ export type StreamId = "rx" | "tx"
 /** Everything the audio side needs to know about one capture session. */
 export interface AudioTimeline {
   sessionId: string
-  /** Capture length, ms (monotonic capture timeline). */
+  /** Capture length, ms (monotonic capture timeline). Infinity when audio may belong to any later moment too. */
   durationMs: number
   chunks: readonly ChunkRecord[]
   transmissions: readonly Transmission[]
   gaps: readonly Gap[]
   /** Ends with "/<sessionId>/". Media URL = mediaBaseUrl + chunk.path. */
   mediaBaseUrl: string
+  /** Reads a chunk by its path instead, for media behind a sign-in. */
+  readMedia?: (path: string, signal: AbortSignal) => Promise<ArrayBuffer>
 }
+
+/** A chunk that will read no better next time: it is gone, or this browser cannot decode it. */
+export class UnreadableChunkError extends Error {}
 
 export function timelineOf(detail: SessionDetail): AudioTimeline {
   return {

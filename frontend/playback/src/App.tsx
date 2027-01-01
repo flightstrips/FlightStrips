@@ -99,6 +99,7 @@ import { loadLastSessionId, saveLastSessionId } from "@/lib/last-session"
 import { loadResume, loadResumeSpeed, removeResume, type MapCamera } from "@/lib/resume"
 import { useResumeSaver } from "@/hooks/use-resume-saver"
 import { useRecordingAuth } from "@/server-recordings/auth"
+import { useRecordingAudio } from "@/server-recordings/use-recording-audio"
 import { useServerLibrary } from "@/server-recordings/use-server-library"
 import { AccountControl, AccountError } from "@/server-recordings/AccountControl"
 import { ServerLibraryEntry, ServerSessionButtons, WaitingRequestsButton, type ServerSection } from "@/server-recordings/ServerLibraryPanel"
@@ -266,7 +267,11 @@ export default function App() {
   const captureRef = useRef<CapturePlayback | null>(null)
   captureRef.current = capture
   const [alignOpen, setAlignOpen] = useState(false)
-  const audioSource = useMemo(() => (capture ? { timeline: capture.timeline, mapping: capture.mapping } : null), [capture])
+  const recordingAudio = useRecordingAudio(session, sessionOpen)
+  const audioSource = useMemo(
+    () => capture ? { timeline: capture.timeline, mapping: capture.mapping, aligned: capture.radarStatus === "aligned" } : recordingAudio && { ...recordingAudio, aligned: true },
+    [capture, recordingAudio],
+  )
   const engineState = useEngineState(engine)
   // "started" is reported once per open. A live recording hands over a new session object on every update, so this
   // keys on the open (the count of sessions opened), not on the session.
@@ -1105,7 +1110,7 @@ export default function App() {
    * bar's audio props. Both keep their identity while their content is unchanged, so the memoised lanes and the map's data
    * push do not run on every 250 ms traffic update.
    */
-  const { talkingIds, transportAudio } = useCaptureAudioView(capture, audio, time, liveStates, select)
+  const { talkingIds, transportAudio } = useCaptureAudioView(audioSource, audio, time, liveStates, select)
 
   const toggleFollow = useCallback(() => {
     setFollowId((f) => (f ? null : selectedId))

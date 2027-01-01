@@ -32,8 +32,8 @@ export interface AudioPlayback {
 }
 
 /**
- * Wires the audio scheduler to the playback engine for the open desktop recording. Nothing is created (no timers, no
- * AudioContext) until a recording with audio is open, so the browser edition pays nothing for it. React only sees the
+ * Wires the audio scheduler to the playback engine for the open recording. Nothing is created (no timers, no
+ * AudioContext) until a recording with audio is open, so sessions without audio pay nothing for it. React only sees the
  * low-frequency status; the per-frame work happens in the scheduler.
  */
 export function useAudioPlayback(engine: PlaybackEngine, source: AudioSource | null): AudioPlayback {

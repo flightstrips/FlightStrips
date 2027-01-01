@@ -103,5 +103,12 @@ has a persistent client spool and idempotent batches. Server retention is not
 automatic. Complete recording downloads are materialized in memory. See
 `../../docs/session-recordings.md` for the backend and recovery contract.
 
-Tracked work: FlightStrips #1361, #1362, #1363 and #1355. Audio is excluded from
-automatic server recording; the separate desktop recorder is not built here.
+Radio audio that a controller chose to upload with their own session plays in step
+with the radar, with its transmissions on the timeline. Approved reviewers do not get
+it. Clips are read as they are played and are not stored in the browser. While a
+session is being recorded, each clip appears once it is complete and uploaded.
+Playing them needs Ogg Opus support: Safari 18.4 or later, or any current Chrome,
+Edge or Firefox.
+
+Tracked work: FlightStrips #1361, #1362, #1363, #1355 and #1657. The separate desktop
+recorder is not built here.

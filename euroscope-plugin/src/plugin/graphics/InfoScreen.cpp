@@ -5,6 +5,7 @@
 #include "InfoScreen.h"
 
 #include "plugin/FlightStripsPlugin.h"
+#include "recordings/RadioAudioService.h"
 #include "websocket/Events.h"
 
 namespace FlightStrips::graphics {

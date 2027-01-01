@@ -86,8 +86,11 @@ namespace FlightStrips::graphics {
                              "radar stays on this PC, and their strips",
                              "on the server."};
         }
-        if (radioAudio == RadioAudio::OnThisPc) content.lines.emplace_back("Radio audio, if saved, stays on this PC.");
-        if (radioAudio == RadioAudio::Uploaded) content.lines.emplace_back(AudioUploaded);
+        if (radioAudio == RadioAudio::OnThisPc) content.lines.emplace_back("Radio audio stays on this PC either way.");
+        if (radioAudio == RadioAudio::Uploaded) {
+            content.lines.emplace_back("Any radio audio is uploaded only if you");
+            content.lines.emplace_back("record or save the session.");
+        }
         return content;
     }
 
@@ -111,6 +114,17 @@ namespace FlightStrips::graphics {
                     {{InfoScreenObjectIds::RecordingStop, "Stop recording"},
                      {InfoScreenObjectIds::RecordingClose, "Close"}}};
             case recordings::RecordingState::Kept:
+                if (radioAudio != RadioAudio::Off) {
+                    return withAudio({
+                        {"This session is not being recorded.",
+                         "For 30 days, radar and any radio audio",
+                         "stay on this PC, and strips on the server.",
+                         "Starting records it from its start, with",
+                         "sessions before it if the breaks were",
+                         "under 10 min."},
+                        {{InfoScreenObjectIds::RecordingStart, "Start recording"},
+                         {InfoScreenObjectIds::RecordingClose, "Close"}}, {}});
+                }
                 return withAudio({
                     {"This session is not being recorded.",
                      "For 30 days, its radar stays on this PC",

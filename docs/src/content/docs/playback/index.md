@@ -46,7 +46,7 @@ The strip board is available for the parts of a session where the plugin showed 
 You need a plugin version later than 2.11.0. When you connect, it asks **Record this session?**
 
 - **Record**: the session is uploaded while you control, from the moment you connected. If you have unsaved sessions just before it, with breaks of less than 10 minutes, the question says so, and they are uploaded too.
-- **Not now**, or no answer: the session is not recorded. Its radar stays on your computer and its strip changes on the FlightStrips server for 30 days, so you can still decide to save it.
+- **Not now**, or no answer: the session is not recorded. Its radar and any radio audio stay on your computer, and its strip changes on the FlightStrips server, for 30 days, so you can still decide to save it.
 
 Your answer also applies after you change position or reconnect within 10 minutes. After a longer break, or after you restart EuroScope, the plugin asks again.
 

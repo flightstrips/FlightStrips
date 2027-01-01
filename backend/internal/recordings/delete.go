@@ -2,7 +2,6 @@ package recordings
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,21 +14,19 @@ func lockRecordingID(ctx context.Context, tx pgx.Tx, id string) error {
 	return err
 }
 
-// tombstoned reports whether id was deleted. A tombstone of another owner is
-// reported as not found, like any other recording of another owner.
+// tombstoned reports whether id was deleted. An id with another owner's
+// tombstone or unsaved session is reported as not found, like any other
+// recording of another owner, so nobody can take it over. The caller holds the
+// id's lock.
 func tombstoned(ctx context.Context, tx pgx.Tx, owner, id string) (bool, error) {
-	var tombstoneOwner string
-	err := tx.QueryRow(ctx, `SELECT owner_cid FROM controller_recording_tombstones WHERE id=$1`, id).Scan(&tombstoneOwner)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+	var deleted, foreign bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_recording_tombstones WHERE id=$1 AND owner_cid=$2),
+        EXISTS(SELECT 1 FROM controller_recording_tombstones WHERE id=$1 AND owner_cid<>$2)
+            OR EXISTS(SELECT 1 FROM controller_unsaved_sessions WHERE id=$1 AND owner_cid<>$2)`, id, owner).Scan(&deleted, &foreign)
+	if err == nil && foreign {
+		err = pgx.ErrNoRows
 	}
-	if err != nil {
-		return false, err
-	}
-	if tombstoneOwner != owner {
-		return false, pgx.ErrNoRows
-	}
-	return true, nil
+	return deleted, err
 }
 
 // Delete removes one of owner's recordings. For plugin recordings it also

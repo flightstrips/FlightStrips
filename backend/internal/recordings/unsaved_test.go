@@ -116,6 +116,32 @@ func TestPostgresUnsavedSessionsOfOthersLookUnknown(t *testing.T) {
 	require.ErrorIs(t, store.DiscardUnsaved(ctx, other, recordingID), pgx.ErrNoRows)
 }
 
+func TestPostgresNobodyTakesOverAnotherControllersUnsavedSession(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	now := time.Now().UnixMilli()
+	const other = "7654321"
+	require.Equal(t, StatusUnsaved, keep(t, store, recordingID, now-1000, now, false))
+	batch := Batch{Scope: "LIVE", ControllerCallsign: "EKCH_A_APP", StartedAt: now - 1000, CapturedThrough: now}
+	require.ErrorIs(t, store.Append(ctx, other, recordingID, 0, batch), pgx.ErrNoRows)
+	require.ErrorIs(t, store.Import(ctx, other, recordingID, historicalImport()), pgx.ErrNoRows)
+	// Nor by leaving a tombstone while their own recording is off.
+	_, err := store.SetSetting(ctx, other, false)
+	require.NoError(t, err)
+	require.ErrorIs(t, store.Append(ctx, other, recordingID, 0, batch), pgx.ErrNoRows)
+	_, err = store.DiscardUpload(ctx, other, recordingID)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	_, err = store.KeepUnsaved(ctx, other, recordingID, unsavedBatch(now-1000, now, false))
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	require.Zero(t, countRows(t, pool, "controller_recording_tombstones"))
+	// Its owner can still save it.
+	upload(t, store, recordingID, 0, now-1000, false)
+	list, err := store.List(ctx, "1234567")
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+}
+
 func TestPostgresSessionSavedWeeksLaterReplaysItsBoard(t *testing.T) {
 	pool, _ := testdata.SetupTestDB(t)
 	ctx := context.Background()

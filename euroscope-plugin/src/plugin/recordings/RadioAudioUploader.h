@@ -90,10 +90,12 @@ namespace FlightStrips::recordings {
         bool woken_ = false;
         Account account_;
         std::optional<RecordingSession> session_;
-        // The session that was running when uploading was turned on, until its
-        // upload.json says so, and when that was.
-        std::string interruptedSession_;
-        long long turnedOnAt_ = 0;
+        // A session whose audio may be sent. turnedOnAt is 0 if uploading was on
+        // when it started.
+        struct Allowed { RecordingSession session; long long turnedOnAt; };
+        // Those the worker has not taken yet. It can be busy with a request for
+        // longer than a session lasts.
+        std::vector<Allowed> allowed_;
         std::vector<std::string> notices_;
 
         // Breaks off the request in progress. Set with mutex_ held.
@@ -103,6 +105,8 @@ namespace FlightStrips::recordings {
         RetrySchedule waiting_;
         // Sessions are still to be closed since uploading was turned off.
         bool closing_ = false;
+        // Sessions that do not have their upload.json yet.
+        std::vector<Allowed> beginning_;
         // Sessions this EuroScope recorded.
         std::set<std::string> mine_;
         // The last compressed file, until the server has it.
@@ -116,9 +120,10 @@ namespace FlightStrips::recordings {
         void Run();
         // Returns whether every session is closed.
         bool TurnOff();
-        // Allows the running session's audio to be sent. turnedOnAt is 0 if
-        // uploading was on when the session started.
-        void Begin(const std::filesystem::path& folder, const RecordingSession& session, long long turnedOnAt);
+        // Gives the sessions of an account their upload.json.
+        void BeginAllowed(const std::string& cid);
+        // Returns false if no audio of the session is being recorded yet.
+        bool Begin(const std::filesystem::path& folder, const Allowed& allowed);
         bool Step(const Account& account, const std::string& current);
         Result Send(const std::filesystem::path& folder, const std::string& id, const Account& account, bool running);
         // Returns whether to go on to the next lines.

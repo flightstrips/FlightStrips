@@ -139,6 +139,48 @@ TEST_F(RadioAudioUploaderTest, SendsASessionAsItIsRecordedAndEverythingOnce) {
     EXPECT_TRUE(std::filesystem::exists(Folder()/"received-5000.wav"));
 }
 
+TEST_F(RadioAudioUploaderTest, AStoppedRecordingAndAShortOneDuringAnUploadAreSentToo) {
+    Talk(5'000);
+    std::atomic_bool sending = false, release = false;
+    Answer([&](const Request& request, const std::atomic_bool& stop) {
+        if (request.type != "audio/ogg") return 204;
+        sending = true;
+        while (!release && !stop) std::this_thread::sleep_for(1ms);
+        return stop ? -1 : 204;
+    });
+    Start();
+    ASSERT_TRUE(Wait([&] { return sending.load(); }));
+    // The controller stops it, and starts and stops another, before the server answers.
+    session.reset();
+    uploader->Update();
+    session = RecordingSession{kOlder, kCid, "EKCH_A_APP", 1'000, 0};
+    uploader->Update();
+    session.reset();
+    uploader->Update();
+    release = true;
+    Settle();
+    // The last audio is written after the stop.
+    Talk(20'000);
+    Talk(5'000, kOlder);
+    ASSERT_TRUE(Wait([&] { return Sent().size() == 6 && Sent(kOlder).size() == 3; }));
+    EXPECT_TRUE(Contains(Sent(), "received-20000"));
+    EXPECT_TRUE(Contains(Sent(kOlder), "received-5000"));
+}
+
+TEST_F(RadioAudioUploaderTest, TurningItOffAlsoForgetsARecordingThatWasStillToBegin) {
+    Start();
+    Settle();
+    session.reset();
+    Settle();
+    enabled = false;
+    Settle();
+    Talk(5'000);
+    enabled = true;
+    Settle();
+    EXPECT_TRUE(Requests().empty());
+    EXPECT_FALSE(std::filesystem::exists(Folder()/"upload.json"));
+}
+
 TEST_F(RadioAudioUploaderTest, NothingIsSentWithoutTheSettingOrASignIn) {
     Talk(5'000);
     enabled = false;

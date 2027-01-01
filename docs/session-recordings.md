@@ -90,14 +90,15 @@ off. Recording stops when less than
 
 ## Configuration
 
-Apply migrations `0069` to `0079` and `0081` through the normal migration command before
+Apply migrations `0069` to `0079`, `0081` and `0082` through the normal migration command before
 running the updated backend. PostgreSQL stores metadata, ordered batch digests,
 radar events and the operational journal. Radar is stored in zstd-compressed
 chunks: a recording in progress keeps a short raw tail that is compacted every
 2,000 reports and when it ends, and uploads are written straight to chunks of up
 to 5,000 reports. The sqlc models include the new tables. No external storage
-service or audio service is required. Back up these
-tables with the application's PostgreSQL data. Recordings are removed after 365 days
+service or audio service is required, also for [stored audio](#stored-radio-audio). Back up these
+tables with the application's PostgreSQL data, and keep in mind that a backup holds stored audio
+for as long as the backup itself is kept. Recordings are removed after 365 days
 (see [Retention](#retention)).
 
 The plugin reuses `[api] enabled` and `baseurl`. For example,
@@ -566,6 +567,61 @@ Migration `0081` adds the sessions. Number `0080` is not part of recordings. Bac
 before it do not know unsaved sessions and remove their activity after 48 hours. Release a plugin
 that registers sessions only once every replica is replaced, and expect a rollback to lose the
 older part of their strip history. Their radar is not affected.
+
+## Stored radio audio
+
+Issue: https://github.com/flightstrips/FlightStrips/issues/1653.
+
+A recording can hold its session's radio audio: clips of sound, and a list of the
+transmissions in them. They are rows that refer to the recording, so they disappear with it.
+Plugins up to 2.11 never upload audio.
+
+All requests act on the caller's own recordings. Approved reviewers can neither list nor hear
+audio, and an `owner` naming anyone else is a 403: they were given access to radar and strips,
+and audio holds other people's voices.
+
+- `PUT /api/recordings/{uuid}/audio/{clip}` stores one clip (204). `{clip}` is
+  `received-<time>` or `transmitted-<time>`, with its start in epoch milliseconds on the
+  recording's clock. The body is a complete Ogg Opus file with one mono stream, at most 6 minutes
+  and 4 MiB. Its pages, checksums and headers are checked, and its length is taken from it.
+- `PUT /api/recordings/{uuid}/audio/transmissions` with
+  `{"transmissions":[{"line","direction","callsign"?,"frequencies","startedAt","endedAt","endReason"}]}`
+  adds up to 500 transmissions (204). `line` is the place in the computer's own list,
+  `direction` is `received` or `transmitted`, and frequencies are in Hz. `endReason` is
+  `released`, or why the real end is unknown. A callsign with unusual characters is left out, and
+  so is a line from outside the session.
+- `GET /api/recordings/{uuid}/audio` returns `{version:1,clips:[{id,stream,startedAt,durationMs}],
+  transmissions:[...]}`, by start time. Both lists are empty for a recording without audio. While
+  a session is running, both grow.
+- `GET /api/recordings/{uuid}/audio/{clip}` returns the sound as `audio/ogg`.
+
+Repeating a clip or a line changes nothing: the first one stays. Audio may arrive in any order
+and while the session runs. An upload is answered with:
+
+- 404 if the caller has no such recording. Its radar may still be on its way, so try again later.
+  That includes an unsaved session;
+- 410 if the audio will never be stored, because the recording was deleted, the controller
+  turned recording off, or the session ended more than 30 days ago;
+- 413 if it is too large, the recording already has 200 MiB of audio, 20,000 clips or 50,000
+  transmissions, or its controller already has 2 GiB of audio in all recordings together;
+- 400 if it is not valid, or is a clip from more than 5 minutes before the session or 48 hours after
+  its start.
+
+Audio and transmissions are removed 30 days after the session ended. The rest of the recording
+stays. One without an end counts as in [Retention](#retention): both its last checkpoint and its
+last batch must be that old. This runs every hour and follows the server clock.
+
+Speech takes about 180 kB per minute of sound at 24 kbit/s. To see how much is stored:
+
+```sql
+SELECT count(DISTINCT recording_id) AS recordings, count(*) AS clips,
+       pg_size_pretty(sum(octet_length(audio))) AS stored
+FROM controller_recording_audio;
+```
+
+Migration `0082` only adds tables. Release a plugin that uploads audio once every replica runs it:
+older ones answer 404, and the plugin tries again later. During a rollback audio stays stored, is
+removed with its recording, and does not expire until the newer backend runs again.
 
 ## Shared access
 

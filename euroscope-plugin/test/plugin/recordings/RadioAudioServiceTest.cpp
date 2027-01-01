@@ -350,6 +350,22 @@ TEST_F(RadioAudioServiceTest, ReplacesFailedCapturesAndSaysSoOnce) {
     EXPECT_EQ(Told("could not be recorded"), 2);
 }
 
+TEST_F(RadioAudioServiceTest, SaysSoWhenMicrophoneTimesAreTooUncertainToUse) {
+    Start();
+    ConnectVoice();
+    AudioSink sink;
+    { const std::lock_guard lock(fake->mutex); sink = fake->microphoneSink; }
+    Message(kPress);
+    for (int i = 0; i < 11; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const auto now = AudioClock();
+        sink({now - 5'000'000, now}, std::vector<std::int16_t>(4800, kWanted));
+    }
+    Message(kRelease);
+    EXPECT_TRUE(EventuallyTold("microphone could not be recorded"));
+    EXPECT_TRUE(Saved().empty());
+}
+
 TEST_F(RadioAudioServiceTest, RecordsReceivedSoundWhenTheConnectionIsRefused) {
     fake->accepts = false;
     Start();

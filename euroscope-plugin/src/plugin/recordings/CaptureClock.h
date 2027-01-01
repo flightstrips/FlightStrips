@@ -1,6 +1,5 @@
 #pragma once
 #include "RadioTransmission.h"
-#include <algorithm>
 #include <vector>
 
 namespace FlightStrips::recordings {
@@ -17,8 +16,9 @@ namespace FlightStrips::recordings {
 
     // Decides when captured audio was recorded. Push-to-talk is cut by this time,
     // so a wrong one could save speech from outside a press. The driver's time is
-    // used when it agrees with when the audio was read. Otherwise either can be
-    // wrong, the driver's or, after a stall, ours, and both are passed on.
+    // used when it agrees with when the audio was read. When it is much older,
+    // either can be wrong, the driver's or, after a stall, ours, and both are
+    // passed on.
     //
     // packets is everything that was waiting, oldest first, and now a time just
     // before it was found that nothing more was.
@@ -31,9 +31,10 @@ namespace FlightStrips::recordings {
             waiting += packet.frames;
             const auto read = now - FramesToMicros(waiting);
             const auto delay = read - packet.start;
-            if (!packet.timed) times[i] = {read - kMaxCaptureDelay, read};
-            else if (delay >= -maxAhead && delay <= kMaxCaptureDelay) times[i] = {packet.start, packet.start};
-            else times[i] = {std::min(packet.start, read), std::max(packet.start, read)};
+            // A time in the future is as useless as one the driver calls wrong.
+            if (!packet.timed || delay < -maxAhead) times[i] = {read - kMaxCaptureDelay, read};
+            else if (delay <= kMaxCaptureDelay) times[i] = {packet.start, packet.start};
+            else times[i] = {packet.start, read};
         }
         return times;
     }

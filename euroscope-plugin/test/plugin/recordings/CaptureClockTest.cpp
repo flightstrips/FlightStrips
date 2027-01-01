@@ -25,7 +25,7 @@ TEST(CaptureClockTest, UsesTheDriversTimeWhenItAgreesAlsoAfterAStall) {
 
 TEST(CaptureClockTest, PassesOnBothTimesWhenTheyDisagree) {
     ExpectTime(TimesOf({{800'000, kFrames}}, 1'000'000)[0], 800'000, 990'000);
-    ExpectTime(TimesOf({{1'200'000, kFrames}}, 1'000'000)[0], 990'000, 1'200'000);
+    ExpectTime(TimesOf({{1'200'000, kFrames}}, 1'000'000)[0], 940'000, 990'000);
 }
 
 TEST(CaptureClockTest, CountsBackOverAllWaitingAudioWhenADriverFlagsItsTimes) {
@@ -39,12 +39,10 @@ TEST(CaptureClockTest, CountsBackOverAllWaitingAudioWhenADriverFlagsItsTimes) {
 TEST(CaptureClockTest, SpeechOutsideAPressIsNeverSavedWhateverTheDriverSaysOrHowLateItIsRead) {
     constexpr Micros begin = 1'000'000, end = 2'000'000;
     struct Driver { Micros error; bool timed; };
-    for (const auto [error, timed] : std::vector<Driver>{{0, true}, {0, false}, {-3'000'000, true}, {-200'000, true}, {-100'000, true}, {100'000, true}, {3'000'000, true}}) {
+    for (const auto [error, timed] : std::vector<Driver>{{0, true}, {0, false}, {-3'000'000, true}, {-200'000, true}, {-100'000, true}, {60'000, true}, {100'000, true}, {3'000'000, true}}) {
         for (const Micros delay : {0, 20'000, 45'000, 70'000, 200'000}) {
-            // Flagged times are only as good as the longest normal delay.
-            if (!timed && delay > kMaxCaptureDelay) continue;
             // Either the driver is right or the audio is read on time.
-            if (error != 0 && delay > 0) continue;
+            if ((!timed || error != 0) && delay > kMaxCaptureDelay) continue;
             for (const int batch : {1, 3, 20}) {
                 PushToTalkRecorder recorder;
                 recorder.Start();

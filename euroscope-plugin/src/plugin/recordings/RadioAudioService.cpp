@@ -8,13 +8,14 @@ namespace FlightStrips::recordings {
     namespace {
         constexpr std::size_t kMaxWaitingFrames = kAudioRate*30;
         constexpr std::chrono::hours kCleanEvery{6};
+        constexpr Micros kNoticeableLoss = 1'000'000;
 
         constexpr auto kStarted = "Radio audio recording started: TrackAudio sound, and your microphone during push-to-talk, are saved on this PC.";
         constexpr auto kUnsupported = "Radio audio is not recorded: it needs Windows 11.";
         constexpr auto kNoTrackAudio = "Radio audio is not recorded yet: TrackAudio is not running. Recording starts when it does.";
         constexpr auto kNoConnection = "Could not connect to TrackAudio. Received audio is recorded, but your transmissions are not.";
         constexpr auto kNoOutput = "TrackAudio's sound could not be recorded. Trying again.";
-        constexpr auto kNoMicrophone = "TrackAudio's microphone could not be recorded. Your transmissions are listed without sound.";
+        constexpr auto kNoMicrophone = "TrackAudio's microphone could not be recorded. Your transmissions are listed, but their sound is missing.";
         constexpr auto kDisk = "Radio audio recording stopped: the audio could not be saved. Check free disk space and permissions.";
 
         bool IsFolderName(const std::string& text) {
@@ -223,7 +224,14 @@ namespace FlightStrips::recordings {
             for (auto& press : pushToTalk_.Take(now, all)) transmissions.push_back(std::move(press));
         }
         for (const auto& chunk : received) recording.files->Received(chunk.start, chunk.samples);
-        for (const auto& transmission : transmissions) recording.files->Add(transmission);
+        for (const auto& transmission : transmissions) {
+            recording.files->Add(transmission);
+            // The microphone is open but most of the press is missing, for
+            // example because its driver reports impossible times.
+            const auto length = transmission.end - transmission.begin;
+            if (!transmission.received && recording.microphone && length >= kNoticeableLoss &&
+                FramesToMicros(static_cast<long long>(transmission.samples.size())) < length/2) Tell(kNoMicrophone);
+        }
         if (now >= recording.nextFlush) {
             recording.nextFlush = now + options_.flush;
             recording.files->Flush();

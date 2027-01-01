@@ -57,7 +57,7 @@ To hear the audio in Playback, also select **Upload radio audio** under **Settin
 
 - Only audio recorded while this is on is uploaded. Earlier sessions are never uploaded.
 - If you [stop the recording](/playback/#stop-recording-a-session), the audio recorded until then is still uploaded.
-- The audio belongs to your session. If you have not saved the session yet, its audio stays on your PC until you do.
+- The audio belongs to your session, and is uploaded only when the server has that session.
 - Only you can play it. Controllers you approved see your session without sound.
 - It is deleted from the server 30 days after the session ended, or when you delete the session. Copies can remain in database backups for a time.
 - The files on your PC stay there, as described above.

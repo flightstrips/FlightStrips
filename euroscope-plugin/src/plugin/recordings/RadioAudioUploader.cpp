@@ -54,12 +54,14 @@ namespace FlightStrips::recordings {
         {
             const std::lock_guard lock(mutex_);
             if (stopping_) return;
+            // Not if it was already on when EuroScope started.
+            const auto turnedOnAt = on && on_ == false ? Now() : 0;
+            if (session && (!session_ || session_->id != session->id)) allowed_.push_back({*session, turnedOnAt});
             if (on_ != on) {
-                if (on) {
-                    // Unless it was already on when EuroScope started.
-                    interruptedSession_ = session && on_ ? session->id : std::string{};
-                    turnedOnAt_ = Now();
-                } else turnedOff_ = true;
+                if (!on) {
+                    turnedOff_ = true;
+                    allowed_.clear();
+                }
                 on_ = on;
                 wake = woken_ = true;
             }
@@ -81,18 +83,21 @@ namespace FlightStrips::recordings {
         for (;;) {
             Account account;
             std::optional<RecordingSession> session;
-            long long turnedOnAt = 0;
             {
                 std::unique_lock lock(mutex_);
                 if (!more) changed_.wait_for(lock, options_.tick, [&] { return stopping_ || woken_; });
                 woken_ = false;
                 if (stopping_) return;
-                closing_ = std::exchange(turnedOff_, false) || closing_;
+                if (std::exchange(turnedOff_, false)) {
+                    closing_ = true;
+                    beginning_.clear();
+                }
+                beginning_.insert(beginning_.end(), allowed_.begin(), allowed_.end());
+                allowed_.clear();
                 const bool ready = on_.value_or(false) && !account_.cid.empty() && !account_.token.empty();
                 if (ready) {
                     account = account_;
                     session = session_;
-                    if (session && session->id == interruptedSession_) turnedOnAt = turnedOnAt_;
                 }
                 cancel_ = !ready;
             }
@@ -102,14 +107,7 @@ namespace FlightStrips::recordings {
                 if (closing_ && !TurnOff()) continue;
                 closing_ = false;
                 if (account.cid.empty() || !RadioAudioFiles::IsFolderName(account.cid)) continue;
-                if (session && session->owner == account.cid && RadioAudioFiles::IsFolderName(session->id)) {
-                    mine_.insert(session->id);
-                    Begin(root_/account.cid/session->id, *session, turnedOnAt);
-                    if (turnedOnAt) {
-                        const std::lock_guard lock(mutex_);
-                        if (turnedOnAt_ == turnedOnAt) interruptedSession_.clear();
-                    }
-                }
+                BeginAllowed(account.cid);
                 more = Step(account, session ? session->id : std::string{});
             } catch (const std::exception& error) {
                 Logger::Error("Radio audio upload failed: {}", error.what());
@@ -140,15 +138,36 @@ namespace FlightStrips::recordings {
         }
         return closed;
     }
-    void RadioAudioUploader::Begin(const std::filesystem::path& folder, const RecordingSession& session, const long long turnedOnAt) {
+    void RadioAudioUploader::BeginAllowed(const std::string& cid) {
+        std::vector<Allowed> left;
+        for (auto& allowed : beginning_) {
+            const auto& id = allowed.session.id;
+            if (!RadioAudioFiles::IsFolderName(id)) continue;
+            if (allowed.session.owner == cid) {
+                mine_.insert(id);
+                try {
+                    if (Begin(root_/cid/id, allowed)) continue;
+                    // All of its audio will be from after uploading was turned on.
+                    allowed.turnedOnAt = 0;
+                } catch (const std::exception& error) {
+                    Logger::Error("Could not begin the radio audio upload of {}: {}", id, error.what());
+                }
+            }
+            left.push_back(std::move(allowed));
+        }
+        beginning_ = std::move(left);
+    }
+    bool RadioAudioUploader::Begin(const std::filesystem::path& folder, const Allowed& allowed) {
+        const auto& [session, turnedOnAt] = allowed;
         // There is nothing to send until its audio is being recorded.
-        if (!std::filesystem::exists(folder/RadioAudioFiles::kIndex)) return;
+        if (!std::filesystem::exists(folder/RadioAudioFiles::kIndex)) return false;
         Progress progress;
         if (std::filesystem::exists(folder/RadioAudioFiles::kUpload)) {
+            // Turned off in another EuroScope, it stays off until it is turned on here.
+            if (!turnedOnAt) return true;
             const auto stored = Load(folder);
             if (!stored) throw std::runtime_error("could not read the upload state");
-            // Turned off in another EuroScope, it stays off until it is turned on here.
-            if (stored->status != kOff || !turnedOnAt) return;
+            if (stored->status != kOff) return true;
             progress = *stored;
         }
         if (turnedOnAt) {
@@ -168,6 +187,7 @@ namespace FlightStrips::recordings {
         Save(folder, progress);
         seen_.erase(session.id);
         Tell(kUploading);
+        return true;
     }
     bool RadioAudioUploader::Step(const Account& account, const std::string& current) {
         const auto folder = root_/account.cid;

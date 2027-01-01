@@ -213,7 +213,7 @@ namespace FlightStrips::recordings {
                 std::span<const std::int16_t> rest(samples_);
                 for (std::size_t i = 0; i < packets_.size(); ++i) {
                     const auto frames = static_cast<std::size_t>(packets_[i].frames);
-                    if (times[i].latest != times[i].earliest && !std::exchange(uncertain_, true))
+                    if (times[i].latest - times[i].earliest > 10'000 && !std::exchange(uncertain_, true))
                         Logger::Warning("Radio audio: {} capture has uncertain times ({} us)", name_, times[i].latest - times[i].earliest);
                     sink_(times[i], rest.first(frames));
                     rest = rest.subspan(frames);

@@ -13,6 +13,7 @@ namespace FlightStrips::recordings {
         // TrackAudio plays exact silence between transmissions; allow for dither.
         constexpr int kSilence = 4;
         constexpr long long kMaxJitterFrames = kAudioRate/50;
+        constexpr long long kMaxClockShift = 10; // milliseconds
 
         bool IsQuiet(const std::span<const std::int16_t> samples) {
             return std::all_of(samples.begin(), samples.end(), [](const auto sample) { return std::abs(static_cast<int>(sample)) <= kSilence; });
@@ -96,7 +97,9 @@ namespace FlightStrips::recordings {
     void RadioAudioFiles::Received(const Micros start, std::span<const std::int16_t> samples) {
         if (received_) {
             const auto missing = MicrosToFrames(start - receivedStart_) - received_->Frames();
-            if (missing > MicrosToFrames(kMaxPause) || start - receivedStart_ >= kMaxLength) EndReceived();
+            // A file has one start time, so a corrected clock needs a new one.
+            const auto shift = epoch_(start) - receivedStartedAt_ - (start - receivedStart_)/1000;
+            if (missing > MicrosToFrames(kMaxPause) || start - receivedStart_ >= kMaxLength || std::abs(shift) > kMaxClockShift) EndReceived();
             else if (missing > kMaxJitterFrames) received_->Silence(missing);
         }
         const bool quiet = IsQuiet(samples);

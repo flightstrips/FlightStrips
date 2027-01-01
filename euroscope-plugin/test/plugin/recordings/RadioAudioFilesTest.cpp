@@ -61,6 +61,18 @@ TEST_F(RadioAudioFilesTest, LostPacketsBecomeSilenceAndLongHolesANewFile) {
     EXPECT_EQ(ReadSamples(received[1]).size(), 4800U);
 }
 
+TEST_F(RadioAudioFilesTest, AClockCorrectionStartsANewFileEvenWithoutAPause) {
+    RadioAudioFiles files(session, nlohmann::json::object(), [](const Micros time) { return kEpoch + time/1000 + (time >= kSecond ? 60'000 : 0); });
+    Play(files, 0, 2*kSecond, 500);
+    files.Close();
+    const auto audio = ReadIndex(session, "audio");
+    ASSERT_EQ(audio.size(), 2U);
+    EXPECT_EQ(audio[0]["startedAt"], kEpoch);
+    EXPECT_EQ(audio[0]["endedAt"], kEpoch + 1000);
+    EXPECT_EQ(audio[1]["startedAt"], kEpoch + 61'000);
+    EXPECT_EQ(audio[1]["endedAt"], kEpoch + 62'000);
+}
+
 TEST_F(RadioAudioFilesTest, LongSoundIsSplitWithoutLosingAny) {
     auto files = Open();
     const auto length = RadioAudioFiles::kMaxLength + 10*kSecond;

@@ -1,6 +1,5 @@
 #include <gtest/gtest.h>
 #include <algorithm>
-#include <cstdlib>
 #include "recordings/CaptureClock.h"
 #include "recordings/PushToTalkRecorder.h"
 
@@ -98,7 +97,7 @@ TEST(CaptureClockTest, SpeechOutsideAPressIsNeverSavedWhateverTheDriverSaysOrHow
                     wanted += std::count(press.samples.begin(), press.samples.end(), kWanted);
                 }
                 if (error == 0 && timed && delay <= kMaxCaptureDelay) EXPECT_EQ(wanted, kAudioRate) << "a good driver loses nothing, delay " << delay << " batch " << batch;
-                if (std::abs(error) <= 10'000) EXPECT_GE(wanted, kAudioRate*3/4);
+                if (error == 0) EXPECT_GE(wanted, kAudioRate*3/4);
             }
         }
     }

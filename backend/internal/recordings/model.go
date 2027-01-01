@@ -1,4 +1,4 @@
-// Package recordings archives operational controller sessions without audio,
+// Package recordings archives operational controller sessions without
 // authentication payloads or private messages.
 package recordings
 

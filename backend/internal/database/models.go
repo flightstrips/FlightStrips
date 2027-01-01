@@ -299,6 +299,14 @@ type ControllerRecordingAccess struct {
 	ExpiresAt   pgtype.Timestamptz
 }
 
+type ControllerRecordingAudio struct {
+	RecordingID pgtype.UUID
+	Stream      string
+	StartedAt   int64
+	DurationMs  int32
+	Audio       []byte
+}
+
 type ControllerRecordingBatch struct {
 	RecordingID pgtype.UUID
 	Sequence    int64
@@ -336,6 +344,17 @@ type ControllerRecordingTombstone struct {
 	ID        pgtype.UUID
 	OwnerCid  string
 	DeletedAt pgtype.Timestamptz
+}
+
+type ControllerRecordingTransmission struct {
+	RecordingID pgtype.UUID
+	Line        int32
+	Direction   string
+	Callsign    *string
+	Frequencies []int64
+	StartedAt   int64
+	EndedAt     int64
+	EndReason   string
 }
 
 type ControllerUnsavedSession struct {

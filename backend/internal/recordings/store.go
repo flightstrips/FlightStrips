@@ -32,6 +32,9 @@ type Store struct {
 	archiveBacklog func() (int64, bool)
 	// now is the server clock; nil means time.Now.
 	now func() time.Time
+	// audioBytes and ownerAudioBytes limit the radio audio of one recording and
+	// of one controller. They are only changed in tests.
+	audioBytes, ownerAudioBytes int64
 	// afterLiveSnapshot runs in tests right after a live read takes its
 	// snapshot, to force a write between the snapshot and the rest of the read.
 	afterLiveSnapshot func()
@@ -49,7 +52,10 @@ func (s *Store) clock() time.Time {
 // replica's queue is not visible here.
 func (s *Store) SetArchiveBacklog(oldest func() (int64, bool)) { s.archiveBacklog = oldest }
 
-func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
+func NewStore(pool *pgxpool.Pool) *Store {
+	return &Store{pool: pool, audioBytes: maxAudioBytes, ownerAudioBytes: maxOwnerAudioBytes}
+}
+
 func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b Batch) error {
 	// Build using the ordinary repositories before acquiring recording locks or
 	// holding a connection: SnapshotBuilder itself performs database reads.

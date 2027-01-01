@@ -58,6 +58,10 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /recordings/imports/{id}", a.importRecording)
 	mux.HandleFunc("POST /recordings/telemetry", a.playbackTelemetry)
 	mux.HandleFunc("DELETE /recordings/{id}", a.deleteRecording)
+	mux.HandleFunc("GET /recordings/{id}/audio", a.audio)
+	mux.HandleFunc("GET /recordings/{id}/audio/{clip}", a.clip)
+	mux.HandleFunc("PUT /recordings/{id}/audio/{clip}", a.storeClip)
+	mux.HandleFunc("PUT /recordings/{id}/audio/transmissions", a.storeTransmissions)
 }
 func strictJSON(raw []byte, target any) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -369,6 +373,8 @@ func apiError(w http.ResponseWriter, err error) bool {
 		http.Error(w, "recording conflict: this id already contains different data", 409)
 	case errors.Is(err, ErrInvalid):
 		http.Error(w, err.Error(), 400)
+	case errors.Is(err, ErrAudioGone):
+		http.Error(w, err.Error(), http.StatusGone)
 	case errors.Is(err, ErrTooLarge):
 		http.Error(w, err.Error(), 413)
 	default:

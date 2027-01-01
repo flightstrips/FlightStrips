@@ -5,6 +5,7 @@
 #include "InfoScreen.h"
 
 #include "plugin/FlightStripsPlugin.h"
+#include "recordings/RadioAudioService.h"
 #include "websocket/Events.h"
 
 namespace FlightStrips::graphics {
@@ -32,6 +33,7 @@ namespace FlightStrips::graphics {
                            const std::shared_ptr<runway::RunwayService>& runwayService,
                            std::shared_ptr<PdcClearancePopupState> pdcPopup,
                            std::shared_ptr<vacs::VacsService> vacsService,
+                           std::weak_ptr<recordings::RadioAudioService> radioAudioService,
                            FlightStripsPlugin* plugin)
         : authService(authenticationService),
           userConfig(config),
@@ -39,7 +41,8 @@ namespace FlightStrips::graphics {
           m_flightPlanService(flightPlanService),
           m_runwayService(runwayService),
           m_pdcPopup(std::move(pdcPopup)),
-          m_plugin(plugin) {
+          m_plugin(plugin),
+          radioAudioService_(std::move(radioAudioService)) {
         vacsService_ = std::move(vacsService);
         if (vacsService_) vacsService_->AttachScreen(this, [this] { RequestRefresh(); });
         const auto state = userConfig->GetWindowState();
@@ -107,6 +110,7 @@ namespace FlightStrips::graphics {
         data.stats = service ? service->GetStats() : websocket::Stats{};
         data.showStats = showStats_;
         data.continuousHoldGuidance = userConfig->GetContinuousHoldGuidance();
+        data.radioAudioRecording = userConfig->GetRadioAudioRecording();
         if (vacsService_) {
             data.vacsView = vacsService_->GetView();
             data.vacsEnabled = vacsService_->Enabled();
@@ -294,6 +298,14 @@ namespace FlightStrips::graphics {
 
         if (objectType == InfoScreenObjectIds::ContinuousHoldGuidance) {
             userConfig->SetContinuousHoldGuidance(!userConfig->GetContinuousHoldGuidance());
+            RequestRefresh();
+            return true;
+        }
+
+        if (objectType == InfoScreenObjectIds::RadioAudioRecording) {
+            userConfig->SetRadioAudioRecording(!userConfig->GetRadioAudioRecording());
+            // Turning it off must stop the microphone now, not at the next timer.
+            if (const auto service = radioAudioService_.lock()) service->Update();
             RequestRefresh();
             return true;
         }

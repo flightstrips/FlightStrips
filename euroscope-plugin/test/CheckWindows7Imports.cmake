@@ -1,4 +1,4 @@
-# Catch Windows 8+ imports introduced by newer MSVC STL builds.
+# Catch Windows 8+ imports, from newer MSVC STL builds or from calling a newer API directly.
 function(check_windows7_imports dll)
     execute_process(
         COMMAND dumpbin /nologo /imports "${dll}"
@@ -9,7 +9,7 @@ function(check_windows7_imports dll)
     if(NOT result STREQUAL "0")
         message(FATAL_ERROR "Could not inspect ${dll} imports (${result})\n${imports}\n${error}")
     endif()
-    if(imports MATCHES "[ \t](CreateFile2|GetSystemTimePreciseAsFileTime|WaitOnAddress|WakeByAddressSingle|WakeByAddressAll)[ \t\r\n]")
+    if(imports MATCHES "[ \t](CreateFile2|GetSystemTimePreciseAsFileTime|WaitOnAddress|WakeByAddressSingle|WakeByAddressAll|ActivateAudioInterfaceAsync)[ \t\r\n]")
         message(FATAL_ERROR "${dll} imports ${CMAKE_MATCH_1}, which Windows 7 lacks")
     endif()
 endfunction()

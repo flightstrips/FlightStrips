@@ -12,7 +12,9 @@ leaves the primary recording running.
 
 Switching to proxy mode, logging out, disconnecting, changing controllers or
 accounts, or entering an exercise closes the recording. Long connections rotate
-after 47 hours. Playback and SWEATBOX are excluded. There is no audio capture.
+after 47 hours. Playback and SWEATBOX are excluded. Session recordings contain no
+audio; radio audio is a separate, optional recording that stays on the
+controller's PC (see [Radio audio](#radio-audio)).
 
 The initial SDK radar-target sweep and unfiltered position callbacks include all
 radar targets available to EuroScope, independently of FlightStrips airport,
@@ -32,6 +34,43 @@ explicit allowlist. Credentials (tokens, secrets, authorization), email, local I
 addresses, private messages and VACS data are removed recursively. CIDs and
 attribution fields (for example who created an AMAN gap or decided a request) are
 kept, so a replay shows who made each change.
+
+## Radio audio
+
+Issue: https://github.com/flightstrips/FlightStrips/issues/1647.
+
+Off by default. The controller turns it on with **Record radio audio** in the
+plugin panel (`[recordings] radio_audio` in the plugin's user settings). It then
+follows the session recording: it starts and ends with it, but is never uploaded.
+It needs Windows 11; the plugin still loads on older versions.
+
+- **Received:** WASAPI process loopback of `trackaudio.exe` and its child
+  processes, so other programs' sound is not included. Silence is not stored.
+- **Transmitted:** the plugin opens the microphone TrackAudio has in use, in
+  shared mode, while TrackAudio is connected to voice. Audio is kept only between
+  TrackAudio's `kTxBegin` and `kTxEnd`; everything else is dropped in memory. Each
+  press is cut to its exact end before it is written. When it is uncertain whether
+  audio was captured during the press, it is dropped. A lost connection, lost
+  voice, an unreadable message or 120 seconds of push-to-talk also end it, and only
+  a new press starts it again. The sound has no radio effect.
+- **TrackAudio:** the plugin reads events from `ws://127.0.0.1:49080/ws` and sends
+  only `kGetStationStates` and `kGetVoiceConnectedState`. It does not read or
+  change TrackAudio's settings.
+
+Files are written to `session-audio/<CID>/<recording ID>/` beside the plugin, in
+16-bit mono WAV at 48 kHz (about 5.8 MB per minute of sound):
+
+- `received-<time>.wav`, at most about 5 minutes each;
+- `transmitted-<time>.wav`, one per press;
+- `index.jsonl`, with one `session`, `audio` or `transmission` object per line. A
+  transmission has its direction, start, end, frequencies, why it ended and, when
+  received, the callsign.
+
+Times are epoch milliseconds on the same clock as the session's radar data.
+Audio is deleted 30 days after the session's last audio was written. The plugin
+checks when it starts and every six hours while it runs, also when the setting is
+off. Recording stops when less than
+2 GiB is free.
 
 ## Configuration
 

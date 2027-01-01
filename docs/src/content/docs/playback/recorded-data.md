@@ -25,6 +25,22 @@ Audio, private messages, VACS data, sign-in tokens, passwords, email addresses a
 
 The plugin keeps unsent data, data the server refused, and a small part of sent sessions, in the `session-recordings` folder beside the plugin on your computer.
 
+### Radio audio on your PC
+
+The plugin can also save your TrackAudio sound while it records a session. This is off until you turn it on, and the audio is never uploaded. It needs Windows 11.
+
+To turn it on, select **Record radio audio** in the FlightStrips panel in EuroScope. Select it again to stop immediately. Your session recording continues.
+
+When it is on, the plugin saves:
+
+- what you hear in TrackAudio, which includes the voices of pilots and other controllers;
+- your microphone while you transmit with push-to-talk in TrackAudio. Anything you say without push-to-talk is not saved;
+- when each transmission started and ended, its frequencies, and the callsigns TrackAudio shows.
+
+Sound from other programs is not saved. Windows shows that EuroScope uses your microphone while TrackAudio is connected to voice. You do not hear yourself.
+
+The files are in the `session-audio` folder beside the plugin, in one folder per session. The plugin deletes a session's audio when its newest file is more than 30 days old. It checks when EuroScope starts and every six hours while it runs, also when the setting is off. If you stop using the plugin, or want to delete the audio earlier, delete the folder yourself. Deleting a session in Playback does not delete the audio on your PC.
+
 ### Strip changes without a recorded session
 
 FlightStrips also stores strip and board changes with your CID when your plugin is connected to a live board but does not record the session, for example with a plugin older than 2.9.0. They do not appear in **My sessions**, so you cannot delete them there. They are deleted after about a year.
@@ -58,6 +74,8 @@ If you delete a session that is still being recorded, the rest of it cannot be r
 Deleting your session does not remove recordings that belong to other controllers, even when they cover the same time.
 
 ## Turn recording off
+
+To stop saving radio audio, clear **Record radio audio** in the FlightStrips panel. The rest of this section is about the session recording.
 
 There is currently no setting to turn recording off. Making recording a choice is tracked in [issue 1383](https://github.com/flightstrips/FlightStrips/issues/1383). Until then, you can delete your sessions afterwards. This does not remove [strip changes stored without a recorded session](#strip-changes-without-a-recorded-session).
 

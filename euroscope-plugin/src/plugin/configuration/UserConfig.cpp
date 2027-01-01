@@ -15,6 +15,10 @@ namespace configuration {
         save();
     }
 
+    // Off unless the controller turned it on: it records voices and the microphone.
+    bool UserConfig::GetRadioAudioRecording() { return ini["recordings"]["radio_audio"] | false; }
+    void UserConfig::SetRadioAudioRecording(bool enabled) { ini["recordings"]["radio_audio"] = enabled; save(); }
+
     bool UserConfig::GetVacsEnabled() { return ini["vacs"]["enabled"] | false; }
     bool UserConfig::GetVacsShowInMinimized() { return ini["vacs"]["show_in_minimized"] | false; }
     std::string UserConfig::GetVacsHost() { return ini["vacs"]["host"] | "localhost"; }

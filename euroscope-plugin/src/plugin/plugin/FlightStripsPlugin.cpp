@@ -670,6 +670,7 @@ namespace FlightStrips {
                     ptr->runwayService,
                     ptr->pdcPopup,
                     ptr->vacsService,
+                    ptr->radioAudioService,
                     this);
             }
 

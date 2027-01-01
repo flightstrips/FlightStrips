@@ -4,7 +4,7 @@
 
 namespace FlightStrips::graphics {
     namespace {
-        constexpr int HoldGuidanceHeight = 18;
+        constexpr int SettingHeight = 18;
 
         std::string FormatCount(const int n) {
             if (n < 1000) return std::to_string(n);
@@ -14,7 +14,7 @@ namespace FlightStrips::graphics {
     }
 
     int CalculateInfoPanelContentHeight(const InfoPanelData& data) {
-        int contentHeight = 83 + (data.sessionSelectable ? 28 : 16) + 25 + 5 + 16 + 66 + HoldGuidanceHeight;
+        int contentHeight = 83 + (data.sessionSelectable ? 28 : 16) + 25 + 5 + 16 + 66 + 2 * SettingHeight;
         if (data.showStats) {
             if (data.connected) {
                 contentHeight += 39;
@@ -221,15 +221,20 @@ namespace FlightStrips::graphics {
         DrawVacsPanel(screen, graphics, colors, menubar.left, y, false, data.vacsEnabled, data.vacsMiniPreference, data.vacsView);
         y += 66;
 
-        const RECT holdRow = {left, y, right, y + HoldGuidanceHeight};
-        const RECT checkbox = {left, y + 4, left + 9, y + 13};
-        graphics.DrawRect(colors.buttonPen.get(), checkbox);
-        if (data.continuousHoldGuidance) graphics.DrawXButton(colors.buttonPen.get(), checkbox);
-        graphics.DrawString("G/L throughout hold", {left + 14, y, right, holdRow.bottom},
-                            colors.whiteBrush.get(), Gdiplus::StringAlignmentNear);
-        if (screen) screen->AddScreenObject(InfoScreenObjectIds::ContinuousHoldGuidance, "", holdRow, false,
-                                            "Show AMAN G/L even when holding loss exceeds four minutes.");
-        y += HoldGuidanceHeight;
+        const auto drawSetting = [&](const int objectId, const char* label, const char* help, const bool enabled) {
+            const RECT row = {left, y, right, y + SettingHeight};
+            const RECT checkbox = {left, y + 4, left + 9, y + 13};
+            graphics.DrawRect(colors.buttonPen.get(), checkbox);
+            if (enabled) graphics.DrawXButton(colors.buttonPen.get(), checkbox);
+            graphics.DrawString(label, {left + 14, y, right, row.bottom}, colors.whiteBrush.get(), Gdiplus::StringAlignmentNear);
+            if (screen) screen->AddScreenObject(objectId, "", row, false, help);
+            y += SettingHeight;
+        };
+        drawSetting(InfoScreenObjectIds::ContinuousHoldGuidance, "G/L throughout hold",
+                    "Show AMAN G/L even when holding loss exceeds four minutes.", data.continuousHoldGuidance);
+        drawSetting(InfoScreenObjectIds::RadioAudioRecording, "Record radio audio",
+                    "Save TrackAudio sound, and your microphone during push-to-talk, on this PC while your session is recorded.",
+                    data.radioAudioRecording);
 
         const RECT vacsStatsToggleRect = {left, y, right, y + 14};
         if (screen) screen->AddScreenObject(InfoScreenObjectIds::StatsToggle, "", vacsStatsToggleRect, false, nullptr);

@@ -25,6 +25,7 @@ namespace FlightStrips::graphics {
         websocket::Stats stats{};
         bool showStats{true};
         bool continuousHoldGuidance{false};
+        bool radioAudioRecording{false};
         vacs::View vacsView{};
         bool vacsEnabled{false};
         bool vacsMiniPreference{false};

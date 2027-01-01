@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.19.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.18.2...docs/v1.19.0) (2027-01-01)
+
+
+### Features
+
+* **playback:** keep unsaved sessions until their controller decides ([#1649](https://github.com/flightstrips/FlightStrips/issues/1649)) ([c7a3536](https://github.com/flightstrips/FlightStrips/commit/c7a353636ef3ed4cc050c37e7af0e620ad464576))
+* **playback:** let the plugin keep sessions until they are saved ([#1650](https://github.com/flightstrips/FlightStrips/issues/1650)) ([bd13a94](https://github.com/flightstrips/FlightStrips/commit/bd13a9474fb5d0a8d609cacaa0e1568eb54e884b)), refs [#1643](https://github.com/flightstrips/FlightStrips/issues/1643)
+* **playback:** record TrackAudio radio audio on the controller's PC ([#1648](https://github.com/flightstrips/FlightStrips/issues/1648)) ([025ebf1](https://github.com/flightstrips/FlightStrips/commit/025ebf1cda8d6fe929b49631a41f6da0376bec71))
+
 ## [1.18.2](https://github.com/flightstrips/FlightStrips/compare/docs/v1.18.1...docs/v1.18.2) (2026-12-31)
 
 

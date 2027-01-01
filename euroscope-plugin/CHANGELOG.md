@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.11.0](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.10.0...plugin/v2.11.0) (2027-01-01)
+
+
+### Features
+
+* **playback:** let the plugin keep sessions until they are saved ([#1650](https://github.com/flightstrips/FlightStrips/issues/1650)) ([bd13a94](https://github.com/flightstrips/FlightStrips/commit/bd13a9474fb5d0a8d609cacaa0e1568eb54e884b)), refs [#1643](https://github.com/flightstrips/FlightStrips/issues/1643)
+* **playback:** record TrackAudio radio audio on the controller's PC ([#1648](https://github.com/flightstrips/FlightStrips/issues/1648)) ([025ebf1](https://github.com/flightstrips/FlightStrips/commit/025ebf1cda8d6fe929b49631a41f6da0376bec71))
+
 ## [2.10.0](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.9.4...plugin/v2.10.0) (2026-12-26)
 
 

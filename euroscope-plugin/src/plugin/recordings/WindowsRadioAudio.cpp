@@ -13,6 +13,7 @@
 #include <format>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 namespace FlightStrips::recordings {
     namespace {
@@ -177,12 +178,13 @@ namespace FlightStrips::recordings {
             HRESULT Drain(IAudioCaptureClient& packets) {
                 packets_.clear();
                 samples_.clear();
+                std::vector<CaptureTime> times;
                 for (;;) {
                     const auto now = AudioClock();
                     UINT32 waiting = 0;
                     if (const auto hr = packets.GetNextPacketSize(&waiting); FAILED(hr)) return hr;
                     if (waiting == 0) {
-                        clock_.Correct(packets_, now);
+                        times = TimesOf(packets_, now);
                         break;
                     }
                     BYTE* data = nullptr;
@@ -199,9 +201,12 @@ namespace FlightStrips::recordings {
                     if (frames > 0) packets_.push_back({static_cast<Micros>(counter/10), frames, !(flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR)});
                 }
                 std::span<const std::int16_t> rest(samples_);
-                for (const auto& packet : packets_) {
-                    sink_(packet.start, rest.first(static_cast<std::size_t>(packet.frames)));
-                    rest = rest.subspan(static_cast<std::size_t>(packet.frames));
+                for (std::size_t i = 0; i < packets_.size(); ++i) {
+                    const auto frames = static_cast<std::size_t>(packets_[i].frames);
+                    if (times[i].latest != times[i].earliest && !std::exchange(uncertain_, true))
+                        Logger::Warning("Radio audio: {} capture has uncertain times ({} us)", name_, times[i].latest - times[i].earliest);
+                    sink_(times[i], rest.first(frames));
+                    rest = rest.subspan(frames);
                 }
                 return S_OK;
             }
@@ -209,7 +214,7 @@ namespace FlightStrips::recordings {
             DWORD flags_;
             Open open_;
             AudioSink sink_;
-            CaptureClock clock_;
+            bool uncertain_ = false;
             std::vector<CapturedPacket> packets_;
             std::vector<std::int16_t> samples_;
             std::atomic_bool failed_ = false;

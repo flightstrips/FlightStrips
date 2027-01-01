@@ -6,8 +6,8 @@
 #include <span>
 
 namespace FlightStrips::recordings {
-    // Called on the capture's own thread. start is when the first sample was captured.
-    using AudioSink = std::function<void(Micros start, std::span<const std::int16_t> samples)>;
+    // Called on the capture's own thread.
+    using AudioSink = std::function<void(CaptureTime time, std::span<const std::int16_t> samples)>;
 
     // A running capture. Destroying it stops it; its sink is not called after that.
     class AudioCapture {

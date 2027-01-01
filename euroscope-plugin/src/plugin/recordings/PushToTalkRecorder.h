@@ -29,14 +29,14 @@ namespace FlightStrips::recordings {
         void Press(Micros now, std::vector<long long> frequencies);
         void Release(Micros now);
         void Expire(Micros now);
-        // start is when the first sample was captured.
-        void Push(Micros start, std::span<const std::int16_t> samples);
+        // Audio of uncertain time is kept only if all of that time is in the press.
+        void Push(CaptureTime time, std::span<const std::int16_t> samples);
         // Presses that are complete; all also returns those still in their tail.
         std::vector<RadioTransmission> Take(Micros now, bool all = false);
         [[nodiscard]] bool Pressed() const { return pressed_; }
     private:
         // Where a stored packet begins: in the samples, and in frames after the
-        // press by capture time. These drift apart by the jitter that is ignored.
+        // press by its latest capture time.
         struct Stored { long long index, position, count; };
         void End(Micros now, const char* reason);
         bool active_ = false, linked_ = false, voice_ = false;

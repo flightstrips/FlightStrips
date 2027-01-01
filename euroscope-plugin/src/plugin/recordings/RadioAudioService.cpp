@@ -102,21 +102,22 @@ namespace FlightStrips::recordings {
         case TrackAudioFeed::Event::None: break;
         }
     }
-    void RadioAudioService::OnReceived(const Micros start, const std::span<const std::int16_t> samples) {
+    void RadioAudioService::OnReceived(const CaptureTime time, const std::span<const std::int16_t> samples) {
         const std::lock_guard lock(mutex_);
         // The worker is stuck on a slow disk: lose audio instead of filling memory.
         if (!recording_ || receivedFrames_ + samples.size() > kMaxWaitingFrames) return;
-        received_.push_back({start, {samples.begin(), samples.end()}});
+        // Not private, so an uncertain time only has to be close.
+        received_.push_back({time.latest, {samples.begin(), samples.end()}});
         receivedFrames_ += samples.size();
     }
-    void RadioAudioService::OnMicrophone(const Micros start, const std::span<const std::int16_t> samples) {
+    void RadioAudioService::OnMicrophone(const CaptureTime time, const std::span<const std::int16_t> samples) {
         const auto now = AudioClock();
         const std::lock_guard lock(mutex_);
         if (!recording_) return;
         // Checked here because a lost connection has no message of its own.
         if (pushToTalk_.Pressed() && (!socket_ || socket_->GetStatus() != websocket::WEBSOCKET_STATUS_CONNECTED)) LinkLost(now);
         pushToTalk_.Expire(now);
-        pushToTalk_.Push(start, samples);
+        pushToTalk_.Push(time, samples);
     }
 
     void RadioAudioService::Run() {
@@ -281,7 +282,7 @@ namespace FlightStrips::recordings {
             recording.output.reset();
         }
         if (!recording.output)
-            recording.output = platform_->CaptureOutput(*process, [this](const Micros start, const auto samples) { OnReceived(start, samples); });
+            recording.output = platform_->CaptureOutput(*process, [this](const CaptureTime time, const auto samples) { OnReceived(time, samples); });
         if (!socket) {
             socket = connect_([this](const std::string& message) { OnMessage(message); }, [this] {
                 const std::lock_guard lock(mutex_);
@@ -298,15 +299,15 @@ namespace FlightStrips::recordings {
         if (!voice) return;
         const auto microphone = platform_->FindMicrophone(*process);
         const bool failed = recording.microphone && recording.microphone->Failed();
-        if (failed || microphone != recording.microphoneId) {
+        if (failed || !recording.microphone || microphone != recording.microphoneId) {
             recording.microphone.reset();
             recording.microphoneId = microphone;
             // Checked again, so that turning it off in the meantime never opens it.
             const std::lock_guard lock(mutex_);
             if (!microphone.empty() && recording_ && voice_)
-                recording.microphone = platform_->CaptureMicrophone(microphone, [this](const Micros start, const auto samples) { OnMicrophone(start, samples); });
+                recording.microphone = platform_->CaptureMicrophone(microphone, [this](const CaptureTime time, const auto samples) { OnMicrophone(time, samples); });
         }
-        if (!microphone.empty() && !failed) recording.microphoneSeen = now;
+        if (recording.microphone && !failed) recording.microphoneSeen = now;
         if (now - recording.microphoneSeen >= options_.microphoneMissing) Tell(kNoMicrophone);
     }
 }

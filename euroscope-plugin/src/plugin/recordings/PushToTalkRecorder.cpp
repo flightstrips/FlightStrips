@@ -47,7 +47,10 @@ namespace FlightStrips::recordings {
         press.samples.resize(static_cast<std::size_t>(size));
         stored_.clear();
     }
-    void PushToTalkRecorder::Push(const Micros start, const std::span<const std::int16_t> samples) {
+    void PushToTalkRecorder::Push(const CaptureTime time, const std::span<const std::int16_t> samples) {
+        const auto start = time.earliest;
+        // How much later it may have been, rounded up.
+        const auto uncertain = MicrosToFrames(time.latest - time.earliest + 999'999/kAudioRate);
         for (auto& press : presses_) {
             const bool open = pressed_ && &press == &presses_.back();
             const auto limit = MicrosToFrames((open ? press.begin + kMaxPress : press.end) - press.begin);
@@ -57,18 +60,18 @@ namespace FlightStrips::recordings {
             const long long skip = std::max(0LL, -position);
             position += skip;
             auto size = static_cast<long long>(press.samples.size());
-            if (position >= limit || skip >= static_cast<long long>(samples.size())) continue;
+            if (position + uncertain >= limit || skip >= static_cast<long long>(samples.size())) continue;
             if (position > size + kMaxJitterFrames) {
                 press.samples.resize(static_cast<std::size_t>(position));
                 size = position;
             }
             // Bounded by capture time as well as by length: jitter must not let
             // a packet from after the end fill up a slightly short press.
-            const auto count = std::min({static_cast<long long>(samples.size()) - skip, limit - position, limit - size});
+            const auto count = std::min({static_cast<long long>(samples.size()) - skip, limit - position - uncertain, limit - size});
             if (count <= 0) continue;
             const auto kept = samples.subspan(static_cast<std::size_t>(skip), static_cast<std::size_t>(count));
             press.samples.insert(press.samples.end(), kept.begin(), kept.end());
-            if (open) stored_.push_back({size, position, count});
+            if (open) stored_.push_back({size, position + uncertain, count});
         }
     }
     std::vector<RadioTransmission> PushToTalkRecorder::Take(const Micros now, const bool all) {

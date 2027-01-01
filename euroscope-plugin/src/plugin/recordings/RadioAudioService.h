@@ -100,8 +100,8 @@ namespace FlightStrips::recordings {
         void Disconnect(Recording& recording);
         void CheckSpace() const;
         void OnMessage(const std::string& message);
-        void OnReceived(Micros start, std::span<const std::int16_t> samples);
-        void OnMicrophone(Micros start, std::span<const std::int16_t> samples);
+        void OnReceived(CaptureTime time, std::span<const std::int16_t> samples);
+        void OnMicrophone(CaptureTime time, std::span<const std::int16_t> samples);
         void Tell(const std::string& message);
         // These need mutex_.
         void EndRecording(Micros now);

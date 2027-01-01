@@ -18,6 +18,8 @@ namespace {
         AudioSink output, microphoneSink;
         std::vector<unsigned long> outputs;
         std::vector<std::wstring> microphones;
+        // Runs on the worker thread while it looks for the microphone.
+        std::function<void()> whileFinding;
         bool outputFails = false, microphoneFails = false;
         message_callback message;
         std::atomic<websocket::WebSocketStatus> status = websocket::WEBSOCKET_STATUS_DISCONNECTED;
@@ -42,7 +44,12 @@ namespace {
         explicit FakePlatform(std::shared_ptr<FakeTrackAudio> fake) : fake_(std::move(fake)) {}
         bool Supported() const override { return fake_->supported; }
         std::optional<TrackAudioProcess> FindTrackAudio() override { const std::lock_guard lock(fake_->mutex); return fake_->process; }
-        std::wstring FindMicrophone(const TrackAudioProcess&) override { const std::lock_guard lock(fake_->mutex); return fake_->microphone; }
+        std::wstring FindMicrophone(const TrackAudioProcess&) override {
+            std::function<void()> hook;
+            { const std::lock_guard lock(fake_->mutex); hook = std::exchange(fake_->whileFinding, nullptr); }
+            if (hook) hook();
+            const std::lock_guard lock(fake_->mutex); return fake_->microphone;
+        }
         std::unique_ptr<AudioCapture> CaptureOutput(const TrackAudioProcess& process, AudioSink sink) override {
             const std::lock_guard lock(fake_->mutex);
             fake_->outputs.push_back(process.id);
@@ -117,11 +124,12 @@ namespace {
             callback(text);
         }
         // One 10 ms packet that was captured just now.
+        static CaptureTime At(const Micros time) { return {time, time}; }
         void Play(AudioSink FakeTrackAudio::* sink, const std::int16_t value) {
             AudioSink callback;
             { const std::lock_guard lock(fake->mutex); callback = (*fake).*sink; }
             ASSERT_TRUE(callback);
-            callback(AudioClock() - 10'000, std::vector<std::int16_t>(480, value));
+            callback(At(AudioClock() - 10'000), std::vector<std::int16_t>(480, value));
         }
         void Speak(const std::int16_t value, const int packets = 5) {
             for (int i = 0; i < packets; ++i) {
@@ -237,7 +245,7 @@ TEST_F(RadioAudioServiceTest, TurningOffStopsAtOnceAndOnAgainContinues) {
     enabled = false;
     service->Update();
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    stale(AudioClock(), std::vector<std::int16_t>(480, kPrivate));
+    stale(At(AudioClock()), std::vector<std::int16_t>(480, kPrivate));
     EXPECT_TRUE(Eventually([&] { return !fake->microphoneSink && !fake->output; }));
     EXPECT_TRUE(Eventually([&] { return !AudioFiles(directory, "transmitted").empty(); }));
     EXPECT_FALSE(Has(Saved(), kPrivate));
@@ -266,9 +274,9 @@ TEST_F(RadioAudioServiceTest, ALostConnectionStopsSavingWithoutAMessage) {
     { const std::lock_guard lock(fake->mutex); sink = fake->microphoneSink; fake->sent.clear(); }
     fake->status = websocket::WEBSOCKET_STATUS_DISCONNECTED;
     // The loss is noticed when the next audio arrives, and nothing captured after that is kept.
-    sink(AudioClock(), std::vector<std::int16_t>(480, kWanted));
+    sink(At(AudioClock()), std::vector<std::int16_t>(480, kWanted));
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    sink(AudioClock(), std::vector<std::int16_t>(480, kPrivate));
+    sink(At(AudioClock()), std::vector<std::int16_t>(480, kPrivate));
     ConnectVoice();
     Speak(kPrivate, 3);
     service->Stop();
@@ -289,6 +297,32 @@ TEST_F(RadioAudioServiceTest, LosingVoiceClosesTheMicrophone) {
     Speak(kPrivate);
     service->Stop();
     EXPECT_TRUE(Saved().empty());
+}
+
+TEST_F(RadioAudioServiceTest, TurningOffWhileLookingForTheMicrophoneNeverOpensIt) {
+    Start();
+    ASSERT_TRUE(Eventually([&] { return fake->sent.size() == 2; }));
+    std::atomic_bool done = false;
+    { const std::lock_guard lock(fake->mutex); fake->whileFinding = [&] { enabled = false; service->Update(); done = true; }; }
+    Message(kVoiceOn);
+    ASSERT_TRUE(Eventually([&] { return done.load(); }));
+    EXPECT_TRUE(Eventually([&] { return !fake->output; }));
+    const std::lock_guard lock(fake->mutex);
+    EXPECT_TRUE(fake->microphones.empty());
+}
+
+TEST_F(RadioAudioServiceTest, VoiceDroppingWhileLookingForTheMicrophoneStillOpensItLater) {
+    // Slow enough that the worker sees voice only after it is back.
+    options.tick = std::chrono::milliseconds(300);
+    Start();
+    ASSERT_TRUE(Eventually([&] { return fake->sent.size() == 2; }));
+    std::atomic_bool done = false;
+    { const std::lock_guard lock(fake->mutex); fake->whileFinding = [&] { Message(kVoiceOff); done = true; }; }
+    Message(kVoiceOn);
+    ASSERT_TRUE(Eventually([&] { return done.load(); }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    Message(kVoiceOn);
+    EXPECT_TRUE(Eventually([&] { return static_cast<bool>(fake->microphoneSink); }));
 }
 
 TEST_F(RadioAudioServiceTest, FollowsTrackAudioStartedLateRestartedAndChangingMicrophone) {

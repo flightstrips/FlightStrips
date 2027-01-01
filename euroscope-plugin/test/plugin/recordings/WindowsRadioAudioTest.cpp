@@ -17,14 +17,14 @@ namespace {
 
 TEST(WindowsRadioAudioTest, AMissingMicrophoneIsReportedAsFailed) {
     const auto platform = CreateWindowsRadioAudio();
-    const auto capture = platform->CaptureMicrophone(L"no such device", [](Micros, std::span<const std::int16_t>) { FAIL(); });
+    const auto capture = platform->CaptureMicrophone(L"no such device", [](CaptureTime, std::span<const std::int16_t>) { FAIL(); });
     EXPECT_TRUE(FailsWithinSeconds(*capture));
 }
 
 TEST(WindowsRadioAudioTest, CapturesStartAndStopWithoutWaiting) {
     const auto platform = CreateWindowsRadioAudio();
     const auto begin = AudioClock();
-    for (int i = 0; i < 3; ++i) platform->CaptureOutput({GetCurrentProcessId()}, [](Micros, std::span<const std::int16_t>) {}).reset();
+    for (int i = 0; i < 3; ++i) platform->CaptureOutput({GetCurrentProcessId()}, [](CaptureTime, std::span<const std::int16_t>) {}).reset();
     EXPECT_LT(AudioClock() - begin, 10'000'000);
 }
 

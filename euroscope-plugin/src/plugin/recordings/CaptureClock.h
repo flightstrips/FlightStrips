@@ -1,40 +1,40 @@
 #pragma once
 #include "RadioTransmission.h"
+#include <algorithm>
 #include <vector>
 
 namespace FlightStrips::recordings {
     struct CapturedPacket {
+        // When the driver says that the first sample was captured.
         Micros start = 0;
         long long frames = 0;
         // False when the driver says that start is wrong.
         bool timed = true;
     };
 
-    // Decides when captured audio was recorded. Push-to-talk is cut by this time,
-    // so a driver that reports wrong times must not move speech into a press.
-    class CaptureClock {
-    public:
-        // The newest audio is normally a few milliseconds old when it is read.
-        static constexpr Micros kMaxAge = 50'000, kMaxAhead = 10'000;
+    // Audio is normally at most this old when it is read.
+    inline constexpr Micros kMaxCaptureDelay = 50'000;
 
-        // packets is everything that was waiting, oldest first, and now a time
-        // just before it was found that nothing more was. Wrong times are
-        // replaced by counting back from now, however long the audio had waited.
-        void Correct(std::vector<CapturedPacket>& packets, const Micros now) {
-            if (packets.empty()) return;
-            bool timed = true;
-            for (const auto& packet : packets) timed = timed && packet.timed;
-            const auto age = now - packets.back().start - FramesToMicros(packets.back().frames);
-            // Once wrong, always wrong: switching back and forth would tear the audio.
-            if (timed && (age > kMaxAge || age < -kMaxAhead)) reliable_ = false;
-            if (timed && reliable_) return;
-            long long waiting = 0;
-            for (auto packet = packets.rbegin(); packet != packets.rend(); ++packet) {
-                waiting += packet->frames;
-                packet->start = now - FramesToMicros(waiting);
-            }
+    // Decides when captured audio was recorded. Push-to-talk is cut by this time,
+    // so a wrong one could save speech from outside a press. The driver's time is
+    // used when it agrees with when the audio was read. Otherwise either can be
+    // wrong, the driver's or, after a stall, ours, and both are passed on.
+    //
+    // packets is everything that was waiting, oldest first, and now a time just
+    // before it was found that nothing more was.
+    inline std::vector<CaptureTime> TimesOf(const std::vector<CapturedPacket>& packets, const Micros now) {
+        constexpr Micros maxAhead = 10'000;
+        std::vector<CaptureTime> times(packets.size());
+        long long waiting = 0;
+        for (auto i = packets.size(); i-- > 0;) {
+            const auto& packet = packets[i];
+            waiting += packet.frames;
+            const auto read = now - FramesToMicros(waiting);
+            const auto delay = read - packet.start;
+            if (!packet.timed) times[i] = {read - kMaxCaptureDelay, read};
+            else if (delay >= -maxAhead && delay <= kMaxCaptureDelay) times[i] = {packet.start, packet.start};
+            else times[i] = {std::min(packet.start, read), std::max(packet.start, read)};
         }
-    private:
-        bool reliable_ = true;
-    };
+        return times;
+    }
 }

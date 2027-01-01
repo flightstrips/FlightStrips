@@ -26,7 +26,7 @@ namespace {
                     const auto time = at + FramesToMicros(static_cast<long long>(i));
                     samples[i] = time >= from && time < to ? kWanted : kPrivate;
                 }
-                recorder.Push(at, samples);
+                recorder.Push({at, at}, samples);
             }
         }
         static long long Private(const RadioTransmission& press) { return std::count(press.samples.begin(), press.samples.end(), kPrivate); }
@@ -83,7 +83,7 @@ TEST_F(PushToTalkRecorderTest, AGapTooSmallToFillDoesNotLetLaterSpeechIn) {
     // The first 15 ms never arrive, so the samples are stored 15 ms early.
     for (Micros at = 15'000; at < 130'000; at += 5'000) {
         const auto value = at < 100'000 ? kWanted : kPrivate;
-        recorder.Push(at, std::vector<std::int16_t>(240, value));
+        recorder.Push({at, at}, std::vector<std::int16_t>(240, value));
     }
     recorder.Release(100'000);
     const auto presses = recorder.Take(kSecond);

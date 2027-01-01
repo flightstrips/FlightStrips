@@ -17,6 +17,10 @@ namespace FlightStrips::recordings {
     inline constexpr Micros FramesToMicros(const long long frames) { return frames*1'000'000/kAudioRate; }
     inline constexpr long long MicrosToFrames(const Micros time) { return time*kAudioRate/1'000'000; }
 
+    // When the first sample of some audio was captured. The two differ when that is
+    // uncertain.
+    struct CaptureTime { Micros earliest = 0, latest = 0; };
+
     struct RadioTransmission {
         bool received = false;
         std::string callsign;

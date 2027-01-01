@@ -49,7 +49,7 @@ describe("incremental decoding", () => {
     expect(second.tracks[1]).toBe(first.tracks[1])
     expect(second.tracks[0].points).toHaveLength(2)
     expect(second.endTime - second.startTime).toBe(9)
-    expect(second.serverRecording).toEqual({ id: "rec", accountKey: "a", live: true, open: expect.any(Number) })
+    expect(second.serverRecording).toEqual({ id: "rec", accountKey: "a", startedAt: expect.any(Number), live: true, open: expect.any(Number) })
     expect(second.serverRecording!.open).toBe(first.serverRecording!.open)
     const reopened = new RecordingDecoder({ name: "EKCH_TWR", startedAt: start, endedAt: null }, "rec", "a")
     reopened.append([point(start + 1000)])

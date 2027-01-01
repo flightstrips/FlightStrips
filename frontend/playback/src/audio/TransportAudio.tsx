@@ -23,6 +23,8 @@ export interface TransportAudioInput {
   status: SchedulerStatus
   hasRx: boolean
   hasTx: boolean
+  /** How long before a transmission to start when it is selected while playing, so audio that must be fetched first is not cut off. */
+  seekLeadMs?: number
   /** Track id of the aircraft with this callsign if it is on the radar now. */
   findAircraft?: (callsign: string) => string | undefined
   onSelectAircraft?: (trackId: string) => void
@@ -32,6 +34,8 @@ export interface TransportAudioProps extends TransportAudioInput {
   /** Callsign/frequency filter text. Affects the list and the lane highlighting only, never the audio. */
   filter: string
   onFilterChange: (filter: string) => void
+  /** The playhead waits at the newest data of a live session: nothing is wrong, or to be done, when no audio plays there. */
+  following?: boolean
   /** Jump the radar clock to a capture time (the start of an interval). */
   onSeekCapture: (captureMs: number) => void
 }
@@ -92,9 +96,9 @@ export function AudioControls({ audio }: { audio: TransportAudioProps }) {
     status.reason === "speed"
       ? "Audio is muted above 2×. Transmission markers stay on."
       : status.reason === "blocked"
-        ? "Audio is blocked by the system. Press Play again."
+        ? audio.following ? null : "Audio is blocked. Press Play again."
         : status.reason === "stalled"
-          ? "Audio paused: the radar clock stopped."
+          ? audio.following ? null : "Audio paused: the radar clock stopped."
           : status.buffering
             ? "Loading audio…"
             : status.pitchShifted
@@ -117,7 +121,7 @@ export function AudioControls({ audio }: { audio: TransportAudioProps }) {
       )}
       {status.loadErrors > 0 && (
         <span className="text-xs text-destructive" role="status">
-          {status.loadErrors} audio chunk{status.loadErrors === 1 ? "" : "s"} could not be read
+          {status.loadErrors} part{status.loadErrors === 1 ? "" : "s"} of the audio could not be read
         </span>
       )}
     </div>
@@ -329,7 +333,7 @@ function TransmissionListButton({ audio }: { audio: TransportAudioProps }) {
         </label>
         <Input id={id} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter by callsign or frequency" className="h-8 rounded-full" />
         <p className="text-xs text-muted-foreground">
-          Filters only the list and the markers, never the audio. RX is the mixed TrackAudio output: the callsign is who the SDK reported, not the only voice you hear.
+          Filters only the list and the markers, never the audio. RX is the mixed TrackAudio output: the callsign is who TrackAudio reported, not the only voice you hear.
         </p>
         <TransmissionList audio={audio} items={shown.slice(0, LIST_LIMIT)} />
         {shown.length > LIST_LIMIT && <p className="text-xs text-muted-foreground">Showing the first {LIST_LIMIT} of {shown.length}. Filter to narrow the list.</p>}

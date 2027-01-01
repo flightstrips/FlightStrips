@@ -19,12 +19,13 @@ const clock: EngineClock = { now: () => 0, raf: () => 1, caf: () => {} }
 const radar = makeSession({ id: "r", startTime: 1000, endTime: 1100 })
 const d = detail({ manifest: manifest({ radar: { state: "attached", path: "radar/euroscope.txt", alignment: alignment({ firstLogTimeSeconds: 1000, firstLogTimeCaptureOffsetMs: 0 }) } }) })
 const capture = buildPlayback(d, radar, null)
+const source = { timeline: capture.timeline, mapping: capture.mapping, aligned: true }
 const aircraft = (trackId: string, callsign: string) => ({ trackId, callsign }) as unknown as AircraftState
 const setGains = () => {}
 const select = () => {}
 
 function viewArgs(index: TransmissionIndex, states: readonly AircraftState[], time = 1021.5) {
-  return [capture, { index, gains: DEFAULT_GAINS, setGains, status: IDLE_AUDIO_STATUS }, time, states, select] as const
+  return [source, { index, gains: DEFAULT_GAINS, setGains, status: IDLE_AUDIO_STATUS }, time, states, select] as const
 }
 
 describe("capture audio view keeps its identities across the 250 ms traffic updates", () => {
@@ -43,6 +44,14 @@ describe("capture audio view keeps its identities across the 250 ms traffic upda
     expect(result.current.transportAudio).toBe(first.transportAudio)
     expect(result.current.transportAudio!.findAircraft).toBe(first.transportAudio!.findAircraft)
     expect(result.current.transportAudio!.onSelectAircraft).toBe(first.transportAudio!.onSelectAircraft)
+  })
+
+  it("starts a selected transmission early only when its audio is read from a server", () => {
+    const index = new TransmissionIndex(d.transmissions, d.gaps, d.manifest.durationMs)
+    const [, ...rest] = viewArgs(index, [])
+    const lead = (timeline: typeof source.timeline) => renderHook(() => useCaptureAudioView({ ...source, timeline }, ...rest)).result.current.transportAudio!.seekLeadMs
+    expect(lead(source.timeline)).toBe(0)
+    expect(lead({ ...source.timeline, readMedia: async () => new ArrayBuffer(0) })).toBe(1000)
   })
 
   it("still looks aircraft up in the LATEST traffic, and replaces talkingIds only when its members change", () => {

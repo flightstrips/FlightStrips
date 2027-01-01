@@ -23,7 +23,7 @@
  * Everything time- or platform-dependent is injected (`AudioBackend`, `SchedulerClock`), so tests drive it deterministically.
  */
 import { engineToCaptureMs, type ClockMapping, CAPTURE_TIME_MAPPING, sameMapping } from "./clock-map"
-import { DEFAULT_GAINS, MAX_AUDIBLE_SPEED, type AudioGains, type AudioTimeline, type ChunkRecord, type StreamId } from "./types"
+import { DEFAULT_GAINS, MAX_AUDIBLE_SPEED, UnreadableChunkError, type AudioGains, type AudioTimeline, type ChunkRecord, type StreamId } from "./types"
 
 /** A decoded chunk. Opaque to the scheduler apart from its length. */
 export interface PlayableBuffer {
@@ -62,8 +62,8 @@ export interface AudioBackend {
   readonly state: "running" | "suspended" | "closed"
   /** Ask the platform to start audio (autoplay policy). Call from a user gesture. */
   resume(): void | Promise<void>
-  /** Fetch and decode one chunk. Rejects on failure or abort. */
-  load(url: string, signal: AbortSignal): Promise<PlayableBuffer>
+  /** Fetch and decode one chunk, with `read` instead of a plain fetch if given. Rejects on failure or abort. */
+  load(url: string, signal: AbortSignal, read?: (signal: AbortSignal) => Promise<ArrayBuffer>): Promise<PlayableBuffer>
   schedule(request: ScheduleRequest): ScheduledSource
   /** Linear gain 0..1 for a whole stream. */
   setGain(stream: StreamId, gain: number): void
@@ -123,7 +123,7 @@ export interface SchedulerOptions {
   preloadAheadMs?: number
   /** Decoded chunks that ended more than this long ago are dropped. */
   keepBehindMs?: number
-  /** Failed chunks are retried after this long, ms. */
+  /** Failed chunks are retried after this long, ms, unless they are unreadable for good. */
   retryMs?: number
 }
 
@@ -211,13 +211,21 @@ export class AudioScheduler {
     return () => void this.listeners.delete(fn)
   }
 
-  /** Switch session (or close it with null): silence, forget everything decoded, ignore in-flight loads. */
+  /**
+   * Switch session (or close it with null): silence, forget everything decoded, ignore in-flight loads. More chunks of the
+   * same session, one still being recorded, join what is playing without a break.
+   */
   setTimeline(timeline: AudioTimeline | null) {
+    const by = (s: StreamId) => (timeline?.chunks ?? []).filter((c) => c.stream === s).sort((a, b) => a.startMs - b.startMs)
+    if (timeline && this.timeline?.sessionId === timeline.sessionId) {
+      this.timeline = timeline
+      this.chunks = { rx: by("rx"), tx: by("tx") }
+      return
+    }
     this.silence()
     this.abortAll()
     this.generation++
     this.timeline = timeline
-    const by = (s: StreamId) => (timeline?.chunks ?? []).filter((c) => c.stream === s).sort((a, b) => a.startMs - b.startMs)
     this.chunks = { rx: by("rx"), tx: by("tx") }
     this.failedPaths.clear()
     this.lastLoadError = null
@@ -435,7 +443,8 @@ export class AudioScheduler {
     const entry: CacheEntry = { chunk, state: "loading", abort: new AbortController() }
     this.cache.set(chunk.path, entry)
     const gen = this.generation
-    this.o.backend.load(tl.mediaBaseUrl + chunk.path, entry.abort.signal).then(
+    const { readMedia } = tl
+    this.o.backend.load(tl.mediaBaseUrl + chunk.path, entry.abort.signal, readMedia && ((signal) => readMedia(chunk.path, signal))).then(
       (buffer) => {
         if (gen !== this.generation || this.disposed || this.cache.get(chunk.path) !== entry) return
         entry.state = "ready"
@@ -446,7 +455,7 @@ export class AudioScheduler {
       (err: unknown) => {
         if (gen !== this.generation || this.disposed || entry.abort.signal.aborted || this.cache.get(chunk.path) !== entry) return
         entry.state = "failed"
-        entry.failedAt = this.o.clock.now()
+        entry.failedAt = err instanceof UnreadableChunkError ? Infinity : this.o.clock.now()
         this.failedPaths.add(chunk.path)
         this.lastLoadError = err instanceof Error ? err.message : String(err)
         this.afterLoad()

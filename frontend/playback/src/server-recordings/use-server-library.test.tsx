@@ -175,7 +175,7 @@ describe("private server library", () => {
     await act(async () => { opened = await result.current.openLive("a") })
     expect(fetch.mock.calls.map(([url]) => url).slice(1)).toEqual(["https://backend.example/api/recordings/a/live", "https://backend.example/api/recordings/a"])
     expect(opened!.feed).toBeNull()
-    expect(opened!.session.serverRecording).toEqual({ id: "a", accountKey: "user-a" })
+    expect(opened!.session.serverRecording).toEqual({ id: "a", accountKey: "user-a", startedAt: expect.any(Number) })
     expect(result.current.error).toBeNull()
   })
 
@@ -855,7 +855,7 @@ describe("another controller's shared library", () => {
     const install = vi.fn()
     await act(async () => { await result.current.open("a", { isCurrent: () => true, install }) })
     expect(install).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      name: "EKDK_CTR · CID 7654321", serverRecording: { id: "a", accountKey: "user-a", ownerCid: "7654321", source: "plugin" },
+      name: "EKDK_CTR · CID 7654321", serverRecording: { id: "a", accountKey: "user-a", startedAt: expect.any(Number), ownerCid: "7654321", source: "plugin" },
     }))
     expect(reportPlaybackEvent).toHaveBeenCalledExactlyOnceWith("https://backend.example", "test-token", "plugin", { event: "opened", durationMs: expect.any(Number) })
     reportPlaybackEvent.mockClear()

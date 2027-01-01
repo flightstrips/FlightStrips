@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { act, cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -16,11 +16,15 @@ const clock: EngineClock = { now: () => 0, raf: () => 1, caf: () => {} }
 const d = detail()
 const index = () => new TransmissionIndex(d.transmissions, d.gaps, d.manifest.durationMs)
 
-function setup(opts: { time?: number; mapping?: ClockMapping; range?: [number, number]; status?: Partial<SchedulerStatus>; onGainsChange?: () => void; findAircraft?: (c: string) => string | undefined; onSelectAircraft?: (id: string) => void; rx?: boolean; tx?: boolean } = {}) {
+function setup(opts: { time?: number; mapping?: ClockMapping; range?: [number, number]; status?: Partial<SchedulerStatus>; onGainsChange?: () => void; findAircraft?: (c: string) => string | undefined; onSelectAircraft?: (id: string) => void; rx?: boolean; tx?: boolean; seekLeadMs?: number; live?: boolean } = {}) {
   const mapping = opts.mapping ?? CAPTURE_TIME_MAPPING
   const engine = new PlaybackEngine(clock)
   const [start, end] = opts.range ?? [0, 180]
   engine.setRange(start, end, opts.time ?? start)
+  if (opts.live) {
+    engine.setLive(true)
+    engine.goLive()
+  }
   const audio: TransportAudioInput = {
     index: index(),
     mapping,
@@ -29,6 +33,7 @@ function setup(opts: { time?: number; mapping?: ClockMapping; range?: [number, n
     status: { ...IDLE_AUDIO_STATUS, ...opts.status },
     hasRx: opts.rx ?? true,
     hasTx: opts.tx ?? true,
+    seekLeadMs: opts.seekLeadMs,
     findAircraft: opts.findAircraft,
     onSelectAircraft: opts.onSelectAircraft,
   }
@@ -89,6 +94,28 @@ describe("transport audio UI", () => {
     // capture 20 s at offset -10 s => log clock 1000 + (20 - (-10)) = 1030
     expect(engine.time).toBeCloseTo(1030, 5)
     expect(within(list).getByRole("button", { name: /DLH9AB.*uncertain/ })).toBeInTheDocument()
+  })
+
+  it("starts a little before the selected transmission when its audio must be fetched first", async () => {
+    const user = userEvent.setup()
+    const engine = setup({ seekLeadMs: 1000, time: 100 })
+    await user.click(screen.getByTestId("transmissions-button"))
+    const call = await screen.findByRole("button", { name: /TX \(your microphone\) EKCH_APP/ })
+    await user.click(call)
+    expect(engine.time).toBeCloseTo(20, 5) // paused: it is fetched before Play
+    act(() => engine.play())
+    await user.click(call)
+    expect(engine.time).toBeCloseTo(19, 5)
+  })
+
+  it.each([["stalled", /radar clock stopped/], ["blocked", /Press Play again/]] as const)("says when audio is %s, but not while it waits for new data of a live session", (reason, text) => {
+    setup({ status: { reason } })
+    expect(screen.getByTestId("audio-note")).toHaveTextContent(text)
+    cleanup()
+    const engine = setup({ status: { reason }, live: true })
+    expect(screen.queryByTestId("audio-note")).toBeNull()
+    act(() => engine.seek(10))
+    expect(screen.getByTestId("audio-note")).toBeInTheDocument()
   })
 
   it("the callsign/frequency filter narrows the list and never touches the audio gains", async () => {

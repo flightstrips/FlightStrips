@@ -35,7 +35,7 @@ interface TransportBarProps {
   density?: TrafficDensity | null
   /** false while no session is loaded: controls are present but disabled. */
   enabled: boolean
-  /** Desktop recordings with audio: RX/TX controls, transmission lanes, active callsigns. Absent = the bar is exactly as before. */
+  /** Recordings with audio: RX/TX controls, transmission lanes, active callsigns. Absent = the bar is exactly as before. */
   audio?: TransportAudioInput
   /** Speed of the last speed button; right-click it (or pick "Custom…" on phones) to change it. */
   customSpeed?: number
@@ -281,14 +281,18 @@ export function TransportBar({
   // Derived from the mapping and the engine only (not from the whole audio object, which changes with the aircraft list), so
   // the memoised lanes below get the same function until the mapping itself changes.
   const mapping = audio?.mapping
-  const onSeekCapture = useCallback((ms: number) => mapping && engine.seek(captureMsToEngine(ms, mapping)), [engine, mapping])
-  const audioProps = useMemo(() => (audio ? { ...audio, filter, onFilterChange: setFilter, onSeekCapture } : null), [audio, filter, onSeekCapture])
+  const seekLeadMs = audio?.seekLeadMs ?? 0
+  const onSeekCapture = useCallback(
+    (ms: number) => mapping && engine.seek(captureMsToEngine(ms - (engine.getSnapshot().playing ? seekLeadMs : 0), mapping)),
+    [engine, mapping, seekLeadMs],
+  )
+  const following = state.live && state.following
+  const audioProps = useMemo(() => (audio ? { ...audio, filter, onFilterChange: setFilter, onSeekCapture, following } : null), [audio, filter, onSeekCapture, following])
   const shown = useThrottledTime(engine, 100, { immediateScrub: true })
   const disabled = !enabled || state.end <= state.start
   const endScrub = () => engine.endScrub()
   const duration = state.end - state.start
   const seekTo = useCallback((t: number) => engine.seek(t), [engine])
-  const following = state.live && state.following
   const liveStatusId = useId()
   const liveStatus = livePaused ? "Recording paused: no new data from the controller's plugin" : following ? "Following live" : "Behind live"
 
@@ -311,7 +315,7 @@ export function TransportBar({
             )}
           </div>
         </div>
-        {/* Radio lanes: RX and TX transmissions, overlaps and capture gaps (desktop recordings with audio only). */}
+        {/* Radio lanes: RX and TX transmissions, overlaps and capture gaps (recordings with audio only). */}
         {audioProps && !disabled && (
           <div className="pl-[5rem]" data-testid="timeline-lanes">
             <TransmissionLanes

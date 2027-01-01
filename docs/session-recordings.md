@@ -611,6 +611,9 @@ Audio and transmissions are removed 30 days after the session ended. The rest of
 stays. One without an end counts as in [Retention](#retention): both its last checkpoint and its
 last batch must be that old. This runs every hour and follows the server clock.
 
+The player asks for the list when a controller opens a session of their own, and again every 15
+seconds while that session is being recorded. It reads a clip shortly before it is played.
+
 Speech takes about 180 kB per minute of sound at 24 kbit/s. To see how much is stored:
 
 ```sql

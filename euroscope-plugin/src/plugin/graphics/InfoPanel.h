@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "Colors.h"
 #include "Graphics.h"
@@ -24,7 +25,8 @@ namespace FlightStrips::graphics {
         bool pending{false};
         std::optional<int> delaySeconds;
         websocket::Stats stats{};
-        bool showStats{true};
+        bool showSettings{false};
+        bool showStats{false};
         bool continuousHoldGuidance{false};
         bool radioAudioRecording{false};
         recordings::RecordingState recordingState{recordings::RecordingState::Unavailable};
@@ -33,17 +35,43 @@ namespace FlightStrips::graphics {
         bool vacsMiniPreference{false};
     };
 
-    struct AuthenticationButtonLayout {
-        RECT authenticationButtonRect{};
-        std::optional<RECT> openAppButtonRect;
+    struct InfoPanelItem {
+        enum class Kind {
+            Label,     // Near the left edge.
+            Name,      // Like Label, but muted: it names the value beside it.
+            Value,     // Near the right edge.
+            Dot,       // The connection's color.
+            Separator,
+            Heading,   // Folds what is below it; on while unfolded.
+            Button,
+            Choice,    // One of a pair; on while chosen.
+            Checkbox,
+        };
+        Kind kind;
+        RECT rect;
+        std::string text;
+        int objectId{0};
+        bool on{false};
+        const char* help{nullptr};
+    };
+    struct InfoPanelLayout {
+        // Everything below the title bar, except the VACS section.
+        std::vector<InfoPanelItem> items;
+        RECT vacs{};
+        int height{0};
     };
 
+    // The only place that decides what is shown where. Clicks, drawing and the
+    // height follow from it.
+    [[nodiscard]] InfoPanelLayout CalculateInfoPanelLayout(const InfoPanelData& data, const RECT& menubar);
     [[nodiscard]] int CalculateInfoPanelContentHeight(const InfoPanelData& data);
-    [[nodiscard]] int CalculateVacsSectionTop(const InfoPanelData& data, const RECT& menubar);
-    [[nodiscard]] AuthenticationButtonLayout CalculateAuthenticationButtonLayout(const InfoPanelData& data, int left, int right, int y);
+    [[nodiscard]] std::string GetInfoPanelStatus(const InfoPanelData& data);
     [[nodiscard]] std::string GetInfoPanelRoleLabel(websocket::ClientState role);
-    [[nodiscard]] std::string GetInfoPanelMasterLabel(const InfoPanelData& data);
+    [[nodiscard]] std::string GetInfoPanelMaster(const InfoPanelData& data);
     [[nodiscard]] RECT ClampRectToBounds(const RECT& rect, const RECT& bounds);
+    // The title bar of a panel with this much below it, where the controller
+    // placed it or as close to that as the whole panel fits.
+    [[nodiscard]] RECT PlaceInfoPanel(POINT placed, int heightBelow, const RECT& radarArea);
 
     void DrawInfoPanel(EuroScopePlugIn::CRadarScreen* screen,
                        Graphics& graphics,

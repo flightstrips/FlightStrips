@@ -5,7 +5,10 @@
 
 namespace FlightStrips::graphics {
     namespace {
-        constexpr int SettingHeight = 18;
+        constexpr int Margin = 6;
+        constexpr int RowHeight = 16;
+        constexpr int ButtonGap = 4;
+        constexpr int SeparatorHeight = 9;
 
         std::string FormatCount(const int n) {
             if (n < 1000) return std::to_string(n);
@@ -14,34 +17,124 @@ namespace FlightStrips::graphics {
         }
     }
 
-    int CalculateInfoPanelContentHeight(const InfoPanelData& data) {
-        int contentHeight = 83 + (data.sessionSelectable ? 28 : 16) + 25 + 5 + 16 + 66 + 2 * SettingHeight;
+    InfoPanelLayout CalculateInfoPanelLayout(const InfoPanelData& data, const RECT& menubar) {
+        using Kind = InfoPanelItem::Kind;
+        InfoPanelLayout layout;
+        const int left = menubar.left + Margin;
+        const int right = menubar.right - Margin;
+        const int middle = (left + right) / 2;
+        int y = menubar.bottom + 4;
+
+        const auto add = [&](const Kind kind, const RECT& rect, std::string text = {}, const int objectId = 0,
+                             const bool on = false, const char* help = nullptr) {
+            layout.items.push_back({kind, rect, std::move(text), objectId, on, help});
+        };
+        const auto addSeparator = [&] {
+            add(Kind::Separator, {left, y, right, y + SeparatorHeight});
+            y += SeparatorHeight;
+        };
+        const auto addPair = [&](const char* name, std::string value) {
+            const int split = left + 72;
+            add(Kind::Name, {left, y, split, y + RowHeight}, name);
+            add(Kind::Value, {split, y, right, y + RowHeight}, std::move(value));
+            y += RowHeight;
+        };
+        const auto addHeading = [&](const char* text, const int objectId, const bool open) {
+            add(Kind::Heading, {left, y, right, y + RowHeight}, text, objectId, open);
+            y += RowHeight;
+        };
+        const auto addCheckbox = [&](const char* text, const int objectId, const bool on, const char* help) {
+            add(Kind::Checkbox, {left, y, right, y + RowHeight}, text, objectId, on, help);
+            y += RowHeight;
+        };
+
+        const auto addAccount = [&] {
+            const bool refreshing = data.authenticationState == authentication::REFRESH;
+            if (refreshing || data.authenticationState == authentication::AUTHENTICATED) {
+                add(Kind::Label, {left, y, right, y + RowHeight}, refreshing ? "Refreshing login..." : data.authenticatedName);
+                y += RowHeight + 1;
+                add(Kind::Button, {left, y, middle - ButtonGap / 2, y + RowHeight}, "Open App", InfoScreenObjectIds::OpenAppButton);
+                // A login that is being refreshed cannot be ended.
+                if (!refreshing) add(Kind::Button, {middle + ButtonGap / 2, y, right, y + RowHeight}, "Logout", InfoScreenObjectIds::AuthenticationButton);
+                y += RowHeight;
+                return;
+            }
+            const bool loggingIn = data.authenticationState == authentication::LOGIN;
+            add(Kind::Label, {left, y, right, y + RowHeight}, loggingIn ? "Logging in..." : "Not logged in");
+            y += RowHeight + 1;
+            add(Kind::Button, {left, y, right, y + RowHeight}, loggingIn ? "Cancel" : "Login", InfoScreenObjectIds::AuthenticationButton);
+            y += RowHeight;
+        };
+
+        // Nothing works without a login, so until then it comes first.
+        const bool accountFirst = data.authenticationState == authentication::NONE || data.authenticationState == authentication::LOGIN;
+        if (accountFirst) {
+            addAccount();
+            addSeparator();
+        }
+
+        add(Kind::Dot, {left, y + 4, left + 8, y + 12});
+        const bool showCallsign = data.connected && !data.connectionState.callsign.empty();
+        const int statusRight = showCallsign ? left + 82 : right;
+        add(Kind::Label, {left + 13, y, statusRight, y + RowHeight}, GetInfoPanelStatus(data));
+        if (showCallsign) add(Kind::Value, {statusRight, y, right, y + RowHeight}, data.connectionState.callsign);
+        y += RowHeight;
+        addPair("Master", GetInfoPanelMaster(data));
+        if (data.sessionSelectable) {
+            y += 1;
+            const bool sweatbox = data.connectionState.prefer_sweatbox;
+            add(Kind::Choice, {left, y, middle - ButtonGap / 2, y + RowHeight}, "LIVE", InfoScreenObjectIds::SessionLiveButton, !sweatbox);
+            add(Kind::Choice, {middle + ButtonGap / 2, y, right, y + RowHeight}, "SWEATBOX", InfoScreenObjectIds::SessionSweatboxButton, sweatbox);
+            y += RowHeight;
+        } else {
+            addPair("Session", data.effectiveSession);
+        }
+
+        addSeparator();
+        layout.vacs = {menubar.left, y, menubar.right, y + CalculateVacsSectionHeight(data.vacsView)};
+        y = layout.vacs.bottom;
+
+        addSeparator();
+        addHeading("Settings", InfoScreenObjectIds::SettingsToggle, data.showSettings);
+        if (data.showSettings) {
+            addCheckbox("G/L throughout hold", InfoScreenObjectIds::ContinuousHoldGuidance, data.continuousHoldGuidance,
+                        "Show AMAN G/L even when holding loss exceeds four minutes.");
+            addCheckbox("Record radio audio", InfoScreenObjectIds::RadioAudioRecording, data.radioAudioRecording,
+                        "Save TrackAudio sound, and your microphone during push-to-talk, on this PC while your session is recorded.");
+            addCheckbox("VACS when minimized", InfoScreenObjectIds::VacsMiniPreference, data.vacsMiniPreference,
+                        "Keep the VACS call controls while the panel is minimized. Does not change a call.");
+        }
+
+        addSeparator();
+        addHeading("Statistics", InfoScreenObjectIds::StatsToggle, data.showStats);
         if (data.showStats) {
             if (data.connected) {
-                contentHeight += 39;
+                addPair("Frequency", data.connectionState.primary_frequency);
+                addPair("Airport", data.connectionState.relevant_airport);
+                addPair("Role", GetInfoPanelRoleLabel(data.stats.role) + " " + GetEffectiveSessionShortName(data.connectionState));
             }
-            contentHeight += 16;
+            addPair("Sent", FormatCount(data.stats.tx));
+            addPair("Received", FormatCount(data.stats.rx));
+            addPair("Queued", FormatCount(data.stats.queued));
         }
 
-        return contentHeight;
-    }
-
-    int CalculateVacsSectionTop(const InfoPanelData& data, const RECT& menubar) {
-        return menubar.bottom + 58 + 9 + (data.sessionSelectable ? 28 : 16) + 19 + 16 + 8;
-    }
-
-    AuthenticationButtonLayout CalculateAuthenticationButtonLayout(const InfoPanelData& data, const int left, const int right, const int y) {
-        if (data.authenticationState != authentication::AUTHENTICATED) {
-            return {
-                .authenticationButtonRect = {left + 5, y + 38, right - 70, y + 54},
-                .openAppButtonRect = std::nullopt,
-            };
+        if (!accountFirst) {
+            addSeparator();
+            addAccount();
         }
+        layout.height = y + 5 - menubar.bottom;
+        return layout;
+    }
 
-        return {
-            .authenticationButtonRect = {left + 5, y + 38, left + 73, y + 54},
-            .openAppButtonRect = RECT{left + 77, y + 38, right - 5, y + 54},
-        };
+    int CalculateInfoPanelContentHeight(const InfoPanelData& data) {
+        return CalculateInfoPanelLayout(data, {0, 0, PanelWidth, PanelHeaderHeight}).height;
+    }
+
+    std::string GetInfoPanelStatus(const InfoPanelData& data) {
+        if (data.connected) return "Connected";
+        if (data.backingOff) return data.delaySeconds ? std::format("Retry in {}s", *data.delaySeconds) : "Retrying...";
+        if (data.pending) return data.delaySeconds ? std::format("Syncing ({}s)", *data.delaySeconds) : "Connecting...";
+        return "Disconnected";
     }
 
     std::string GetInfoPanelRoleLabel(const websocket::ClientState role) {
@@ -57,12 +150,12 @@ namespace FlightStrips::graphics {
         }
     }
 
-    std::string GetInfoPanelMasterLabel(const InfoPanelData& data) {
+    std::string GetInfoPanelMaster(const InfoPanelData& data) {
         if (!data.connected) {
-            return "Master: Unknown";
+            return "Unknown";
         }
 
-        return data.stats.masterCallsign.empty() ? "Master: None" : std::format("Master: {}", data.stats.masterCallsign);
+        return data.stats.masterCallsign.empty() ? "None" : data.stats.masterCallsign;
     }
 
     RECT ClampRectToBounds(const RECT& rect, const RECT& bounds) {
@@ -83,6 +176,12 @@ namespace FlightStrips::graphics {
         return {left, top, left + width, top + height};
     }
 
+    RECT PlaceInfoPanel(const POINT placed, const int heightBelow, const RECT& radarArea) {
+        const auto panel = ClampRectToBounds(
+            {placed.x, placed.y, placed.x + PanelWidth, placed.y + PanelHeaderHeight + heightBelow}, radarArea);
+        return {panel.left, panel.top, panel.right, panel.top + PanelHeaderHeight};
+    }
+
     void DrawInfoPanel(EuroScopePlugIn::CRadarScreen* screen,
                        Graphics& graphics,
                        const Colors& colors,
@@ -96,8 +195,9 @@ namespace FlightStrips::graphics {
         const RECT minimizeButton = {menubar.right - 30, menubar.top + 3, menubar.right - 18, menubar.bottom - 3};
         if (screen) screen->AddScreenObject(InfoScreenObjectIds::MinimizeButton, "", minimizeButton, false, nullptr);
 
+        const auto layout = CalculateInfoPanelLayout(data, menubar);
         if (!isMinimized) {
-            const RECT windowRect = {menubar.left, menubar.top, menubar.right, menubar.bottom + CalculateInfoPanelContentHeight(data)};
+            const RECT windowRect = {menubar.left, menubar.top, menubar.right, menubar.bottom + layout.height};
             graphics.FillRect(colors.backgroundBrush.get(), windowRect);
             graphics.DrawRect(colors.backgroundPen.get(), windowRect);
         }
@@ -116,171 +216,56 @@ namespace FlightStrips::graphics {
         DrawRecordingIcon(screen, graphics, colors, menubar, data.recordingState);
 
         if (isMinimized) {
-            if (data.vacsEnabled && data.vacsMiniPreference) DrawVacsPanel(screen, graphics, colors, menubar.left, menubar.top, true, true, true, data.vacsView);
+            if (data.vacsEnabled && data.vacsMiniPreference) DrawVacsPanel(screen, graphics, colors, menubar.left, menubar.top, true, true, data.vacsView);
             return;
         }
 
-        const int left = menubar.left + 5;
-        const int right = menubar.right - 5;
-        int y = menubar.bottom;
-
-        const RECT authTextRect = {left, y + 4, right, y + 34};
-        std::string buttonText;
-        switch (data.authenticationState) {
-            case authentication::LOGIN:
-                graphics.DrawString("Logging in...", authTextRect, colors.whiteBrush.get(), Gdiplus::StringAlignmentNear);
-                buttonText = "Cancel";
-                break;
-            case authentication::REFRESH:
-                graphics.DrawString("Refreshing token...", authTextRect, colors.whiteBrush.get(), Gdiplus::StringAlignmentNear);
-                buttonText = "No action";
-                break;
-            case authentication::AUTHENTICATED:
-                graphics.DrawString(std::format("Logged in as:\n{}", data.authenticatedName),
-                                    authTextRect,
-                                    colors.whiteBrush.get(),
-                                    Gdiplus::StringAlignmentNear);
-                buttonText = "Logout";
-                break;
-            case authentication::NONE:
-            default:
-                graphics.DrawString("Logged out.", authTextRect, colors.whiteBrush.get(), Gdiplus::StringAlignmentNear);
-                buttonText = "Login";
-                break;
-        }
-
-        const auto authButtonLayout = CalculateAuthenticationButtonLayout(data, left, right, y);
-        graphics.FillRect(colors.headerBrush.get(), authButtonLayout.authenticationButtonRect);
-        graphics.DrawString(buttonText,
-                            authButtonLayout.authenticationButtonRect,
-                            colors.whiteBrush.get(),
-                            Gdiplus::StringAlignmentCenter);
-        if (screen) screen->AddScreenObject(InfoScreenObjectIds::AuthenticationButton, "", authButtonLayout.authenticationButtonRect, false, nullptr);
-        if (authButtonLayout.openAppButtonRect.has_value()) {
-            graphics.FillRect(colors.headerBrush.get(), authButtonLayout.openAppButtonRect.value());
-            graphics.DrawString("Open App",
-                                authButtonLayout.openAppButtonRect.value(),
-                                colors.whiteBrush.get(),
-                                Gdiplus::StringAlignmentCenter);
-            if (screen) screen->AddScreenObject(InfoScreenObjectIds::OpenAppButton, "", authButtonLayout.openAppButtonRect.value(), false, nullptr);
-        }
-
-        y += 58;
-        graphics.DrawHLine(colors.separatorPen.get(), menubar.left + 3, y + 4, menubar.right - 3);
-        y += 9;
-
-        if (data.sessionSelectable) {
-            const RECT sessionLabelRect = {left, y, right, y + 12};
-            graphics.DrawString("Session mode", sessionLabelRect, colors.whiteBrush.get(), Gdiplus::StringAlignmentNear);
-            y += 12;
-
-            const RECT liveButtonRect = {left, y, left + 70, y + 16};
-            const RECT sweatboxButtonRect = {left + 74, y, right, y + 16};
-            const bool liveSelected = !data.connectionState.prefer_sweatbox;
-            const bool sweatboxSelected = data.connectionState.prefer_sweatbox;
-
-            const auto drawModeButton = [&](const RECT& rect, const char* text, const bool selected) {
-                graphics.FillRect(selected ? colors.greenBrush.get() : colors.backgroundBrush.get(), rect);
-                graphics.DrawRect(colors.buttonPen.get(), rect);
-                graphics.DrawString(text,
-                                    rect,
-                                    selected ? colors.backgroundBrush.get() : colors.whiteBrush.get(),
-                                    Gdiplus::StringAlignmentCenter);
-            };
-
-            drawModeButton(liveButtonRect, "LIVE", liveSelected);
-            drawModeButton(sweatboxButtonRect, "SWEATBOX", sweatboxSelected);
-            if (screen) screen->AddScreenObject(InfoScreenObjectIds::SessionLiveButton, "", liveButtonRect, false, nullptr);
-            if (screen) screen->AddScreenObject(InfoScreenObjectIds::SessionSweatboxButton, "", sweatboxButtonRect, false, nullptr);
-            y += 16;
-        } else {
-            const RECT sessionRect = {left, y, right, y + 16};
-            graphics.DrawString(std::format("Session  {}", data.effectiveSession),
-                                sessionRect,
-                                colors.whiteBrush.get(),
-                                Gdiplus::StringAlignmentNear);
-            y += 16;
-        }
-
-        const std::string statusText = data.connected ? "Connected"
-                                     : data.backingOff ? (data.delaySeconds.has_value() ? std::format("Retry in {}s", data.delaySeconds.value()) : "Retrying...")
-                                     : data.pending    ? (data.delaySeconds.has_value() ? std::format("Syncing  ({}s)", data.delaySeconds.value()) : "Connecting...")
-                                                       : "Disconnected";
-
-        const RECT dotRect = {left, y + 4, left + 8, y + 12};
-        graphics.FillEllipse(dotBrush, dotRect);
-        const RECT statusLabelRect = {left + 13, y, right, y + 16};
-        graphics.DrawString(statusText, statusLabelRect, colors.whiteBrush.get(), Gdiplus::StringAlignmentNear);
-        y += 19;
-
-        const RECT masterRect = {left, y, right, y + 16};
-        graphics.DrawString(GetInfoPanelMasterLabel(data), masterRect, colors.whiteBrush.get(), Gdiplus::StringAlignmentNear);
-        y += 16;
-
-        graphics.DrawHLine(colors.separatorPen.get(), menubar.left + 3, y + 3, menubar.right - 3);
-        y += 8;
-
-        DrawVacsPanel(screen, graphics, colors, menubar.left, y, false, data.vacsEnabled, data.vacsMiniPreference, data.vacsView);
-        y += 66;
-
-        const auto drawSetting = [&](const int objectId, const char* label, const char* help, const bool enabled) {
-            const RECT row = {left, y, right, y + SettingHeight};
-            const RECT checkbox = {left, y + 4, left + 9, y + 13};
-            graphics.DrawRect(colors.buttonPen.get(), checkbox);
-            if (enabled) graphics.DrawXButton(colors.buttonPen.get(), checkbox);
-            graphics.DrawString(label, {left + 14, y, right, row.bottom}, colors.whiteBrush.get(), Gdiplus::StringAlignmentNear);
-            if (screen) screen->AddScreenObject(objectId, "", row, false, help);
-            y += SettingHeight;
+        const auto drawText = [&](const std::string& text, const RECT& rect, const Gdiplus::Brush* brush, const Gdiplus::StringAlignment alignment) {
+            graphics.DrawString(graphics.FitStringToWidth(text, rect, true), rect, brush, alignment, true);
         };
-        drawSetting(InfoScreenObjectIds::ContinuousHoldGuidance, "G/L throughout hold",
-                    "Show AMAN G/L even when holding loss exceeds four minutes.", data.continuousHoldGuidance);
-        drawSetting(InfoScreenObjectIds::RadioAudioRecording, "Record radio audio",
-                    "Save TrackAudio sound, and your microphone during push-to-talk, on this PC while your session is recorded.",
-                    data.radioAudioRecording);
-
-        const RECT vacsStatsToggleRect = {left, y, right, y + 14};
-        if (screen) screen->AddScreenObject(InfoScreenObjectIds::StatsToggle, "", vacsStatsToggleRect, false, nullptr);
-        graphics.DrawString(data.showStats ? "Stats  [-]" : "Stats  [+]",
-                            vacsStatsToggleRect,
-                            colors.whiteBrush.get(),
-                            Gdiplus::StringAlignmentNear);
-        y += 14;
-
-        if (!data.showStats) {
-            return;
+        DrawVacsPanel(screen, graphics, colors, layout.vacs.left, layout.vacs.top, false, data.vacsEnabled, data.vacsView);
+        for (const auto& item : layout.items) {
+            const auto& rect = item.rect;
+            const auto* white = colors.whiteBrush.get();
+            switch (item.kind) {
+                case InfoPanelItem::Kind::Label:
+                    drawText(item.text, rect, white, Gdiplus::StringAlignmentNear);
+                    break;
+                case InfoPanelItem::Kind::Name:
+                    drawText(item.text, rect, colors.mutedBrush.get(), Gdiplus::StringAlignmentNear);
+                    break;
+                case InfoPanelItem::Kind::Value:
+                    drawText(item.text, rect, white, Gdiplus::StringAlignmentFar);
+                    break;
+                case InfoPanelItem::Kind::Dot:
+                    graphics.FillEllipse(dotBrush, rect);
+                    break;
+                case InfoPanelItem::Kind::Separator:
+                    graphics.DrawHLine(colors.separatorPen.get(), rect.left, (rect.top + rect.bottom) / 2, rect.right);
+                    break;
+                case InfoPanelItem::Kind::Heading:
+                    drawText(item.text, {rect.left, rect.top, rect.right - 12, rect.bottom}, white, Gdiplus::StringAlignmentNear);
+                    drawText(item.on ? "-" : "+", {rect.right - 12, rect.top, rect.right, rect.bottom}, white, Gdiplus::StringAlignmentFar);
+                    break;
+                case InfoPanelItem::Kind::Button:
+                    graphics.FillRect(colors.headerBrush.get(), rect);
+                    graphics.DrawRect(colors.separatorPen.get(), rect);
+                    drawText(item.text, rect, white, Gdiplus::StringAlignmentCenter);
+                    break;
+                case InfoPanelItem::Kind::Choice:
+                    graphics.FillRect(item.on ? colors.greenBrush.get() : colors.headerBrush.get(), rect);
+                    graphics.DrawRect(colors.separatorPen.get(), rect);
+                    drawText(item.text, rect, item.on ? colors.headerBrush.get() : white, Gdiplus::StringAlignmentCenter);
+                    break;
+                case InfoPanelItem::Kind::Checkbox: {
+                    const RECT box = {rect.left, rect.top + 4, rect.left + 9, rect.top + 13};
+                    graphics.DrawRect(colors.buttonPen.get(), box);
+                    if (item.on) graphics.DrawXButton(colors.buttonPen.get(), box);
+                    drawText(item.text, {rect.left + 15, rect.top, rect.right, rect.bottom}, white, Gdiplus::StringAlignmentNear);
+                    break;
+                }
+            }
+            if (screen && item.objectId != 0) screen->AddScreenObject(item.objectId, "", rect, false, item.help);
         }
-
-        if (data.connected) {
-            const std::string connectionType = GetEffectiveSessionShortName(data.connectionState);
-            const std::string role = GetInfoPanelRoleLabel(data.stats.role);
-
-            const RECT infoRow1 = {left + 2, y, right, y + 13};
-            graphics.DrawString(data.connectionState.callsign, infoRow1, colors.whiteBrush.get(), Gdiplus::StringAlignmentNear);
-            y += 13;
-
-            const RECT infoRow2 = {left + 2, y, right, y + 13};
-            graphics.DrawString(std::format("{}  {}", data.connectionState.primary_frequency, data.connectionState.relevant_airport),
-                                infoRow2,
-                                colors.whiteBrush.get(),
-                                Gdiplus::StringAlignmentNear);
-            y += 13;
-
-            const RECT infoRow3 = {left + 2, y, right, y + 13};
-            graphics.DrawString(std::format("{}  {}", role, connectionType),
-                                infoRow3,
-                                colors.whiteBrush.get(),
-                                Gdiplus::StringAlignmentNear);
-            y += 13;
-        }
-
-        y += 3;
-        const RECT statsRect = {left + 2, y, right, y + 13};
-        graphics.DrawString(std::format("TX {}   RX {}   Q {}",
-                                        FormatCount(data.stats.tx),
-                                        FormatCount(data.stats.rx),
-                                        FormatCount(data.stats.queued)),
-                            statsRect,
-                            colors.whiteBrush.get(),
-                            Gdiplus::StringAlignmentNear);
     }
 }

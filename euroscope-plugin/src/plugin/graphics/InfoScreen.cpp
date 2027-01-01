@@ -52,6 +52,7 @@ namespace FlightStrips::graphics {
         vacsService_ = std::move(vacsService);
         if (vacsService_) vacsService_->AttachScreen(this, [this] { RequestRefresh(); });
         const auto state = userConfig->GetWindowState();
+        placed = {state.x, state.y};
         menubar = {state.x, state.y, state.x + width, state.y + height};
         isMinimized = state.minimized;
     }
@@ -159,7 +160,8 @@ namespace FlightStrips::graphics {
         data.pending = service && service->IsPendingConnect();
         data.delaySeconds = service ? service->GetDelaySecondsRemaining() : std::nullopt;
         data.stats = service ? service->GetStats() : websocket::Stats{};
-        data.showStats = showStats_;
+        data.showSettings = userConfig->GetShowSettings();
+        data.showStats = userConfig->GetShowStats();
         data.continuousHoldGuidance = userConfig->GetContinuousHoldGuidance();
         data.radioAudioRecording = userConfig->GetRadioAudioRecording();
         data.recordingState = GetRecordingState();
@@ -187,20 +189,13 @@ namespace FlightStrips::graphics {
     void InfoScreen::KeepWindowsInsideRadarArea(const InfoPanelData& panelData,
                                                 const std::optional<PdcPopupData>& popupData) {
         const RECT radarArea = GetRadarArea();
-        RECT panelRect = menubar;
+        int heightBelow = 0;
         if (!isMinimized) {
-            panelRect.bottom += CalculateInfoPanelContentHeight(panelData);
+            heightBelow = CalculateInfoPanelContentHeight(panelData);
         } else if (vacsService_ && vacsService_->ShowMini()) {
-            panelRect.bottom += CalculateVacsMiniHeight(panelData.vacsView) - 15;
+            heightBelow = CalculateVacsMiniHeight(panelData.vacsView) - PanelHeaderHeight;
         }
-
-        const RECT clampedPanel = ClampRectToBounds(panelRect, radarArea);
-        const int panelOffsetX = clampedPanel.left - panelRect.left;
-        const int panelOffsetY = clampedPanel.top - panelRect.top;
-        if (panelOffsetX != 0 || panelOffsetY != 0) {
-            OffsetRect(&menubar, panelOffsetX, panelOffsetY);
-            userConfig->SetWindowState({menubar.left, menubar.top, isMinimized});
-        }
+        menubar = PlaceInfoPanel(placed, heightBelow, radarArea);
 
         if (m_pdcPopup == nullptr || !m_pdcPopup->isOpen || !popupData) {
             return;
@@ -225,9 +220,10 @@ namespace FlightStrips::graphics {
         const int x = radarWidth > 0 ? radarArea.left + std::min(ResetWindowInset, radarWidth - 1) : 400;
         const int y = radarHeight > 0 ? radarArea.top + std::min(ResetWindowInset, radarHeight - 1) : 400;
 
+        placed = {x, y};
         menubar = {x, y, x + width, y + height};
         isOpen = true;
-        userConfig->SetWindowState({menubar.left, menubar.top, isMinimized});
+        userConfig->SetWindowState({placed.x, placed.y, isMinimized});
         RequestRefresh();
     }
 
@@ -241,10 +237,18 @@ namespace FlightStrips::graphics {
     void InfoScreen::OnMoveScreenObject(int ObjectType, const char* sObjectId, POINT Pt, RECT Area, bool Released) {
         CRadarScreen::OnMoveScreenObject(ObjectType, sObjectId, Pt, Area, Released);
         if (ObjectType == InfoScreenObjectIds::Window) {
+            // A click on the title bar is not a move.
+            if (Area.left != menubar.left || Area.top != menubar.top) dragged = true;
+            if (!dragged) return;
             menubar = Area;
+            placed = {Area.left, Area.top};
 
             if (Released) {
-                userConfig->SetWindowState({menubar.left, menubar.top, isMinimized});
+                dragged = false;
+                // Dropped partly outside the screen: keep where it is shown.
+                KeepWindowsInsideRadarArea(BuildInfoPanelData(), std::nullopt);
+                placed = {menubar.left, menubar.top};
+                userConfig->SetWindowState({placed.x, placed.y, isMinimized});
             }
         } else if (ObjectType == InfoScreenObjectIds::PdcPopupWindow && m_pdcPopup) {
             m_pdcPopup->posX = Area.left;
@@ -293,13 +297,13 @@ namespace FlightStrips::graphics {
         if (isMinimized && !vacsService_->ShowMini()) return true;
         const auto data = BuildInfoPanelData();
         const auto view = vacsService_->GetView();
-        const auto layout = CalculateVacsLayout(menubar.left, isMinimized ? menubar.top : CalculateVacsSectionTop(data, menubar), isMinimized, view);
+        const auto layout = CalculateVacsLayout(menubar.left, isMinimized ? menubar.top : CalculateInfoPanelLayout(data, menubar).vacs.top, isMinimized, view);
         if (objectType == InfoScreenObjectIds::VacsEnabled) {
             if (!isMinimized && PtInRect(&layout.enabled, point)) vacsService_->ToggleEnabled();
             return true;
         }
         if (objectType == InfoScreenObjectIds::VacsMiniPreference) {
-            if (!isMinimized && PtInRect(&layout.preference, point)) vacsService_->ToggleMini();
+            if (!isMinimized) vacsService_->ToggleMini();
             return true;
         }
         if (!view.actionable || view.callId != (objectId ? objectId : "")) return true;
@@ -327,7 +331,7 @@ namespace FlightStrips::graphics {
 
         if (objectType == InfoScreenObjectIds::MinimizeButton) {
             isMinimized = !isMinimized;
-            userConfig->SetWindowState({menubar.left, menubar.top, isMinimized});
+            userConfig->SetWindowState({placed.x, placed.y, isMinimized});
             RequestRefresh();
             return true;
         }
@@ -369,7 +373,13 @@ namespace FlightStrips::graphics {
         }
 
         if (objectType == InfoScreenObjectIds::StatsToggle) {
-            showStats_ = !showStats_;
+            userConfig->SetShowStats(!userConfig->GetShowStats());
+            RequestRefresh();
+            return true;
+        }
+
+        if (objectType == InfoScreenObjectIds::SettingsToggle) {
+            userConfig->SetShowSettings(!userConfig->GetShowSettings());
             RequestRefresh();
             return true;
         }

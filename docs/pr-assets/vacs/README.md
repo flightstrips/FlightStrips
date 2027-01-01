@@ -13,4 +13,6 @@ ctest --test-dir euroscope-plugin/build -C Release --output-on-failure -R Render
 powershell -NoProfile -File euroscope-plugin/test/plugin/graphics/GenerateVacsGallery.ps1
 ```
 
-The test emits individual expanded/mini PNGs for every gallery fixture into `euroscope-plugin/build/bin/native-preview`. The script arranges them without scaling or changing their pixels. Mini panels are 160 x 15 with controls hidden, 160 x 33 when ready/unavailable, and 160 x 51 during calls. Expanded fixtures are 160 x 293.
+The test emits individual expanded/mini PNGs for every gallery fixture into `euroscope-plugin/build/bin/native-preview`. The script arranges them without scaling or changing their pixels. Mini panels are 190 x 15 with controls hidden, 190 x 33 when ready/unavailable, and 190 x 51 during calls. Expanded fixtures are 190 px wide.
+
+The pictures here are from plugin 2.11.0, when the panel was 160 px wide and grouped differently.

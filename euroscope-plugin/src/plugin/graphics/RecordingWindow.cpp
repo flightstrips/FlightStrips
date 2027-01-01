@@ -66,7 +66,7 @@ namespace FlightStrips::graphics {
     }
 
     RECT CalculateRecordingIconRect(const RECT& menubar) {
-        return {menubar.right - 61, menubar.top + 2, menubar.right - 50, menubar.top + 13};
+        return {menubar.right - 89, menubar.top + 2, menubar.right - 78, menubar.top + 13};
     }
 
     void DrawRecordingIcon(EuroScopePlugIn::CRadarScreen* screen, Graphics& graphics, const Colors& colors,
@@ -77,10 +77,11 @@ namespace FlightStrips::graphics {
         graphics.DrawEllipse(colors.buttonPen.get(), icon);
         if (recording) {
             graphics.FillEllipse(colors.redBrush.get(), {icon.left + 3, icon.top + 3, icon.right - 2, icon.bottom - 2});
+            graphics.DrawString("REC", {icon.right + 3, menubar.top, icon.right + 28, menubar.bottom}, colors.whiteBrush.get(), Gdiplus::StringAlignmentNear, true);
         } else {
             graphics.DrawLine(colors.buttonPen.get(), icon.left, icon.bottom, icon.right, icon.top);
         }
-        if (screen) screen->AddScreenObject(InfoScreenObjectIds::RecordingIcon, "", icon, false,
+        if (screen) screen->AddScreenObject(InfoScreenObjectIds::RecordingIcon, "", {icon.left, icon.top, recording ? icon.right + 28 : icon.right, icon.bottom}, false,
             recording ? "This session is being recorded. Click for options." : "This session is not being recorded. Click for options.");
     }
 

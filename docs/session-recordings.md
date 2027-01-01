@@ -42,7 +42,7 @@ Issue: https://github.com/flightstrips/FlightStrips/issues/1658.
 
 While there is a session that could be recorded, the title bar of the plugin panel has a
 record button, also when the panel is minimized: a ring with a red center while the session is
-recorded, crossed out while it is not. It opens a window to stop or start recording, so that one
+recorded, with "REC" beside it, crossed out while it is not. It opens a window to stop or start recording, so that one
 accidental click does neither.
 
 Stopping ends the recording as a disconnect does. Radar and radio audio are no longer captured,
@@ -55,8 +55,8 @@ unless an earlier recording without an end still covers it.
 
 Issue: https://github.com/flightstrips/FlightStrips/issues/1647.
 
-Off by default. The controller turns it on with **Record radio audio** in the
-plugin panel (`[recordings] radio_audio` in the plugin's user settings). It then
+Off by default. The controller turns it on with **Record radio audio** under
+**Settings** in the plugin panel (`[recordings] radio_audio` in the plugin's user settings). It then
 follows the session recording: it starts and ends with it, but is never uploaded.
 It needs Windows 11; the plugin still loads on older versions.
 

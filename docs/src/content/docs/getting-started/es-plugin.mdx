@@ -50,7 +50,7 @@ Any connected operational controller can edit the FS scratch pad, including cont
 
 2. **Open the Flight Strips panel.** Enter `.fs open` in EuroScope's command line.
 
-3. **Sign in.** Select **Login** in the panel and complete the browser sign-in with your VATSIM account. The panel changes to **Logged in as** followed by your name.
+3. **Sign in.** Select **Login** in the panel and complete the browser sign-in with your VATSIM account. The panel then shows your name.
 
 4. **Wait for Connected.** The panel reports **Connecting**, **Syncing**, **Retrying** or **Connected**. Continue only when it shows **Connected**.
 
@@ -64,15 +64,17 @@ The plugin automatically sends its authentication token and session login after 
 
 | Panel state | Meaning |
 | --- | --- |
-| **Logged out** | Select **Login** before the plugin can connect. |
+| **Not logged in** | Select **Login** before the plugin can connect. |
 | **Connecting / Syncing** | The plugin is establishing the server connection or waiting for initial synchronization. |
 | **Connected** | The plugin is connected; open the web app and verify the board. |
 | **Retrying** | A connection attempt failed and the plugin is waiting before its next attempt. |
 | **Disconnected** | One or more connection requirements are missing. Check authentication, EuroScope connection, airport and primary frequency. |
 
-Expand **Stats** when support asks for connection details. It shows the callsign, primary frequency, relevant airport, plugin role, session mode and message counters.
+Your callsign is beside the connection status. Open **Statistics** when support asks for connection details. It shows the primary frequency, relevant airport, plugin role and message counters. **Settings** holds your choices for the plugin. Both stay open or closed until you change them.
 
-While connected, **Master** below the connection status identifies the current FS Master by callsign, even with Stats collapsed. Runway mismatch warnings also name the master alongside the expected and current runways.
+While connected, **Master** below the connection status identifies the current FS Master by callsign, even with Statistics closed. Runway mismatch warnings also name the master alongside the expected and current runways.
+
+In plugin version 2.11.0 and older, the panel is arranged differently: **Logged out** instead of **Not logged in**, and **Stats** instead of **Statistics**. The settings are always visible there.
 
 ## Useful commands
 

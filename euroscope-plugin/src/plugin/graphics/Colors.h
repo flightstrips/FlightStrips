@@ -12,6 +12,8 @@ namespace FlightStrips::graphics {
     {
         const std::unique_ptr<const Gdiplus::Brush> whiteBrush =
             std::make_unique<Gdiplus::SolidBrush>(Gdiplus::Color(255, 255, 255));
+        const std::unique_ptr<const Gdiplus::Brush> mutedBrush =
+            std::make_unique<Gdiplus::SolidBrush>(Gdiplus::Color(160, 160, 165));
         const std::unique_ptr<const Gdiplus::Brush> backgroundBrush =
             std::make_unique<Gdiplus::SolidBrush>(Gdiplus::Color(55, 53, 55));
         const std::unique_ptr<const Gdiplus::Brush> headerBrush =

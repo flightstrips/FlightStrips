@@ -7,7 +7,7 @@
 3. Keep `flightstrips_config.ini` and the runtime DLLs beside the core in `build/bin`. The build copies the config and test runtime dependencies there. Existing installed plugin files and preferences are not modified by this build.
 4. Start VACS 3.x, enable remote control, sign in, and connect your controller position there.
 5. In the FlightStrips panel, switch **VACS** to **On**. Use **Call...**, **Answer/Reject**, **Cancel**, or **End call**. No selected aircraft or FlightStrips backend login is required.
-6. Check **Show in mini**, then minimize to try the compact controls. Uncheck it to restore the original header-only minimized mode. The checkbox can be set while VACS is Off.
+6. Open **Settings** in the panel and check **VACS when minimized**, then minimize to try the compact controls. Uncheck it to restore the original header-only minimized mode. The checkbox can be set while VACS is Off.
 
 Preferences are saved beside the loaded core in `flightstrips_user.ini`. For VACS on another trusted computer, edit its `[vacs] host` setting to a hostname or IP only; the plugin uses port 9600 and path `/ws`. Empty host means localhost. Voice/audio stay in VACS. Disabling integration or hiding/closing the panel does not send End.
 
@@ -79,11 +79,11 @@ ctest --test-dir euroscope-plugin/build -C Release --output-on-failure -R "Vacs|
 
 The native render test needs the installed EuroScope font. It writes real GDI+ renders from the production panel drawing code into `build/bin/native-preview`:
 
-- `expanded.png` and `expanded-connected.png`: 160 x 293 px.
-- `mini-header.png`: 160 x 15 px.
-- `mini-ready.png`: 160 x 33 px.
-- `mini-incoming.png`, `mini-outgoing.png`, `mini-connecting.png`, and `mini-connected.png`: 160 x 51 px, with caller identity above the actions.
-- `expanded-incoming.png`: 160 x 293 px.
+- `expanded.png` and `expanded-connected.png`: 190 px wide; the height follows the open groups.
+- `mini-header.png`: 190 x 15 px.
+- `mini-ready.png`: 190 x 33 px.
+- `mini-incoming.png`, `mini-outgoing.png`, `mini-connecting.png`, and `mini-connected.png`: 190 x 51 px, with caller identity above the actions.
+- `expanded-incoming.png`: 190 px wide.
 
 These are offscreen renders using the actual 9 pt EuroScope font, not mockups or screenshots of a live EuroScope radar screen. Text measurement tests ensure **EKDK_UC_CTR**, **EKDK_UC_CTR (2)**, and **EKCH_DEP_APP** fit expanded and mini identity rectangles in every call state without truncation, alongside **Answer** and **Reject** button checks. Longer arbitrary names still ellipsize safely; hover over the identity or actions for the complete caller and call state. They do not verify EuroScope popup placement or operating-system DPI scaling.
 

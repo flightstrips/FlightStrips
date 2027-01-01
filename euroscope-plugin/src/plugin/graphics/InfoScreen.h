@@ -53,13 +53,12 @@ namespace FlightStrips::graphics {
         bool OnCompileCommand(const char * sCommandLine ) override;
 
     private:
-        const int height = 15;
-        const int width = 160;
+        const int height = PanelHeaderHeight;
+        const int width = PanelWidth;
 
         bool isOpen = true;
         bool isMinimized = false;
         bool canClick = true;
-        bool showStats_ = true;
 
         std::shared_ptr<authentication::AuthenticationService> authService;
         std::shared_ptr<configuration::UserConfig> userConfig;
@@ -77,6 +76,10 @@ namespace FlightStrips::graphics {
         bool HandleRecordingClick(int objectType, int button);
         bool HandleVacsClick(int objectType, const char* objectId, POINT point, int button);
 
+        // Where the controller put the panel. The title bar is elsewhere while
+        // the panel would not fit there, for example with a group unfolded.
+        POINT placed;
+        bool dragged = false;
         RECT menubar;
         HDC hdcHandle = nullptr;
         Graphics graphics;

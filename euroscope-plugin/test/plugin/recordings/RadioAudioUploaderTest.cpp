@@ -181,6 +181,43 @@ TEST_F(RadioAudioUploaderTest, TurningItOffAlsoForgetsARecordingThatWasStillToBe
     EXPECT_FALSE(std::filesystem::exists(Folder()/"upload.json"));
 }
 
+TEST_F(RadioAudioUploaderTest, TurningItOffAndOnDuringAnUploadForgetsARecordingSinceThen) {
+    Talk(5'000);
+    std::atomic_bool sending = false, release = false;
+    Answer([&](const Request& request, const std::atomic_bool&) {
+        if (request.type != "audio/ogg") return 204;
+        sending = true;
+        // Too late to break it off.
+        while (!release) std::this_thread::sleep_for(1ms);
+        return 204;
+    });
+    Start();
+    const bool started = Wait([&] { return sending.load(); });
+    session = RecordingSession{kOlder, kCid, "EKCH_A_APP", 1'000, 0};
+    Talk(5'000, kOlder);
+    uploader->Update();
+    session.reset();
+    enabled = false;
+    uploader->Update();
+    enabled = true;
+    uploader->Update();
+    release = true;
+    ASSERT_TRUE(started);
+    Settle();
+    EXPECT_TRUE(Sent(kOlder).empty());
+    EXPECT_FALSE(std::filesystem::exists(Folder(kOlder)/"upload.json"));
+}
+
+TEST_F(RadioAudioUploaderTest, AllAudioIsSentWhenItsRecordingIsTurnedOnAfterUploading) {
+    enabled = false;
+    Start();
+    Settle();
+    enabled = true;
+    Settle();
+    Talk(5'000);
+    ASSERT_TRUE(Wait([&] { return Sent().size() == 3; }));
+}
+
 TEST_F(RadioAudioUploaderTest, NothingIsSentWithoutTheSettingOrASignIn) {
     Talk(5'000);
     enabled = false;

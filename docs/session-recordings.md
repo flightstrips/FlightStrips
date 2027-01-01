@@ -105,7 +105,9 @@ to the server as they are completed, for [stored radio audio](#stored-radio-audi
 - Several EuroScopes can share the folder. Each sends the sessions it recorded, and others once their
   `index.jsonl` has been untouched for 10 minutes, such as after a restart. Turning it off in one also
   closes the sessions of the others, but each follows its own switch for a session that starts later.
-- When the controller stops the session recording, what was recorded until then is still sent.
+- When the controller stops the session recording, what was recorded until then is still sent. A session
+  that starts while another request is in progress gets its `upload.json` when that request ends. If
+  EuroScope closes before that, its audio is not sent.
 - Only sessions of the signed-in controller are sent, also after a restart of EuroScope.
 - The plugin first sends an empty list of transmissions. The server answers 404 until the session is
   saved, and until then none of its audio leaves the PC. Each session is tried again after 1 second

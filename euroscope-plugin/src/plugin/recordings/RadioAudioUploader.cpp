@@ -139,20 +139,23 @@ namespace FlightStrips::recordings {
         return closed;
     }
     void RadioAudioUploader::BeginAllowed(const std::string& cid) {
-        std::erase_if(beginning_, [&](Allowed& allowed) {
+        std::vector<Allowed> left;
+        for (auto& allowed : beginning_) {
             const auto& id = allowed.session.id;
-            if (!RadioAudioFiles::IsFolderName(id)) return true;
-            if (allowed.session.owner != cid) return false;
-            mine_.insert(id);
-            try {
-                if (Begin(root_/cid/id, allowed)) return true;
-                // All of its audio is from after uploading was turned on.
-                allowed.turnedOnAt = 0;
-            } catch (const std::exception& error) {
-                Logger::Error("Could not begin the radio audio upload of {}: {}", id, error.what());
+            if (!RadioAudioFiles::IsFolderName(id)) continue;
+            if (allowed.session.owner == cid) {
+                mine_.insert(id);
+                try {
+                    if (Begin(root_/cid/id, allowed)) continue;
+                    // All of its audio will be from after uploading was turned on.
+                    allowed.turnedOnAt = 0;
+                } catch (const std::exception& error) {
+                    Logger::Error("Could not begin the radio audio upload of {}: {}", id, error.what());
+                }
             }
-            return false;
-        });
+            left.push_back(std::move(allowed));
+        }
+        beginning_ = std::move(left);
     }
     bool RadioAudioUploader::Begin(const std::filesystem::path& folder, const Allowed& allowed) {
         const auto& [session, turnedOnAt] = allowed;

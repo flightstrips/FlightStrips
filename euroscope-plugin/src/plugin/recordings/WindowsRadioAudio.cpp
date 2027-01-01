@@ -90,6 +90,9 @@ namespace FlightStrips::recordings {
                 // releases this object. The plugin must not be unloaded before that.
                 for (int i = 0; i < 25 && references_ > 1; ++i) Sleep(10);
                 if (references_ > 1) KeepPluginLoaded();
+                // The count drops a few instructions before Release returns, and
+                // nothing in this module can see that. Give it ample time.
+                else Sleep(50);
                 if (FAILED(hr)) return hr;
                 if (FAILED(activated)) return activated;
                 return result.As(&client);

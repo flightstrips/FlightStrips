@@ -1,5 +1,6 @@
 #include "CaptureSpool.h"
 #include <algorithm>
+#include <exception>
 #include <fstream>
 #include <iomanip>
 #include <iterator>
@@ -72,6 +73,7 @@ namespace FlightStrips::recordings {
             name << std::setw(12) << std::setfill('0') << sequence;
             return name.str();
         }
+        constexpr auto SavedMarker="saved";
         bool SafeComponent(const std::string& value) {
             return !value.empty() && value.size() <= 64 &&
                 std::all_of(value.begin(), value.end(), [](unsigned char ch) {
@@ -267,16 +269,24 @@ namespace FlightStrips::recordings {
         }
         return supplied;
     }
-    std::vector<PendingBatch> CaptureSpool::Pending(const std::string& owner, std::size_t* quarantined) const {
+    std::vector<PendingBatch> CaptureSpool::Pending(const std::string& owner, std::size_t* quarantined,
+                                                    const std::string& first, const std::vector<std::string>& skip) const {
         std::vector<PendingBatch> batches;
         if (!SafeComponent(owner) || !std::filesystem::exists(root / owner)) return batches;
         std::vector<std::filesystem::path> paths;
         for (const auto& entry : std::filesystem::recursive_directory_iterator(root / owner)) {
-            if (entry.is_regular_file() && entry.path().extension() == ".json") {
+            if (entry.is_regular_file() && entry.path().extension() == ".json" &&
+                std::find(skip.begin(),skip.end(),entry.path().parent_path().filename().string())==skip.end()) {
                 paths.push_back(entry.path());
             }
         }
-        std::sort(paths.begin(),paths.end());
+        const auto before=[&first](const std::string& left,const std::string& right) {
+            return left!=right && (left==first || (right!=first && left<right));
+        };
+        std::sort(paths.begin(),paths.end(),[&before](const auto& left,const auto& right) {
+            const auto leftId=left.parent_path().filename().string(),rightId=right.parent_path().filename().string();
+            return leftId==rightId ? left<right : before(leftId,rightId);
+        });
         // Recordings with a file that is skipped this pass: their later
         // batches wait too, so a skipped file never turns into a gap.
         std::vector<std::filesystem::path> held;
@@ -303,10 +313,10 @@ namespace FlightStrips::recordings {
             // Leave this recording to its live writer, including later sequences.
             if (OtherWriterIsAlive(*batch)) {hold(recording);continue;}
             batches.push_back(std::move(*batch));
-            if (batches.size()>=32) break;
+            if (batches.size()>=MaxPending) break;
         }
-        std::sort(batches.begin(),batches.end(),[](const auto& left,const auto& right) {
-            return left.recordingId == right.recordingId ? left.sequence < right.sequence : left.recordingId < right.recordingId;
+        std::sort(batches.begin(),batches.end(),[&before](const auto& left,const auto& right) {
+            return left.recordingId == right.recordingId ? left.sequence < right.sequence : before(left.recordingId,right.recordingId);
         });
         return batches;
     }
@@ -343,71 +353,180 @@ namespace FlightStrips::recordings {
             }
         }
     }
-    std::size_t CaptureSpool::RecoverInterrupted() const {
+    std::filesystem::path CaptureSpool::LastBatch(const std::filesystem::path& recording) {
+        // Names are zero-padded sequences, so the greatest is the last batch.
+        std::filesystem::path last;
+        for (const auto& entry : std::filesystem::directory_iterator(recording)) {
+            const auto extension=entry.path().extension();
+            if ((extension==".json" || extension==".acked") && (last.empty() || entry.path().stem()>last.stem())) last=entry.path();
+        }
+        return last;
+    }
+    std::vector<std::string> CaptureSpool::SessionIds(const std::string& owner) const {
+        std::vector<std::string> ids;
+        if (!SafeComponent(owner) || !std::filesystem::exists(root/owner)) return ids;
+        for (const auto& entry : std::filesystem::directory_iterator(root/owner))
+            if (entry.is_directory()) ids.push_back(entry.path().filename().string());
+        return ids;
+    }
+    std::optional<SessionSummary> CaptureSpool::Ended(const std::string& owner, const std::string& id) const {
+        if (!SafeComponent(owner) || !SafeComponent(id) || !std::filesystem::exists(root/owner/id)) return std::nullopt;
+        const auto last=LastBatch(root/owner/id);
+        if (last.empty()) return std::nullopt;
+        Readability state;
+        const auto batch=Load(last,state);
+        if (!batch || batch->owner!=owner || batch->recordingId!=id || OtherWriterIsAlive(*batch)) return std::nullopt;
+        try {
+            if (!batch->batch.contains("endedAt")) return std::nullopt;
+            return SessionSummary{owner,id,batch->batch.at("controllerCallsign").get<std::string>(),
+                batch->batch.at("startedAt").get<long long>(),batch->capturedThrough,batch->batch.at("endedAt").get<long long>()};
+        } catch (const nlohmann::json::exception&) {return std::nullopt;}
+    }
+    void CaptureSpool::MarkSaved(const std::string& owner, const std::string& id) const {
+        if (!SafeComponent(owner) || !SafeComponent(id)) throw std::invalid_argument("Invalid recording spool identity");
+        if (std::filesystem::exists(root/owner/id)) WriteDurably(root/owner/id/SavedMarker,"");
+    }
+    bool CaptureSpool::IsMarkedSaved(const std::string& owner, const std::string& id) const {
+        return SafeComponent(owner) && SafeComponent(id) && std::filesystem::exists(root/owner/id/SavedMarker);
+    }
+    bool CaptureSpool::MoveTo(const CaptureSpool& destination, const std::string& owner, const std::string& id) const {
+        if (!SafeComponent(owner) || !SafeComponent(id)) throw std::invalid_argument("Invalid recording spool identity");
+        const auto source=root/owner/id, target=destination.root/owner/id;
+        if (!std::filesystem::exists(source)) return false;
+        std::filesystem::create_directories(target.parent_path());
+        if (!std::filesystem::exists(target)) {
+            // One rename, so a crash leaves the session entirely here or there.
+            std::filesystem::rename(source,target);
+            std::error_code ignored;
+            std::filesystem::remove(target/SavedMarker,ignored);
+            return true;
+        }
+        std::vector<std::filesystem::path> files;
+        for (const auto& entry : std::filesystem::directory_iterator(source)) files.push_back(entry.path());
+        for (const auto& file : files)
+            if (file.filename()!=SavedMarker && !std::filesystem::exists(target/file.filename())) std::filesystem::rename(file,target/file.filename());
+        std::filesystem::remove_all(source);
+        return true;
+    }
+    void CaptureSpool::Remove(const std::string& owner, const std::string& id) const {
+        if (!SafeComponent(owner) || !SafeComponent(id)) throw std::invalid_argument("Invalid recording spool identity");
+        // The folder goes last: while it is there, a failed removal is repeated.
+        if (std::filesystem::exists(root/"quarantine")) {
+            std::vector<std::filesystem::path> files;
+            for (const auto& entry : std::filesystem::directory_iterator(root/"quarantine"))
+                if (entry.path().filename().string().starts_with(owner+"-"+id+"-")) files.push_back(entry.path());
+            for (const auto& file : files) std::filesystem::remove(file);
+        }
+        std::filesystem::remove_all(root/owner/id);
+    }
+    std::size_t CaptureSpool::RemoveOlderThan(long long timeMs, const std::atomic_bool* stop) const {
+        std::size_t failed=0;
+        if (!std::filesystem::exists(root)) return failed;
+        const auto writtenMs=[](const std::filesystem::path& path) {
+            const auto age=std::filesystem::file_time_type::clock::now()-std::filesystem::last_write_time(path);
+            return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()-age).count();
+        };
+        std::vector<std::filesystem::path> entries;
+        for (const auto& owner : std::filesystem::directory_iterator(root))
+            if (owner.is_directory())
+                for (const auto& entry : std::filesystem::directory_iterator(owner.path())) entries.push_back(entry.path());
+        for (const auto& path : entries) {
+            if (stop && stop->load()) break;
+            try {
+                long long last=0;
+                if (std::filesystem::is_directory(path)) {
+                    // Batches are stamped in the server's time once it is known;
+                    // file times follow this computer's clock, right or wrong.
+                    auto state=Readability::Unreadable;
+                    const auto file=LastBatch(path);
+                    const auto batch=file.empty() ? std::nullopt : Load(file,state);
+                    if (state==Readability::Locked) {++failed;continue;}
+                    last=batch ? batch->capturedThrough : writtenMs(file.empty() ? path : file);
+                } else last=writtenMs(path);
+                if (last<timeMs) std::filesystem::remove_all(path);
+            } catch (const std::filesystem::filesystem_error&) {++failed;}
+        }
+        return failed;
+    }
+    std::size_t CaptureSpool::RecoverInterrupted(const std::atomic_bool* stop) const {
         std::size_t quarantined=0;
         if (!std::filesystem::exists(root)) return quarantined;
+        std::exception_ptr failure;
         // Run before this instance's workers process new sessions. Another
         // EuroScope process sharing the directory keeps its own capture alive.
         for (const auto& owner : std::filesystem::directory_iterator(root)) {
             if (!owner.is_directory() || owner.path().filename()=="quarantine") continue;
             for (const auto& recording : std::filesystem::directory_iterator(owner.path())) {
+                if (stop && stop->load()) return quarantined;
                 if (!recording.is_directory()) continue;
-                std::optional<PendingBatch> last;
-                std::vector<std::filesystem::path> temporary, unreadable;
-                bool locked=false;
-                for (const auto& entry : std::filesystem::directory_iterator(recording.path())) {
-                    const auto extension=entry.path().extension();
-                    if (extension!=".json" && extension!=".acked" && extension!=".tmp") continue;
-                    Readability state;
-                    auto batch=Load(entry.path(),state);
-                    if (state==Readability::Locked) {locked=true;continue;}
-                    if (!batch) {
-                        // A partial .tmp is an unfinished write and never uploaded.
-                        if (extension!=".tmp") unreadable.push_back(entry.path());
-                        continue;
-                    }
-                    if (!last || batch->sequence > last->sequence) last=std::move(*batch);
-                    if (extension==".tmp") temporary.push_back(entry.path());
-                }
-                // Without every file's content the latest sequence is unknown:
-                // leave this recording for the next launch.
-                if (locked || (last && OtherWriterIsAlive(*last))) continue;
-                for (const auto& path : unreadable) {
-                    if (!SetAside(path)) {locked=true;continue;}
-                    ++quarantined;
-                }
-                if (locked) continue;
-                if (!unreadable.empty()) {
-                    // Re-read: placeholders may now be the latest batch.
-                    last.reset();
-                    for (const auto& entry : std::filesystem::directory_iterator(recording.path())) {
-                        const auto extension=entry.path().extension();
-                        if (extension!=".json" && extension!=".acked" && extension!=".tmp") continue;
-                        Readability state;
-                        auto batch=Load(entry.path(),state);
-                        if (state==Readability::Locked) {locked=true;break;}
-                        if (batch && (!last || batch->sequence > last->sequence)) last=std::move(batch);
-                    }
-                }
-                if (locked || !last || OtherWriterIsAlive(*last)) continue;
-                for (const auto& path : temporary) {
-                    auto finalPath=path;finalPath.replace_extension("");
-                    // An existing final file wins: the .tmp is a replacement
-                    // interrupted before its atomic swap.
-                    if (!std::filesystem::exists(finalPath)) std::filesystem::rename(path,finalPath);
-                    else std::filesystem::remove(path);
-                }
-                if (!last || last->batch.contains("endedAt")) continue;
-                auto end=last->capturedThrough;
-                for (const auto& event : last->batch.at("events")) end=std::max(end,event.at("time").get<long long>());
-                auto finalBatch=last->batch;
-                finalBatch["endedAt"]=end;
-                finalBatch["capturedThrough"]=end;
-                finalBatch["interrupted"]=true;
-                finalBatch["events"]=nlohmann::json::array();
-                PersistBatch(last->owner,last->recordingId,last->sequence+1,finalBatch,true);
+                try {quarantined+=RecoverSession(recording.path(),stop);}
+                catch (const std::exception&) {if (!failure) failure=std::current_exception();}
             }
         }
+        if (failure) std::rethrow_exception(failure);
+        return quarantined;
+    }
+    std::size_t CaptureSpool::RecoverSession(const std::filesystem::path& recording, const std::atomic_bool* stop) const {
+        std::size_t quarantined=0;
+        // Unsaved sessions keep all their files, so read only the last batch and
+        // interrupted writes. The uploader sets other unreadable files aside.
+        const auto lastPath=LastBatch(recording);
+        std::optional<PendingBatch> last;
+        std::vector<std::filesystem::path> temporary, unreadable;
+        bool locked=false;
+        for (const auto& entry : std::filesystem::directory_iterator(recording)) {
+            const auto extension=entry.path().extension();
+            if (extension!=".json" && extension!=".acked" && extension!=".tmp") continue;
+            if (extension!=".tmp" && entry.path()!=lastPath) continue;
+            if (stop && stop->load()) return 0;
+            Readability state;
+            auto batch=Load(entry.path(),state);
+            if (state==Readability::Locked) {locked=true;continue;}
+            if (!batch) {
+                // A partial .tmp is an unfinished write and never uploaded.
+                if (extension!=".tmp") unreadable.push_back(entry.path());
+                continue;
+            }
+            if (!last || batch->sequence > last->sequence) last=std::move(*batch);
+            if (extension==".tmp") temporary.push_back(entry.path());
+        }
+        // Without every file's content the latest sequence is unknown:
+        // leave this recording for the next launch.
+        if (locked || (last && OtherWriterIsAlive(*last))) return 0;
+        for (const auto& path : unreadable) {
+            if (!SetAside(path)) {locked=true;continue;}
+            ++quarantined;
+        }
+        if (locked) return quarantined;
+        if (!unreadable.empty()) {
+            // Re-read: placeholders may now be the latest batch.
+            last.reset();
+            for (const auto& entry : std::filesystem::directory_iterator(recording)) {
+                const auto extension=entry.path().extension();
+                if (extension!=".json" && extension!=".acked" && extension!=".tmp") continue;
+                Readability state;
+                auto batch=Load(entry.path(),state);
+                if (state==Readability::Locked) {locked=true;break;}
+                if (batch && (!last || batch->sequence > last->sequence)) last=std::move(batch);
+            }
+        }
+        if (locked || !last || OtherWriterIsAlive(*last)) return quarantined;
+        for (const auto& path : temporary) {
+            auto finalPath=path;finalPath.replace_extension("");
+            // An existing final file wins: the .tmp is a replacement
+            // interrupted before its atomic swap.
+            if (!std::filesystem::exists(finalPath)) std::filesystem::rename(path,finalPath);
+            else std::filesystem::remove(path);
+        }
+        if (last->batch.contains("endedAt")) return quarantined;
+        auto end=last->capturedThrough;
+        for (const auto& event : last->batch.at("events")) end=std::max(end,event.at("time").get<long long>());
+        auto finalBatch=last->batch;
+        finalBatch["endedAt"]=end;
+        finalBatch["capturedThrough"]=end;
+        finalBatch["interrupted"]=true;
+        finalBatch["events"]=nlohmann::json::array();
+        PersistBatch(last->owner,last->recordingId,last->sequence+1,finalBatch,true);
         return quarantined;
     }
 }

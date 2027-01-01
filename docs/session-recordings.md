@@ -89,8 +89,9 @@ The plugin reuses `[api] enabled` and `baseurl`. For example,
 `https://api.flightstrips.dk/api/recordings/...`. Plain HTTP is permitted only for
 localhost/127.0.0.1 development. The plugin obtains current bearer tokens from the
 existing `AuthenticationService`; tokens are never written to recording files.
-Recording spool files live beside the plugin under `session-recordings/<CID>/`.
-That directory must be writable and should remain outside source control.
+Recording spool files live beside the plugin under `session-recordings/<CID>/`, and
+those of [unsaved sessions](#unsaved-sessions) under `unsaved-session-recordings/<CID>/`.
+These directories must be writable and should remain outside source control.
 
 For ESplayback, configure the FlightStrips API origin independently of its hosting
 origin. Register an Auth0 SPA client at the existing `auth.flightstrips.dk` tenant,
@@ -484,7 +485,21 @@ resume for everyone during a rollback.
 
 A controller can save a session late because its radar waits on their computer and its
 FlightStrips activity waits on the server. For that, the plugin registers a session it has
-not uploaded. No released plugin does this yet; they upload every session.
+not uploaded. The plugin can do this, but uploads every session until it can ask the
+controller.
+
+An unsaved session's files are beside the plugin under `unsaved-session-recordings/<CID>/`, not
+in `session-recordings`, where earlier plugin versions upload everything they find. It is
+written in batches of up to ten seconds, so a crash can lose that much. Saving moves its folder
+to `session-recordings`, and it uploads from the start: a running one while the rest is
+captured, and before any other backlog. While the folder cannot be moved, for example because
+another program has a file open, the session continues in it and the move is tried again, also
+after a restart. About every 30 seconds the plugin reports its running session and asks for the
+decisions on ended ones. It deletes a discarded session's files, including quarantined ones; if
+that session is still running, nothing more is captured until the controller disconnects or
+changes callsign. Without an answer it keeps the files. Sessions captured more than 60 days ago
+by the server's clock are deleted whenever the plugin has contact with it, whoever they belong
+to: a session can be saved up to 30 days after it ended, and uploaded up to 30 days after that.
 
 All requests act on the caller's own sessions. Approved reviewers cannot see them, and an
 `owner` naming anyone else is a 403.

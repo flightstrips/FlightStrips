@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -18,6 +19,13 @@ namespace FlightStrips::recordings {
         std::uint64_t writerStartedAt=0;
     };
 
+    // What the server needs to know of a session to keep its strip activity.
+    struct SessionSummary {
+        std::string owner, recordingId, controllerCallsign;
+        long long startedAt=0, capturedThrough=0;
+        std::optional<long long> endedAt;
+    };
+
     // No EuroScope, HTTP, or authentication dependencies. Only the disk worker
     // writes batches; the uploader can acknowledge immutable files concurrently.
     class CaptureSpool {
@@ -30,10 +38,17 @@ namespace FlightStrips::recordings {
         // that cannot be opened (locked by antivirus or a backup tool, or
         // denied) is left alone and, with the rest of its recording, skipped
         // for this pass.
-        std::vector<PendingBatch> Pending(const std::string& owner, std::size_t* quarantined=nullptr) const;
+        // At most MaxPending batches, those of the recording `first` before any
+        // other, so a backlog does not hold up the recording in progress. Leaves
+        // the recordings in `skip` out.
+        std::vector<PendingBatch> Pending(const std::string& owner, std::size_t* quarantined=nullptr,
+                                          const std::string& first={}, const std::vector<std::string>& skip={}) const;
+        static constexpr std::size_t MaxPending=32;
         void Acknowledge(const PendingBatch& batch) const;
-        // Returns how many unreadable files were quarantined.
-        std::size_t RecoverInterrupted() const;
+        // Returns how many unreadable files were quarantined. A session that
+        // cannot be recovered does not keep the others from it; the first such
+        // error is thrown at the end. Returns early once stop is set.
+        std::size_t RecoverInterrupted(const std::atomic_bool* stop=nullptr) const;
         // Moves a file the server can never accept, or that cannot be read,
         // out of the upload queue. It is kept under <root>/quarantine.
         void Quarantine(const std::filesystem::path& path) const;
@@ -45,12 +60,33 @@ namespace FlightStrips::recordings {
         // an acknowledged copy or writes an empty placeholder for each missing
         // file; returns how many it supplied (0: all are still queued here).
         std::size_t FillGap(const PendingBatch& batch, long long expected) const;
+        std::vector<std::string> SessionIds(const std::string& owner) const;
+        // Describes a session that has ended. Empty while it runs, while another
+        // running instance owns it, or while its last file cannot be read.
+        std::optional<SessionSummary> Ended(const std::string& owner, const std::string& recordingId) const;
+        // Marks a session as saved, so that is not forgotten if the move that
+        // follows fails and the plugin closes. Does nothing if it is not here.
+        void MarkSaved(const std::string& owner, const std::string& recordingId) const;
+        bool IsMarkedSaved(const std::string& owner, const std::string& recordingId) const;
+        // Moves a session with all its batches into another spool on the same
+        // volume. Returns false when it is not here. Throws when it could not
+        // be moved completely; calling it again continues.
+        bool MoveTo(const CaptureSpool& destination, const std::string& owner, const std::string& recordingId) const;
+        // Deletes a session, including its quarantined files.
+        void Remove(const std::string& owner, const std::string& recordingId) const;
+        // Deletes every owner's sessions whose last batch is from before the
+        // given time, and quarantined files last written before it. Returns how
+        // many could not be read or deleted. Returns early once stop is set.
+        std::size_t RemoveOlderThan(long long timeMs, const std::atomic_bool* stop=nullptr) const;
     private:
         // Locked: the file could not be opened or read, so its content is
         // unknown and it is retried later. Unreadable: it opened, but holds no
         // valid batch (empty, truncated or damaged).
         enum class Readability {Ok, Locked, Unreadable};
         static std::optional<PendingBatch> Load(const std::filesystem::path& path, Readability& state);
+        // The path of the last batch in a session's folder, or an empty one.
+        static std::filesystem::path LastBatch(const std::filesystem::path& recording);
+        std::size_t RecoverSession(const std::filesystem::path& recording, const std::atomic_bool* stop) const;
         void PersistBatch(const std::string& owner, const std::string& id, long long sequence,
                           const nlohmann::json& batch, bool recovery) const;
         bool QuarantineUnreadable(const std::filesystem::path& path) const;

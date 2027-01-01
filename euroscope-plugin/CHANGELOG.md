@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.12.0](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.11.0...plugin/v2.12.0) (2027-01-01)
+
+
+### Features
+
+* make the EuroScope plugin panel easier to read ([#1665](https://github.com/flightstrips/FlightStrips/issues/1665)) ([677afa8](https://github.com/flightstrips/FlightStrips/commit/677afa8ae291131f0d9c6dc75098ec1f4c960342))
+* **playback:** ask whether to record a session ([#1671](https://github.com/flightstrips/FlightStrips/issues/1671)) ([4964020](https://github.com/flightstrips/FlightStrips/commit/4964020d6fc45f1ef16cedff34f5861605264de3))
+* **playback:** show when a session is recorded and let controllers stop it ([#1660](https://github.com/flightstrips/FlightStrips/issues/1660)) ([73931e5](https://github.com/flightstrips/FlightStrips/commit/73931e596d40a190329c6363ae10822d85bb3bdc))
+* **playback:** upload radio audio when the controller chooses it ([#1663](https://github.com/flightstrips/FlightStrips/issues/1663)) ([5c42627](https://github.com/flightstrips/FlightStrips/commit/5c42627519c6ed0aa26d5ac408d0abeac9bbe261))
+
+
+### Bug Fixes
+
+* **playback:** say that radio audio is also saved for sessions that are not recorded ([#1674](https://github.com/flightstrips/FlightStrips/issues/1674)) ([7b2338b](https://github.com/flightstrips/FlightStrips/commit/7b2338bc33faca443f0d0fe6422e785b5d443460))
+* **playback:** upload the radio audio of short recordings ([#1672](https://github.com/flightstrips/FlightStrips/issues/1672)) ([6c59834](https://github.com/flightstrips/FlightStrips/commit/6c598348730563022bba8da7a69921f877eae5cf))
+
 ## [2.11.0](https://github.com/flightstrips/FlightStrips/compare/plugin/v2.10.0...plugin/v2.11.0) (2027-01-01)
 
 

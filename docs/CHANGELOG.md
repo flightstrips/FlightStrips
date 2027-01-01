@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.20.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.19.0...docs/v1.20.0) (2027-01-01)
+
+
+### Features
+
+* make the EuroScope plugin panel easier to read ([#1665](https://github.com/flightstrips/FlightStrips/issues/1665)) ([677afa8](https://github.com/flightstrips/FlightStrips/commit/677afa8ae291131f0d9c6dc75098ec1f4c960342))
+* **playback:** ask whether to record a session ([#1671](https://github.com/flightstrips/FlightStrips/issues/1671)) ([4964020](https://github.com/flightstrips/FlightStrips/commit/4964020d6fc45f1ef16cedff34f5861605264de3))
+* **playback:** keep radio audio with saved sessions ([#1661](https://github.com/flightstrips/FlightStrips/issues/1661)) ([1732f24](https://github.com/flightstrips/FlightStrips/commit/1732f24e2e91a605604af5be8b156693c153f08e))
+* **playback:** play a session's radio audio in the web player ([#1662](https://github.com/flightstrips/FlightStrips/issues/1662)) ([7a47ee7](https://github.com/flightstrips/FlightStrips/commit/7a47ee7db90c334ebd6ae60675d44f7d528ba8d7))
+* **playback:** show when a session is recorded and let controllers stop it ([#1660](https://github.com/flightstrips/FlightStrips/issues/1660)) ([73931e5](https://github.com/flightstrips/FlightStrips/commit/73931e596d40a190329c6363ae10822d85bb3bdc))
+* **playback:** upload radio audio when the controller chooses it ([#1663](https://github.com/flightstrips/FlightStrips/issues/1663)) ([5c42627](https://github.com/flightstrips/FlightStrips/commit/5c42627519c6ed0aa26d5ac408d0abeac9bbe261))
+
+
+### Bug Fixes
+
+* **playback:** say that radio audio is also saved for sessions that are not recorded ([#1674](https://github.com/flightstrips/FlightStrips/issues/1674)) ([7b2338b](https://github.com/flightstrips/FlightStrips/commit/7b2338bc33faca443f0d0fe6422e785b5d443460))
+* **playback:** upload the radio audio of short recordings ([#1672](https://github.com/flightstrips/FlightStrips/issues/1672)) ([6c59834](https://github.com/flightstrips/FlightStrips/commit/6c598348730563022bba8da7a69921f877eae5cf))
+
 ## [1.19.0](https://github.com/flightstrips/FlightStrips/compare/docs/v1.18.2...docs/v1.19.0) (2027-01-01)
 
 

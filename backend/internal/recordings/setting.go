@@ -60,8 +60,8 @@ func (s *Store) Setting(ctx context.Context, owner string) (Setting, error) {
 
 // SetSetting stores owner's choice. Turning recording off also ends the
 // recordings in progress where they are: what was uploaded stays, and what the
-// plugin still sends for them is accepted and discarded. Repeating the current
-// choice changes nothing.
+// plugin still sends for them is accepted and discarded. Unsaved sessions are
+// discarded. Repeating the current choice changes nothing.
 func (s *Store) SetSetting(ctx context.Context, owner string, enabled bool) (Setting, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -78,6 +78,17 @@ func (s *Store) SetSetting(ctx context.Context, owner string, enabled bool) (Set
 		if open, err = lockOpenRecordings(ctx, tx, owner); err != nil {
 			return Setting{}, err
 		}
+		// Only removing activity needs to wait for a running compaction. No
+		// session can be registered meanwhile.
+		var unsaved bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM controller_unsaved_sessions WHERE owner_cid=$1)`, owner).Scan(&unsaved); err != nil {
+			return Setting{}, err
+		}
+		if unsaved {
+			if err = lockJournalChunks(ctx, tx); err != nil {
+				return Setting{}, err
+			}
+		}
 	}
 	// clock_timestamp: now() is from before the wait for the locks.
 	if _, err = tx.Exec(ctx, `INSERT INTO controller_recording_settings(owner_cid,enabled,changed_at)
@@ -91,14 +102,22 @@ func (s *Store) SetSetting(ctx context.Context, owner string, enabled bool) (Set
 			return Setting{}, err
 		}
 	}
+	if !enabled {
+		if err = s.dropUnsaved(ctx, tx, owner); err != nil {
+			return Setting{}, err
+		}
+	}
 	if err = tx.Commit(ctx); err != nil {
 		return Setting{}, err
 	}
 	return s.Setting(ctx, owner)
 }
 
+// lockOpenRecordings locks owner's recordings in progress and unsaved sessions,
+// in id order, and returns their ids.
 func lockOpenRecordings(ctx context.Context, tx pgx.Tx, owner string) ([]string, error) {
-	rows, err := tx.Query(ctx, `SELECT id::text FROM controller_recordings WHERE owner_cid=$1 AND source='plugin' AND ended_at IS NULL ORDER BY id`, owner)
+	rows, err := tx.Query(ctx, `SELECT id::text FROM controller_recordings WHERE owner_cid=$1 AND source='plugin' AND ended_at IS NULL
+        UNION SELECT id::text FROM controller_unsaved_sessions WHERE owner_cid=$1 ORDER BY 1`, owner)
 	if err != nil {
 		return nil, err
 	}

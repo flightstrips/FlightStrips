@@ -74,7 +74,7 @@ off. Recording stops when less than
 
 ## Configuration
 
-Apply migrations `0069` to `0079` through the normal migration command before
+Apply migrations `0069` to `0079` and `0081` through the normal migration command before
 running the updated backend. PostgreSQL stores metadata, ordered batch digests,
 radar events and the operational journal. Radar is stored in zstd-compressed
 chunks: a recording in progress keeps a short raw tail that is compacted every
@@ -304,7 +304,8 @@ at once.
 
 Controllers can delete their own recordings from the playback library through
 `DELETE /api/recordings/{id}`; absent and other owners' IDs return 404. Deleting a
-plugin recording also removes the journal rows only that recording covered. The ID
+plugin recording also removes the activity that no other recording or unsaved session of the
+same controller and callsign needs. The ID
 is kept as a tombstone: later plugin batches for it are accepted and discarded, so a
 plugin that is still recording or recovering never retries forever. Deleting an
 uploaded recording and uploading the same file again works: the re-import clears
@@ -420,7 +421,8 @@ ended is kept until both its last checkpoint and its last received batch are tha
 Both the end and the checkpoint come from the clock of the controller's computer.
 An uploaded log is kept for 365 days from its latest upload, however old its content
 is: uploading the same log again renews it, or stores it anew once removed. The backend
-looks for expired sessions every hour and removes them one at a time. Each leaves a
+looks for expired sessions every hour and removes them one at a time. A session that was
+not saved is kept for 30 days instead (see [Unsaved sessions](#unsaved-sessions)). Each leaves a
 tombstone, as a deletion does, so a plugin that still holds data for it has that data
 accepted and discarded. Tombstones hold only the id, the owner's CID and the time, and
 are kept.
@@ -429,9 +431,10 @@ Activity that none of the controller's own recordings can show is removed 48 hou
 happened, or within the hour after that. It waits because a recording's first upload can
 arrive late, for example after a crash or while the plugin cannot upload. This covers controllers whose plugin does not
 record, activity after a deleted recording, and what earlier versions stored without a
-recording. A recording without an end counts as covering 48 hours from its start, because a
-delayed upload may still extend it. If a session's first upload arrives more than 48 hours
-late, its older FlightStrips activity is gone; its radar is complete.
+recording. Activity of an unsaved session stays for as long as that session does.
+A recording or unsaved session without an end counts as covering 48 hours from its start, because a
+delayed upload may still extend it. If the first upload of a session that was not
+registered as unsaved arrives more than 48 hours late, its older FlightStrips activity is gone; its radar is complete.
 
 Activity of an expired or deleted recording that no other recording of the controller covers
 goes the same way, normally within an hour of the expiry. As a fallback, all activity older
@@ -457,7 +460,9 @@ replica. While it is off, no journal rows or board snapshots are written for tha
 controller and their plugin's batches are answered with 204 and discarded, before they are
 validated and whatever they hold, up to the 2 MiB limit. Turning it off
 ends recordings in progress at their last checkpoint. They stay replayable, as do older
-ones, and approved access to them is unchanged. Activity journaled after that checkpoint,
+ones, and approved access to them is unchanged. All unsaved sessions of the controller are
+discarded at once; the request can wait a few seconds for a running compaction. That includes a saved one whose first batch has not arrived; one that is
+still uploading ends at its last checkpoint and loses the rest. Activity journaled after that checkpoint,
 normally at most ten seconds but more after a crash or while uploads are stuck, belongs to
 no recording, so deleting the recording does not remove it.
 
@@ -474,6 +479,63 @@ Uploading a log by hand works either way.
 Migration `0079` adds the choice. A replica from before it does not check the choice, so
 do not offer the control until every replica is replaced, and expect recording to
 resume for everyone during a rollback.
+
+## Unsaved sessions
+
+A controller can save a session late because its radar waits on their computer and its
+FlightStrips activity waits on the server. For that, the plugin registers a session it has
+not uploaded. No released plugin does this yet; they upload every session.
+
+All requests act on the caller's own sessions. Approved reviewers cannot see them, and an
+`owner` naming anyone else is a 403.
+
+- `PUT /api/recordings/unsaved/{uuid}` with
+  `{"scope":"LIVE","controllerCallsign","startedAt","capturedThrough","endedAt"?}` registers a
+  session, and repeated, moves its checkpoint. The id is the one its upload will use. The
+  rules are those of an upload batch, but there is no `events` field: radar is refused. It
+  returns `{status}`, which tells the plugin what to do:
+  - `unsaved`: keep the session on the computer;
+  - `save`: the controller asked for it to be saved, so upload it from sequence 0;
+  - `saved`: a recording of it exists, so continue uploading;
+  - `discarded`: delete it. It was discarded, has expired, or recording is turned off.
+- `GET /api/recordings/unsaved` returns
+  `{sessions:[{id,controllerCallsign,startedAt,capturedThrough,endedAt,saveRequested,expiresAt}]}`,
+  newest first, with times in epoch milliseconds.
+- `POST /api/recordings/unsaved/{uuid}/save` asks the plugin to upload the session and returns
+  `{status}`: `save`, or `saved` if it already is a recording. An unknown session is a 404.
+- `DELETE /api/recordings/unsaved/{uuid}` discards it (204, also when repeated). A session that
+  is already a recording is a 409; delete the recording instead.
+
+The first registration of a running session stores its opening board, like the first batch of a
+recording. While it runs, and its plugin registered it again within the last two minutes, it
+also gets the board snapshots taken every 10 minutes. An ended session stays ended. Registering
+the same id with another start or callsign is a 409.
+
+The session becomes a recording with its first uploaded batch, whether or not anyone asked for
+that through the API. From then on it follows the rules for recordings. While a backlog is
+uploading, the library shows the session as being recorded.
+
+Discarding removes the session's activity at once, except what another recording or unsaved
+session of the same controller and callsign needs. A session without an end counts as lasting
+up to 48 hours here, or only to its last checkpoint if it began before the discarded one.
+While an unsaved session is being uploaded, it reaches at least as far as it was registered.
+Discarding leaves a tombstone, as a deletion does. Activity that was still waiting to be written at that
+moment, or that follows while the controller stays online, is removed after two days, or with
+an earlier session without an end that began less than 48 hours before it. The last request
+counts: discarding a session that was asked to be saved, but has not started uploading,
+discards it. A plugin that is asking the controller must therefore withdraw its question once
+the status is `save`.
+
+An unsaved session expires 30 days after its end. One without an end expires 30 days after both
+its last checkpoint and its last registration. One that was asked to be saved waits for 30 days
+from that request if that is later, because the computer with its radar may be off. Its
+activity is removed with it, under the same rules as discarding. Expiry runs every
+hour and follows the server clock; the session's own times come from the controller's computer.
+
+Migration `0081` adds the sessions. Number `0080` is not part of recordings. Backends from
+before it do not know unsaved sessions and remove their activity after 48 hours. Release a plugin
+that registers sessions only once every replica is replaced, and expect a rollback to lose the
+older part of their strip history. Their radar is not affected.
 
 ## Shared access
 

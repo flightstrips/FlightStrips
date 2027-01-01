@@ -287,6 +287,7 @@ type ControllerRecording struct {
 	LastSequence       int64
 	Source             string
 	ImportDigest       []byte
+	RegisteredThrough  *int64
 }
 
 type ControllerRecordingAccess struct {
@@ -335,6 +336,17 @@ type ControllerRecordingTombstone struct {
 	ID        pgtype.UUID
 	OwnerCid  string
 	DeletedAt pgtype.Timestamptz
+}
+
+type ControllerUnsavedSession struct {
+	ID                 pgtype.UUID
+	OwnerCid           string
+	ControllerCallsign string
+	StartedAt          int64
+	CapturedThrough    int64
+	EndedAt            *int64
+	SaveRequestedAt    pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
 }
 
 type Coordination struct {

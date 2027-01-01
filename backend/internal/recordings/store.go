@@ -97,6 +97,11 @@ func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b 
 		if err != nil {
 			return err
 		}
+		// From here the recording keeps the session's activity.
+		if _, err = tx.Exec(ctx, `WITH saved AS (DELETE FROM controller_unsaved_sessions WHERE id=$1 AND owner_cid=$2 RETURNING COALESCE(ended_at,captured_through) AS through)
+            UPDATE controller_recordings SET registered_through=saved.through FROM saved WHERE id=$1`, id, owner); err != nil {
+			return err
+		}
 	}
 	var started, last, storedCheckpoint int64
 	var callsign, source string

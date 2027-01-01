@@ -22,13 +22,17 @@ const (
 	uncoveredChunkViewers = 200
 )
 
-// recordingEnd is the last moment a plugin recording can show. One still open
-// may yet be extended by a delayed upload, up to the longest span allowed.
-const recordingEnd = `COALESCE(r.ended_at,r.started_at+$1::bigint)`
+// uncovered is the condition that no covering session r matches. It asks each
+// table on its own: PostgreSQL does not use their indexes for an anti-join with
+// coveringSessions, and sorts both tables instead.
+func uncovered(match string) string {
+	return `NOT EXISTS (SELECT 1 FROM controller_recordings r WHERE r.source='plugin' AND ` + match + `)
+        AND NOT EXISTS (SELECT 1 FROM controller_unsaved_sessions r WHERE ` + match + `)`
+}
 
 // dropUncoveredActivity removes the activity of controllers that none of their
-// recordings can show: they were not recording, or deleted the recording while
-// it went on. It returns how much it removed, counted once per controller. A
+// sessions can show: they were not recording, or deleted or discarded the
+// session while it went on. It returns how much it removed, counted once per controller. A
 // fault in the journal does not keep compacted activity stored.
 func (s *Store) dropUncoveredActivity(ctx context.Context, pause time.Duration) (int, error) {
 	before := s.clock().Add(-uncoveredGrace).UnixMilli()
@@ -93,9 +97,8 @@ func (s *Store) dropUncoveredJournal(ctx context.Context, after, before int64) (
 		if err := tx.QueryRow(ctx, `WITH picked AS MATERIALIZED (
                 SELECT id,owner_cid,controller_callsign,happened_at FROM controller_activity_journal
                 WHERE id>$2 AND happened_at<$3 ORDER BY id LIMIT $4)
-            SELECT COALESCE(max(id),0),COALESCE(array_agg(id) FILTER (WHERE NOT EXISTS (
-                SELECT 1 FROM controller_recordings r WHERE r.owner_cid=p.owner_cid AND r.controller_callsign=p.controller_callsign
-                  AND r.source='plugin' AND p.happened_at BETWEEN r.started_at AND `+recordingEnd+`)),'{}') FROM picked p`,
+            SELECT COALESCE(max(id),0),COALESCE(array_agg(id) FILTER (WHERE `+uncovered(`r.owner_cid=p.owner_cid AND r.controller_callsign=p.controller_callsign
+                AND p.happened_at BETWEEN r.started_at AND `+recordingEnd)+`),'{}') FROM picked p`,
 			maxRecordingSpan.Milliseconds(), after, before, uncoveredJournalRows).Scan(&last, &ids); err != nil || len(ids) == 0 {
 			return err
 		}
@@ -112,9 +115,8 @@ func (s *Store) dropUncoveredJournal(ctx context.Context, after, before int64) (
 func (s *Store) dropUncoveredViewers(ctx context.Context, chunk int64, viewer int, before int64) (removed int, last *viewerPart, err error) {
 	err = s.uncoveredTransaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT v.chunk_id,v.first_at,v.viewer,v.offsets,v.owner_cid,v.controller_callsign FROM controller_activity_chunk_viewers v
-            WHERE (v.chunk_id,v.viewer)>($2,$3) AND v.first_at<$5 AND NOT EXISTS (
-                SELECT 1 FROM controller_recordings r WHERE r.owner_cid=v.owner_cid AND r.controller_callsign=v.controller_callsign
-                  AND r.source='plugin' AND r.started_at<=v.first_at AND `+recordingEnd+`>=v.last_at)
+            WHERE (v.chunk_id,v.viewer)>($2,$3) AND v.first_at<$5 AND `+uncovered(`r.owner_cid=v.owner_cid AND r.controller_callsign=v.controller_callsign
+                AND r.started_at<=v.first_at AND `+recordingEnd+`>=v.last_at`)+`
             ORDER BY v.chunk_id,v.viewer LIMIT $4`, maxRecordingSpan.Milliseconds(), chunk, viewer, uncoveredChunkViewers, before)
 		if err != nil {
 			return err
@@ -157,8 +159,8 @@ func recordedIntervals(ctx context.Context, tx pgx.Tx, parts []viewerPart) (map[
 		// Offsets are not negative and a chunk spans at most this long.
 		to = max(to, p.firstAt+journalChunkSpan.Milliseconds())
 	}
-	rows, err := tx.Query(ctx, `SELECT r.owner_cid,r.controller_callsign,r.started_at,`+recordingEnd+` FROM controller_recordings r
-        WHERE r.owner_cid=ANY($2) AND r.source='plugin' AND r.started_at<=$4 AND `+recordingEnd+`>=$3`,
+	rows, err := tx.Query(ctx, `SELECT r.owner_cid,r.controller_callsign,r.started_at,`+recordingEnd+` FROM `+coveringSessions+`
+        WHERE r.owner_cid=ANY($2) AND r.started_at<=$4 AND `+recordingEnd+`>=$3`,
 		maxRecordingSpan.Milliseconds(), owners, from, to)
 	if err != nil {
 		return nil, err

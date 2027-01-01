@@ -44,6 +44,10 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /recordings", a.list)
 	mux.HandleFunc("GET /recordings/setting", a.setting)
 	mux.HandleFunc("PUT /recordings/setting", a.changeSetting)
+	mux.HandleFunc("GET /recordings/unsaved", a.listUnsaved)
+	mux.HandleFunc("PUT /recordings/unsaved/{id}", a.keepUnsaved)
+	mux.HandleFunc("POST /recordings/unsaved/{id}/save", a.saveUnsaved)
+	mux.HandleFunc("DELETE /recordings/unsaved/{id}", a.discardUnsaved)
 	mux.HandleFunc("GET /recordings/access", a.accessOverview)
 	mux.HandleFunc("POST /recordings/access/requests/{owner}", a.requestAccess)
 	mux.HandleFunc("DELETE /recordings/access/requests/{owner}", a.withdrawAccess)
@@ -288,7 +292,9 @@ func (a *API) append(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
+	// The id's lock hashes its text, so use one spelling everywhere.
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
 		http.Error(w, "invalid id", 400)
 		return
 	}
@@ -305,7 +311,7 @@ func (a *API) append(w http.ResponseWriter, r *http.Request) {
 	if discarder, ok := a.store.(interface {
 		DiscardUpload(context.Context, string, string) (bool, error)
 	}); ok {
-		discard, err := discarder.DiscardUpload(r.Context(), owner, r.PathValue("id"))
+		discard, err := discarder.DiscardUpload(r.Context(), owner, id.String())
 		if apiError(w, err) {
 			return
 		}
@@ -322,7 +328,7 @@ func (a *API) append(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid recording batch", 400)
 		return
 	}
-	if apiError(w, a.store.Append(r.Context(), owner, r.PathValue("id"), sequence, batch)) {
+	if apiError(w, a.store.Append(r.Context(), owner, id.String(), sequence, batch)) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -357,7 +363,7 @@ func apiError(w http.ResponseWriter, err error) bool {
 		http.Error(w, "not found", 404)
 	case errors.Is(err, ErrStaleCursor):
 		http.Error(w, "live cursor no longer matches this recording; open it again", 409)
-	case errors.Is(err, ErrAccessChanged), errors.Is(err, ErrAccessState):
+	case errors.Is(err, ErrAccessChanged), errors.Is(err, ErrAccessState), errors.Is(err, ErrAlreadySaved):
 		http.Error(w, err.Error(), 409)
 	case errors.Is(err, ErrConflict):
 		http.Error(w, "recording conflict: this id already contains different data", 409)

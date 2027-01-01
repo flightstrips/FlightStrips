@@ -176,15 +176,16 @@ func (s *Store) recordBoardSnapshots(ctx context.Context, session int32, owner, 
 	return nil
 }
 
-// RecordPeriodicSnapshots gives every live controller with a plugin recording
-// in progress a fresh board snapshot. Replay rebuilds a backward seek from the
+// RecordPeriodicSnapshots gives every live controller with a session
+// in progress, saved or not, a fresh board snapshot. Replay rebuilds a backward seek from the
 // nearest earlier snapshot, so this bounds how much history it re-applies in a
 // quiet session that otherwise has only its opening snapshot.
 func (s *Store) RecordPeriodicSnapshots(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT owner_cid,controller_callsign FROM controller_recordings
-        WHERE source='plugin' AND ended_at IS NULL AND NOT interrupted AND updated_at > now()-interval '2 minutes'`)
+	rows, err := s.pool.Query(ctx, `SELECT owner_cid,controller_callsign FROM controller_recordings
+        WHERE source='plugin' AND ended_at IS NULL AND NOT interrupted AND updated_at > now()-interval '2 minutes'
+        UNION SELECT owner_cid,controller_callsign FROM controller_unsaved_sessions WHERE ended_at IS NULL AND updated_at > now()-interval '2 minutes'`)
 	if err != nil {
 		return err
 	}

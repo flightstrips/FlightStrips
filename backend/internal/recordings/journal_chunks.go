@@ -86,13 +86,14 @@ func lockJournalChunks(ctx context.Context, tx pgx.Tx) error {
 }
 
 // RunMaintenance moves settled activity into shared chunks, drops deleted
-// activity from them, removes expired recordings and activity no recording
-// covers and, if enabled, packs older ones, until ctx ends. They alternate batch by batch: a large backlog must not keep deleted or expired
+// activity from them, removes expired recordings, unsaved sessions and activity
+// no session covers and, if enabled, packs older ones, until ctx ends. They alternate batch by batch: a large backlog must not keep deleted or expired
 // activity stored until it is worked through.
 func (s *Store) RunMaintenance(ctx context.Context) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	workers.Go(func() { s.runExpiry(ctx) })
+	workers.Go(func() { s.runUnsavedExpiry(ctx) })
 	workers.Go(func() { s.runUncovered(ctx) })
 	if s.packOldRecordings {
 		workers.Go(func() { s.runPacking(ctx) })
@@ -439,14 +440,14 @@ func compareJournalRows(a, b journalRow) int {
 }
 
 // deleteChunkedActivity takes the owner out of compacted activity in
-// [started, end] that no other remaining recording of the callsign covers.
+// [started, end] that no other remaining session of the callsign needs.
 // It takes effect at once, but leaves the chunks as they are: rewriting all of
 // a long session would outlast the request. scrubChunks does that afterwards.
-func deleteChunkedActivity(ctx context.Context, tx pgx.Tx, owner, callsign, recordingID string, started, end int64) error {
+func deleteChunkedActivity(ctx context.Context, tx pgx.Tx, owner, callsign, id string, started, end int64) error {
 	type interval struct{ from, to int64 }
-	rows, err := tx.Query(ctx, `SELECT started_at,COALESCE(ended_at,captured_through) FROM controller_recordings
-        WHERE id<>$1 AND owner_cid=$2 AND controller_callsign=$3 AND source='plugin'
-          AND started_at<=$5 AND COALESCE(ended_at,captured_through)>=$4`, recordingID, owner, callsign, started, end)
+	rows, err := tx.Query(ctx, `SELECT r.started_at,`+neededUntil("$5")+` FROM `+coveringSessions+`
+        WHERE r.id<>$2 AND r.owner_cid=$3 AND r.controller_callsign=$4 AND r.started_at<=$6 AND `+neededUntil("$5")+`>=$5`,
+		maxRecordingSpan.Milliseconds(), id, owner, callsign, started, end)
 	if err != nil {
 		return err
 	}

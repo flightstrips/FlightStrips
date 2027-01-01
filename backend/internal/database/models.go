@@ -337,6 +337,17 @@ type ControllerRecordingTombstone struct {
 	DeletedAt pgtype.Timestamptz
 }
 
+type ControllerUnsavedSession struct {
+	ID                 pgtype.UUID
+	OwnerCid           string
+	ControllerCallsign string
+	StartedAt          int64
+	CapturedThrough    int64
+	EndedAt            *int64
+	SaveRequestedAt    pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+}
+
 type Coordination struct {
 	ID            int32
 	Session       int32

@@ -97,6 +97,10 @@ func (s *Store) Append(ctx context.Context, owner, id string, sequence int64, b 
 		if err != nil {
 			return err
 		}
+		// From here the recording keeps the session's activity.
+		if _, err = tx.Exec(ctx, `DELETE FROM controller_unsaved_sessions WHERE id=$1 AND owner_cid=$2`, id, owner); err != nil {
+			return err
+		}
 	}
 	var started, last, storedCheckpoint int64
 	var callsign, source string

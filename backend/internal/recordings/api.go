@@ -44,6 +44,10 @@ func (a *API) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /recordings", a.list)
 	mux.HandleFunc("GET /recordings/setting", a.setting)
 	mux.HandleFunc("PUT /recordings/setting", a.changeSetting)
+	mux.HandleFunc("GET /recordings/unsaved", a.listUnsaved)
+	mux.HandleFunc("PUT /recordings/unsaved/{id}", a.keepUnsaved)
+	mux.HandleFunc("POST /recordings/unsaved/{id}/save", a.saveUnsaved)
+	mux.HandleFunc("DELETE /recordings/unsaved/{id}", a.discardUnsaved)
 	mux.HandleFunc("GET /recordings/access", a.accessOverview)
 	mux.HandleFunc("POST /recordings/access/requests/{owner}", a.requestAccess)
 	mux.HandleFunc("DELETE /recordings/access/requests/{owner}", a.withdrawAccess)
@@ -357,7 +361,7 @@ func apiError(w http.ResponseWriter, err error) bool {
 		http.Error(w, "not found", 404)
 	case errors.Is(err, ErrStaleCursor):
 		http.Error(w, "live cursor no longer matches this recording; open it again", 409)
-	case errors.Is(err, ErrAccessChanged), errors.Is(err, ErrAccessState):
+	case errors.Is(err, ErrAccessChanged), errors.Is(err, ErrAccessState), errors.Is(err, ErrAlreadySaved):
 		http.Error(w, err.Error(), 409)
 	case errors.Is(err, ErrConflict):
 		http.Error(w, "recording conflict: this id already contains different data", 409)

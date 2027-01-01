@@ -35,6 +35,29 @@ if(NOT protobuf_POPULATED)
     add_subdirectory("${protobuf_SOURCE_DIR}" "${protobuf_BINARY_DIR}" EXCLUDE_FROM_ALL)
 endif()
 
+# Opus compresses radio audio before it is uploaded. Also linked statically.
+set(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(OPUS_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE)
+set(OPUS_STATIC_RUNTIME OFF CACHE BOOL "" FORCE)
+set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+        opus
+        GIT_REPOSITORY https://github.com/xiph/opus.git
+        GIT_TAG v1.5.2
+        GIT_SHALLOW TRUE
+)
+FetchContent_GetProperties(opus)
+if(NOT opus_POPULATED)
+    FetchContent_Populate(opus)
+    # Abseil caches BUILD_TESTING as ON, and Opus then registers tests that this
+    # build leaves out, whatever OPUS_BUILD_TESTING says.
+    set(BUILD_TESTING OFF)
+    add_subdirectory("${opus_SOURCE_DIR}" "${opus_BINARY_DIR}" EXCLUDE_FROM_ALL)
+    unset(BUILD_TESTING)
+endif()
+
 # Export compile commands for language servers
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 

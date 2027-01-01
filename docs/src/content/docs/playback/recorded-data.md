@@ -21,13 +21,13 @@ A recorded session includes:
 
 An uploaded log includes your CID, the start and end times, radar positions and flight plans, with the file name as the session name.
 
-Audio, private messages, VACS data, sign-in tokens, passwords, email addresses and local IP addresses are not stored in a recording.
+Private messages, VACS data, sign-in tokens, passwords, email addresses and local IP addresses are not stored in a recording. Audio is stored only if you [turn on its upload](#upload-radio-audio).
 
 The plugin keeps unsent data, data the server refused, and a small part of sent sessions, in the `session-recordings` folder beside the plugin on your computer.
 
-### Radio audio on your PC
+### Radio audio
 
-The plugin can also save your TrackAudio sound while it records a session. This is off until you turn it on, and the audio is never uploaded. It needs Windows 11.
+The plugin can also save your TrackAudio sound on your PC while it records a session. This is off until you turn it on. It needs Windows 11.
 
 To turn it on, select **Record radio audio** in the FlightStrips panel in EuroScope. In plugin versions later than 2.11.0, it is under **Settings**. Select it again to stop immediately. Your session recording continues.
 
@@ -40,6 +40,23 @@ When it is on, the plugin saves:
 Sound from other programs is not saved. Windows shows that EuroScope uses your microphone while TrackAudio is connected to voice. You do not hear yourself.
 
 The files are in the `session-audio` folder beside the plugin, in one folder per session. The plugin deletes a session's audio when its newest file is more than 30 days old. It checks when EuroScope starts and every six hours while it runs, also when the setting is off. If you stop using the plugin, or want to delete the audio earlier, delete the folder yourself. Deleting a session in Playback does not delete the audio on your PC.
+
+### Upload radio audio
+
+To hear the audio in Playback, also select **Upload radio audio** under **Settings** in the FlightStrips panel in EuroScope. It needs a plugin version later than 2.11.0. This is a separate choice and is off until you turn it on.
+
+- Only audio recorded while this is on is uploaded. Earlier sessions are never uploaded.
+- If you [stop the recording](/playback/#stop-recording-a-session), the audio recorded until then is still uploaded.
+- The audio belongs to your session. If you have not saved the session yet, its audio stays on your PC until you do.
+- Only you can play it. Controllers you approved see your session without sound.
+- It is deleted from the server 30 days after the session ended, or when you delete the session. Copies can remain in database backups for a time.
+- The files on your PC stay there, as described above.
+
+If you clear **Upload radio audio**, uploading stops immediately, and audio that was still waiting is not uploaded later. Audio that was already uploaded stays with its session. To remove it, delete the session.
+
+If you run several EuroScope windows, change this in the window that records the session.
+
+Uploading needs about 180 kB per minute of sound. The plugin compresses it with the Opus codec ([licence](https://github.com/flightstrips/FlightStrips/blob/main/euroscope-plugin/THIRD_PARTY_NOTICES.md)).
 
 ### Strip changes without a recorded session
 
@@ -57,6 +74,7 @@ Recordings that belong to other controllers can contain your work, and those con
 
 ## How long it is kept
 
+- Uploaded radio audio is deleted 30 days after its session ended.
 - A recorded session is deleted 365 days after it ended.
 - An uploaded log is deleted 365 days after you last uploaded it.
 - The strip and board changes behind a session are deleted within a few days after that.
@@ -75,7 +93,7 @@ Deleting your session does not remove recordings that belong to other controller
 
 ## Turn recording off
 
-To stop saving radio audio, clear **Record radio audio** in the FlightStrips panel. In plugin versions later than 2.11.0, it is under **Settings**. The rest of this section is about the session recording.
+To stop saving radio audio, clear **Record radio audio** in the FlightStrips panel. In plugin versions later than 2.11.0, it is under **Settings**. To stop only its upload, clear **Upload radio audio**. The rest of this section is about the session recording.
 
 You can [stop the recording](/playback/#stop-recording-a-session) each time you control. There is currently no setting to turn recording off for good. Making recording a choice is tracked in [issue 1383](https://github.com/flightstrips/FlightStrips/issues/1383). You can also delete your sessions afterwards. This does not remove [strip changes stored without a recorded session](#strip-changes-without-a-recorded-session).
 

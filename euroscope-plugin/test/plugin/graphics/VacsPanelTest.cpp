@@ -142,7 +142,9 @@ TEST(VacsPanelTest, RenderNativeScalePreviewsWithActualEuroScopeFont) {
         data.continuousHoldGuidance = false;
         data.radioAudioRecording = true;
         render(L"native-preview/expanded-radio-audio.png", false);
-        data.radioAudioRecording = false;
+        data.radioAudioUpload = true;
+        render(L"native-preview/expanded-radio-audio-upload.png", false);
+        data.radioAudioRecording = data.radioAudioUpload = false;
         data.recordingState = recordings::RecordingState::Recording;
         render(L"native-preview/expanded-recording.png", false);
         data.recordingState = recordings::RecordingState::Off;

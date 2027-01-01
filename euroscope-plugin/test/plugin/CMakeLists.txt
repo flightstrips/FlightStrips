@@ -62,6 +62,8 @@ set(ALL_FILES
         recordings/CaptureClockTest.cpp
         recordings/RadioAudioFilesTest.cpp
         recordings/RadioAudioServiceTest.cpp
+        recordings/OpusFileTest.cpp
+        recordings/RadioAudioUploaderTest.cpp
         recordings/WindowsRadioAudioTest.cpp
         recordings/UnsavedSessionsTest.cpp
         recordings/RecordingChoiceTest.cpp
@@ -245,7 +247,7 @@ set(ADDITIONAL_LIBRARY_DEPENDENCIES
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE libcrypto.lib libssl.lib libcurl_a.lib)
-target_link_libraries(${PROJECT_NAME} PRIVATE protobuf::libprotobuf-lite)
+target_link_libraries(${PROJECT_NAME} PRIVATE protobuf::libprotobuf-lite opus)
 
 target_link_libraries(${PROJECT_NAME} PUBLIC ${ADDITIONAL_LIBRARY_DEPENDENCIES})
 

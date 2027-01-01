@@ -29,6 +29,7 @@ namespace FlightStrips::graphics {
         bool showStats{false};
         bool continuousHoldGuidance{false};
         bool radioAudioRecording{false};
+        bool radioAudioUpload{false};
         recordings::RecordingState recordingState{recordings::RecordingState::Unavailable};
         vacs::View vacsView{};
         bool vacsEnabled{false};

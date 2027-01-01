@@ -24,6 +24,9 @@ namespace FlightStrips::http {
     // Must run on a worker. Does not follow redirects with bearer credentials.
     static BearerResponse PutJson(const std::string& url, const std::string& body,
                                 const std::string& bearer, const std::atomic_bool& stop);
+    // Must run on a worker. Same credential and cancellation rules as PutJson, with time for a larger body.
+    static BearerResponse PutBytes(const std::string& url, const std::string& body, const std::string& contentType,
+                                 const std::string& bearer, const std::atomic_bool& stop);
     // Must run on a worker. Same credential and cancellation rules as PutJson.
     static BearerResponse GetWithBearer(const std::string& url, const std::string& bearer, const std::atomic_bool& stop);
     static bool DownloadFile(const std::string& url, const std::string& outputPath);

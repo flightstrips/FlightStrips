@@ -13,7 +13,7 @@
 #include "websocket/WebSocketService.h"
 #include "vacs/VacsService.h"
 
-namespace FlightStrips::recordings { class RadioAudioService; class RecordingService; }
+namespace FlightStrips::recordings { class RadioAudioService; class RadioAudioUploader; class RecordingService; }
 
 namespace FlightStrips {
     class FlightStripsPlugin;
@@ -36,6 +36,7 @@ namespace FlightStrips::graphics {
                             std::shared_ptr<PdcClearancePopupState> pdcPopup,
                             std::shared_ptr<vacs::VacsService> vacsService,
                             std::weak_ptr<recordings::RadioAudioService> radioAudioService,
+                            std::weak_ptr<recordings::RadioAudioUploader> radioAudioUploader,
                             std::weak_ptr<recordings::RecordingService> recordingService,
                             std::shared_ptr<RecordingWindowState> recordingWindow,
                             FlightStripsPlugin* plugin);
@@ -69,6 +70,7 @@ namespace FlightStrips::graphics {
         FlightStripsPlugin *m_plugin;
         std::shared_ptr<vacs::VacsService> vacsService_;
         std::weak_ptr<recordings::RadioAudioService> radioAudioService_;
+        std::weak_ptr<recordings::RadioAudioUploader> radioAudioUploader_;
         std::weak_ptr<recordings::RecordingService> recordingService_;
         std::shared_ptr<RecordingWindowState> recordingWindow_;
         [[nodiscard]] recordings::RecordingState GetRecordingState() const;

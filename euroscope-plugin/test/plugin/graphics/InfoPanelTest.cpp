@@ -83,7 +83,7 @@ TEST(InfoPanelTest, FoldedSectionsShowOnlyTheirHeading) {
     InfoPanelData data{};
     data.connected = true;
     const auto folded = CalculateInfoPanelLayout(data, Menubar);
-    for (const int id : {Ids::ContinuousHoldGuidance, Ids::RadioAudioRecording, Ids::VacsMiniPreference}) EXPECT_EQ(FindObject(folded, id), nullptr);
+    for (const int id : {Ids::ContinuousHoldGuidance, Ids::RadioAudioRecording, Ids::RadioAudioUpload, Ids::VacsMiniPreference}) EXPECT_EQ(FindObject(folded, id), nullptr);
     EXPECT_EQ(Find(folded, "Frequency"), nullptr);
     ASSERT_NE(FindObject(folded, Ids::SettingsToggle), nullptr);
     EXPECT_FALSE(FindObject(folded, Ids::SettingsToggle)->on);
@@ -92,12 +92,16 @@ TEST(InfoPanelTest, FoldedSectionsShowOnlyTheirHeading) {
     data.showSettings = true;
     data.radioAudioRecording = true;
     const auto settings = CalculateInfoPanelLayout(data, Menubar);
-    for (const int id : {Ids::ContinuousHoldGuidance, Ids::RadioAudioRecording, Ids::VacsMiniPreference}) {
+    for (const int id : {Ids::ContinuousHoldGuidance, Ids::RadioAudioRecording, Ids::RadioAudioUpload, Ids::VacsMiniPreference}) {
         ASSERT_NE(FindObject(settings, id), nullptr);
         EXPECT_EQ(FindObject(settings, id)->on, id == Ids::RadioAudioRecording);
         EXPECT_NE(FindObject(settings, id)->help, nullptr);
     }
     EXPECT_EQ(Find(settings, "Frequency"), nullptr);
+    data.radioAudioRecording = false;
+    data.radioAudioUpload = true;
+    EXPECT_TRUE(FindObject(CalculateInfoPanelLayout(data, Menubar), Ids::RadioAudioUpload)->on);
+    EXPECT_FALSE(FindObject(CalculateInfoPanelLayout(data, Menubar), Ids::RadioAudioRecording)->on);
     EXPECT_GT(settings.height, folded.height);
 
     data.showSettings = false;

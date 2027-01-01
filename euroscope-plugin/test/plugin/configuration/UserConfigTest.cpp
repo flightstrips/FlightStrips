@@ -222,6 +222,20 @@ TEST_F(UserConfigRoundTripTest, FoldedPanelSectionsSurviveMovingTheWindow) {
     EXPECT_EQ(reopened.GetWindowState().x, 10);
 }
 
+TEST_F(UserConfigRoundTripTest, RadioAudioUploadDefaultsOffAndIsSeparateFromRecording) {
+    UserConfig existing(tmpPath);
+    existing.SetRadioAudioRecording(true);
+    EXPECT_FALSE(existing.GetRadioAudioUpload());
+    existing.SetRadioAudioUpload(true);
+    existing.SetRadioAudioRecording(false);
+
+    UserConfig reopened(tmpPath);
+    EXPECT_TRUE(reopened.GetRadioAudioUpload());
+    EXPECT_FALSE(reopened.GetRadioAudioRecording());
+    reopened.SetRadioAudioUpload(false);
+    EXPECT_FALSE(UserConfig(tmpPath).GetRadioAudioUpload());
+}
+
 TEST_F(UserConfigRoundTripTest, RadioAudioRecordingDefaultsOffAndPersistsBothChoices) {
     UserConfig(tmpPath).SetPreferSweatboxSession(true);
     UserConfig existing(tmpPath);

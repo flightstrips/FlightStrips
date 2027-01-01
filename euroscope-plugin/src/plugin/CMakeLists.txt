@@ -189,6 +189,10 @@ set(ALL_FILES
         recordings/WindowsRadioAudio.cpp
         recordings/RadioAudioService.h
         recordings/RadioAudioService.cpp
+        recordings/OpusFile.h
+        recordings/OpusFile.cpp
+        recordings/RadioAudioUploader.h
+        recordings/RadioAudioUploader.cpp
         vacs/VacsClient.cpp
         vacs/VacsClient.h
         vacs/VacsService.cpp
@@ -359,7 +363,7 @@ set(ADDITIONAL_LIBRARY_DEPENDENCIES
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE libcrypto.lib libssl.lib libcurl_a.lib)
-target_link_libraries(${PROJECT_NAME} PRIVATE protobuf::libprotobuf-lite)
+target_link_libraries(${PROJECT_NAME} PRIVATE protobuf::libprotobuf-lite opus)
 
 target_link_libraries(${PROJECT_NAME} PUBLIC ${ADDITIONAL_LIBRARY_DEPENDENCIES})
 

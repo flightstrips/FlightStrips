@@ -26,15 +26,15 @@ namespace FlightStrips::recordings {
             }
             return result.str();
         }
-        std::string Origin(std::string url) {
-            if (url.starts_with("wss://")) url.replace(0,6,"https://");
-            else if (url.starts_with("ws://")) url.replace(0,5,"http://");
-            if (!url.starts_with("https://") && !url.starts_with("http://localhost:") && !url.starts_with("http://127.0.0.1:"))
-                return {};
-            const auto slash=url.find('/',url.find("://")+3);
-            if (slash!=std::string::npos) url.resize(slash);
-            return url;
-        }
+    }
+    std::string ApiOrigin(std::string url) {
+        if (url.starts_with("wss://")) url.replace(0,6,"https://");
+        else if (url.starts_with("ws://")) url.replace(0,5,"http://");
+        if (!url.starts_with("https://") && !url.starts_with("http://localhost:") && !url.starts_with("http://127.0.0.1:"))
+            return {};
+        const auto slash=url.find('/',url.find("://")+3);
+        if (slash!=std::string::npos) url.resize(slash);
+        return url;
     }
     bool CanRecordController(int connection, const ConnectionState& state, int facility) {
         // Only the primary connects directly. The SDK can change roles between
@@ -54,7 +54,7 @@ namespace FlightStrips::recordings {
         std::string websocketUrl,std::filesystem::path root,bool enabled)
         : plugin(std::move(plugin)),authentication(std::move(authentication)),spool(root),
           unsavedSpool(root.parent_path()/"unsaved-session-recordings"),
-          apiOrigin(Origin(std::move(websocketUrl))),enabled(enabled && !apiOrigin.empty()) {
+          apiOrigin(ApiOrigin(std::move(websocketUrl))),enabled(enabled && !apiOrigin.empty()) {
         if (this->enabled) {
             diskWorker=std::thread(&RecordingService::PersistLoop,this);
             try {uploadWorker=std::thread(&RecordingService::UploadLoop,this);}

@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.25.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.24.0...backend/v3.25.0) (2027-01-01)
+
+
+### Features
+
+* **playback:** keep radio audio with saved sessions ([#1661](https://github.com/flightstrips/FlightStrips/issues/1661)) ([1732f24](https://github.com/flightstrips/FlightStrips/commit/1732f24e2e91a605604af5be8b156693c153f08e))
+* **playback:** upload radio audio when the controller chooses it ([#1663](https://github.com/flightstrips/FlightStrips/issues/1663)) ([5c42627](https://github.com/flightstrips/FlightStrips/commit/5c42627519c6ed0aa26d5ac408d0abeac9bbe261))
+
 ## [3.24.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.23.2...backend/v3.24.0) (2027-01-01)
 
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.25.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.24.0...frontend/v2.25.0) (2027-01-01)
+
+
+### Features
+
+* **playback:** play a session's radio audio in the web player ([#1662](https://github.com/flightstrips/FlightStrips/issues/1662)) ([7a47ee7](https://github.com/flightstrips/FlightStrips/commit/7a47ee7db90c334ebd6ae60675d44f7d528ba8d7))
+* **playback:** upload radio audio when the controller chooses it ([#1663](https://github.com/flightstrips/FlightStrips/issues/1663)) ([5c42627](https://github.com/flightstrips/FlightStrips/commit/5c42627519c6ed0aa26d5ac408d0abeac9bbe261))
+
 ## [2.24.0](https://github.com/flightstrips/FlightStrips/compare/frontend/v2.23.2...frontend/v2.24.0) (2026-12-31)
 
 

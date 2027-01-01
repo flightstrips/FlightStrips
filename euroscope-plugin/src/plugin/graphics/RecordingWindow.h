@@ -42,8 +42,8 @@ namespace FlightStrips::graphics {
     // Empty when there is nothing to record.
     [[nodiscard]] std::optional<RecordingWindowContent> BuildRecordingWindow(recordings::RecordingState state);
     [[nodiscard]] RecordingWindowLayout CalculateRecordingWindowLayout(const RecordingWindowContent& content, POINT position);
-    // Below the title bar, or above it when there is no room, so that a second
-    // click on the icon cannot hit a button of the window.
+    // Below the title bar, or above or beside it when there is no room, so that
+    // a second click on the icon cannot hit a button of the window.
     [[nodiscard]] POINT PlaceRecordingWindow(const RecordingWindowContent& content, const RECT& menubar, const RECT& radarArea);
     // In the title bar, so it also shows while the panel is minimized.
     [[nodiscard]] RECT CalculateRecordingIconRect(const RECT& menubar);

@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "graphics/InfoPanel.h"
 #include "graphics/InfoScreenObjectIds.h"
 #include "graphics/RecordingWindow.h"
 
@@ -58,6 +59,19 @@ namespace FlightStrips::graphics {
                 EXPECT_GE(window.top, radarArea.top);
                 EXPECT_LE(window.bottom, radarArea.bottom);
             }
+        }
+    }
+
+    TEST(RecordingWindowTest, OpensBesideItsIconOnAVeryLowScreen) {
+        const RECT radarArea{0, 0, 1000, 150};
+        const auto content = BuildRecordingWindow(RecordingState::Recording);
+        ASSERT_TRUE(content);
+        for (const int left : {0, 400, 840}) {
+            const RECT menubar{left, 80, left + 160, 95};
+            const auto placed = CalculateRecordingWindowLayout(*content, PlaceRecordingWindow(*content, menubar, radarArea)).window;
+            // As the screen does before drawing it.
+            const auto window = ClampRectToBounds(placed, radarArea);
+            EXPECT_TRUE(window.left >= menubar.right || window.right <= menubar.left) << left;
         }
     }
 

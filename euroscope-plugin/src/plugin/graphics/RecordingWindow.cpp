@@ -59,7 +59,10 @@ namespace FlightStrips::graphics {
         constexpr int gap = 2;
         const auto window = CalculateRecordingWindowLayout(content, {menubar.left, menubar.bottom + gap}).window;
         if (window.bottom <= radarArea.bottom) return {window.left, window.top};
-        return {window.left, menubar.top - gap - (window.bottom - window.top)};
+        const int above = menubar.top - gap - (window.bottom - window.top);
+        if (above >= radarArea.top) return {window.left, above};
+        const int right = menubar.right + gap;
+        return {right + WindowWidth <= radarArea.right ? right : menubar.left - gap - WindowWidth, menubar.top};
     }
 
     RECT CalculateRecordingIconRect(const RECT& menubar) {

@@ -14,17 +14,6 @@ namespace FlightStrips::recordings {
         Discarded, // Discarded, expired, or recording is turned off.
     };
 
-    // The controller whose running session was discarded: nothing more is
-    // captured until they disconnect, change callsign or someone else signs in.
-    // Being signed out for a while is none of these.
-    struct DiscardedSession {
-        std::string owner, callsign;
-        bool Blocks(bool connected, const std::string& currentOwner, const std::string& currentCallsign) {
-            if (!connected || currentCallsign!=callsign || (!currentOwner.empty() && currentOwner!=owner)) owner.clear();
-            return !owner.empty();
-        }
-    };
-
     // Writes a batch of a session that uploads, moving the session out of the
     // unsaved folder first if it is still there. If it cannot be moved now, the
     // batch joins it there, so it is on disk, and this returns false. The next

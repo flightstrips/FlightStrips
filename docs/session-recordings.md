@@ -6,7 +6,8 @@ https://github.com/flightstrips/FlightStrips/issues/1362 (board replay),
 https://github.com/flightstrips/FlightStrips/issues/1363 (external uploads).
 
 With the API enabled, the EuroScope plugin automatically records signed-in LIVE
-controllers above observer level on a direct connection. In a multi-screen setup,
+controllers above observer level on a direct connection, unless they stop it
+(see [The recording icon](#the-recording-icon)). In a multi-screen setup,
 only the primary EuroScope instance records. Opening or closing a proxy client
 leaves the primary recording running.
 
@@ -34,6 +35,21 @@ explicit allowlist. Credentials (tokens, secrets, authorization), email, local I
 addresses, private messages and VACS data are removed recursively. CIDs and
 attribution fields (for example who created an AMAN gap or decided a request) are
 kept, so a replay shows who made each change.
+
+## The recording icon
+
+Issue: https://github.com/flightstrips/FlightStrips/issues/1658.
+
+While there is a session that could be recorded, the title bar of the plugin panel has a
+record button, also when the panel is minimized: a ring with a red center while the session is
+recorded, crossed out while it is not. It opens a window to stop or start recording, so that one
+accidental click does neither.
+
+Stopping ends the recording as a disconnect does. Radar and radio audio are no longer captured,
+and the recording stays as it is. Starting again makes a new recording. The choice lasts as long
+as EuroScope runs and the controller is connected to the network; a reconnect within 10 minutes,
+another position, observing or signing out of the plugin does not change it. Strip activity after a stop belongs to no recording and is removed after two days,
+unless an earlier recording without an end still covers it.
 
 ## Radio audio
 
@@ -496,8 +512,7 @@ captured, and before any other backlog. While the folder cannot be moved, for ex
 another program has a file open, the session continues in it and the move is tried again, also
 after a restart. About every 30 seconds the plugin reports its running session and asks for the
 decisions on ended ones. It deletes a discarded session's files, including quarantined ones; if
-that session is still running, nothing more is captured until the controller disconnects or
-changes callsign. Without an answer it keeps the files. Sessions captured more than 60 days ago
+that session is still running, recording is stopped as with the icon. Without an answer it keeps the files. Sessions captured more than 60 days ago
 by the server's clock are deleted whenever the plugin has contact with it, whoever they belong
 to: a session can be saved up to 30 days after it ended, and uploaded up to 30 days after that.
 

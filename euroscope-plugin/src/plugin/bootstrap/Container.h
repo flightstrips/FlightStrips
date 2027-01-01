@@ -54,6 +54,7 @@ namespace FlightStrips {
     }
     namespace graphics {
         struct PdcClearancePopupState;
+        struct RecordingWindowState;
     }
 }
 
@@ -106,6 +107,7 @@ namespace FlightStrips {
 
         // PDC clearance popup shared state
         std::shared_ptr<graphics::PdcClearancePopupState> pdcPopup;
+        std::shared_ptr<graphics::RecordingWindowState> recordingWindow;
 
         // flight plan
         std::shared_ptr<flightplan::FlightPlanService> flightPlanService;

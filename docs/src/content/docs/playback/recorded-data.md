@@ -43,7 +43,7 @@ The files are in the `session-audio` folder beside the plugin, in one folder per
 
 ### Strip changes without a recorded session
 
-FlightStrips also stores strip and board changes with your CID when your plugin is connected to a live board but does not record the session, for example with a plugin older than 2.9.0. They do not appear in **My sessions**, so you cannot delete them there. They are deleted after about a year.
+FlightStrips also stores strip and board changes with your CID when your plugin is connected to a live board but does not record the session, for example after you stop recording or with a plugin older than 2.9.0. They do not appear in **My sessions**, so you cannot delete them there. They are normally deleted after about two days. They can stay longer if an earlier session of yours on the same position never got an end, for example after a crash.
 
 ### Other controllers in your recording
 
@@ -77,6 +77,6 @@ Deleting your session does not remove recordings that belong to other controller
 
 To stop saving radio audio, clear **Record radio audio** in the FlightStrips panel. The rest of this section is about the session recording.
 
-There is currently no setting to turn recording off. Making recording a choice is tracked in [issue 1383](https://github.com/flightstrips/FlightStrips/issues/1383). Until then, you can delete your sessions afterwards. This does not remove [strip changes stored without a recorded session](#strip-changes-without-a-recorded-session).
+You can [stop the recording](/playback/#stop-recording-a-session) each time you control. There is currently no setting to turn recording off for good. Making recording a choice is tracked in [issue 1383](https://github.com/flightstrips/FlightStrips/issues/1383). You can also delete your sessions afterwards. This does not remove [strip changes stored without a recorded session](#strip-changes-without-a-recorded-session).
 
 For how FlightStrips handles data in general, see [Data handling](https://flightstrips.dk/data-handling) and the [Privacy policy](https://flightstrips.dk/privacy).

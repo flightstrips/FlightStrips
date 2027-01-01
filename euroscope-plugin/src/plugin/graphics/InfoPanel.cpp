@@ -1,6 +1,7 @@
 #include "InfoPanel.h"
 
 #include "InfoScreenObjectIds.h"
+#include "RecordingWindow.h"
 
 namespace FlightStrips::graphics {
     namespace {
@@ -112,6 +113,7 @@ namespace FlightStrips::graphics {
         graphics.DrawLineButton(colors.buttonPen.get(), minimizeButton);
         const RECT headerDot = {menubar.right - 44, menubar.top + 4, menubar.right - 36, menubar.top + 12};
         graphics.FillEllipse(dotBrush, headerDot);
+        DrawRecordingIcon(screen, graphics, colors, menubar, data.recordingState);
 
         if (isMinimized) {
             if (data.vacsEnabled && data.vacsMiniPreference) DrawVacsPanel(screen, graphics, colors, menubar.left, menubar.top, true, true, true, data.vacsView);

@@ -1,5 +1,6 @@
 #pragma once
 #include "CaptureSpool.h"
+#include "RecordingChoice.h"
 #include "RecordingSession.h"
 #include "RetrySchedule.h"
 #include "UnsavedSessions.h"
@@ -12,6 +13,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -22,6 +24,8 @@
 namespace FlightStrips { class FlightStripsPlugin; }
 namespace FlightStrips::recordings {
     bool CanRecordController(int connection, const ConnectionState& state, int facility);
+    // Connected to the network, in any role. Playback and simulations are not.
+    bool IsOnNetwork(int connection);
 
     class RecordingService final : public handlers::TimedEventHandler,
         public handlers::RadarTargetEventHandler, public handlers::FlightPlanEventHandler {
@@ -38,6 +42,16 @@ namespace FlightStrips::recordings {
         // UI thread only. Uploads the running session from its start, and the
         // rest of it as it is captured.
         void SaveSession();
+        // UI thread only. What the controller is told.
+        [[nodiscard]] RecordingState State() const;
+        // Called on the UI thread when the state changed, at once after a stop.
+        void OnStateChange(std::function<void()> changed) {onStateChange=std::move(changed);}
+        // UI thread only. Starts within a second. An unsaved session is saved
+        // from its start.
+        void StartRecording();
+        // UI thread only. Ends the recording; what it has is kept. Nothing more
+        // is captured until StartRecording or the next time online.
+        void StopRecording();
         void OnTimer(int counter) override;
         // EuroScope's UI thread only.
         [[nodiscard]] std::optional<RecordingSession> CurrentSession() const;
@@ -63,7 +77,11 @@ namespace FlightStrips::recordings {
         // The last session that was unsaved. Kept when it ends, so that an
         // answer about it that arrives just then still counts.
         std::string heldSession;
-        DiscardedSession discarded;
+        RecordingChoice choice;
+        // Whether there is a session that could be recorded.
+        bool available=false;
+        RecordingState toldState=RecordingState::Unavailable;
+        std::function<void()> onStateChange;
         std::size_t bufferedBytes=0;
         long long startedAt=0, sequence=0, lastFlush=0;
         long long lastSweep=0, lastStamp=0;
@@ -92,6 +110,7 @@ namespace FlightStrips::recordings {
         bool diskReady=false, unsavedReady=false, drainRequested=false, drainDone=false;
         std::atomic_bool stopping=false;
         std::thread diskWorker, uploadWorker;
+        void TellState();
         void Flush(bool end=false, bool interrupted=false);
         void Add(const char* type, const std::string& callsign, nlohmann::json data);
         void PersistLoop();

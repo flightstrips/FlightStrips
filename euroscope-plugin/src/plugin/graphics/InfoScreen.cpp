@@ -6,6 +6,7 @@
 
 #include "plugin/FlightStripsPlugin.h"
 #include "recordings/RadioAudioService.h"
+#include "recordings/RecordingService.h"
 #include "websocket/Events.h"
 
 namespace FlightStrips::graphics {
@@ -34,6 +35,8 @@ namespace FlightStrips::graphics {
                            std::shared_ptr<PdcClearancePopupState> pdcPopup,
                            std::shared_ptr<vacs::VacsService> vacsService,
                            std::weak_ptr<recordings::RadioAudioService> radioAudioService,
+                           std::weak_ptr<recordings::RecordingService> recordingService,
+                           std::shared_ptr<RecordingWindowState> recordingWindow,
                            FlightStripsPlugin* plugin)
         : authService(authenticationService),
           userConfig(config),
@@ -42,7 +45,10 @@ namespace FlightStrips::graphics {
           m_runwayService(runwayService),
           m_pdcPopup(std::move(pdcPopup)),
           m_plugin(plugin),
-          radioAudioService_(std::move(radioAudioService)) {
+          radioAudioService_(std::move(radioAudioService)),
+          recordingService_(std::move(recordingService)),
+          recordingWindow_(std::move(recordingWindow)) {
+        if (recordingWindow_) recordingWindow_->screens[this] = [this] { RequestRefresh(); };
         vacsService_ = std::move(vacsService);
         if (vacsService_) vacsService_->AttachScreen(this, [this] { RequestRefresh(); });
         const auto state = userConfig->GetWindowState();
@@ -50,7 +56,10 @@ namespace FlightStrips::graphics {
         isMinimized = state.minimized;
     }
 
-    InfoScreen::~InfoScreen() { if (vacsService_) vacsService_->DetachScreen(this); }
+    InfoScreen::~InfoScreen() {
+        if (vacsService_) vacsService_->DetachScreen(this);
+        if (recordingWindow_) recordingWindow_->screens.erase(this);
+    }
 
     void InfoScreen::OnRefresh(HDC hDC, int Phase) {
         if (Phase != EuroScopePlugIn::REFRESH_PHASE_AFTER_LISTS) {
@@ -64,13 +73,14 @@ namespace FlightStrips::graphics {
             });
         }
 
-        if (!isOpen) {
-            return;
-        }
-
         if (hdcHandle != hDC) {
             hdcHandle = hDC;
             graphics.SetHandle(hdcHandle);
+        }
+
+        if (!isOpen) {
+            DrawRecordingWindowIfOpen();
+            return;
         }
 
         const auto panelData = BuildInfoPanelData();
@@ -79,6 +89,7 @@ namespace FlightStrips::graphics {
 
         DrawInfoPanel(this, graphics, colors, menubar, panelData, isMinimized);
         if (isMinimized) {
+            DrawRecordingWindowIfOpen();
             canClick = true;
             return;
         }
@@ -91,7 +102,47 @@ namespace FlightStrips::graphics {
             }
         }
 
+        DrawRecordingWindowIfOpen();
         canClick = true;
+    }
+
+    recordings::RecordingState InfoScreen::GetRecordingState() const {
+        const auto service = recordingService_.lock();
+        return service ? service->State() : recordings::RecordingState::Unavailable;
+    }
+
+    void InfoScreen::DrawRecordingWindowIfOpen() {
+        if (!recordingWindow_ || !recordingWindow_->isOpen) return;
+        const auto content = BuildRecordingWindow(GetRecordingState());
+        if (!content) {
+            recordingWindow_->isOpen = false;
+            return;
+        }
+        const POINT wanted = recordingWindow_->position.value_or(POINT{menubar.left, menubar.bottom + 2});
+        // Screens differ in size, so this does not change the shared position.
+        const RECT window = ClampRectToBounds(CalculateRecordingWindowLayout(*content, wanted).window, GetRadarArea());
+        DrawRecordingWindow(this, graphics, colors, *content, {window.left, window.top});
+    }
+
+    bool InfoScreen::HandleRecordingClick(const int objectType, const int button) {
+        if (objectType < InfoScreenObjectIds::RecordingIcon || objectType > InfoScreenObjectIds::RecordingClose) return false;
+        if (!recordingWindow_ || button != EuroScopePlugIn::BUTTON_LEFT) return true;
+        if (objectType == InfoScreenObjectIds::RecordingIcon) {
+            recordingWindow_->isOpen = !recordingWindow_->isOpen;
+            if (const auto content = BuildRecordingWindow(GetRecordingState())) {
+                recordingWindow_->position = PlaceRecordingWindow(*content, menubar, GetRadarArea());
+            }
+        } else if (objectType != InfoScreenObjectIds::RecordingWindow) {
+            // A second click on a button that is gone must not do anything.
+            if (!recordingWindow_->isOpen) return true;
+            recordingWindow_->isOpen = false;
+            if (const auto service = recordingService_.lock()) {
+                if (objectType == InfoScreenObjectIds::RecordingStart) service->StartRecording();
+                else if (objectType == InfoScreenObjectIds::RecordingStop) service->StopRecording();
+            }
+        }
+        recordingWindow_->Refresh();
+        return true;
     }
 
     InfoPanelData InfoScreen::BuildInfoPanelData() const {
@@ -111,6 +162,7 @@ namespace FlightStrips::graphics {
         data.showStats = showStats_;
         data.continuousHoldGuidance = userConfig->GetContinuousHoldGuidance();
         data.radioAudioRecording = userConfig->GetRadioAudioRecording();
+        data.recordingState = GetRecordingState();
         if (vacsService_) {
             data.vacsView = vacsService_->GetView();
             data.vacsEnabled = vacsService_->Enabled();
@@ -198,6 +250,9 @@ namespace FlightStrips::graphics {
             m_pdcPopup->posX = Area.left;
             m_pdcPopup->posY = Area.top;
             RequestRefresh();
+        } else if (ObjectType == InfoScreenObjectIds::RecordingWindow && recordingWindow_) {
+            recordingWindow_->position = POINT{Area.left, Area.top};
+            recordingWindow_->Refresh();
         }
     }
 
@@ -205,6 +260,9 @@ namespace FlightStrips::graphics {
         if (HandleVacsClick(ObjectType, sObjectId, Pt, Button)) {
             canClick = true;
             RequestRefresh();
+            return;
+        }
+        if (HandleRecordingClick(ObjectType, Button)) {
             return;
         }
         if (!canClick) {

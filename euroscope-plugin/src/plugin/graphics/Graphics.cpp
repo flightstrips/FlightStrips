@@ -51,6 +51,15 @@ namespace graphics {
         graphics->DrawLine(pen, x, y1, x, y2);
     }
 
+    void Graphics::DrawLine(const Gdiplus::Pen *pen, const int x1, const int y1, const int x2, const int y2) const {
+        graphics->DrawLine(pen, x1, y1, x2, y2);
+    }
+
+    void Graphics::DrawEllipse(const Gdiplus::Pen *pen, const RECT &rect) const {
+        const auto gdi = ToGdiRect(rect);
+        graphics->DrawEllipse(pen, gdi);
+    }
+
     void Graphics::FillEllipse(const Gdiplus::Brush *brush, const RECT &rect) const {
         const auto gdi = ToGdiRect(rect);
         graphics->FillEllipse(brush, gdi);

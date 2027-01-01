@@ -17,6 +17,8 @@ namespace FlightStrips::graphics {
         void DrawLineButton(const Gdiplus::Pen* pen, const RECT& rect) const;
         void DrawHLine(const Gdiplus::Pen* pen, int x1, int y, int x2) const;
         void DrawVLine(const Gdiplus::Pen* pen, int x, int y1, int y2) const;
+        void DrawLine(const Gdiplus::Pen* pen, int x1, int y1, int x2, int y2) const;
+        void DrawEllipse(const Gdiplus::Pen* pen, const RECT& rect) const;
         void FillEllipse(const Gdiplus::Brush* brush, const RECT& rect) const;
         [[nodiscard]] std::string FitStringToWidth(const std::string& text, const RECT& rect, bool typographic = false) const;
 

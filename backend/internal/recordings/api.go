@@ -292,7 +292,9 @@ func (a *API) append(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := uuid.Parse(r.PathValue("id")); err != nil {
+	// The id's lock hashes its text, so use one spelling everywhere.
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
 		http.Error(w, "invalid id", 400)
 		return
 	}
@@ -309,7 +311,7 @@ func (a *API) append(w http.ResponseWriter, r *http.Request) {
 	if discarder, ok := a.store.(interface {
 		DiscardUpload(context.Context, string, string) (bool, error)
 	}); ok {
-		discard, err := discarder.DiscardUpload(r.Context(), owner, r.PathValue("id"))
+		discard, err := discarder.DiscardUpload(r.Context(), owner, id.String())
 		if apiError(w, err) {
 			return
 		}
@@ -326,7 +328,7 @@ func (a *API) append(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid recording batch", 400)
 		return
 	}
-	if apiError(w, a.store.Append(r.Context(), owner, r.PathValue("id"), sequence, batch)) {
+	if apiError(w, a.store.Append(r.Context(), owner, id.String(), sequence, batch)) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

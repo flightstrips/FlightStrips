@@ -12,3 +12,7 @@ CREATE TABLE controller_unsaved_sessions (
     updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX controller_unsaved_sessions_owner ON controller_unsaved_sessions(owner_cid, controller_callsign, started_at);
+
+-- How far a session saved later was known to reach when its upload began. Until
+-- the upload has caught up, its checkpoint says less.
+ALTER TABLE controller_recordings ADD COLUMN registered_through bigint;

@@ -4,6 +4,7 @@ import (
 	"FlightStrips/internal/pdc/testdata"
 	fe "FlightStrips/pkg/events/frontend"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -140,6 +141,33 @@ func TestPostgresNobodyTakesOverAnotherControllersUnsavedSession(t *testing.T) {
 	list, err := store.List(ctx, "1234567")
 	require.NoError(t, err)
 	require.Len(t, list, 1)
+}
+
+type uploadedIDs struct {
+	Archive
+	ids []string
+}
+
+func (s *uploadedIDs) DiscardUpload(_ context.Context, _, id string) (bool, error) {
+	s.ids = append(s.ids, id)
+	return false, nil
+}
+
+func (s *uploadedIDs) Append(_ context.Context, _, id string, _ int64, _ Batch) error {
+	s.ids = append(s.ids, id)
+	return nil
+}
+
+// Another spelling of an id would take another lock.
+func TestUploadsUseOneSpellingOfTheUnsavedSessionsID(t *testing.T) {
+	now := time.Now().UnixMilli()
+	raw, err := json.Marshal(Batch{Scope: "LIVE", ControllerCallsign: "EKCH_A_APP", StartedAt: now - 1000, CapturedThrough: now})
+	require.NoError(t, err)
+	const id = "abcdefab-cdef-4abc-8def-abcdefabcdef"
+	store := &uploadedIDs{}
+	response := accessRequest(t, store, "PUT", "/recordings/"+strings.ToUpper(id)+"/batches/0", "1234567", string(raw))
+	require.Equal(t, 204, response.Code, response.Body.String())
+	require.Equal(t, []string{id, id}, store.ids)
 }
 
 func TestPostgresSessionSavedWeeksLaterReplaysItsBoard(t *testing.T) {
@@ -453,6 +481,21 @@ func TestPostgresUnsavedSessionsExpireThirtyDaysAfterTheirEnd(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, removed)
 	require.Zero(t, countRows(t, pool, "controller_activity_journal"))
+}
+
+func TestPostgresAnUploadingSessionKeepsItsActivityWhenALaterOneGoes(t *testing.T) {
+	pool, _ := testdata.SetupTestDB(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+	started := time.Now().UnixMilli() - 10_000
+	require.Equal(t, StatusUnsaved, keep(t, store, recordingID, started, started+1000, true))
+	require.Equal(t, StatusUnsaved, keep(t, store, otherRecordingID, started+500, started+2000, true))
+	publish(t, pool, started+750, "strip_update", "BOTH", viewerA)
+	publish(t, pool, started+1500, "strip_update", "LATER", viewerA)
+	// Only the first batch has arrived: the checkpoint is far behind the end.
+	upload(t, store, recordingID, 0, started, false)
+	require.NoError(t, store.DiscardUnsaved(ctx, "1234567", otherRecordingID))
+	require.Equal(t, []string{"BOTH"}, journalLabels(t, pool, "1234567"))
 }
 
 func TestPostgresExpiryRemovesActivityDespiteAnEarlierCrashedRecording(t *testing.T) {

@@ -287,6 +287,7 @@ type ControllerRecording struct {
 	LastSequence       int64
 	Source             string
 	ImportDigest       []byte
+	RegisteredThrough  *int64
 }
 
 type ControllerRecordingAccess struct {

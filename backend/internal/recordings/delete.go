@@ -88,8 +88,9 @@ func runningEnd(started, checkpoint int64, now time.Time) int64 {
 }
 
 // coveringSessions are the sessions whose activity must stay: plugin recordings,
-// and unsaved sessions until they are saved, discarded or expire.
-const coveringSessions = `(SELECT id,owner_cid,controller_callsign,started_at,captured_through,ended_at FROM controller_recordings WHERE source='plugin'
+// and unsaved sessions until they are saved, discarded or expire. One that was
+// saved later still reaches as far as it was registered.
+const coveringSessions = `(SELECT id,owner_cid,controller_callsign,started_at,greatest(captured_through,registered_through) AS captured_through,ended_at FROM controller_recordings WHERE source='plugin'
     UNION ALL SELECT id,owner_cid,controller_callsign,started_at,captured_through,ended_at FROM controller_unsaved_sessions) r`
 
 // recordingEnd is the last moment such a session can show. One still open may

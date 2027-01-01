@@ -1,5 +1,6 @@
 #include "InitializePlugin.h"
 #include "recordings/RadioAudioService.h"
+#include "recordings/RadioAudioUploader.h"
 #include "recordings/RecordingService.h"
 #include "vacs/VacsService.h"
 #include "vacs/VacsRelay.h"
@@ -128,6 +129,31 @@ namespace FlightStrips {
                 if (const auto audio = weakAudio.lock()) audio->Update();
                 window->Refresh();
             });
+        this->container->radioAudioUploader = std::make_shared<recordings::RadioAudioUploader>(
+            this->container->filesystem->GetLocalFilePath("session-audio"),
+            this->container->appConfig->GetApiEnabled() ? recordings::ApiOrigin(this->container->appConfig->GetBaseUrl()) : std::string{},
+            [config = this->container->userConfig] { return config->GetRadioAudioUpload(); },
+            [weakAuthentication = std::weak_ptr<authentication::AuthenticationService>(this->container->authenticationService)] {
+                recordings::RadioAudioUploader::Account account;
+                const auto authentication = weakAuthentication.lock();
+                if (!authentication) return account;
+                const auto state = authentication->GetAuthenticationState();
+                if (state != authentication::AUTHENTICATED && state != authentication::REFRESH) return account;
+                account.token = authentication->GetAccessToken();
+                const auto claims = authentication::AuthenticationService::GetTokenPayload(account.token);
+                if (claims && claims->contains("vatsim/cid") && (*claims)["vatsim/cid"].is_string())
+                    account.cid = (*claims)["vatsim/cid"].get<std::string>();
+                return account;
+            },
+            [weakRecording = std::weak_ptr<recordings::RecordingService>(this->container->recordingService)] {
+                const auto recording = weakRecording.lock();
+                return recording ? recording->CurrentSession() : std::nullopt;
+            },
+            [weakPlugin](const std::string& message) {
+                if (const auto plugin = weakPlugin.lock()) plugin->Information(message);
+            },
+            &http::Http::PutBytes);
+        this->container->timedEventHandlers->RegisterHandler(this->container->radioAudioUploader);
         this->container->amanGainLossHandler = std::make_shared<TagItems::AMANGainLossHandler>(
             this->container->amanGainLossStore,
             [weakWebSocket](const std::string& airport) -> std::optional<std::string> {
@@ -295,6 +321,8 @@ namespace FlightStrips {
     }
 
     void InitializePlugin::EuroScopeCleanup() {
+        this->container->radioAudioUploader->Stop();
+        this->container->radioAudioUploader.reset();
         this->container->radioAudioService->Stop();
         this->container->radioAudioService.reset();
         this->container->recordingService->Stop();

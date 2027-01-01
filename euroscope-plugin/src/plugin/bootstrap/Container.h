@@ -1,5 +1,5 @@
 #pragma once
-namespace FlightStrips::recordings { class RecordingService; class RadioAudioService; }
+namespace FlightStrips::recordings { class RecordingService; class RadioAudioService; class RadioAudioUploader; }
 namespace FlightStrips::vacs { class VacsService; }
 
 namespace FlightStrips::messages { class MessageService; }
@@ -78,6 +78,7 @@ namespace FlightStrips {
         std::shared_ptr<authentication::AuthenticationService> authenticationService;
         std::shared_ptr<recordings::RecordingService> recordingService;
         std::shared_ptr<recordings::RadioAudioService> radioAudioService;
+        std::shared_ptr<recordings::RadioAudioUploader> radioAudioUploader;
 
         // FileSystem
         std::unique_ptr<filesystem::FileSystem> filesystem;

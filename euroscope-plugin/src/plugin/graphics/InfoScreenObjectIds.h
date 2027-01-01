@@ -11,6 +11,7 @@ namespace FlightStrips::graphics::InfoScreenObjectIds {
     inline constexpr int OpenAppButton = 8;
     inline constexpr int ContinuousHoldGuidance = 9;
     inline constexpr int RadioAudioRecording = 21;
+    inline constexpr int RadioAudioUpload = 22;
     inline constexpr int VacsEnabled = 30;
     inline constexpr int VacsMiniPreference = 31;
     inline constexpr int VacsStatus = 32;

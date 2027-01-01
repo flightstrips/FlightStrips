@@ -1,8 +1,10 @@
 #include "RadioAudioFiles.h"
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
@@ -18,18 +20,25 @@ namespace FlightStrips::recordings {
         bool IsQuiet(const std::span<const std::int16_t> samples) {
             return std::all_of(samples.begin(), samples.end(), [](const auto sample) { return std::abs(static_cast<int>(sample)) <= kSilence; });
         }
-        bool IsOurs(const std::filesystem::path& path) {
-            // UTF-8, because other files may have names that fit no code page.
-            const auto name = path.filename().u8string();
-            if (name == u8"index.jsonl") return true;
-            std::u8string_view time(name);
-            if (time.starts_with(u8"received-")) time.remove_prefix(9);
-            else if (time.starts_with(u8"transmitted-")) time.remove_prefix(12);
-            else return false;
-            if (!time.ends_with(u8".wav")) return false;
-            time.remove_suffix(4);
-            return !time.empty() && std::all_of(time.begin(), time.end(), [](const auto c) { return c >= u8'0' && c <= u8'9'; });
+        nlohmann::json AudioLine(const std::string& stream, const std::string& file, const long long startedAt, const long long frames) {
+            return {{"type", "audio"}, {"stream", stream}, {"file", file}, {"startedAt", startedAt}, {"endedAt", startedAt + FramesToMicros(frames)/1000}};
         }
+        bool IsUpload(const std::filesystem::path& path) { return path.filename() == RadioAudioFiles::kUpload || path.filename() == RadioAudioFiles::kUploadPart; }
+    }
+
+    bool RadioAudioFiles::IsFolderName(const std::string& text) {
+        return !text.empty() && std::all_of(text.begin(), text.end(), [](const unsigned char c) { return std::isalnum(c) || c == '-'; });
+    }
+    bool RadioAudioFiles::IsClip(const std::filesystem::path& path) {
+        // UTF-8, because other files may have names that fit no code page.
+        const auto name = path.u8string();
+        std::u8string_view time(name);
+        if (time.starts_with(u8"received-")) time.remove_prefix(9);
+        else if (time.starts_with(u8"transmitted-")) time.remove_prefix(12);
+        else return false;
+        if (!time.ends_with(u8".wav")) return false;
+        time.remove_suffix(4);
+        return !time.empty() && time.size() <= 15 && std::all_of(time.begin(), time.end(), [](const auto c) { return c >= u8'0' && c <= u8'9'; });
     }
 
     RadioAudioFiles::Wav::Wav(const std::filesystem::path& path) : file_(path, std::ios::binary | std::ios::trunc) { UpdateHeader(); }
@@ -64,7 +73,7 @@ namespace FlightStrips::recordings {
         : directory_(std::move(directory)), epoch_(std::move(epoch)) {
         std::filesystem::create_directories(directory_);
         // Appending: audio can be turned off and on again within one session.
-        index_.open(directory_/"index.jsonl", std::ios::binary | std::ios::app);
+        index_.open(directory_/kIndex, std::ios::binary | std::ios::app);
         auto line = session;
         line["type"] = "session";
         line["version"] = 1;
@@ -84,8 +93,7 @@ namespace FlightStrips::recordings {
         }
     }
     void RadioAudioFiles::Listed(const char* stream, const std::filesystem::path& path, const long long startedAt, const long long frames) {
-        Line({{"type", "audio"}, {"stream", stream}, {"file", path.filename().string()},
-              {"startedAt", startedAt}, {"endedAt", startedAt + FramesToMicros(frames)/1000}});
+        Line(AudioLine(stream, path.filename().string(), startedAt, frames));
     }
     void RadioAudioFiles::EndReceived() {
         if (!received_) return;
@@ -138,6 +146,44 @@ namespace FlightStrips::recordings {
     void RadioAudioFiles::Flush() { if (received_) received_->UpdateHeader(); }
     void RadioAudioFiles::Close() { EndReceived(); }
 
+    std::vector<nlohmann::json> RadioAudioFiles::ReadIndex(const std::filesystem::path& directory) {
+        std::ifstream file(directory/kIndex, std::ios::binary);
+        if (!file) throw std::runtime_error("could not read the audio index");
+        std::vector<nlohmann::json> lines;
+        // A line without its end is still being written.
+        for (std::string line; std::getline(file, line) && !file.eof();) {
+            auto json = nlohmann::json::parse(line, nullptr, false);
+            lines.push_back(json.is_object() ? std::move(json) : nlohmann::json());
+        }
+        return lines;
+    }
+    bool RadioAudioFiles::ListUnlisted(const std::filesystem::path& directory, const std::filesystem::file_time_type limit) {
+        std::set<std::string> listed;
+        for (const auto& line : ReadIndex(directory))
+            if (const auto file = line.find("file"); file != line.end() && file->is_string()) listed.insert(file->get<std::string>());
+        std::string added;
+        for (const auto& file : std::filesystem::directory_iterator(directory)) {
+            const auto name = file.path().filename();
+            if (!IsClip(name) || listed.contains(name.string()) || file.last_write_time() >= limit || file.file_size() <= kHeaderBytes) continue;
+            const auto text = name.stem().string();
+            const auto dash = text.find('-');
+            added += AudioLine(text.substr(0, dash), name.string(), std::stoll(text.substr(dash + 1)),
+                               static_cast<long long>((file.file_size() - kHeaderBytes)/2)).dump() + '\n';
+        }
+        if (added.empty()) return false;
+        // The audio is as old as it was: it is deleted by its age.
+        const auto written = std::filesystem::last_write_time(directory/kIndex);
+        {
+            // The crash may also have cut off the last line.
+            std::ofstream index(directory/kIndex, std::ios::binary | std::ios::app);
+            index << '\n' << added;
+            index.flush();
+            if (!index) throw std::runtime_error("could not write the audio index");
+        }
+        std::filesystem::last_write_time(directory/kIndex, written);
+        return true;
+    }
+
     void RadioAudioFiles::RemoveBefore(const std::filesystem::path& root, const std::filesystem::file_time_type limit) {
         namespace fs = std::filesystem;
         std::error_code error;
@@ -152,7 +198,9 @@ namespace FlightStrips::recordings {
                 bool keep = false;
                 std::error_code listing;
                 for (fs::directory_iterator file(session->path(), listing); !listing && file != end; file.increment(listing)) {
-                    if (!IsOurs(file->path())) continue;
+                    // Written long after the audio, so its age says nothing.
+                    if (IsUpload(file->path())) { files.push_back(file->path()); continue; }
+                    if (!IsClip(file->path().filename()) && file->path().filename() != kIndex) continue;
                     std::error_code unknown;
                     const auto written = file->last_write_time(unknown);
                     if (unknown || written >= limit) { keep = true; break; }

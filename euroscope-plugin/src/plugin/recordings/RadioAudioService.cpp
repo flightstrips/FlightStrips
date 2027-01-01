@@ -1,7 +1,6 @@
 #include "RadioAudioService.h"
 #include "Logger.hpp"
 #include <algorithm>
-#include <cctype>
 #include <cstdlib>
 #include <stdexcept>
 
@@ -18,10 +17,6 @@ namespace FlightStrips::recordings {
         constexpr auto kNoOutput = "TrackAudio's sound could not be recorded. Trying again.";
         constexpr auto kNoMicrophone = "TrackAudio's microphone could not be recorded. Your transmissions are listed, but their sound is missing.";
         constexpr auto kDisk = "Radio audio recording stopped: the audio could not be saved. Check free disk space and permissions.";
-
-        bool IsFolderName(const std::string& text) {
-            return !text.empty() && std::all_of(text.begin(), text.end(), [](const unsigned char c) { return std::isalnum(c) || c == '-'; });
-        }
     }
 
     RadioAudioService::RadioAudioService(std::filesystem::path root, std::shared_ptr<RadioAudioPlatform> platform, Connect connect,
@@ -187,7 +182,7 @@ namespace FlightStrips::recordings {
         if (options_.freeBytes(root_) < options_.minimumFreeBytes) throw std::runtime_error("too little free disk space");
     }
     void RadioAudioService::Open(Recording& recording, const RecordingSession& session) {
-        if (!IsFolderName(session.owner) || !IsFolderName(session.id)) throw std::runtime_error("unexpected session name");
+        if (!RadioAudioFiles::IsFolderName(session.owner) || !RadioAudioFiles::IsFolderName(session.id)) throw std::runtime_error("unexpected session name");
         {
             const std::lock_guard lock(mutex_);
             noticed_.clear();

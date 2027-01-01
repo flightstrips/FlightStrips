@@ -23,6 +23,8 @@
 
 namespace FlightStrips { class FlightStripsPlugin; }
 namespace FlightStrips::recordings {
+    // The API's address for the configured websocket address; empty if that is not safe to send a token to.
+    std::string ApiOrigin(std::string websocketUrl);
     bool CanRecordController(int connection, const ConnectionState& state, int facility);
     // Connected to the network, in any role. Playback and simulations are not.
     bool IsOnNetwork(int connection);

@@ -25,12 +25,18 @@ namespace FlightStrips::http {
 
         BearerResponse BearerRequest(const char* method, const std::string& url, const std::string* body,
                                    const std::string& bearer, const std::atomic_bool& stop, const char* userAgent,
-                                   size_t (*write)(void*, size_t, size_t, void*));
+                                   size_t (*write)(void*, size_t, size_t, void*),
+                                   const std::string& contentType = "application/json", long timeoutSeconds = 10);
     }
 
     BearerResponse Http::PutJson(const std::string& url, const std::string& body,
                               const std::string& bearer, const std::atomic_bool& stop) {
         return BearerRequest("PUT", url, &body, bearer, stop, GetUserAgent(), WriteCallback);
+    }
+
+    BearerResponse Http::PutBytes(const std::string& url, const std::string& body, const std::string& contentType,
+                                const std::string& bearer, const std::atomic_bool& stop) {
+        return BearerRequest("PUT", url, &body, bearer, stop, GetUserAgent(), WriteCallback, contentType, 120);
     }
 
     BearerResponse Http::GetWithBearer(const std::string& url, const std::string& bearer, const std::atomic_bool& stop) {
@@ -40,11 +46,12 @@ namespace FlightStrips::http {
     namespace {
     BearerResponse BearerRequest(const char* method, const std::string& url, const std::string* body,
                                const std::string& bearer, const std::atomic_bool& stop, const char* userAgent,
-                               size_t (*write)(void*, size_t, size_t, void*)) {
+                               size_t (*write)(void*, size_t, size_t, void*),
+                               const std::string& contentType, const long timeoutSeconds) {
         const auto curl = curl_easy_init();
         if (!curl) return {-1, "curl initialization failed", 0};
         const auto authorization = "Authorization: Bearer " + bearer;
-        auto* headers = curl_slist_append(nullptr, "Content-Type: application/json");
+        auto* headers = curl_slist_append(nullptr, ("Content-Type: " + contentType).c_str());
         headers = curl_slist_append(headers, authorization.c_str());
         std::string content;
         long long date = 0;
@@ -61,7 +68,7 @@ namespace FlightStrips::http {
         curl_easy_setopt(curl, CURLOPT_HEADERDATA, &date);
         curl_easy_setopt(curl, CURLOPT_USERAGENT, userAgent);
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
-        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeoutSeconds);
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
         curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &stop);

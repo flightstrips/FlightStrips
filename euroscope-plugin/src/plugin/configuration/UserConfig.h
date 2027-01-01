@@ -44,6 +44,8 @@ public:
     void SetShowStats(bool show);
     [[nodiscard]] bool GetRadioAudioRecording();
     void SetRadioAudioRecording(bool enabled);
+    [[nodiscard]] bool GetRadioAudioUpload();
+    void SetRadioAudioUpload(bool enabled);
     [[nodiscard]] bool GetVacsEnabled();
     [[nodiscard]] bool GetVacsShowInMinimized();
     [[nodiscard]] std::string GetVacsHost();

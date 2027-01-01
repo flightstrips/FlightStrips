@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -90,6 +91,15 @@ func TestOpusDuration(t *testing.T) {
 // The checksum of the files above is made by the code they test.
 func TestOggChecksumMatchesTheStandard(t *testing.T) {
 	require.Equal(t, uint32(0x89a1897f), oggChecksum([]byte("123456789")))
+}
+
+// A tone of 1.5 s compressed by the plugin (euroscope-plugin/src/plugin/recordings/OpusFile.cpp).
+func TestOpusDurationOfAFileFromThePlugin(t *testing.T) {
+	file, err := os.ReadFile("testdata/plugin.opus")
+	require.NoError(t, err)
+	length, err := opusDuration(file)
+	require.NoError(t, err)
+	require.Equal(t, 1500*time.Millisecond, length)
 }
 
 func FuzzOpusDuration(f *testing.F) {

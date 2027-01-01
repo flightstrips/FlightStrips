@@ -15,7 +15,7 @@ Switching to proxy mode, logging out, disconnecting, changing controllers or
 accounts, or entering an exercise closes the recording. Long connections rotate
 after 47 hours. Playback and SWEATBOX are excluded. Session recordings contain no
 audio; radio audio is a separate, optional recording that stays on the
-controller's PC (see [Radio audio](#radio-audio)).
+controller's PC unless they also choose to upload it (see [Radio audio](#radio-audio)).
 
 The initial SDK radar-target sweep and unfiltered position callbacks include all
 radar targets available to EuroScope, independently of FlightStrips airport,
@@ -57,7 +57,7 @@ Issue: https://github.com/flightstrips/FlightStrips/issues/1647.
 
 Off by default. The controller turns it on with **Record radio audio** under
 **Settings** in the plugin panel (`[recordings] radio_audio` in the plugin's user settings). It then
-follows the session recording: it starts and ends with it, but is never uploaded.
+follows the session recording: it starts and ends with it. Uploading it is a [separate choice](#upload).
 It needs Windows 11; the plugin still loads on older versions.
 
 - **Received:** WASAPI process loopback of `trackaudio.exe` and its child
@@ -87,6 +87,33 @@ Audio is deleted 30 days after the session's last audio was written. The plugin
 checks when it starts and every six hours while it runs, also when the setting is
 off. Recording stops when less than
 2 GiB is free.
+
+### Upload
+
+Also off by default, and separate from recording: **Upload radio audio** under **Settings** in
+the plugin panel (`[recordings] upload_radio_audio`). `RadioAudioUploader` then sends the running session's files
+to the server as they are completed, for [stored radio audio](#stored-radio-audio):
+
+- It works from the files above, on its own thread, and compresses each to mono Ogg Opus at about
+  24 kbit/s in memory. libopus is linked into the plugin; there is no extra program or file.
+- `upload.json` in the session's folder permits the upload and remembers how far it has come.
+  Without it nothing is sent. It is made only for the session that runs while uploading is on, so
+  older sessions are never sent. Audio from before uploading was turned on is skipped.
+- Turning it off breaks off the request in progress and closes every `upload.json`. If one cannot be
+  written, that is tried again and nothing is sent until all are closed. What was still waiting is
+  not sent when it is turned on again. What the server already has stays there.
+- Several EuroScopes can share the folder. Each sends the sessions it recorded, and others once their
+  `index.jsonl` has been untouched for 10 minutes, such as after a restart. Turning it off in one also
+  closes the sessions of the others, but each follows its own switch for a session that starts later.
+- When the controller stops the session recording, what was recorded until then is still sent.
+- Only sessions of the signed-in controller are sent, also after a restart of EuroScope.
+- The plugin first sends an empty list of transmissions. The server answers 404 until the session is
+  saved, and until then none of its audio leaves the PC. Each session is tried again after 1 second
+  to 1 minute. 410 and 413 end the upload of that session, and a file refused with 400 is skipped.
+- After a crash, files that did not reach `index.jsonl` are added to it and sent once they have been
+  untouched for 10 minutes.
+
+Uploading never deletes or changes the WAV files: the 30 days above still apply to them.
 
 ## Configuration
 
@@ -622,7 +649,7 @@ SELECT count(DISTINCT recording_id) AS recordings, count(*) AS clips,
 FROM controller_recording_audio;
 ```
 
-Migration `0082` only adds tables. Release a plugin that uploads audio once every replica runs it:
+Migration `0082` only adds tables. Release a plugin that uploads audio once every replica runs this version:
 older ones answer 404, and the plugin tries again later. During a rollback audio stays stored, is
 removed with its recording, and does not expire until the newer backend runs again.
 

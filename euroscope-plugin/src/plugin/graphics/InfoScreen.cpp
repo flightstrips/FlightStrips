@@ -6,6 +6,7 @@
 
 #include "plugin/FlightStripsPlugin.h"
 #include "recordings/RadioAudioService.h"
+#include "recordings/RadioAudioUploader.h"
 #include "recordings/RecordingService.h"
 #include "websocket/Events.h"
 
@@ -35,6 +36,7 @@ namespace FlightStrips::graphics {
                            std::shared_ptr<PdcClearancePopupState> pdcPopup,
                            std::shared_ptr<vacs::VacsService> vacsService,
                            std::weak_ptr<recordings::RadioAudioService> radioAudioService,
+                           std::weak_ptr<recordings::RadioAudioUploader> radioAudioUploader,
                            std::weak_ptr<recordings::RecordingService> recordingService,
                            std::shared_ptr<RecordingWindowState> recordingWindow,
                            FlightStripsPlugin* plugin)
@@ -46,6 +48,7 @@ namespace FlightStrips::graphics {
           m_pdcPopup(std::move(pdcPopup)),
           m_plugin(plugin),
           radioAudioService_(std::move(radioAudioService)),
+          radioAudioUploader_(std::move(radioAudioUploader)),
           recordingService_(std::move(recordingService)),
           recordingWindow_(std::move(recordingWindow)) {
         if (recordingWindow_) recordingWindow_->screens[this] = [this] { RequestRefresh(); };
@@ -165,6 +168,7 @@ namespace FlightStrips::graphics {
         data.continuousHoldGuidance = userConfig->GetContinuousHoldGuidance();
         data.radioAudioRecording = userConfig->GetRadioAudioRecording();
         data.recordingState = GetRecordingState();
+        data.radioAudioUpload = userConfig->GetRadioAudioUpload();
         if (vacsService_) {
             data.vacsView = vacsService_->GetView();
             data.vacsEnabled = vacsService_->Enabled();
@@ -368,6 +372,14 @@ namespace FlightStrips::graphics {
             userConfig->SetRadioAudioRecording(!userConfig->GetRadioAudioRecording());
             // Turning it off must stop the microphone now, not at the next timer.
             if (const auto service = radioAudioService_.lock()) service->Update();
+            RequestRefresh();
+            return true;
+        }
+
+        if (objectType == InfoScreenObjectIds::RadioAudioUpload) {
+            userConfig->SetRadioAudioUpload(!userConfig->GetRadioAudioUpload());
+            // Turning it off must break off an upload now, not at the next timer.
+            if (const auto uploader = radioAudioUploader_.lock()) uploader->Update();
             RequestRefresh();
             return true;
         }

@@ -20,6 +20,25 @@ namespace FlightStrips::recordings {
         EXPECT_FALSE(choice.Stopped());
     }
 
+    TEST(RecordingChoiceTest, OneAnswerCoversTheTimeOnline) {
+        RecordingChoice choice;
+        choice.Update(true,owner,start);
+        EXPECT_TRUE(choice.Unanswered());
+        EXPECT_FALSE(choice.Records());
+        choice.Decline();
+        choice.Update(false,"",start+second);
+        choice.Update(true,owner,start+5*minute);
+        EXPECT_FALSE(choice.Unanswered());
+        EXPECT_FALSE(choice.Records());
+        EXPECT_FALSE(choice.Stopped());
+        choice.Start();
+        choice.Update(true,owner,start+10*minute);
+        EXPECT_TRUE(choice.Records());
+        choice.Update(true,owner,start+10*minute+RecordingChoice::ShortBreakMs+1);
+        EXPECT_TRUE(choice.Unanswered());
+        EXPECT_FALSE(choice.Records());
+    }
+
     TEST(RecordingChoiceTest, StaysStoppedForHoursOnline) {
         RecordingChoice choice;
         choice.Update(true,owner,start);

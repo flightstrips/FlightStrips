@@ -68,12 +68,17 @@ namespace FlightStrips::recordings {
         // follows fails and the plugin closes. Does nothing if it is not here.
         void MarkSaved(const std::string& owner, const std::string& recordingId) const;
         bool IsMarkedSaved(const std::string& owner, const std::string& recordingId) const;
+        // The same for a session to delete, until the server has discarded it too.
+        void MarkDiscarded(const std::string& owner, const std::string& recordingId) const;
+        bool IsMarkedDiscarded(const std::string& owner, const std::string& recordingId) const;
         // Moves a session with all its batches into another spool on the same
         // volume. Returns false when it is not here. Throws when it could not
         // be moved completely; calling it again continues.
         bool MoveTo(const CaptureSpool& destination, const std::string& owner, const std::string& recordingId) const;
-        // Deletes a session, including its quarantined files.
-        void Remove(const std::string& owner, const std::string& recordingId) const;
+        // Deletes a session, including its quarantined files. A long one can have
+        // thousands: once stop is set it returns early, and calling it again
+        // continues.
+        void Remove(const std::string& owner, const std::string& recordingId, const std::atomic_bool* stop=nullptr) const;
         // Deletes every owner's sessions whose last batch is from before the
         // given time, and quarantined files last written before it. Returns how
         // many could not be read or deleted. Returns early once stop is set.
@@ -84,6 +89,8 @@ namespace FlightStrips::recordings {
         // valid batch (empty, truncated or damaged).
         enum class Readability {Ok, Locked, Unreadable};
         static std::optional<PendingBatch> Load(const std::filesystem::path& path, Readability& state);
+        void Mark(const std::string& owner, const std::string& recordingId, const char* marker) const;
+        bool IsMarked(const std::string& owner, const std::string& recordingId, const char* marker) const;
         // The path of the last batch in a session's folder, or an empty one.
         static std::filesystem::path LastBatch(const std::filesystem::path& recording);
         std::size_t RecoverSession(const std::filesystem::path& recording, const std::atomic_bool* stop) const;

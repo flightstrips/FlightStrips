@@ -43,6 +43,10 @@ namespace FlightStrips::http {
         return BearerRequest("GET", url, nullptr, bearer, stop, GetUserAgent(), WriteCallback);
     }
 
+    BearerResponse Http::DeleteWithBearer(const std::string& url, const std::string& bearer, const std::atomic_bool& stop) {
+        return BearerRequest("DELETE", url, nullptr, bearer, stop, GetUserAgent(), WriteCallback);
+    }
+
     namespace {
     BearerResponse BearerRequest(const char* method, const std::string& url, const std::string* body,
                                const std::string& bearer, const std::atomic_bool& stop, const char* userAgent,

@@ -135,6 +135,17 @@ TEST_F(RadioAudioFilesTest, OpeningTheSameSessionAgainKeepsWhatWasThere) {
     EXPECT_EQ(AudioFiles(session, "transmitted").size(), 2U);
 }
 
+TEST_F(RadioAudioFilesTest, DeletesOneSessionsAudio) {
+    const auto write = [](const std::filesystem::path& path) { std::filesystem::create_directories(path.parent_path()); std::ofstream(path) << "x"; };
+    for (const auto* id : {"gone", "kept", "mixed"}) write(folder.path/"1234567"/id/"index.jsonl");
+    write(folder.path/"1234567"/"mixed"/"notes.txt");
+    for (const auto* name : {"received-1.wav", "transmitted-2.wav", "upload.json", "upload.json.part"}) write(folder.path/"1234567"/"gone"/name);
+    for (const auto* id : {"gone", "mixed", "missing"}) RadioAudioFiles::Remove(folder.path, "1234567", id);
+    EXPECT_FALSE(std::filesystem::exists(folder.path/"1234567"/"gone"));
+    EXPECT_TRUE(std::filesystem::exists(folder.path/"1234567"/"kept"/"index.jsonl"));
+    EXPECT_FALSE(std::filesystem::exists(folder.path/"1234567"/"mixed"/"index.jsonl"));
+    EXPECT_TRUE(std::filesystem::exists(folder.path/"1234567"/"mixed"/"notes.txt"));
+}
 TEST_F(RadioAudioFilesTest, DeletesOnlyOldAudioItWrote) {
     namespace fs = std::filesystem;
     const auto now = fs::file_time_type::clock::now();

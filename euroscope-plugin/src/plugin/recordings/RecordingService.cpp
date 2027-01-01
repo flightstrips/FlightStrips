@@ -1,4 +1,5 @@
 #include "RecordingService.h"
+#include "RadioAudioFiles.h"
 #include "authentication/AuthenticationService.h"
 #include "plugin/FlightStripsPlugin.h"
 #include "http/Http.h"
@@ -10,6 +11,7 @@
 #include <string_view>
 #include <iomanip>
 #include <sstream>
+#include <utility>
 
 namespace FlightStrips::recordings {
     namespace {
@@ -25,6 +27,9 @@ namespace FlightStrips::recordings {
                 result << std::setw(2) << byte;
             }
             return result.str();
+        }
+        long long SteadyMs() {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         }
     }
     std::string ApiOrigin(std::string url) {
@@ -51,9 +56,9 @@ namespace FlightStrips::recordings {
     }
     RecordingService::RecordingService(std::weak_ptr<FlightStripsPlugin> plugin,
         std::shared_ptr<authentication::IAuthenticationService> authentication,
-        std::string websocketUrl,std::filesystem::path root,bool enabled)
+        std::string websocketUrl,std::filesystem::path root,std::filesystem::path audioRoot,bool enabled)
         : plugin(std::move(plugin)),authentication(std::move(authentication)),spool(root),
-          unsavedSpool(root.parent_path()/"unsaved-session-recordings"),
+          unsavedSpool(root.parent_path()/"unsaved-session-recordings"),audioRoot(std::move(audioRoot)),
           apiOrigin(ApiOrigin(std::move(websocketUrl))),enabled(enabled && !apiOrigin.empty()) {
         if (this->enabled) {
             diskWorker=std::thread(&RecordingService::PersistLoop,this);
@@ -111,12 +116,83 @@ namespace FlightStrips::recordings {
     }
     RecordingState RecordingService::State() const {
         if (!available) return RecordingState::Unavailable;
-        return recordingId.empty() || held ? RecordingState::Off : RecordingState::Recording;
+        if (recordingId.empty()) return RecordingState::Off;
+        return held ? RecordingState::Kept : RecordingState::Recording;
     }
     void RecordingService::StartRecording() {
         choice.Start();
-        SaveSession();
-        TellState();
+        const bool running=!recordingId.empty() && held;
+        if (Question() && Question()->kind==RecordingQuestion::Kind::Record) {
+            // Also if its session ended just before the click. startedAt is
+            // still that session's then, and the timer saves it.
+            saveFrom=Question()->sessions.empty() ? startedAt : Question()->sessions.front().startedAt;
+            questions.Answered();
+        }
+        // The window that the icon opens mentions all of them.
+        else if (running) saveFrom=0;
+        if (running) {
+            SaveSession();
+            const bool earlier=SaveEarlier();
+            if (const auto sdk=plugin.lock()) sdk->Information(earlier
+                ? "Session recording started. It includes this session from its start, and your earlier sessions since you came online."
+                : "Session recording started. It includes this session from its start.");
+        }
+        Changed();
+    }
+    void RecordingService::DeclineRecording() {
+        if (!Question() || Question()->kind!=RecordingQuestion::Kind::Record) return;
+        choice.Decline();
+        questions.Answered();
+        Changed();
+    }
+    void RecordingService::AskAboutEndedLater() {
+        if (!Question() || Question()->kind!=RecordingQuestion::Kind::Save) return;
+        questions.Later();
+        Changed();
+    }
+    void RecordingService::DecideEnded(const bool save) {
+        if (!Question() || Question()->kind!=RecordingQuestion::Kind::Save) return;
+        Decide(Question()->sessions,save);
+        questions.Answered();
+        if (const auto sdk=plugin.lock()) sdk->Information(save
+            ? "Your session is being uploaded. You can find it in FlightStrips Playback."
+            : "Your session is being deleted.");
+        Changed();
+    }
+    bool RecordingService::SaveEarlier() {
+        if (!saveFrom) return false;
+        const auto earlier=EarlierInTimeOnline(Undecided(sessionOwner),startedAt,*saveFrom);
+        Decide(earlier,true);
+        return !earlier.empty();
+    }
+    void RecordingService::Decide(const std::vector<SessionSummary>& sessions,const bool save) {
+        if (sessions.empty()) return;
+        {
+            const std::lock_guard lock(mutex);
+            for (const auto& session : sessions) {
+                decisions.push_back({session.owner,session.recordingId,save});
+                decidedSessions.insert(session.recordingId);
+            }
+        }
+        changed.notify_all();
+    }
+    std::vector<SessionSummary> RecordingService::Undecided(const std::string& owner) {
+        const std::lock_guard lock(mutex);
+        auto sessions=undecidedSessions;
+        std::erase_if(sessions,[&](const auto& session) {return session.owner!=owner || decidedSessions.contains(session.recordingId);});
+        return sessions;
+    }
+    bool RecordingService::UpdateQuestion(const std::string& owner,const bool offline) {
+        RecordingQuestions::Situation situation;
+        situation.offline=offline;
+        if (!recordingId.empty()) situation.running={recordingId,held && choice.Unanswered(),startedAt};
+        {
+            const std::lock_guard lock(mutex);
+            if (answer==SessionStatus::Keep) situation.confirmed=answeredSession;
+        }
+        situation.ended=Undecided(owner);
+        situation.nowMs=SteadyMs();
+        return questions.Update(situation);
     }
     void RecordingService::StopRecording() {
         choice.Stop();
@@ -128,7 +204,9 @@ namespace FlightStrips::recordings {
         if (const auto sdk=plugin.lock()) sdk->Information("Session recording stopped. What was recorded is kept.");
     }
     void RecordingService::TellState() {
-        if (State()==toldState) return;
+        if (State()!=toldState) Changed();
+    }
+    void RecordingService::Changed() {
         toldState=State();
         if (onStateChange) onStateChange();
     }
@@ -156,8 +234,12 @@ namespace FlightStrips::recordings {
         const bool active=!owner.empty() && connected;
         const std::string callsign=me.IsValid() ? me.GetCallsign() : "";
         available=active;
-        choice.Update(IsOnNetwork(sdk->GetConnectionType()),owner,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-        if (status==SessionStatus::Save) SaveSession();
+        choice.Update(IsOnNetwork(sdk->GetConnectionType()),owner,SteadyMs());
+        if (status==SessionStatus::Save) {
+            // Saved elsewhere, which answers the question for this time online.
+            if (recordingId==heldSession) choice.Start();
+            SaveSession();
+        }
         else if (status==SessionStatus::Discarded) {
             // Ending it lets the uploader delete its files once all are written.
             choice.Discarded(recordingId==heldSession,sessionOwner);
@@ -169,7 +251,7 @@ namespace FlightStrips::recordings {
         const auto recordedFor=std::max(Now()+serverOffset.load(),lastStamp)-startedAt;
         if (!recordingId.empty() && (!active || owner!=sessionOwner || callsign!=controllerCallsign || recordedFor>47LL*60*60*1000)) Flush(true);
         if (active && recordingId.empty() && !choice.Stopped()) {
-            held=holdNewSessions;
+            held=!choice.Records();
             sessionOwner=owner;controllerCallsign=callsign;sessionToken=token;
             recordingId=RandomId();startedAt=Now()+serverOffset.load();lastStamp=startedAt;
             sequence=0;lastSweep=0;knownTargets.clear();sentPlans.clear();
@@ -181,8 +263,7 @@ namespace FlightStrips::recordings {
                 RadarTargetPositionEvent(target,false);
             for (auto plan=sdk->FlightPlanSelectFirst();plan.IsValid();plan=sdk->FlightPlanSelectNext(plan))
                 FlightPlanEvent(plan);
-            sdk->Information(held ? "This session's radar stays on this computer until you save the session."
-                : "Session recording started (radar and FlightStrips activity).");
+            if (!held) sdk->Information("Session recording started (radar and FlightStrips activity).");
         }
         if (!recordingId.empty() && Now()-lastSweep>=5000) {
             std::unordered_set<std::string> visible;
@@ -198,11 +279,17 @@ namespace FlightStrips::recordings {
         // once if it is saved, and nobody follows it meanwhile.
         if (!recordingId.empty() && ((!held && !events.empty()) || Now()-lastFlush>=10000)) Flush();
         changed.notify_all();
-        TellState();
+        if (!choice.Records()) saveFrom.reset();
+        if (!recordingId.empty() && SaveEarlier())
+            sdk->Information("Your earlier sessions since you came online are being uploaded too.");
+        if (UpdateQuestion(owner,sdk->GetConnectionType()==CONNECTION_TYPE_NO)) Changed();
+        else TellState();
     }
     void RecordingService::SaveSession() {
         if (recordingId.empty() || !held) return;
         held=false;heldSession.clear();
+        // Remembered even if the batch below cannot be written now.
+        {const std::lock_guard lock(mutex);decisions.push_back({sessionOwner,recordingId,true});}
         // The disk worker moves the session to the upload queue before this write.
         Flush();
     }
@@ -322,11 +409,26 @@ namespace FlightStrips::recordings {
         std::string reportedMove;
         for (;;) {
             PendingWrite write;
+            std::optional<Decision> decision;
             {
                 std::unique_lock lock(mutex);
-                changed.wait(lock,[this]{return stopping.load() || !pendingWrites.empty();});
-                if (pendingWrites.empty()) {if (stopping.load()) return;continue;}
-                write=pendingWrites.front();
+                changed.wait(lock,[this]{return stopping.load() || !pendingWrites.empty() || !decisions.empty();});
+                if (!decisions.empty()) decision=decisions.front();
+                else if (pendingWrites.empty()) {if (stopping.load()) return;continue;}
+                else write=pendingWrites.front();
+            }
+            if (decision) {
+                // The uploader carries it out. Once it is on disk, that also
+                // happens if EuroScope closes or crashes now.
+                try {
+                    if (decision->save) unsavedSpool.MarkSaved(decision->owner,decision->recordingId);
+                    else unsavedSpool.MarkDiscarded(decision->owner,decision->recordingId);
+                } catch (...) {
+                    ReportError("Your answer about a session could not be stored; you may be asked again when EuroScope restarts.");
+                }
+                {const std::lock_guard lock(mutex);decisionMade=true;decisions.pop_front();}
+                changed.notify_all();
+                continue;
             }
             try {
                 const auto& batch=write.batch;
@@ -343,8 +445,8 @@ namespace FlightStrips::recordings {
             } catch (...) {
                 ReportError("Session recording could not write its local spool; check free space and permissions.");
                 std::unique_lock lock(mutex);
-                if (stopping.load()) return;
-                changed.wait_for(lock,std::chrono::seconds(5),[this]{return stopping.load();});
+                if (stopping.load() && decisions.empty()) return;
+                changed.wait_for(lock,std::chrono::seconds(5),[this]{return stopping.load() || !decisions.empty();});
             }
         }
     }
@@ -352,10 +454,12 @@ namespace FlightStrips::recordings {
         int retrySeconds=1;
         long long lastProbe=0,sweepTime=0;
         bool reportedRefusal=false,more=false;
-        UnsavedSessions unsavedSessions(unsavedSpool,spool);
+        UnsavedSessions unsavedSessions(unsavedSpool,spool,[this](const std::string& owner,const std::string& id) {
+            RadioAudioFiles::Remove(audioRoot,owner,id);
+        },&stopping);
         while (!stopping.load()) {
             std::string token,owner,first;
-            bool draining=false,checkUnsaved=false;
+            bool draining=false,checkUnsaved=false,decided=false;
             {
                 std::unique_lock lock(mutex);
                 changed.wait_for(lock,std::chrono::seconds(more ? 0 : retrySeconds),[this]{return stopping.load() || drainRequested;});
@@ -366,10 +470,11 @@ namespace FlightStrips::recordings {
                 }
                 draining=drainRequested;drainRequested=false;
                 // On shutdown, upload the final batch once the disk worker wrote it.
-                if (draining) changed.wait(lock,[this]{return stopping.load() || pendingWrites.empty();});
+                if (draining) changed.wait(lock,[this]{return stopping.load() || (pendingWrites.empty() && decisions.empty());});
                 if (stopping.load()) return;
                 token=uploadToken;owner=uploadOwner;first=uploadingSession;
                 checkUnsaved=unsavedReady;
+                if (checkUnsaved && !token.empty() && !owner.empty()) decided=std::exchange(decisionMade,false);
             }
             bool failed=false;
             more=false;
@@ -385,8 +490,11 @@ namespace FlightStrips::recordings {
                     // Not from an error page, which may come from a proxy.
                     if (probe.date>0 && probe.status_code==200) sweepTime=probe.date*1000;
                 }
+                // A session that was just saved uploads in this pass, which can be
+                // the last one before EuroScope closes.
+                if (decided) SyncUnsaved(unsavedSessions,token,owner,true);
                 failed=UploadPending(token,owner,first,reportedRefusal,retrySeconds==1,draining,more);
-                if (checkUnsaved) SyncUnsaved(unsavedSessions,token,owner,draining);
+                if (checkUnsaved && !decided) SyncUnsaved(unsavedSessions,token,owner,draining);
                 if (checkUnsaved && sweepTime>0 && !draining) {
                     // The server decides when an unsaved session expires, 30 days
                     // after its end or after the request to save it. This is for
@@ -426,10 +534,17 @@ namespace FlightStrips::recordings {
             [&](const std::string& id,const nlohmann::json& session) {
                 return answered([&]{return http::Http::PutJson(url+"/"+id,session.dump(),token,stopping);});
             },
-            [&] {return answered([&]{return http::Http::GetWithBearer(url,token,stopping);});}};
+            [&] {return answered([&]{return http::Http::GetWithBearer(url,token,stopping);});},
+            [&](const std::string& id) {
+                const auto response=http::Http::DeleteWithBearer(url+"/"+id,token,stopping);
+                return DiscardAnswer(response.status_code,response.content);
+            }};
         try {
-            const auto nowMs=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-            const auto status=sessions.Sync(owner,running,nowMs,force,server);
+            const auto status=sessions.Sync(owner,running,SteadyMs(),force,server);
+            {
+                const std::lock_guard lock(mutex);
+                undecidedSessions=sessions.Undecided();
+            }
             if (running && status!=SessionStatus::Unknown) {
                 const std::lock_guard lock(mutex);
                 answeredSession=running->recordingId;answer=status;

@@ -115,34 +115,66 @@ namespace FlightStrips::graphics {
         return service ? service->State() : recordings::RecordingState::Unavailable;
     }
 
+    std::optional<recordings::RecordingQuestion> InfoScreen::GetRecordingQuestion() const {
+        const auto service = recordingService_.lock();
+        return service ? service->Question() : std::nullopt;
+    }
+
+    RadioAudio InfoScreen::GetRadioAudio() const {
+        if (userConfig->GetRadioAudioUpload()) return RadioAudio::Uploaded;
+        return userConfig->GetRadioAudioRecording() ? RadioAudio::OnThisPc : RadioAudio::Off;
+    }
+
     void InfoScreen::DrawRecordingWindowIfOpen() {
-        if (!recordingWindow_ || !recordingWindow_->isOpen) return;
-        const auto content = BuildRecordingWindow(GetRecordingState());
-        if (!content) {
-            recordingWindow_->isOpen = false;
-            return;
+        if (!recordingWindow_) return;
+        const RECT radarArea = GetRadarArea();
+        std::optional<RecordingWindowContent> content;
+        POINT wanted{};
+        if (const auto question = GetRecordingQuestion()) {
+            content = BuildRecordingQuestion(*question, GetRadioAudio());
+            wanted = recordingWindow_->questionPosition.value_or(PlaceRecordingQuestion(radarArea));
+        } else if (recordingWindow_->isOpen) {
+            content = BuildRecordingWindow(GetRecordingState(), GetRadioAudio());
+            if (!content) recordingWindow_->isOpen = false;
+            wanted = recordingWindow_->position.value_or(POINT{menubar.left, menubar.bottom + 2});
         }
-        const POINT wanted = recordingWindow_->position.value_or(POINT{menubar.left, menubar.bottom + 2});
+        if (!content) return;
         // Screens differ in size, so this does not change the shared position.
-        const RECT window = ClampRectToBounds(CalculateRecordingWindowLayout(*content, wanted).window, GetRadarArea());
+        const RECT window = ClampRectToBounds(CalculateRecordingWindowLayout(*content, wanted).window, radarArea);
         DrawRecordingWindow(this, graphics, colors, *content, {window.left, window.top});
     }
 
-    bool InfoScreen::HandleRecordingClick(const int objectType, const int button) {
-        if (objectType < InfoScreenObjectIds::RecordingIcon || objectType > InfoScreenObjectIds::RecordingClose) return false;
+    bool InfoScreen::HandleRecordingClick(const int objectType, const char* objectId, const int button) {
+        if (objectType < InfoScreenObjectIds::RecordingIcon || objectType > InfoScreenObjectIds::RecordingLater) return false;
         if (!recordingWindow_ || button != EuroScopePlugIn::BUTTON_LEFT) return true;
+        const auto question = GetRecordingQuestion();
         if (objectType == InfoScreenObjectIds::RecordingIcon) {
-            recordingWindow_->isOpen = !recordingWindow_->isOpen;
-            if (const auto content = BuildRecordingWindow(GetRecordingState())) {
-                recordingWindow_->position = PlaceRecordingWindow(*content, menubar, GetRadarArea());
+            if (question) {
+                // It is already open. Bring it here.
+                recordingWindow_->questionPosition = PlaceRecordingWindow(
+                    BuildRecordingQuestion(*question, GetRadioAudio()), menubar, GetRadarArea());
+            } else {
+                recordingWindow_->isOpen = !recordingWindow_->isOpen;
+                if (const auto content = BuildRecordingWindow(GetRecordingState(), GetRadioAudio())) {
+                    recordingWindow_->position = PlaceRecordingWindow(*content, menubar, GetRadarArea());
+                }
             }
         } else if (objectType != InfoScreenObjectIds::RecordingWindow) {
-            // A second click on a button that is gone must not do anything.
-            if (!recordingWindow_->isOpen) return true;
+            // A click on a button that is gone, or of a question that was
+            // replaced just before, must not do anything.
+            if (!question && !recordingWindow_->isOpen) return true;
+            if ((question ? std::to_string(question->number) : "") != (objectId ? objectId : "")) return true;
             recordingWindow_->isOpen = false;
             if (const auto service = recordingService_.lock()) {
-                if (objectType == InfoScreenObjectIds::RecordingStart) service->StartRecording();
-                else if (objectType == InfoScreenObjectIds::RecordingStop) service->StopRecording();
+                switch (objectType) {
+                    case InfoScreenObjectIds::RecordingStart: service->StartRecording(); break;
+                    case InfoScreenObjectIds::RecordingStop: service->StopRecording(); break;
+                    case InfoScreenObjectIds::RecordingDecline: service->DeclineRecording(); break;
+                    case InfoScreenObjectIds::RecordingSave: service->DecideEnded(true); break;
+                    case InfoScreenObjectIds::RecordingDiscard: service->DecideEnded(false); break;
+                    case InfoScreenObjectIds::RecordingLater: service->AskAboutEndedLater(); break;
+                    default: break;
+                }
             }
         }
         recordingWindow_->Refresh();
@@ -259,7 +291,7 @@ namespace FlightStrips::graphics {
             m_pdcPopup->posY = Area.top;
             RequestRefresh();
         } else if (ObjectType == InfoScreenObjectIds::RecordingWindow && recordingWindow_) {
-            recordingWindow_->position = POINT{Area.left, Area.top};
+            (GetRecordingQuestion() ? recordingWindow_->questionPosition : recordingWindow_->position) = POINT{Area.left, Area.top};
             recordingWindow_->Refresh();
         }
     }
@@ -270,7 +302,7 @@ namespace FlightStrips::graphics {
             RequestRefresh();
             return;
         }
-        if (HandleRecordingClick(ObjectType, Button)) {
+        if (HandleRecordingClick(ObjectType, sObjectId, Button)) {
             return;
         }
         if (!canClick) {

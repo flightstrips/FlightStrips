@@ -29,6 +29,8 @@ namespace FlightStrips::http {
                                  const std::string& bearer, const std::atomic_bool& stop);
     // Must run on a worker. Same credential and cancellation rules as PutJson.
     static BearerResponse GetWithBearer(const std::string& url, const std::string& bearer, const std::atomic_bool& stop);
+    // Must run on a worker. Same credential and cancellation rules as PutJson.
+    static BearerResponse DeleteWithBearer(const std::string& url, const std::string& bearer, const std::atomic_bool& stop);
     static bool DownloadFile(const std::string& url, const std::string& outputPath);
 
   private:

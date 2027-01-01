@@ -1,6 +1,7 @@
 #include "UnsavedSessions.h"
 #include <algorithm>
 #include <exception>
+#include <set>
 
 namespace FlightStrips::recordings {
     bool PersistSaved(const CaptureSpool& unsaved, const CaptureSpool& uploads, const PendingBatch& batch) {
@@ -12,6 +13,10 @@ namespace FlightStrips::recordings {
         catch (const std::exception&) {moved=false;}
         (moved ? uploads : unsaved).Persist(batch.owner,batch.recordingId,batch.sequence,batch.batch);
         return moved;
+    }
+    SessionStatus DiscardAnswer(const int httpStatus, const std::string& body) {
+        if (httpStatus==204 || (httpStatus==404 && body.starts_with("not found"))) return SessionStatus::Discarded;
+        return httpStatus==409 ? SessionStatus::Save : SessionStatus::Unknown; // 409: already a recording.
     }
     SessionStatus UnsavedSessions::Report(const SessionSummary& session, const Server& server) {
         auto body=nlohmann::json{{"scope","LIVE"},{"controllerCallsign",session.controllerCallsign},
@@ -41,6 +46,7 @@ namespace FlightStrips::recordings {
         // time, and keeps neither the other sessions nor the answer waiting.
         std::vector<std::string> ids;
         try {ids=unsaved.SessionIds(owner);} catch (const std::exception&) {return status;}
+        std::set<std::string> decided;
         std::erase_if(ended,[&ids](const auto& session) {return std::find(ids.begin(),ids.end(),session.first)==ids.end();});
         for (const auto& id : ids) {
             if (running && id==running->recordingId) continue;
@@ -48,13 +54,23 @@ namespace FlightStrips::recordings {
                 if (!ended.contains(id)) {
                     auto session=unsaved.Ended(owner,id);
                     if (!session) continue;
-                    ended.emplace(id,std::move(*session));
+                    ended.emplace(id,EndedSession{std::move(*session)});
                 }
-                // Saved here, but it could not be moved at the time.
-                if (unsaved.IsMarkedSaved(owner,id) && unsaved.MoveTo(uploads,owner,id)) ended.erase(id);
+                // Decided here, and carried out now or at a later attempt.
+                const bool saved=unsaved.IsMarkedSaved(owner,id);
+                if (!saved && !unsaved.IsMarkedDiscarded(owner,id)) continue;
+                decided.insert(id);
+                ended.at(id).undecided=false;
+                auto decision=SessionStatus::Save;
+                if (!saved) {
+                    if (removeAudio) removeAudio(owner,id);
+                    decision=server.discard(id);
+                }
+                if (decision==SessionStatus::Save) unsaved.MoveTo(uploads,owner,id);
+                else if (decision==SessionStatus::Discarded) unsaved.Remove(owner,id,stop);
             } catch (const std::exception&) {}
         }
-        if (ended.empty()) return status;
+        if (ended.size()==decided.size()) return status;
         // One request covers every session the server already knows has ended.
         const auto answer=server.list();
         if (!answer || !answer->is_object() || !answer->contains("sessions") || !answer->at("sessions").is_array()) return status;
@@ -65,14 +81,21 @@ namespace FlightStrips::recordings {
                 !session.contains("saveRequested") || !session.at("saveRequested").is_boolean()) continue;
             known[session.at("id").get<std::string>()]=session.at("saveRequested").get<bool>() ? SessionStatus::Save : SessionStatus::Keep;
         }
-        for (const auto& [id,session] : ended) {
+        for (auto& [id,entry] : ended) {
+            if (decided.contains(id)) continue;
             const auto found=known.find(id);
-            const auto decision=found!=known.end() ? found->second : Report(session,server);
+            const auto decision=found!=known.end() ? found->second : Report(entry.session,server);
+            if (decision!=SessionStatus::Unknown) entry.undecided=decision==SessionStatus::Keep;
             try {
                 if (decision==SessionStatus::Save) unsaved.MoveTo(uploads,owner,id);
-                else if (decision==SessionStatus::Discarded) unsaved.Remove(owner,id);
+                else if (decision==SessionStatus::Discarded) unsaved.Remove(owner,id,stop);
             } catch (const std::exception&) {}
         }
         return status;
+    }
+    std::vector<SessionSummary> UnsavedSessions::Undecided() const {
+        std::vector<SessionSummary> sessions;
+        for (const auto& [id,entry] : ended) if (entry.undecided) sessions.push_back(entry.session);
+        return sessions;
     }
 }

@@ -40,6 +40,7 @@ namespace FlightStrips::recordings {
             std::map<std::string,json> reported;
             std::map<std::string,std::string> answers;
             json listed=json::array();
+            std::vector<std::string> discarded;
             bool reachable=true;
             int requests=0;
             UnsavedSessions::Server Server() {
@@ -52,6 +53,11 @@ namespace FlightStrips::recordings {
                     ++requests;
                     if (!reachable) return std::nullopt;
                     return json{{"sessions",listed}};
+                },[this](const std::string& id) {
+                    ++requests;
+                    if (!reachable) return SessionStatus::Unknown;
+                    discarded.push_back(id);
+                    return answers.contains(id) && answers[id]=="saved" ? SessionStatus::Save : SessionStatus::Discarded;
                 }};
             }
             static json Listed(const std::string& id,bool save,bool ended=true) {
@@ -99,7 +105,8 @@ namespace FlightStrips::recordings {
         reachable=true;answers={{"running","later"},{"ended","later"}};
         EXPECT_EQ(sessions.Sync(owner,running,0,true,Server()),SessionStatus::Unknown);
         const UnsavedSessions::Server odd{[](const std::string&,const json&) {return std::optional<json>(json::array());},
-            [] {return std::optional<json>(json{{"sessions",json::array({1,{{"id",7}},{{"id","ended"},{"endedAt",1},{"saveRequested","yes"}}})}});}};
+            [] {return std::optional<json>(json{{"sessions",json::array({1,{{"id",7}},{{"id","ended"},{"endedAt",1},{"saveRequested","yes"}}})}});},
+            [](const std::string&) {return SessionStatus::Unknown;}};
         EXPECT_EQ(sessions.Sync(owner,running,0,true,odd),SessionStatus::Unknown);
         EXPECT_EQ(unsaved.Pending(owner).size(),2U);
         EXPECT_TRUE(uploads.Pending(owner).empty());
@@ -239,6 +246,120 @@ namespace FlightStrips::recordings {
         EXPECT_EQ(uploads.Pending(owner).size(),3U);
         EXPECT_TRUE(restarted.SessionIds(owner).empty());
         EXPECT_FALSE(uploads.IsMarkedSaved(owner,"saved"));
+    }
+
+    TEST_F(UnsavedSessionsTest, ADiscardIsCarriedOutOnceTheServerCanBeReached) {
+        const auto unsaved=Unsaved(),uploads=Uploads();
+        Write(unsaved,"gone",2);Write(unsaved,"kept",2);
+        unsaved.MarkDiscarded(owner,"gone");
+        unsaved.MarkDiscarded(owner,"missing");
+        std::vector<std::string> audio;
+        const auto removeAudio=[&audio](const std::string& controller,const std::string& id) {audio.push_back(controller+"/"+id);};
+        reachable=false;
+        {
+            UnsavedSessions sessions(unsaved,uploads,removeAudio);
+            sessions.Sync(owner,std::nullopt,0,false,Server());
+            EXPECT_EQ(unsaved.SessionIds(owner).size(),2U);
+            EXPECT_TRUE(sessions.Undecided().empty());
+        }
+        // EuroScope was restarted.
+        reachable=true;
+        UnsavedSessions sessions(unsaved,uploads,removeAudio);
+        sessions.Sync(owner,std::nullopt,0,false,Server());
+        EXPECT_EQ(discarded,std::vector<std::string>{"gone"});
+        EXPECT_FALSE(reported.contains("gone"));
+        EXPECT_EQ(audio.back(),owner+"/gone");
+        EXPECT_EQ(unsaved.SessionIds(owner),std::vector<std::string>{"kept"});
+        EXPECT_TRUE(uploads.Pending(owner).empty());
+        ASSERT_EQ(sessions.Undecided().size(),1U);
+        EXPECT_EQ(sessions.Undecided()[0].recordingId,"kept");
+        EXPECT_EQ(sessions.Undecided()[0].endedAt,1010);
+    }
+
+    TEST_F(UnsavedSessionsTest, AudioThatIsInUseHoldsUpOnlyItsOwnDiscard) {
+        const auto unsaved=Unsaved(),uploads=Uploads();
+        Write(unsaved,"a",1);Write(unsaved,"b",1);
+        for (const auto* id : {"a","b"}) unsaved.MarkDiscarded(owner,id);
+        bool inUse=true;
+        UnsavedSessions sessions(unsaved,uploads,[&inUse](const std::string&,const std::string& id) {
+            if (inUse && id=="a") throw std::runtime_error("in use");
+        });
+        sessions.Sync(owner,std::nullopt,0,true,Server());
+        EXPECT_EQ(unsaved.SessionIds(owner),std::vector<std::string>{"a"});
+        EXPECT_TRUE(sessions.Undecided().empty());
+        inUse=false;
+        sessions.Sync(owner,std::nullopt,1,true,Server());
+        EXPECT_TRUE(unsaved.SessionIds(owner).empty());
+    }
+
+    TEST(DiscardAnswerTest, OnlyTheApiCanSayThatNothingIsLeft) {
+        EXPECT_EQ(DiscardAnswer(204,""),SessionStatus::Discarded);
+        EXPECT_EQ(DiscardAnswer(404,"not found\n"),SessionStatus::Discarded);
+        EXPECT_EQ(DiscardAnswer(409,"already saved\n"),SessionStatus::Save);
+        // An older server, a proxy during a deployment, and no connection.
+        EXPECT_EQ(DiscardAnswer(404,"404 page not found\n"),SessionStatus::Unknown);
+        EXPECT_EQ(DiscardAnswer(404,"<html>Not Found</html>"),SessionStatus::Unknown);
+        for (const int status : {-1,200,401,403,429,502,503}) EXPECT_EQ(DiscardAnswer(status,"not found"),SessionStatus::Unknown);
+    }
+
+    TEST_F(UnsavedSessionsTest, AMarkedRunningSessionSurvivesACrash) {
+        const auto unsaved=Unsaved(),uploads=Uploads();
+        Write(unsaved,"running",2,false);
+        unsaved.MarkSaved(owner,"running");
+        const SessionSummary running{owner,"running","EKCH_A_APP",1000,1010,std::nullopt};
+        // Its files are in use, so only its writer moves it.
+        UnsavedSessions(unsaved,uploads).Sync(owner,running,0,false,Server());
+        EXPECT_EQ(unsaved.SessionIds(owner).size(),1U);
+        unsaved.RecoverInterrupted();
+        UnsavedSessions sessions(unsaved,uploads);
+        sessions.Sync(owner,std::nullopt,0,false,Server());
+        EXPECT_TRUE(sessions.Undecided().empty());
+        EXPECT_EQ(uploads.Pending(owner).size(),3U);
+    }
+
+    TEST_F(UnsavedSessionsTest, ADeletionThatWasCutShortContinues) {
+        const auto unsaved=Unsaved(),uploads=Uploads();
+        Write(unsaved,"gone",3);
+        unsaved.MarkDiscarded(owner,"gone");
+        const std::atomic_bool stop=true;
+        UnsavedSessions(unsaved,uploads,{},&stop).Sync(owner,std::nullopt,0,false,Server());
+        EXPECT_TRUE(unsaved.IsMarkedDiscarded(owner,"gone"));
+        // As far as it got: the first batches.
+        std::filesystem::remove(Folder("gone")/"000000000000.json");
+        ASSERT_TRUE(unsaved.Ended(owner,"gone"));
+        UnsavedSessions(unsaved,uploads).Sync(owner,std::nullopt,0,false,Server());
+        EXPECT_TRUE(unsaved.SessionIds(owner).empty());
+    }
+
+    TEST_F(UnsavedSessionsTest, ASessionThatIsARecordingAlreadyIsNotDiscarded) {
+        const auto unsaved=Unsaved(),uploads=Uploads();
+        Write(unsaved,"recorded",2);
+        unsaved.MarkDiscarded(owner,"recorded");
+        answers={{"recorded","saved"}};
+        UnsavedSessions(unsaved,uploads).Sync(owner,std::nullopt,0,false,Server());
+        EXPECT_EQ(uploads.Pending(owner).size(),2U);
+        EXPECT_FALSE(uploads.IsMarkedDiscarded(owner,"recorded"));
+    }
+
+    TEST_F(UnsavedSessionsTest, OnlyWhatTheServerCallsUnsavedIsUndecided) {
+        const auto unsaved=Unsaved(),uploads=Uploads();
+        Write(unsaved,"new",2);Write(unsaved,"web",2);Write(unsaved,"known",2);
+        UnsavedSessions sessions(unsaved,uploads);
+        reachable=false;
+        sessions.Sync(owner,std::nullopt,0,true,Server());
+        EXPECT_TRUE(sessions.Undecided().empty());
+        reachable=true;
+        listed=json::array({Listed("web",true),Listed("known",false)});
+        sessions.Sync(owner,std::nullopt,1,true,Server());
+        EXPECT_EQ(sessions.Undecided().size(),2U);
+        // An outage changes nothing. A decision made here does.
+        reachable=false;
+        sessions.Sync(owner,std::nullopt,2,true,Server());
+        EXPECT_EQ(sessions.Undecided().size(),2U);
+        unsaved.MarkSaved(owner,"new");
+        sessions.Sync(owner,std::nullopt,3,true,Server());
+        ASSERT_EQ(sessions.Undecided().size(),1U);
+        EXPECT_EQ(sessions.Undecided()[0].recordingId,"known");
     }
 
     TEST_F(UnsavedSessionsTest, SavedBatchesGoToTheUploadQueue) {

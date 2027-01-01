@@ -67,6 +67,7 @@ set(ALL_FILES
         recordings/WindowsRadioAudioTest.cpp
         recordings/UnsavedSessionsTest.cpp
         recordings/RecordingChoiceTest.cpp
+        recordings/RecordingQuestionTest.cpp
 
         # Handlers
         handlers/AircraftSelectionHandlerTest.cpp

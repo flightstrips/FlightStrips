@@ -35,7 +35,7 @@ Automatic does not mean invisible. Colours, split ownership boxes, blinking fiel
 
 ## After your session
 
-Your live sessions are recorded automatically. You can replay the radar and strip board together, and share your sessions with controllers you approve. See [Session playback](/playback/), including [what is stored and how to delete it](/playback/recorded-data/).
+The plugin asks whether to record your live sessions. Version 2.11.0 and older records them automatically. You can replay the radar and strip board together, and share your sessions with controllers you approve. See [Session playback](/playback/), including [what is stored and how to delete it](/playback/recorded-data/).
 
 ## Before working traffic
 

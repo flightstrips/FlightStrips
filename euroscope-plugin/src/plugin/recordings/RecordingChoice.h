@@ -5,7 +5,12 @@
 namespace FlightStrips::recordings {
     // Whether sessions are recorded now. Unavailable means there is nothing to
     // record, for example as an observer, in SWEATBOX or on a proxy instance.
-    enum class RecordingState {Unavailable, Off, Recording};
+    enum class RecordingState {
+        Unavailable,
+        Off,       // Nothing is captured: the controller stopped it.
+        Kept,      // Captured, but not recorded unless the controller says so.
+        Recording,
+    };
 
     // What the controller chose for the time they are online. A new recording
     // starts after a reconnect or a change of position, but it is the same time
@@ -20,23 +25,28 @@ namespace FlightStrips::recordings {
         // clock that is never set back.
         void Update(bool online, const std::string& owner, long long nowMs) {
             if (!online) return;
-            if (lastOnline && nowMs-*lastOnline>ShortBreakMs) stopped=false;
+            if (lastOnline && nowMs-*lastOnline>ShortBreakMs) answer=Answer::None;
             lastOnline=nowMs;
             if (owner.empty()) return;
-            if (owner!=lastOwner) stopped=false;
+            if (owner!=lastOwner) answer=Answer::None;
             lastOwner=owner;
         }
-        void Start() {stopped=false;}
+        void Start() {answer=Answer::Record;}
+        // Sessions are captured, but only recorded after Start.
+        void Decline() {answer=Answer::NotNow;}
         // Nothing more is captured until Start or the next time online.
-        void Stop() {stopped=true;}
+        void Stop() {answer=Answer::Stopped;}
         // A session was discarded elsewhere, for example in the browser. The news
         // can be late: it must not stop the next session or another controller's.
         void Discarded(bool running, const std::string& sessionOwner) {
-            if (running && sessionOwner==lastOwner) stopped=true;
+            if (running && sessionOwner==lastOwner) Stop();
         }
-        [[nodiscard]] bool Stopped() const {return stopped;}
+        [[nodiscard]] bool Unanswered() const {return answer==Answer::None;}
+        [[nodiscard]] bool Records() const {return answer==Answer::Record;}
+        [[nodiscard]] bool Stopped() const {return answer==Answer::Stopped;}
     private:
-        bool stopped=false;
+        enum class Answer {None, Record, NotNow, Stopped};
+        Answer answer=Answer::None;
         std::string lastOwner;
         std::optional<long long> lastOnline;
     };

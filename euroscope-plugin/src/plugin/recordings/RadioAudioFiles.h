@@ -43,6 +43,8 @@ namespace FlightStrips::recordings {
         // Deletes audio last written before the limit. Only touches files this
         // class writes, and folders they leave empty.
         static void RemoveBefore(const std::filesystem::path& root, std::filesystem::file_time_type limit);
+        // The same for one session, whatever its age.
+        static void Remove(const std::filesystem::path& root, const std::string& owner, const std::string& recordingId);
     private:
         class Wav {
         public:

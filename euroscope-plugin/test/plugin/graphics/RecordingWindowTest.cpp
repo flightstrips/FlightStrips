@@ -76,14 +76,20 @@ namespace FlightStrips::graphics {
         };
         for (const auto& question : {recordings::RecordingQuestion{}, recordings::RecordingQuestion{Kind::Record, TwoPositions}}) {
             EXPECT_FALSE(says(BuildRecordingQuestion(question, RadioAudio::Off), "audio"));
-            EXPECT_TRUE(says(BuildRecordingQuestion(question, RadioAudio::OnThisPc), "stays on this PC."));
-            EXPECT_TRUE(says(BuildRecordingQuestion(question, RadioAudio::Uploaded), "audio is then uploaded too."));
-            EXPECT_FALSE(says(BuildRecordingQuestion(question, RadioAudio::Uploaded), "if saved, stays"));
+            EXPECT_TRUE(says(BuildRecordingQuestion(question, RadioAudio::OnThisPc), "audio stays on this PC either way."));
+            EXPECT_TRUE(says(BuildRecordingQuestion(question, RadioAudio::Uploaded), "audio is uploaded only if you record or save the session."));
+            EXPECT_FALSE(says(BuildRecordingQuestion(question, RadioAudio::Uploaded), "either way"));
         }
         for (const auto state : {RecordingState::Kept, RecordingState::Off}) {
-            EXPECT_FALSE(says(*BuildRecordingWindow(state, RadioAudio::OnThisPc), "audio"));
+            EXPECT_FALSE(says(*BuildRecordingWindow(state, RadioAudio::Off), "audio"));
             EXPECT_TRUE(says(*BuildRecordingWindow(state, RadioAudio::Uploaded), "audio is then uploaded too."));
         }
+        // An unsaved session's audio is saved here too, a stopped one's is not.
+        for (const auto radioAudio : {RadioAudio::OnThisPc, RadioAudio::Uploaded}) {
+            EXPECT_TRUE(says(*BuildRecordingWindow(RecordingState::Kept, radioAudio), "radar and any radio audio stay on this PC"));
+        }
+        EXPECT_FALSE(says(*BuildRecordingWindow(RecordingState::Kept, RadioAudio::OnThisPc), "uploaded"));
+        EXPECT_FALSE(says(*BuildRecordingWindow(RecordingState::Off, RadioAudio::OnThisPc), "audio"));
         const recordings::RecordingQuestion save{Kind::Save, TwoPositions};
         EXPECT_TRUE(says(BuildRecordingQuestion(save, RadioAudio::OnThisPc), "Save uploads its radar and strips to"));
         EXPECT_TRUE(says(BuildRecordingQuestion(save, RadioAudio::Uploaded), "Save uploads its radar, strips and any radio audio"));

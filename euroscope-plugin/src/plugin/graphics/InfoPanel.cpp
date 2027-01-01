@@ -100,7 +100,7 @@ namespace FlightStrips::graphics {
             addCheckbox("G/L throughout hold", InfoScreenObjectIds::ContinuousHoldGuidance, data.continuousHoldGuidance,
                         "Show AMAN G/L even when holding loss exceeds four minutes.");
             addCheckbox("Record radio audio", InfoScreenObjectIds::RadioAudioRecording, data.radioAudioRecording,
-                        "Save TrackAudio sound, and your microphone during push-to-talk, on this PC while your session is recorded.");
+                        "Save TrackAudio sound, and your microphone during push-to-talk, on this PC, also for a session you chose not to record.");
             addCheckbox("Upload radio audio", InfoScreenObjectIds::RadioAudioUpload, data.radioAudioUpload,
                         "Upload recorded radio audio with your session, so that you can play it in Playback. Nobody else can hear it.");
             addCheckbox("VACS when minimized", InfoScreenObjectIds::VacsMiniPreference, data.vacsMiniPreference,

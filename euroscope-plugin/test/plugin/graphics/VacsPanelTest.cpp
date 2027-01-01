@@ -110,7 +110,9 @@ TEST(VacsPanelTest, RenderNativeScalePreviewsWithActualEuroScopeFont) {
                 for (const auto& content : {*graphics::BuildRecordingWindow(recordings::RecordingState::Recording, graphics::RadioAudio::Uploaded),
                                             *graphics::BuildRecordingWindow(recordings::RecordingState::Kept, graphics::RadioAudio::Uploaded),
                                             *graphics::BuildRecordingWindow(recordings::RecordingState::Off, graphics::RadioAudio::Uploaded),
+                                            *graphics::BuildRecordingWindow(recordings::RecordingState::Kept, graphics::RadioAudio::OnThisPc),
                                             graphics::BuildRecordingQuestion({}, graphics::RadioAudio::OnThisPc),
+                                            graphics::BuildRecordingQuestion({}, graphics::RadioAudio::Uploaded),
                                             graphics::BuildRecordingQuestion({recordings::RecordingQuestion::Kind::Save, {longest}}, graphics::RadioAudio::Uploaded),
                                             graphics::BuildRecordingQuestion({recordings::RecordingQuestion::Kind::Record, {longest}}, graphics::RadioAudio::OnThisPc),
                                             graphics::BuildRecordingQuestion({recordings::RecordingQuestion::Kind::Save, {other, longest}}, graphics::RadioAudio::OnThisPc)}) {

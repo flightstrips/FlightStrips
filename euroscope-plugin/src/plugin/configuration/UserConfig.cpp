@@ -60,6 +60,11 @@ namespace configuration {
         save();
     }
 
+    bool UserConfig::GetShowSettings() { return ini[WindowSection]["show_settings"] | false; }
+    void UserConfig::SetShowSettings(const bool show) { ini[WindowSection]["show_settings"] = show; save(); }
+    bool UserConfig::GetShowStats() { return ini[WindowSection]["show_stats"] | false; }
+    void UserConfig::SetShowStats(const bool show) { ini[WindowSection]["show_stats"] = show; save(); }
+
     bool UserConfig::GetPreferSweatboxSession() {
         const auto section = ini[SessionSection];
         return section["prefer_sweatbox"] | false;

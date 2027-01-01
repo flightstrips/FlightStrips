@@ -207,6 +207,21 @@ TEST_F(UserConfigRoundTripTest, ContinuousHoldGuidanceDefaultsOffAndPersistsBoth
     EXPECT_TRUE(restored.GetPreferSweatboxSession());
 }
 
+TEST_F(UserConfigRoundTripTest, FoldedPanelSectionsSurviveMovingTheWindow) {
+    UserConfig existing(tmpPath);
+    EXPECT_FALSE(existing.GetShowSettings());
+    EXPECT_FALSE(existing.GetShowStats());
+    existing.SetShowSettings(true);
+    existing.SetShowStats(true);
+    existing.SetWindowState({10, 20, true});
+    UserConfig(tmpPath).SetShowStats(false);
+
+    UserConfig reopened(tmpPath);
+    EXPECT_TRUE(reopened.GetShowSettings());
+    EXPECT_FALSE(reopened.GetShowStats());
+    EXPECT_EQ(reopened.GetWindowState().x, 10);
+}
+
 TEST_F(UserConfigRoundTripTest, RadioAudioRecordingDefaultsOffAndPersistsBothChoices) {
     UserConfig(tmpPath).SetPreferSweatboxSession(true);
     UserConfig existing(tmpPath);

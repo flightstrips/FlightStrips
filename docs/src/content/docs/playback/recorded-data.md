@@ -29,7 +29,7 @@ The plugin keeps unsent data, data the server refused, and a small part of sent 
 
 The plugin can also save your TrackAudio sound while it records a session. This is off until you turn it on, and the audio is never uploaded. It needs Windows 11.
 
-To turn it on, select **Record radio audio** in the FlightStrips panel in EuroScope. Select it again to stop immediately. Your session recording continues.
+To turn it on, select **Record radio audio** in the FlightStrips panel in EuroScope. In plugin versions later than 2.11.0, it is under **Settings**. Select it again to stop immediately. Your session recording continues.
 
 When it is on, the plugin saves:
 
@@ -75,7 +75,7 @@ Deleting your session does not remove recordings that belong to other controller
 
 ## Turn recording off
 
-To stop saving radio audio, clear **Record radio audio** in the FlightStrips panel. The rest of this section is about the session recording.
+To stop saving radio audio, clear **Record radio audio** in the FlightStrips panel. In plugin versions later than 2.11.0, it is under **Settings**. The rest of this section is about the session recording.
 
 You can [stop the recording](/playback/#stop-recording-a-session) each time you control. There is currently no setting to turn recording off for good. Making recording a choice is tracked in [issue 1383](https://github.com/flightstrips/FlightStrips/issues/1383). You can also delete your sessions afterwards. This does not remove [strip changes stored without a recorded session](#strip-changes-without-a-recorded-session).
 

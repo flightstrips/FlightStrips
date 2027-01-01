@@ -37,6 +37,11 @@ public:
     void SetPreferSweatboxSession(bool preferSweatbox);
     [[nodiscard]] bool GetContinuousHoldGuidance();
     void SetContinuousHoldGuidance(bool enabled);
+    // Which parts of the panel are unfolded.
+    [[nodiscard]] bool GetShowSettings();
+    void SetShowSettings(bool show);
+    [[nodiscard]] bool GetShowStats();
+    void SetShowStats(bool show);
     [[nodiscard]] bool GetRadioAudioRecording();
     void SetRadioAudioRecording(bool enabled);
     [[nodiscard]] bool GetVacsEnabled();

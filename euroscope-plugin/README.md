@@ -56,7 +56,7 @@ The `EAT` tag item and flight-list column show AMAN's calculated holding release
 
 During an active TopSky hold, `AMAN G/L` compares the predicted landing time from the aircraft's current position via the next fix with its assigned runway slot. By default, a loss over four minutes keeps the tag blank. Exactly four minutes shows `L04`. The tag updates as the aircraft moves, independently of EAT, and stays blank without guidance. With older servers it uses ordinary AMAN guidance with the same display preference. Outside a hold, losses over four minutes remain visible.
 
-To see TTL/TTG throughout a hold, expand the FlightStrips panel in EuroScope and check **G/L throughout hold** above **Stats**. Uncheck it to restore the four-minute cutoff. The choice takes effect on the next refresh and is saved locally in the `[aman]` section of `flightstrips_user.ini` as `continuous_hold_guidance`. It does not change EAT or other controllers' displays.
+To see TTL/TTG throughout a hold, open **Settings** in the FlightStrips panel in EuroScope and check **G/L throughout hold**. Uncheck it to restore the four-minute cutoff. The choice takes effect on the next refresh and is saved locally in the `[aman]` section of `flightstrips_user.ini` as `continuous_hold_guidance`. It does not change EAT or other controllers' displays.
 
 The usual arrival, controller, tracking and TMA visibility rules apply. Stale or disconnected data is grey, as with other AMAN guidance.
 

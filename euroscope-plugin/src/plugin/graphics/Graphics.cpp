@@ -31,6 +31,8 @@ namespace graphics {
         Gdiplus::StringFormat format(Gdiplus::StringFormat::GenericTypographic());
         format.SetAlignment(alignment);
         format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+        // One line, also when a larger display scale makes it taller than its row.
+        format.SetFormatFlags((format.GetFormatFlags() & ~Gdiplus::StringFormatFlagsLineLimit) | Gdiplus::StringFormatFlagsNoWrap);
         graphics->DrawString(str.c_str(), -1, &font, gdi, typographic ? &format : &stringFormat, brush);
     }
 

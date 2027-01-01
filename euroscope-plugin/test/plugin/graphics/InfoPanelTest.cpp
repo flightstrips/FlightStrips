@@ -1,39 +1,128 @@
 #include <gtest/gtest.h>
 
 #include "graphics/InfoPanel.h"
+#include "graphics/InfoScreenObjectIds.h"
 
 using FlightStrips::authentication::AUTHENTICATED;
 using FlightStrips::authentication::NONE;
-using FlightStrips::graphics::AuthenticationButtonLayout;
-using FlightStrips::graphics::CalculateAuthenticationButtonLayout;
+using FlightStrips::authentication::LOGIN;
+using FlightStrips::authentication::REFRESH;
+using FlightStrips::graphics::CalculateInfoPanelLayout;
+using FlightStrips::graphics::InfoPanelItem;
+using FlightStrips::graphics::InfoPanelLayout;
+namespace Ids = FlightStrips::graphics::InfoScreenObjectIds;
 using FlightStrips::ConnectionState;
 using FlightStrips::graphics::CalculateInfoPanelContentHeight;
 using FlightStrips::graphics::GetInfoPanelRoleLabel;
-using FlightStrips::graphics::GetInfoPanelMasterLabel;
+using FlightStrips::graphics::GetInfoPanelMaster;
+using FlightStrips::graphics::GetInfoPanelStatus;
 using FlightStrips::graphics::InfoPanelData;
 using FlightStrips::graphics::ClampRectToBounds;
+using FlightStrips::graphics::PlaceInfoPanel;
 using FlightStrips::websocket::STATE_MASTER;
 using FlightStrips::websocket::STATE_OBSERVER;
 using FlightStrips::websocket::STATE_SLAVE;
 using FlightStrips::websocket::STATE_UNKNOWN;
 
-TEST(InfoPanelTest, CalculateContentHeightWithoutStatsUsesCollapsedHeight) {
-    const InfoPanelData data{
-        .connectionState = ConnectionState{},
-        .sessionSelectable = false,
-        .showStats = false,
-    };
+namespace {
+    constexpr RECT Menubar{100, 200, 100 + FlightStrips::graphics::PanelWidth, 215};
 
-    EXPECT_EQ(CalculateInfoPanelContentHeight(data), 247);
+    const InfoPanelItem* Find(const InfoPanelLayout& layout, const std::string& text) {
+        for (const auto& item : layout.items) if (item.text == text) return &item;
+        return nullptr;
+    }
+    const InfoPanelItem* FindObject(const InfoPanelLayout& layout, const int objectId) {
+        for (const auto& item : layout.items) if (item.objectId == objectId) return &item;
+        return nullptr;
+    }
+    bool Overlap(const RECT& a, const RECT& b) {
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    }
 }
 
-TEST(InfoPanelTest, MasterRowRemainsVisibleWithStatsCollapsed) {
+TEST(InfoPanelTest, NothingOverlapsOrLeavesThePanel) {
+    using FlightStrips::vacs::State;
+    for (const auto authentication : {NONE, LOGIN, REFRESH, AUTHENTICATED})
+    for (const bool selectable : {false, true})
+    for (const bool connected : {false, true})
+    for (const auto vacs : {State::Disabled, State::Idle, State::Incoming})
+    for (const int open : {0, 1, 2, 3}) {
+        InfoPanelData data{};
+        data.authenticationState = authentication;
+        data.sessionSelectable = selectable;
+        data.connected = connected;
+        data.connectionState.callsign = "EKDK_UC_CTR";
+        data.vacsView.state = vacs;
+        data.showSettings = (open & 1) != 0;
+        data.showStats = (open & 2) != 0;
+        const auto layout = CalculateInfoPanelLayout(data, Menubar);
+        EXPECT_EQ(layout.height, CalculateInfoPanelContentHeight(data));
+        std::vector<RECT> rects{layout.vacs};
+        for (const auto& item : layout.items) rects.push_back(item.rect);
+        for (std::size_t i = 0; i < rects.size(); ++i) {
+            EXPECT_GE(rects[i].left, Menubar.left);
+            EXPECT_LE(rects[i].right, Menubar.right);
+            EXPECT_GE(rects[i].top, Menubar.bottom);
+            EXPECT_LE(rects[i].bottom, Menubar.bottom + layout.height);
+            EXPECT_LT(rects[i].left, rects[i].right);
+            for (std::size_t j = 0; j < i; ++j) EXPECT_FALSE(Overlap(rects[i], rects[j])) << i << " and " << j;
+        }
+    }
+}
+
+TEST(InfoPanelTest, MasterStaysVisibleWithEverythingFolded) {
     InfoPanelData data{};
-    data.showStats = false;
-    const auto disconnectedHeight = CalculateInfoPanelContentHeight(data);
     data.connected = true;
-    EXPECT_EQ(disconnectedHeight, 247);
-    EXPECT_EQ(CalculateInfoPanelContentHeight(data), disconnectedHeight);
+    data.stats.masterCallsign = "EKCH_A_TWR";
+    EXPECT_NE(Find(CalculateInfoPanelLayout(data, Menubar), "EKCH_A_TWR"), nullptr);
+    data.connected = false;
+    EXPECT_NE(Find(CalculateInfoPanelLayout(data, Menubar), "Unknown"), nullptr);
+}
+
+TEST(InfoPanelTest, FoldedSectionsShowOnlyTheirHeading) {
+    InfoPanelData data{};
+    data.connected = true;
+    const auto folded = CalculateInfoPanelLayout(data, Menubar);
+    for (const int id : {Ids::ContinuousHoldGuidance, Ids::RadioAudioRecording, Ids::VacsMiniPreference}) EXPECT_EQ(FindObject(folded, id), nullptr);
+    EXPECT_EQ(Find(folded, "Frequency"), nullptr);
+    ASSERT_NE(FindObject(folded, Ids::SettingsToggle), nullptr);
+    EXPECT_FALSE(FindObject(folded, Ids::SettingsToggle)->on);
+    ASSERT_NE(FindObject(folded, Ids::StatsToggle), nullptr);
+
+    data.showSettings = true;
+    data.radioAudioRecording = true;
+    const auto settings = CalculateInfoPanelLayout(data, Menubar);
+    for (const int id : {Ids::ContinuousHoldGuidance, Ids::RadioAudioRecording, Ids::VacsMiniPreference}) {
+        ASSERT_NE(FindObject(settings, id), nullptr);
+        EXPECT_EQ(FindObject(settings, id)->on, id == Ids::RadioAudioRecording);
+        EXPECT_NE(FindObject(settings, id)->help, nullptr);
+    }
+    EXPECT_EQ(Find(settings, "Frequency"), nullptr);
+    EXPECT_GT(settings.height, folded.height);
+
+    data.showSettings = false;
+    data.showStats = true;
+    EXPECT_NE(Find(CalculateInfoPanelLayout(data, Menubar), "Frequency"), nullptr);
+    data.connected = false;
+    const auto disconnected = CalculateInfoPanelLayout(data, Menubar);
+    EXPECT_EQ(Find(disconnected, "Frequency"), nullptr);
+    EXPECT_NE(Find(disconnected, "Queued"), nullptr);
+}
+
+TEST(InfoPanelTest, SessionCanOnlyBeChosenWhenSelectable) {
+    InfoPanelData data{};
+    data.sessionSelectable = true;
+    data.connectionState.prefer_sweatbox = true;
+    const auto selectable = CalculateInfoPanelLayout(data, Menubar);
+    ASSERT_NE(FindObject(selectable, Ids::SessionLiveButton), nullptr);
+    ASSERT_NE(FindObject(selectable, Ids::SessionSweatboxButton), nullptr);
+    EXPECT_FALSE(FindObject(selectable, Ids::SessionLiveButton)->on);
+    EXPECT_TRUE(FindObject(selectable, Ids::SessionSweatboxButton)->on);
+    data.sessionSelectable = false;
+    data.effectiveSession = "PLAYBACK";
+    const auto forced = CalculateInfoPanelLayout(data, Menubar);
+    EXPECT_EQ(FindObject(forced, Ids::SessionLiveButton), nullptr);
+    EXPECT_NE(Find(forced, "PLAYBACK"), nullptr);
 }
 
 TEST(InfoPanelTest, MasterLabelShowsCallsignWithStatsExpandedOrCollapsed) {
@@ -41,22 +130,23 @@ TEST(InfoPanelTest, MasterLabelShowsCallsignWithStatsExpandedOrCollapsed) {
     data.connected = true;
     data.stats.masterCallsign = "EKCH_A_TWR";
 
-    EXPECT_EQ(GetInfoPanelMasterLabel(data), "Master: EKCH_A_TWR");
+    data.showStats = true;
+    EXPECT_EQ(GetInfoPanelMaster(data), "EKCH_A_TWR");
     data.showStats = false;
-    EXPECT_EQ(GetInfoPanelMasterLabel(data), "Master: EKCH_A_TWR");
+    EXPECT_EQ(GetInfoPanelMaster(data), "EKCH_A_TWR");
 }
 
 TEST(InfoPanelTest, MasterLabelShowsNoneWithoutConnectedMaster) {
     InfoPanelData data{};
     data.connected = true;
 
-    EXPECT_EQ(GetInfoPanelMasterLabel(data), "Master: None");
+    EXPECT_EQ(GetInfoPanelMaster(data), "None");
 }
 
 TEST(InfoPanelTest, MasterLabelShowsUnknownWhileDisconnected) {
     const InfoPanelData data{};
 
-    EXPECT_EQ(GetInfoPanelMasterLabel(data), "Master: Unknown");
+    EXPECT_EQ(GetInfoPanelMaster(data), "Unknown");
 }
 
 TEST(InfoPanelTest, MasterLabelHidesStaleCallsignWhileReconnecting) {
@@ -64,64 +154,74 @@ TEST(InfoPanelTest, MasterLabelHidesStaleCallsignWhileReconnecting) {
     data.stats.masterCallsign = "EKCH_A_TWR";
     data.backingOff = true;
 
-    EXPECT_EQ(GetInfoPanelMasterLabel(data), "Master: Unknown");
+    EXPECT_EQ(GetInfoPanelMaster(data), "Unknown");
     data.backingOff = false;
     data.pending = true;
-    EXPECT_EQ(GetInfoPanelMasterLabel(data), "Master: Unknown");
+    EXPECT_EQ(GetInfoPanelMaster(data), "Unknown");
 }
 
-TEST(InfoPanelTest, CalculateContentHeightWithConnectedStatsAddsFullStatsBlock) {
-    const InfoPanelData data{
-        .connectionState = ConnectionState{},
-        .sessionSelectable = true,
-        .connected = true,
-        .showStats = true,
-    };
-
-    EXPECT_EQ(CalculateInfoPanelContentHeight(data), 314);
+TEST(InfoPanelTest, StatusSaysWhatTheConnectionDoes) {
+    InfoPanelData data{};
+    EXPECT_EQ(GetInfoPanelStatus(data), "Disconnected");
+    data.pending = true;
+    EXPECT_EQ(GetInfoPanelStatus(data), "Connecting...");
+    data.delaySeconds = 12;
+    EXPECT_EQ(GetInfoPanelStatus(data), "Syncing (12s)");
+    data.backingOff = true;
+    EXPECT_EQ(GetInfoPanelStatus(data), "Retry in 12s");
+    data.delaySeconds.reset();
+    EXPECT_EQ(GetInfoPanelStatus(data), "Retrying...");
+    data.connected = true;
+    EXPECT_EQ(GetInfoPanelStatus(data), "Connected");
 }
 
-TEST(InfoPanelTest, CalculateContentHeightWithDisconnectedStatsOmitsConnectionRows) {
-    const InfoPanelData data{
-        .connectionState = ConnectionState{},
-        .sessionSelectable = true,
-        .connected = false,
-        .showStats = true,
-    };
-
-    EXPECT_EQ(CalculateInfoPanelContentHeight(data), 275);
+TEST(InfoPanelTest, AccountComesFirstUntilLoggedInAndLastAfter) {
+    InfoPanelData data{};
+    for (const auto state : {NONE, LOGIN}) {
+        data.authenticationState = state;
+        const auto layout = CalculateInfoPanelLayout(data, Menubar);
+        const auto* button = FindObject(layout, Ids::AuthenticationButton);
+        ASSERT_NE(button, nullptr);
+        EXPECT_EQ(button->text, state == LOGIN ? "Cancel" : "Login");
+        EXPECT_LT(button->rect.bottom, Find(layout, "Disconnected")->rect.top);
+        EXPECT_EQ(FindObject(layout, Ids::OpenAppButton), nullptr);
+    }
+    data.authenticationState = AUTHENTICATED;
+    const auto layout = CalculateInfoPanelLayout(data, Menubar);
+    const auto* button = FindObject(layout, Ids::AuthenticationButton);
+    ASSERT_NE(button, nullptr);
+    EXPECT_EQ(button->text, "Logout");
+    EXPECT_GT(button->rect.top, FindObject(layout, Ids::StatsToggle)->rect.bottom);
+    EXPECT_NE(FindObject(layout, Ids::OpenAppButton), nullptr);
 }
 
-TEST(InfoPanelTest, CalculateAuthenticationButtonLayoutShowsOpenAppWhenAuthenticated) {
-    const InfoPanelData data{
-        .authenticationState = AUTHENTICATED,
-    };
-
-    const AuthenticationButtonLayout layout = CalculateAuthenticationButtonLayout(data, 10, 160, 20);
-
-    EXPECT_EQ(layout.authenticationButtonRect.left, 15);
-    EXPECT_EQ(layout.authenticationButtonRect.top, 58);
-    EXPECT_EQ(layout.authenticationButtonRect.right, 83);
-    EXPECT_EQ(layout.authenticationButtonRect.bottom, 74);
-    ASSERT_TRUE(layout.openAppButtonRect.has_value());
-    EXPECT_EQ(layout.openAppButtonRect->left, 87);
-    EXPECT_EQ(layout.openAppButtonRect->top, 58);
-    EXPECT_EQ(layout.openAppButtonRect->right, 155);
-    EXPECT_EQ(layout.openAppButtonRect->bottom, 74);
+TEST(InfoPanelTest, RefreshingALoginDoesNotMoveThePanelOrOfferLogout) {
+    InfoPanelData data{};
+    data.authenticationState = AUTHENTICATED;
+    const auto before = CalculateInfoPanelLayout(data, Menubar);
+    data.authenticationState = REFRESH;
+    const auto during = CalculateInfoPanelLayout(data, Menubar);
+    EXPECT_EQ(during.vacs.top, before.vacs.top);
+    EXPECT_EQ(during.height, before.height);
+    EXPECT_EQ(FindObject(during, Ids::AuthenticationButton), nullptr);
+    EXPECT_NE(FindObject(during, Ids::OpenAppButton), nullptr);
 }
 
-TEST(InfoPanelTest, CalculateAuthenticationButtonLayoutHidesOpenAppWhenLoggedOut) {
-    const InfoPanelData data{
-        .authenticationState = NONE,
-    };
-
-    const AuthenticationButtonLayout layout = CalculateAuthenticationButtonLayout(data, 10, 160, 20);
-
-    EXPECT_EQ(layout.authenticationButtonRect.left, 15);
-    EXPECT_EQ(layout.authenticationButtonRect.top, 58);
-    EXPECT_EQ(layout.authenticationButtonRect.right, 90);
-    EXPECT_EQ(layout.authenticationButtonRect.bottom, 74);
-    EXPECT_FALSE(layout.openAppButtonRect.has_value());
+TEST(InfoPanelTest, ThePanelReturnsToWhereItWasPlacedOnceItFits) {
+    const RECT radarArea{0, 0, 1920, 1080};
+    InfoPanelData data{};
+    const POINT placed{300, 1080 - FlightStrips::graphics::PanelHeaderHeight - CalculateInfoPanelContentHeight(data)};
+    const auto folded = PlaceInfoPanel(placed, CalculateInfoPanelContentHeight(data), radarArea);
+    EXPECT_EQ(folded.left, placed.x);
+    EXPECT_EQ(folded.top, placed.y);
+    data.showSettings = data.showStats = true;
+    const auto unfolded = PlaceInfoPanel(placed, CalculateInfoPanelContentHeight(data), radarArea);
+    EXPECT_LT(unfolded.top, folded.top);
+    EXPECT_EQ(unfolded.bottom + CalculateInfoPanelContentHeight(data), radarArea.bottom);
+    // Folding must undo the move: the panel is placed, not moved.
+    data.showSettings = data.showStats = false;
+    EXPECT_EQ(PlaceInfoPanel(placed, CalculateInfoPanelContentHeight(data), radarArea).top, placed.y);
+    EXPECT_EQ(PlaceInfoPanel({1800, 100}, 0, radarArea).right, radarArea.right);
 }
 
 TEST(InfoPanelTest, GetInfoPanelRoleLabelUsesObserverLabel) {

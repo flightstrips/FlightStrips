@@ -72,5 +72,5 @@ Write-Gallery "pending-states.png" "Pending commands and mini visibility" @(
     ,@("outgoing-pending", "Cancel / pending")
     ,@("connecting-pending", "End connecting / pending")
     ,@("connected-pending", "End connected / pending")
-    ,@("mini-hidden", "Show in mini unchecked")
+    ,@("mini-hidden", "VACS when minimized unchecked")
 ) 3

@@ -3,6 +3,7 @@
 #include "graphics/InfoPanel.h"
 #include "graphics/InfoScreenObjectIds.h"
 #include "graphics/RecordingWindow.h"
+#include "graphics/VacsPanel.h"
 
 namespace FlightStrips::graphics {
     using recordings::RecordingState;
@@ -53,7 +54,7 @@ namespace FlightStrips::graphics {
             const auto content = BuildRecordingWindow(state);
             ASSERT_TRUE(content);
             for (const int top : {0, 400, 900, 950, 1000, 1040, 1065}) {
-                const RECT menubar{400, top, 560, top + 15};
+                const RECT menubar{400, top, 400 + PanelWidth, top + 15};
                 const auto window = CalculateRecordingWindowLayout(*content, PlaceRecordingWindow(*content, menubar, radarArea)).window;
                 EXPECT_TRUE(window.top >= menubar.bottom || window.bottom <= menubar.top) << top;
                 EXPECT_GE(window.top, radarArea.top);
@@ -66,8 +67,8 @@ namespace FlightStrips::graphics {
         const RECT radarArea{0, 0, 1000, 150};
         const auto content = BuildRecordingWindow(RecordingState::Recording);
         ASSERT_TRUE(content);
-        for (const int left : {0, 400, 840}) {
-            const RECT menubar{left, 80, left + 160, 95};
+        for (const int left : {0, 400, 1000 - PanelWidth}) {
+            const RECT menubar{left, 80, left + PanelWidth, 95};
             const auto placed = CalculateRecordingWindowLayout(*content, PlaceRecordingWindow(*content, menubar, radarArea)).window;
             // As the screen does before drawing it.
             const auto window = ClampRectToBounds(placed, radarArea);
@@ -76,11 +77,12 @@ namespace FlightStrips::graphics {
     }
 
     TEST(RecordingWindowTest, IconFitsBetweenTheNameAndTheConnectionDot) {
-        const RECT menubar{400, 300, 560, 315};
+        const RECT menubar{400, 300, 400 + PanelWidth, 315};
         const auto icon = CalculateRecordingIconRect(menubar);
         // The name ends about 86 pixels in; the dot starts 44 from the right.
         EXPECT_GE(icon.left, menubar.left + 90);
-        EXPECT_LT(icon.right, menubar.right - 44);
+        // With "REC" beside it while recording.
+        EXPECT_LT(icon.right + 28, menubar.right - 44);
         EXPECT_GT(icon.top, menubar.top);
         EXPECT_LT(icon.bottom, menubar.bottom);
     }

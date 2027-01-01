@@ -46,7 +46,7 @@ The strip board is available for the parts of a session where the plugin showed 
 
 You need a plugin version later than 2.11.0. The record button at the top of the FlightStrips panel in EuroScope shows whether you are being recorded, also when the panel is minimized:
 
-- a ring with a red center: your session is being recorded;
+- a ring with a red center and **REC**: your session is being recorded;
 - a crossed-out ring: it is not.
 
 You see no button when there is nothing to record, for example as an observer.

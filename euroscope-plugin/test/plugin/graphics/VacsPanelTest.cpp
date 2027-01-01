@@ -9,28 +9,34 @@ TEST(VacsPanelTest, MiniIncomingUsesExactSeparateHitboxes) {
     vacs::View view; view.state = vacs::State::Incoming;
     const auto layout = graphics::CalculateVacsLayout(100, 200, true, view);
     ASSERT_EQ(layout.buttons.size(), 2);
-    EXPECT_EQ(layout.buttons[0].rect.left, 105); EXPECT_EQ(layout.buttons[0].rect.right, 178);
-    EXPECT_EQ(layout.buttons[1].rect.left, 182); EXPECT_EQ(layout.buttons[1].rect.right, 255);
+    EXPECT_EQ(layout.buttons[0].rect.left, 106); EXPECT_EQ(layout.buttons[0].rect.right, 193);
+    EXPECT_EQ(layout.buttons[1].rect.left, 197); EXPECT_EQ(layout.buttons[1].rect.right, 284);
     EXPECT_EQ(layout.buttons[0].rect.top, 235); EXPECT_EQ(layout.buttons[0].rect.bottom, 249);
-    EXPECT_EQ(layout.status.left, 116); EXPECT_EQ(layout.status.right, 255);
+    EXPECT_EQ(layout.status.left, 117); EXPECT_EQ(layout.status.right, 284);
     EXPECT_LT(layout.status.bottom, layout.buttons[0].rect.top);
 }
 TEST(VacsPanelTest, MiniConnectedHasWidePeerAndEnd) {
     vacs::View view; view.state = vacs::State::Connected;
     const auto layout = graphics::CalculateVacsLayout(0, 0, true, view);
-    EXPECT_EQ(layout.status.right, 155); EXPECT_EQ(layout.buttons[0].rect.left, 5);
+    EXPECT_EQ(layout.status.right, 184); EXPECT_EQ(layout.buttons[0].rect.left, 6);
     EXPECT_LT(layout.status.bottom, layout.buttons[0].rect.top);
     EXPECT_EQ(layout.buttons[0].objectId, graphics::InfoScreenObjectIds::VacsEnd);
 }
-TEST(VacsPanelTest, ExpandedSectionAndTotalHeightMatchContract) {
-    graphics::InfoPanelData data; data.sessionSelectable = true; data.connected = true;
-    EXPECT_EQ(15 + graphics::CalculateInfoPanelContentHeight(data), 329);
-    const auto layout = graphics::CalculateVacsLayout(0, 0, false, data.vacsView);
-    EXPECT_EQ(layout.enabled.left, 123); EXPECT_EQ(layout.checkbox.top, 18);
-    EXPECT_EQ(layout.status.top, 30); EXPECT_EQ(layout.buttons[0].rect.bottom, 62);
-    EXPECT_EQ(graphics::CalculateVacsSectionTop(data, {0, 0, 160, 15}), 153);
-    data.showStats = false;
-    EXPECT_EQ(graphics::CalculateVacsSectionTop(data, {0, 0, 160, 15}), 153);
+TEST(VacsPanelTest, ExpandedSectionHasRoomForEveryState) {
+    for (const auto state : {vacs::State::Disabled, vacs::State::Unavailable, vacs::State::Reconnecting, vacs::State::Unauthenticated,
+                             vacs::State::Disconnected, vacs::State::Ambiguous, vacs::State::Synchronizing, vacs::State::Idle,
+                             vacs::State::Incoming, vacs::State::Outgoing, vacs::State::Connecting, vacs::State::Connected}) {
+        vacs::View view; view.state = state;
+        const auto layout = graphics::CalculateVacsLayout(0, 0, false, view);
+        const int height = graphics::CalculateVacsSectionHeight(view);
+        EXPECT_LE(layout.enabled.bottom, height);
+        EXPECT_EQ(layout.buttons.empty(), state == vacs::State::Disabled);
+        EXPECT_LE(layout.status.bottom, height);
+        for (const auto& button : layout.buttons) {
+            EXPECT_GT(button.rect.top, layout.status.bottom); EXPECT_LE(button.rect.bottom, height);
+            EXPECT_LT(button.rect.right, graphics::PanelWidth);
+        }
+    }
 }
 
 TEST(VacsPanelTest, RenderNativeScalePreviewsWithActualEuroScopeFont) {
@@ -51,7 +57,7 @@ TEST(VacsPanelTest, RenderNativeScalePreviewsWithActualEuroScopeFont) {
         graphics::InfoPanelData data;
         data.authenticationState = authentication::AUTHENTICATED;
         data.authenticatedName = "Simon Bjerre";
-        data.sessionSelectable = true; data.connected = true;
+        data.sessionSelectable = true; data.connected = true; data.showSettings = true; data.showStats = true;
         data.connectionState.callsign = "EKCH_TWR";
         data.connectionState.primary_frequency = "118.100";
         data.connectionState.relevant_airport = "EKCH";
@@ -64,7 +70,7 @@ TEST(VacsPanelTest, RenderNativeScalePreviewsWithActualEuroScopeFont) {
             const int height = mini ? data.vacsEnabled && data.vacsMiniPreference ? graphics::CalculateVacsMiniHeight(data.vacsView) : 15 : 15 + graphics::CalculateInfoPanelContentHeight(data);
             BITMAPINFO info{};
             info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            info.bmiHeader.biWidth = 160; info.bmiHeader.biHeight = -height;
+            info.bmiHeader.biWidth = graphics::PanelWidth; info.bmiHeader.biHeight = -height;
             info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32;
             HDC dc = CreateCompatibleDC(nullptr);
             void* pixels = nullptr;
@@ -75,7 +81,27 @@ TEST(VacsPanelTest, RenderNativeScalePreviewsWithActualEuroScopeFont) {
                 graphics::Graphics painter;
                 graphics::Colors colors;
                 painter.SetHandle(dc);
-                EXPECT_EQ(painter.FitStringToWidth("G/L throughout hold", {19, 0, 155, 18}), "G/L throughout hold");
+                const auto expectTextFits = [&painter](const graphics::InfoPanelData& full) {
+                    for (const auto& item : graphics::CalculateInfoPanelLayout(full, {0, 0, graphics::PanelWidth, 15}).items) {
+                        auto rect = item.rect;
+                        if (item.kind == graphics::InfoPanelItem::Kind::Checkbox) rect.left += 15;
+                        EXPECT_EQ(painter.FitStringToWidth(item.text, rect, true), item.text);
+                    }
+                };
+                for (const auto state : {authentication::NONE, authentication::LOGIN, authentication::REFRESH, authentication::AUTHENTICATED})
+                    for (const bool connected : {false, true}) for (const bool pending : {false, true}) for (const bool retrying : {false, true}) {
+                        auto full = data;
+                        full.authenticationState = state; full.connected = connected; full.showSettings = full.showStats = true;
+                        full.pending = pending; full.backingOff = retrying; full.delaySeconds = retrying ? std::optional(120) : std::nullopt;
+                        full.connectionState.callsign = full.stats.masterCallsign = "EKDK_UC_CTR";
+                        for (const auto role : {websocket::STATE_MASTER, websocket::STATE_UNKNOWN}) {
+                            full.stats.role = role;
+                            expectTextFits(full);
+                        }
+                    }
+                const auto shortened = painter.FitStringToWidth("A controller with a very long name indeed", {0, 0, graphics::PanelWidth - 20, 14}, true);
+                EXPECT_LT(shortened.size(), 41U);
+                EXPECT_TRUE(shortened.ends_with("..."));
                 EXPECT_EQ(painter.FitStringToWidth("Answer", {0, 0, 46, 14}, true), "Answer");
                 EXPECT_EQ(painter.FitStringToWidth("Reject", {0, 0, 47, 14}, true), "Reject");
                 for (const auto state : {recordings::RecordingState::Recording, recordings::RecordingState::Off}) {
@@ -101,11 +127,11 @@ TEST(VacsPanelTest, RenderNativeScalePreviewsWithActualEuroScopeFont) {
                         }
                     }
                 }
-                graphics::DrawInfoPanel(nullptr, painter, colors, {0, 0, 160, 15}, data, mini);
+                graphics::DrawInfoPanel(nullptr, painter, colors, {0, 0, graphics::PanelWidth, 15}, data, mini);
             }
             {
                 Gdiplus::Bitmap image(bitmap, nullptr);
-                EXPECT_EQ(image.GetWidth(), 160); EXPECT_EQ(image.GetHeight(), height);
+                EXPECT_EQ(image.GetWidth(), graphics::PanelWidth); EXPECT_EQ(image.GetHeight(), height);
                 EXPECT_EQ(image.Save(path, &pngEncoder), Gdiplus::Ok);
             }
             SelectObject(dc, previous); DeleteObject(bitmap); DeleteDC(dc);

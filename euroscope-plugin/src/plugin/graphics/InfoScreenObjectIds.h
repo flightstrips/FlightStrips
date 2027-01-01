@@ -25,6 +25,7 @@ namespace FlightStrips::graphics::InfoScreenObjectIds {
     inline constexpr int RecordingStart = 42;
     inline constexpr int RecordingStop = 43;
     inline constexpr int RecordingClose = 44;
+    inline constexpr int SettingsToggle = 50;
 
     inline constexpr int PdcPopupWindow = 10;
     inline constexpr int PdcSendButton = 11;

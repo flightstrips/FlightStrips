@@ -71,6 +71,11 @@ func (x stabilityFlight) reconstruct(frame *stabilityFrame, previous map[aman.Ca
 		slot.Revision = frame.Revision
 		f.Slot = &slot
 	}
+	// During an outage refreshHoldingPlanTimings keeps the accepted plan.
+	// The replay only records its release clock, independently of slot ownership.
+	if old, ok := previous[f.Callsign]; ok && !old.eat.IsZero() && retainedTimingUnavailable(f) {
+		f.Prediction.HoldingPlan = &aman.HoldingPlan{ApproachReleaseTime: old.eat}
+	}
 	if x.Hold != "" {
 		f.SelectedHolding = &x.Hold
 	}

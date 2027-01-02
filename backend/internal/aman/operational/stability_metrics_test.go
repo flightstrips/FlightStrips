@@ -139,6 +139,46 @@ func TestStabilityCarry(t *testing.T) {
 	require.Equal(t, now.Add(40*time.Minute), r.previous["AAA"].slot.Time)
 	require.Equal(t, 1, r.Controller.Slot.Changes)
 }
+
+func TestStabilityRetainsAcceptedEATThroughOutage(t *testing.T) {
+	s, state, now := holdingPriorityExchangeFixture()
+	var frame stabilityFrame
+	frame.At, frame.Revision = now, 7
+	frame.Group.ID, frame.Group.Rate, frame.Group.Effective = state.RunwayGroups[0].ID, 40, now.Add(-time.Hour)
+	release := now.Add(10 * time.Minute)
+	frame.Flights = []stabilityFlight{{
+		Callsign: "AAA", Family: "TESPI", Wake: "M", State: aman.StateStable,
+		Freeze: aman.FreezeNone, Status: aman.DataFresh, Release: &release,
+		Hold: "ROSBI-HOLD", Clearance: "ROSBI", Started: &now,
+		Slot: aman.Slot{Time: now.Add(30 * time.Minute), Sequence: 1, Revision: 7},
+		Raw:  now.Add(20 * time.Minute), ETA: now.Add(20 * time.Minute),
+	}}
+	var r stabilityReplay
+	r.step(t, s, frame, false)
+	x := &frame.Flights[0]
+	x.Release = nil
+	for i, status := range []aman.DataStatus{aman.DataStale, aman.DataDisconnected} {
+		frame.At = frame.At.Add(time.Minute)
+		frame.Revision++
+		x.Status = status
+		r.step(t, s, frame, false)
+		require.Equal(t, i+1, r.Routine.Accepted)
+		require.Equal(t, release, r.previous["AAA"].eat)
+		require.Equal(t, clockChanges{Comparisons: i + 1}, r.Routine.EAT)
+	}
+
+	// Fresh data recalculates the release against the frozen landing time.
+	frame.At = frame.At.Add(time.Minute)
+	frame.Revision++
+	x.Status, x.Freeze, x.FixETA = aman.DataFresh, aman.FreezeManual, &frame.At
+	r.step(t, s, frame, false)
+	require.Equal(t, 3, r.Routine.Accepted)
+	require.Equal(t, now.Add(13*time.Minute), r.previous["AAA"].eat)
+	require.Equal(t, 3, r.Routine.EAT.Comparisons)
+	require.Equal(t, 1, r.Routine.EAT.Changes)
+	require.Equal(t, 1, r.Routine.EAT.NearRelease)
+}
+
 func TestStabilityRecordedClearance(t *testing.T) {
 	_, _, now := holdingPriorityExchangeFixture()
 	frame := stabilityFrame{At: now}

@@ -101,3 +101,71 @@ func TestOccupiedHoldGapBoundaries(t *testing.T) {
 		})
 	}
 }
+
+// NEXT has held for 20 minutes, FILL for six. With a 120s wake minimum
+// and 90s before TAIL, the last feasible instant is 194s after LEAD.
+func TestOccupiedHoldUsesWholeGap(t *testing.T) {
+	for _, tc := range []struct {
+		offset int
+		winner aman.Callsign
+		second int
+	}{
+		{120, "NEXT", 120}, {121, "NEXT", 121}, {194, "NEXT", 194}, {195, "FILL", 120},
+	} {
+		in, at := occupiedHolds(t)
+		start := in.Flights[0].CurrentSlot.Time
+		ready := start.Add(time.Duration(tc.offset) * time.Second)
+		in.Flights[3].PromotionNotBefore = &ready
+		result := automaticHolds(t, in, at)
+		require.Equal(t, tc.winner, entryIDs(result)[1])
+		require.Equal(t, start.Add(time.Duration(tc.second)*time.Second), entryTimes(result)[1])
+		require.Equal(t, in.Flights[1].CurrentSlot.Time, entryTimes(result)[2])
+		again := automaticHolds(t, commitManualCandidate(in, result), at.Add(time.Second))
+		require.Equal(t, entryIDs(result), entryIDs(again))
+		require.Equal(t, entryTimes(result)[1], entryTimes(again)[1])
+	}
+}
+
+func TestAutomaticGapPriorityWithEqualWakeSpacing(t *testing.T) {
+	for _, ranked := range []bool{false, true} {
+		in, at := occupiedHolds(t)
+		if !ranked {
+			in.Flights[1].ManualOrder = nil
+			in.Policies[0].BalanceHoldsAt = time.Time{}
+		}
+		m := aman.DefaultWakeSpacing()
+		m[2][1] = m[1][1]
+		in.Policies[0].SeparationRules = sequence.SeparationRules(m)
+		start := in.Flights[0].CurrentSlot.Time
+		younger, older := start.Add(120*time.Second), start.Add(121*time.Second)
+		in.Flights[2].PromotionNotBefore = &younger
+		in.Flights[3].PromotionNotBefore = &older
+		// An immovable reservation cannot use the first 90-second opportunity.
+		locked := queueFlight("LOCK", "A", start, "M", 5, start.Add(600*time.Second))
+		locked.STARFamily = "ERNOV"
+		locked.FreezeReason, locked.CapturedSlot = aman.FreezeManual, locked.CurrentSlot
+		in.Flights = append(in.Flights, locked)
+		r := automaticHolds(t, in, at)
+		require.Equal(t, aman.Callsign("NEXT"), entryIDs(r)[1], "ranked=%v", ranked)
+		require.Equal(t, older, entryTimes(r)[1])
+	}
+}
+
+func TestAutomaticGapRetainsSequenceForTiesAndWiderGaps(t *testing.T) {
+	for _, tie := range []bool{false, true} {
+		in, at := occupiedHolds(t)
+		if tie {
+			in.Flights[3].ActiveHoldingSince = in.Flights[2].ActiveHoldingSince
+			in.Flights[3].ArrivalQueueTime = in.Flights[2].ArrivalQueueTime
+			in.Flights[3].HoldingQueueTime = in.Flights[2].HoldingQueueTime
+		} else {
+			for i := 1; i < len(in.Flights); i++ {
+				in.Flights[i].CurrentSlot.Time = in.Flights[i].CurrentSlot.Time.Add(16 * time.Second)
+			}
+			later := in.Flights[0].CurrentSlot.Time.Add(121 * time.Second)
+			in.Flights[3].PromotionNotBefore = &later
+		}
+		result := automaticHolds(t, in, at)
+		require.Equal(t, aman.Callsign("FILL"), entryIDs(result)[1])
+	}
+}

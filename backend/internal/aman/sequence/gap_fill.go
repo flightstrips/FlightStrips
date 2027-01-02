@@ -40,7 +40,7 @@ func canFillHoldingGap(policy preparedPolicy, entries []allocatedEntry, older al
 }
 
 // Fill unused capacity at the head of the queue and between arrivals.
-// Prefer holding aircraft, then existing sequence order.
+// Prefer holding aircraft while preserving in-order compaction.
 func fillSequenceGaps(policy preparedPolicy, entries []allocatedEntry, at time.Time) []allocatedEntry {
 	entries = slices.Clone(entries)
 	moved := make(map[aman.Callsign]bool)
@@ -52,7 +52,16 @@ func fillSequenceGaps(policy preparedPolicy, entries []allocatedEntry, at time.T
 			if gap < 0 || !policy.AllowCrossFeederOvertake {
 				end = gap + 2
 			}
-			for _, index := range gapFillCandidateOrder(entries[:end], gap+1) {
+			indices := gapFillCandidateOrder(entries[:end], gap+1)
+			if gap >= 0 && len(indices) > 1 {
+				// Keep the immediate follower in its original priority position.
+				if indices[0] == gap+1 {
+					preferOlderHolders(policy, entries[gap], trailing, entries, indices[1:], nil)
+				} else {
+					preferOlderHolders(policy, entries[gap], trailing, entries, indices, nil)
+				}
+			}
+			for _, index := range indices {
 				target := entries[index]
 				flight := target.flight
 				if moved[flight.Callsign] || !gapFillEligible(flight) {
@@ -178,4 +187,45 @@ func (p preparedPolicy) canPassForGap(target, crossed preparedFlight) bool {
 		(crossed.FreezeReason == aman.FreezeNone || crossed.FreezeReason == aman.FreezeSuperstable) &&
 		!crossed.RebuildTMA &&
 		(target.HoldingQueueID == "" || target.HoldingQueueID != crossed.HoldingQueueID)
+}
+
+// In an interval with room for one arrival, try established holders by
+// entry time before testing their individual readiness. A later earliest
+// landing can still leave both neighbours untouched. Keep sequence order
+// for ties and for wider gaps where choosing a late fit can cost a slot.
+func preferOlderHolders(policy preparedPolicy, lead, tail allocatedEntry, entries []allocatedEntry, indices []int, reserved map[aman.Callsign]bool) {
+	if len(indices) < 2 || !policy.AllowCrossFeederOvertake {
+		return
+	}
+	interval := policy.intervalAt(lead.time)
+	if interval == 0 || !policy.ratePointAt(lead.time).EffectiveAt.Equal(policy.ratePointAt(tail.time).EffectiveAt) {
+		return
+	}
+	space := tail.time.Sub(lead.time)
+	for _, i := range indices {
+		f := entries[i].flight
+		if reserved[f.Callsign] || !gapFillEligible(f) || f.STARFamily == tail.flight.STARFamily {
+			continue
+		}
+		first := max(interval, policy.wakeGap(lead.flight.category, f.category))
+		if ready := entries[i].flight.PromotionNotBefore; ready != nil {
+			first = max(first, ready.Sub(lead.time))
+		}
+		if first+2*interval <= space {
+			return
+		}
+	}
+	slices.SortStableFunc(indices, func(a, b int) int {
+		x, y := entries[a].flight.ActiveHoldingSince, entries[b].flight.ActiveHoldingSince
+		switch {
+		case x != nil && y != nil:
+			return x.Compare(*y)
+		case x != nil:
+			return -1
+		case y != nil:
+			return 1
+		default:
+			return 0
+		}
+	})
 }

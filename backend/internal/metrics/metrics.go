@@ -989,6 +989,10 @@ func RecordTrafficSnapshot(ctx context.Context, sessionName string, airport stri
 // MessageCompletion includes queue and global capacity waits, and is emitted
 // only when a handler finishes. Enqueueing is never a successful completion.
 func MessageCompletion(ctx context.Context, session, airport, source, kind string, queued, elapsed time.Duration) {
+	// Only position updates have a dedicated queue and completion latency budget.
+	if kind != "aircraft_position_update" {
+		kind = "other"
+	}
 	attrs := sessionAttributes(session, airport, attribute.String("source", source), attribute.String("type", kind))
 	get().messageQueueDuration.Record(ctx, queued.Seconds(), attrs)
 	get().messageCompletionDuration.Record(ctx, elapsed.Seconds(), attrs)

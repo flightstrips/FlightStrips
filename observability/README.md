@@ -281,7 +281,14 @@ remain pending for a later report.
 
 The Performance dashboard separates completion latency (socket receipt through
 persistence and synchronous effects), queue delay, completed messages/sec and
-sampled queue depth. Existing handler-duration sums measure accumulated wall
+sampled queue depth. Queue and completion histograms keep
+`type="aircraft_position_update"` separate and group every other message under
+`type="other"`. For a specific non-position message, use per-type handler
+timings and counters or inspect the queue wait on its trace. When comparing
+across releases, filter with `type!="aircraft_position_update"` to include
+the previous individual types as well.
+
+Existing handler-duration sums measure accumulated wall
 seconds across handlers; concurrent handlers can accumulate more than one
 second per second. They are neither per-message latency nor CPU utilisation.
 DB operations count actual pgx calls, including transactions and synchronous

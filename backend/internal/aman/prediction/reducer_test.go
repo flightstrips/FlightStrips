@@ -306,6 +306,59 @@ func TestOperationalOverrideActionsDoNotAcceptOrChangeRawPrediction(t *testing.T
 	require.NotEqual(t, aman.OperationalReasonManualOverride, released.Prediction.OperationalReason)
 }
 
+func TestRecoverLateOperationalEstimate(t *testing.T) {
+	now := predictionTime()
+	eta := now.Add(40 * time.Minute)
+	f := predictionFlight(now)
+	f.State = aman.StateAirborne
+	apply := func(f aman.AMANFlight, at, target time.Time) aman.AMANFlight {
+		t.Helper()
+		result, err := Reduce(DefaultConfig(), f, Input{Raw: rawPrediction(at, target), State: f.State})
+		require.NoError(t, err)
+		return result.Flight
+	}
+	f = apply(f, now.Add(-3*time.Minute), eta.Add(time.Hour))
+	f = apply(f, now.Add(-2*time.Minute), eta.Add(-time.Minute))
+	f = apply(f, now.Add(-time.Minute), eta.Add(30*time.Second))
+	require.Equal(t, eta.Add(58*time.Minute), f.Prediction.OperationalTETA)
+	wire, err := json.Marshal(f)
+	require.NoError(t, err)
+	var restarted aman.AMANFlight
+	require.NoError(t, json.Unmarshal(wire, &restarted))
+	fixed := apply(restarted, now, eta)
+	require.Equal(t, eta, fixed.Prediction.OperationalTETA)
+	require.Equal(t, aman.OperationalReasonSmoothed, fixed.Prediction.OperationalReason)
+	require.Equal(t, fixed, apply(f, now, eta))
+	require.Equal(t, fixed, apply(fixed, now, eta.Add(time.Hour)))
+
+	// A planning refresh may recalculate the same radar observation.
+	duplicate := rawPrediction(now, eta)
+	duplicate.InputObservedAt = f.Prediction.InputObservedAt
+	refresh, err := Reduce(DefaultConfig(), f, Input{Raw: duplicate, State: f.State, RefreshCalculation: true})
+	require.NoError(t, err)
+	require.Equal(t, f.RawTETASamples, refresh.Flight.RawTETASamples)
+	require.Equal(t, eta.Add(57*time.Minute), refresh.Flight.Prediction.OperationalTETA)
+
+	for name, change := range map[string]func(*aman.AMANFlight){
+		"stale":      func(f *aman.AMANFlight) { f.DataStatus = aman.DataStale },
+		"unreliable": func(f *aman.AMANFlight) { f.PredictionFilter = &aman.PredictionFilterState{Unreliable: true} },
+		"holding":    func(f *aman.AMANFlight) { f.HoldingClearance = &aman.HoldingClearance{} },
+		"approach":   func(f *aman.AMANFlight) { f.ApproachRelease = &aman.ApproachReleaseReservation{} },
+		"manual":     func(f *aman.AMANFlight) { f.ManualOrder = new(int) },
+		"inside":     func(f *aman.AMANFlight) { f.TMAEntry = &aman.TMAEntryState{LastContainment: aman.TMAInside} },
+		"stable":     func(f *aman.AMANFlight) { f.State = aman.StateStable },
+		"old window": func(f *aman.AMANFlight) { f.RawTETASamples[1].ObservedAt = now.Add(-5 * time.Minute) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var other aman.AMANFlight
+			require.NoError(t, json.Unmarshal(wire, &other))
+			change(&other)
+			require.Equal(t, eta.Add(57*time.Minute), apply(other, now, eta).Prediction.OperationalTETA)
+		})
+	}
+	require.Equal(t, eta.Add(57*time.Minute), apply(f, now, eta.Add(time.Minute)).Prediction.OperationalTETA)
+}
+
 func predictionTime() time.Time {
 	return time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)
 }

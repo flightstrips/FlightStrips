@@ -69,12 +69,14 @@ airport, and answers with an arrival stand or a departure target:
     the script takes your route facing that way.
 
 The endpoint is public: GSX scripts can only make a plain GET request, with no
-headers. It discloses nothing beyond what is already public on the VATSIM
-datafeed. The details are in the [GSX stand feed](/dev/gsx-stand-feed/)
+headers. It discloses nothing that isn't already public on the VATSIM datafeed or
+passed to the pilot over the air. The details are in the [GSX stand feed](/dev/gsx-stand-feed/)
 reference.
 
 If your profile shows TOBT, TSAT and CTOT on the stand display, it can read them
-from FlightStrips too. See [CDM times](/dev/gsx-stand-feed/#cdm-times).
+from FlightStrips too, at airports where FlightStrips is the CDM master (EKCH
+today). Keep your current source as the fallback. See
+[CDM times](/dev/gsx-stand-feed/#cdm-times).
 
 ## 1. Add the script
 

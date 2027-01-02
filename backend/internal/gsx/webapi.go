@@ -10,8 +10,8 @@
 // datafeed and the stand is passed to the pilot over the air, so the endpoint
 // discloses nothing that is not already available.
 //
-// A second endpoint, in cdm.go, publishes a departure's CDM times on the same
-// terms.
+// A second endpoint, in cdm.go, publishes a departure's TOBT, TSAT and CTOT and
+// nothing else. Those are public through vIFF already.
 //
 // It reads strips.stand, which is the authoritative operational value: both
 // SAT's automatic allocation and a controller's manual override converge there.
@@ -55,13 +55,16 @@ type WebAPI struct {
 	// environment; development environments may search every session so the
 	// feed can be exercised against a sweatbox.
 	liveOnly bool
+	// cdmMaster reports whether FlightStrips decides TOBT and TSAT at an
+	// airport. Only those airports' times are published; nil means none are.
+	cdmMaster func(airport string) bool
 }
 
-func NewWebAPI(sessions SessionLookup, strips StripLookup, sceneries Sceneries, liveOnly bool) *WebAPI {
+func NewWebAPI(sessions SessionLookup, strips StripLookup, sceneries Sceneries, liveOnly bool, cdmMaster func(airport string) bool) *WebAPI {
 	if sceneries == nil {
 		sceneries = Sceneries{}
 	}
-	return &WebAPI{sessions: sessions, strips: strips, sceneries: sceneries, liveOnly: liveOnly}
+	return &WebAPI{sessions: sessions, strips: strips, sceneries: sceneries, liveOnly: liveOnly, cdmMaster: cdmMaster}
 }
 
 func (a *WebAPI) RegisterRoutes(mux *http.ServeMux) {

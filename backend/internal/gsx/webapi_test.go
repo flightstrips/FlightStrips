@@ -60,7 +60,7 @@ func (f *stripFake) GetByCallsign(_ context.Context, session int32, callsign str
 func ptr(value string) *string { return &value }
 
 func newAPI(sessions *sessionFake, strips *stripFake) *WebAPI {
-	return NewWebAPI(sessions, strips, nil, true)
+	return NewWebAPI(sessions, strips, nil, true, func(string) bool { return true })
 }
 
 func liveEKCH() *sessionFake {
@@ -178,6 +178,26 @@ func TestHandleStandIgnoresOtherAirports(t *testing.T) {
 	response := decode(t, get(t, newAPI(sessions, strips), "/gsx/stand?callsign=SAS1401&icao=EKCH", nil))
 	if response.Stand != nil {
 		t.Fatalf("expected no stand at EKCH, got %v", *response.Stand)
+	}
+}
+
+// Without icao, a strip with no stand in one session must not hide the stand
+// the callsign holds in another.
+func TestHandleStandWithoutIcaoSkipsSessionsWithoutAStand(t *testing.T) {
+	sessions := &sessionFake{sessions: []*models.Session{
+		{ID: 1, Name: "LIVE", Airport: "EKBI"},
+		{ID: 2, Name: "LIVE", Airport: "EKYT"},
+		{ID: 3, Name: "LIVE", Airport: "EKCH"},
+	}}
+	strips := &stripFake{strips: map[int32]map[string]*models.Strip{
+		1: {"SAS1401": {Callsign: "SAS1401"}},
+		2: {"SAS1401": {Callsign: "SAS1401", Stand: ptr("  ")}},
+		3: {"SAS1401": {Callsign: "SAS1401", Stand: ptr("A12")}},
+	}}
+
+	response := decode(t, get(t, newAPI(sessions, strips), "/gsx/stand?callsign=SAS1401", nil))
+	if response.Stand == nil || *response.Stand != "A12" {
+		t.Fatalf("expected stand A12, got %v", response.Stand)
 	}
 }
 
@@ -306,7 +326,7 @@ func leg(origin, stand, releasePoint string) *stripFake {
 }
 
 func withConfig(strips *stripFake) *WebAPI {
-	return NewWebAPI(liveEKCH(), strips, Sceneries{"EKCH": &SceneryConfig{ICAO: "EKCH"}}, true)
+	return NewWebAPI(liveEKCH(), strips, Sceneries{"EKCH": &SceneryConfig{ICAO: "EKCH"}}, true, nil)
 }
 
 const feed = "/gsx/stand?callsign=SAS1401&icao=EKCH"

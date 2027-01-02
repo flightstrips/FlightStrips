@@ -20,7 +20,7 @@ their first flight.
 The endpoint is therefore public, and kept safe by disclosing as little as
 possible rather than by authenticating:
 
-- It answers only `{ "stand", "point", "target", "revision" }`. No route,
+- The stand request answers only `{ "stand", "point", "target", "revision" }`. No route,
   no CID, no PDC state, no flight plan, no aircraft type.
 - It reads `LIVE` sessions only. A sweatbox or playback stand never reaches a
   pilot's simulator.
@@ -30,7 +30,7 @@ possible rather than by authenticating:
 
 Callsign and position are already published on the VATSIM datafeed, and the
 stand is passed to the pilot over the air, so the feed discloses nothing that is
-not already available.
+not already available. The [CDM times](#cdm-times) are public through vIFF.
 
 ## Request
 
@@ -89,6 +89,10 @@ GET /api/gsx/cdm?callsign=SAS1402&icao=EKCH
 Times are `HHMM` in UTC. A time FlightStrips does not hold is `null`. An unknown
 callsign, an arrival and a departure without times all get three `null`s. The
 departure needs neither a stand nor a release point.
+
+Times are published only for airports where FlightStrips is the CDM master, which
+is EKCH today. At EKBI and EKYT (`viff: ctot_only`) a strip can hold a TOBT and
+TSAT that nobody is controlling to, so the answer there is always three `null`s.
 
 A profile with another source for the times, such as vIFF, should fall back to it
 when `tobt` is `null` or the request fails. Take all three times from one source:

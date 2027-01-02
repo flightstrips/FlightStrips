@@ -4,6 +4,7 @@ import (
 	"FlightStrips/internal/models"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -37,6 +38,7 @@ func TestHandleCdm(t *testing.T) {
 		"missing times are null":         {departureWithTimes(ptr("1015"), ptr(""), nil), `{"tobt":"1015","tsat":null,"ctot":null}`},
 		"with a stand and release point": {parked, `{"tobt":"1015","tsat":null,"ctot":null}`},
 		"malformed times are null":       {departureWithTimes(ptr("10:15"), ptr("99"), ptr("ASAP")), noTimes},
+		"impossible times are null":      {departureWithTimes(ptr("2460"), ptr("9999"), ptr("101575")), noTimes},
 		"no CDM data":                    {noData, noTimes},
 		"arrival":                        {arrival, noTimes},
 	}
@@ -60,6 +62,32 @@ func TestHandleCdmUnknownCallsignMatchesDepartureWithoutTimes(t *testing.T) {
 
 	if known.Code != unknown.Code || known.Body.String() != unknown.Body.String() || known.Header().Get("ETag") != unknown.Header().Get("ETag") {
 		t.Fatalf("answers differ: %d %q and %d %q", known.Code, known.Body, unknown.Code, unknown.Body)
+	}
+}
+
+// A regional strip can hold a TOBT and TSAT nobody is controlling to. Publishing
+// them would stop a profile from falling back to vIFF.
+func TestHandleCdmPublishesOnlyWhereFlightStripsIsCdmMaster(t *testing.T) {
+	strips := oneStrip(departureWithTimes(ptr("1015"), ptr("1020"), ptr("1100")))
+	for name, master := range map[string]func(string) bool{
+		"not the master": func(string) bool { return false },
+		"CDM disabled":   nil,
+	} {
+		api := NewWebAPI(liveEKCH(), strips, nil, true, master)
+		if got := strings.TrimSpace(get(t, api, "/gsx/cdm?callsign=SAS1402&icao=EKCH", nil).Body.String()); got != noTimes {
+			t.Errorf("%s: expected no times, got %s", name, got)
+		}
+	}
+}
+
+func TestHandleCdmRejectsNonGET(t *testing.T) {
+	mux := http.NewServeMux()
+	newAPI(liveEKCH(), &stripFake{}).RegisterRoutes(mux)
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/gsx/cdm?callsign=SAS1402", nil))
+
+	if recorder.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405, got %d", recorder.Code)
 	}
 }
 

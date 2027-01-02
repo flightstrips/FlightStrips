@@ -5,20 +5,22 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // cdmResponse is a departure's CDM times as HHMM UTC, for a GSX profile to show
-// on the stand display. A time FlightStrips does not hold is null, which tells
-// the profile to use its own source.
+// on the stand display. A time FlightStrips does not hold, or does not decide, is
+// null, which tells the profile to use its own source.
 type cdmResponse struct {
 	Tobt *string `json:"tobt"`
 	Tsat *string `json:"tsat"`
 	Ctot *string `json:"ctot"`
 }
 
-// handleCdm answers with the times alone. An unknown callsign, an arrival and a
-// departure without times are the same empty answer, so the endpoint does not
-// reveal which callsigns FlightStrips knows.
+// handleCdm answers with the times alone. An unknown callsign, an arrival, a
+// departure without times and an airport where FlightStrips is not the CDM master
+// are the same empty answer, so the endpoint does not reveal which callsigns
+// FlightStrips knows.
 func (a *WebAPI) handleCdm(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -56,7 +58,7 @@ func (a *WebAPI) handleCdm(w http.ResponseWriter, r *http.Request) {
 func (a *WebAPI) lookupCdm(ctx context.Context, callsign, airport string) (cdmResponse, error) {
 	var times cdmResponse
 	err := a.eachStrip(ctx, callsign, airport, func(session *models.Session, strip *models.Strip) bool {
-		if !isDeparture(session, strip) {
+		if !isDeparture(session, strip) || a.cdmMaster == nil || !a.cdmMaster(session.Airport) {
 			return false
 		}
 		times = cdmResponse{
@@ -74,17 +76,17 @@ func clock(value *string) *string {
 	if value == nil {
 		return nil
 	}
-	digits := strings.TrimSpace(*value)
-	if len(digits) != 4 && len(digits) != 6 {
-		return nil
-	}
-	for _, r := range digits {
-		if r < '0' || r > '9' {
-			return nil
+	stored := strings.TrimSpace(*value)
+	for _, layout := range []string{"1504", "150405"} {
+		if len(stored) != len(layout) {
+			continue
+		}
+		if _, err := time.Parse(layout, stored); err == nil {
+			hhmm := stored[:4]
+			return &hhmm
 		}
 	}
-	hhmm := digits[:4]
-	return &hhmm
+	return nil
 }
 
 func clockTag(value *string) string {

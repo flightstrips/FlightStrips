@@ -86,7 +86,7 @@ func (s *StripService) authorizeStripBoard(ctx context.Context, session int32, c
 		return nil, nil, shared.RejectAction("strip is not admitted to this board")
 	}
 	if strip.ID != revision.StripID || strip.Version != revision.Version || b.Definition().Revision() != revision.Definition || strip.Session != session {
-		return nil, nil, shared.RejectAction("stale strip revision")
+		return nil, nil, shared.RejectAction(shared.StripChangedReason)
 	}
 	if b.Definition().UsesStripOwnership() && strip.Owner != nil && *strip.Owner != "" && (position == "" || position != *strip.Owner) {
 		return nil, nil, shared.RejectAction("not authorized: strip is owned by another controller")
@@ -135,7 +135,7 @@ func (s *StripService) persistStripBoardState(ctx context.Context, session int32
 		return err
 	}
 	if !updated {
-		return shared.RejectAction("strip board strip changed; retry from current board")
+		return shared.RejectAction(shared.StripChangedReason)
 	}
 	shared.PublishStripUpdate(ctx, s.publisher, session, strip.Callsign)
 	return nil

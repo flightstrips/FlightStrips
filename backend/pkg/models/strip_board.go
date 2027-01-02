@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"maps"
+	"time"
+)
 
 // StripAnnotations are shared paper-strip data, separate from ES flight facts.
 // Clock stamps are UTC RFC3339 instants; clearing a stamp stores nil.
@@ -46,6 +49,21 @@ type StripBoardState struct {
 	Local           bool             `json:"local"`
 	ManualAdmission bool             `json:"manual_admission,omitempty"`
 	ATDManual       bool             `json:"atd_manual,omitempty"`
+	// EditVersions records the strip version at which a controller last
+	// requested each field or moved the strip ("position"). A field's value only
+	// changes once EuroScope confirms it, so clients use this to see the request.
+	EditVersions map[string]int32 `json:"edit_versions,omitempty"`
+}
+
+// WithEditVersions returns a copy that records fields as requested at version.
+func (s StripBoardState) WithEditVersions(version int32, fields ...string) *StripBoardState {
+	versions := make(map[string]int32, len(s.EditVersions)+len(fields))
+	maps.Copy(versions, s.EditVersions)
+	for _, field := range fields {
+		versions[field] = version
+	}
+	s.EditVersions = versions
+	return &s
 }
 
 type LocalStripCreation struct {

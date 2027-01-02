@@ -38,7 +38,7 @@ func (s *StripService) applyStripBoardDecisionWithClearance(ctx context.Context,
 		return err
 	}
 	if !updated {
-		return shared.RejectAction("strip board strip changed; retry from current board")
+		return shared.RejectAction(shared.StripChangedReason)
 	}
 	defer shared.PublishStripUpdate(ctx, s.publisher, session, strip.Callsign)
 	if s.esCommander == nil || !strip.HasFP || strip.EuroscopeSeenAt == nil {

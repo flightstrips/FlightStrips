@@ -146,7 +146,7 @@ func handleStripUpdate(ctx context.Context, client *Client, message Message) err
 	}
 
 	if event.Revision != nil && client.selection.board != nil && event.Revision.Definition != client.selection.board.DefinitionRevision {
-		return shared.RejectAction("stale definition revision")
+		return shared.RejectAction(shared.StripChangedReason)
 	}
 	if event.Altitude != nil {
 		if err := validateClimbFlightLevel(int(*event.Altitude), airportTransitionAltitude(client.hub.airports, identity.airport)); err != nil {

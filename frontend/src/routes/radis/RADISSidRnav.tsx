@@ -1,6 +1,6 @@
 import {useRef} from "react";
 import type {FrontendStrip} from "@/api/models";
-import type {StripFieldEdit, StripRevision} from "@/api/strip-board";
+import type {StripDraft, StripFieldEdit} from "@/api/strip-board";
 import {SidRnavDialog} from "@/components/strip/SidRnavDialog";
 import {buildRnavUpdate, deriveRnavCapability} from "@/lib/rnav";
 import {useWebSocketStore} from "@/store/store-hooks";
@@ -9,14 +9,14 @@ import {useWebSocketStore} from "@/store/store-hooks";
 // strip's runway, and NON RNAV edits the flight plan's equipment and PBN remarks
 // as on EKCH. RADIS writes carry the strip revision, so everything chosen goes
 // out as one edit when the picker closes.
-export function RADISSidRnavDialog({strip, revision, close}: {strip: FrontendStrip; revision?: StripRevision; close: () => void}) {
+export function RADISSidRnavDialog({strip, draft, close}: {strip: FrontendStrip; draft?: StripDraft; close: () => void}) {
   const readOnly = useWebSocketStore(s => s.readOnly);
   const sids = useWebSocketStore(s => s.availableSids);
   const update = useWebSocketStore(s => s.updateBoardStrip);
   const pending = useRef<StripFieldEdit>({});
   const finish = (open: boolean) => {
     if (open) return;
-    if (!readOnly && Object.keys(pending.current).length) update(strip.callsign, pending.current, revision);
+    if (!readOnly && Object.keys(pending.current).length) update(strip.callsign, pending.current, draft);
     pending.current = {};
     close();
   };

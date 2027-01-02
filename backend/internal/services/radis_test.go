@@ -113,6 +113,7 @@ func TestRADISProductionSharedStateOwnAuthorityAndIsolation(t *testing.T) {
 	require.NoError(t, s.SyncStrip(ctx, live, "MASTER", es.Strip{Callsign: "ORDER2", Origin: "EKBI", Destination: "EKYT", HasFp: true, Position: &es.Position{}}, "EKBI"))
 	orderCtx := WithWorkflowRevision(twoCtx, WorkflowRevision{StripID: read().ID, Version: read().Version, Definition: bound.Definition().Revision()})
 	require.NoError(t, s.MoveStripBetween(orderCtx, live, "SAME123", nil, "RUNWAY"))
+	require.Equal(t, map[string]int32{"position": read().Version}, read().BoardState.EditVersions)
 	require.Error(t, s.MoveStripBetween(ctx, live, "SAME123", nil, "RUNWAY"))
 	// Two writers with the same observed version cannot silently overwrite each other.
 	before := read()

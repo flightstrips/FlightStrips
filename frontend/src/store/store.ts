@@ -1,5 +1,5 @@
-import type {StripAnnotations,StripFieldEdit,StripRevision,LocalStripCreation,ConnectedFlightCandidate} from "@/api/strip-board";
-import {stripRevision} from "@/api/strip-board";
+import type {StripAnnotations,StripFieldEdit,StripDraft,LocalStripCreation,ConnectedFlightCandidate} from "@/api/strip-board";
+import {editRevision,editedAnnotation,editedFields,editedPlacement,stripRevision} from "@/api/strip-board";
 import {VacsClient} from "@/vacs/vacs-client";
 import type { PrivateMessageSubmissionResult, TextPilotInputs } from "@/api/models";
 import type { TextPilotDraft, FrequencyMessageResult } from "@/lib/text-pilot";
@@ -182,7 +182,7 @@ export interface BroadcastNotification {
 
 // Define the state interface for our store
 export interface WebSocketState {
-  removeStripBoardEntry:(callsign:string,expected?:StripRevision)=>boolean;
+  removeStripBoardEntry:(callsign:string)=>boolean;
  restoreStripBoardEntry:(callsign:string,target_bay?:"ACTIVE"|"PASSIVE_TOP")=>boolean;
  connectedFlightCandidates:ConnectedFlightCandidate[];
  connectedFlightSearchRequest:string|null;
@@ -309,9 +309,9 @@ export interface WebSocketState {
   sendFrequencyMessage: (callsign: string, message: string, actions?: FrontendSendEvent[], clearance?: boolean, prepare?: boolean) => Promise<FrequencyMessageResult>;
   dismissMessage: (id: number) => void;
   updateStrip: (callsign: string, update: UpdateStrip) => void;
- annotateStrip:(callsign:string,field:keyof StripAnnotations,value?:string,enabled?:boolean,expected?:StripRevision)=>boolean;
- moveBoardStrip:(callsign:string,bay:string,after:string|null,expected?:StripRevision)=>boolean;
- updateBoardStrip:(callsign:string,fields:StripFieldEdit,expected?:StripRevision)=>boolean;
+ annotateStrip:(callsign:string,field:keyof StripAnnotations,value?:string,enabled?:boolean,draft?:StripDraft)=>boolean;
+ moveBoardStrip:(callsign:string,bay:string,after:string|null,draft?:StripDraft)=>boolean;
+ updateBoardStrip:(callsign:string,fields:StripFieldEdit,draft?:StripDraft)=>boolean;
   setReleasePoint: (callsign: string, releasePoint: string) => void;
   setStartReq: (callsign: string, startReq: boolean) => void;
   issuePdcClearance: (callsign: string, remarks: string | null, assumeOnClear?: boolean) => void;
@@ -776,21 +776,21 @@ export const createWebSocketStore = (wsClient: WebSocketClient, retainedState?: 
 
 
 
-    removeStripBoardEntry(callsign,expected){const state=get(),revision=expected??stripRevision(findStrip(callsign),state.boardDefinition);return !!revision && state.ownPluginReady && !!state.boardDefinition?.actions.includes("strip.remove") && sendIfWritable({type:"strip.remove",callsign,...revision});},
+    removeStripBoardEntry(callsign){const state=get(),revision=stripRevision(findStrip(callsign),state.boardDefinition);return !!revision && state.ownPluginReady && !!state.boardDefinition?.actions.includes("strip.remove") && sendIfWritable({type:"strip.remove",callsign,...revision});},
     restoreStripBoardEntry(callsign,target_bay){const state=get(),revision=stripRevision(findStrip(callsign),state.boardDefinition);return !!revision && state.ownPluginReady && !!state.boardDefinition?.actions.includes("strip.restore") && sendIfWritable({type:"strip.restore",callsign,...revision,...(target_bay ? {target_bay} : {})});},
     createLocalStrip(local){const state=get(),definition=state.boardDefinition;if(!state.ownPluginReady || !definition?.actions.includes("strip.create-local"))return false;return sendIfWritable({type:"strip.create-local",...local,definition_revision:definition.definition_revision});},
     findConnectedFlights(query){const state=get(),definition=state.boardDefinition;if(!state.ownPluginReady || !definition?.actions.includes("flight.find-connected"))return false;const request_id=crypto.randomUUID();if(!sendIfWritable({type:"flight.find-connected",request_id,query,definition_revision:definition.definition_revision}))return false;set({connectedFlightSearchRequest:request_id,connectedFlightCandidates:[]});return true;},
     admitConnectedFlight(flight){const state=get(),definition=state.boardDefinition;if(!state.ownPluginReady || !definition?.actions.includes("strip.admit-connected"))return false;return sendIfWritable({type:"strip.admit-connected",flight,definition_revision:definition.definition_revision});},
-    annotateStrip(callsign,field,value="",enabled=false,expected){
-      const state=get(), strip=findStrip(callsign),revision=expected??stripRevision(strip,state.boardDefinition);
+    annotateStrip(callsign,field,value="",enabled=false,draft){
+      const state=get(), revision=editRevision(draft,findStrip(callsign),state.boardDefinition,editedAnnotation(field));
       return !!revision && state.ownPluginReady && !!state.boardDefinition?.actions.includes("strip.annotate") && sendIfWritable({type:"strip.annotate",callsign,...revision,field,value,enabled});
     },
-    moveBoardStrip(callsign,bay,after,expected){
-      const state=get(),revision=expected??stripRevision(findStrip(callsign),state.boardDefinition);
+    moveBoardStrip(callsign,bay,after,draft){
+      const state=get(),revision=editRevision(draft,findStrip(callsign),state.boardDefinition,editedPlacement);
       return !!revision && state.ownPluginReady && !!state.boardDefinition?.board_state?.revisioned && sendIfWritable({type:ActionType.FrontendMove,callsign,bay,revision,ordered:true,insert_after:after?{kind:"flight",callsign:after}:null});
     },
-    updateBoardStrip(callsign,fields,expected){
-      const state=get(),revision=expected??stripRevision(findStrip(callsign),state.boardDefinition);
+    updateBoardStrip(callsign,fields,draft){
+      const state=get(),revision=editRevision(draft,findStrip(callsign),state.boardDefinition,editedFields(fields));
       return !!revision && state.ownPluginReady && !!state.boardDefinition?.board_state?.revisioned && sendIfWritable({type:ActionType.FrontendUpdateStripData,callsign,...fields,revision});
     },
     updateStrip(callsign: string, update: UpdateStrip) {

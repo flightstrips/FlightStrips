@@ -8,4 +8,7 @@ type ActionRejection struct {
 
 func (e *ActionRejection) Error() string { return e.Reason }
 
+// StripChangedReason answers an edit made from an outdated view of a strip.
+const StripChangedReason = "the strip changed while you were editing it; check it and try again"
+
 func RejectAction(reason string) error { return &ActionRejection{Reason: reason} }

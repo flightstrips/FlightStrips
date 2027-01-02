@@ -104,7 +104,7 @@ func (s *FrontendStripUpdateService) UpdateStrip(ctx context.Context, req Fronte
 	if strip.BoardState != nil {
 		r := req.Event.Revision
 		if r == nil || r.StripID != strip.ID || r.Version != strip.Version || r.Definition == "" {
-			return shared.RejectAction("stale RADIS field revision")
+			return shared.RejectAction(shared.StripChangedReason)
 		}
 		if strip.BoardState.RemovedAt != nil || strip.EuroscopeSeenAt == nil || !strip.HasFP {
 			return shared.RejectAction("an associated active EuroScope flight is required")
@@ -129,12 +129,12 @@ func (s *FrontendStripUpdateService) UpdateStrip(ctx context.Context, req Fronte
 		if !ok {
 			return shared.RejectAction("revisioned strip persistence unavailable")
 		}
-		accepted, err := store.UpdateStripBoardState(ctx, req.Session, strip.ID, req.Event.Revision.Version, strip.BoardState)
+		accepted, err := store.UpdateStripBoardState(ctx, req.Session, strip.ID, req.Event.Revision.Version, strip.BoardState.WithEditVersions(req.Event.Revision.Version+1, requestedStripFields(req.Event)...))
 		if err != nil {
 			return err
 		}
 		if !accepted {
-			return shared.RejectAction("stale RADIS field revision")
+			return shared.RejectAction(shared.StripChangedReason)
 		}
 		if s.stripUpdatePublisher != nil {
 			s.stripUpdatePublisher.SendStripUpdate(req.Session, req.Event.Callsign)
@@ -207,6 +207,31 @@ func (s *FrontendStripUpdateService) UpdateStrip(ctx context.Context, req Fronte
 	}
 
 	return nil
+}
+
+// requestedStripFields names the fields in an edit as clients send them.
+func requestedStripFields(event frontendEvents.UpdateStripDataEvent) []string {
+	var fields []string
+	for _, field := range []struct {
+		name      string
+		requested bool
+	}{
+		{"route", event.Route != nil},
+		{"sid", event.Sid != nil},
+		{"heading", event.Heading != nil},
+		{"altitude", event.Altitude != nil},
+		{"assigned_squawk", event.Squawk != nil},
+		{"aircraft_type", event.Aircraft != nil},
+		{"remarks", event.Remarks != nil},
+		{"stand", event.Stand != nil},
+		{"runway", event.Runway != nil},
+		{"eobt", event.Eobt != nil},
+	} {
+		if field.requested {
+			fields = append(fields, field.name)
+		}
+	}
+	return fields
 }
 
 func (s *FrontendStripUpdateService) handleRouteUpdate(ctx context.Context, req FrontendStripUpdateRequest, strip *internalModels.Strip) error {

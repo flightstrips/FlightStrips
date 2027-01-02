@@ -69,11 +69,12 @@ func (s *radisFieldStore) UpdateStripBoardState(ctx context.Context, session, id
 func TestRADISConflictingFieldRequestsConsumeRevisionBeforePluginEcho(t *testing.T) {
 	seen := time.Now()
 	current := models.Strip{ID: 12, Session: 7, Version: 3, Callsign: "RAD123", HasFP: true, EuroscopeSeenAt: &seen, BoardState: &models.StripBoardState{}}
-	store := &radisFieldStore{stripUpdateStoreFake: &stripUpdateStoreFake{getByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) { copy := current; return &copy, nil }, appendControllerModifiedFieldFn: func(context.Context, int32, string, string) error { return nil }}, reserve: func(_ context.Context, _ int32, id, version int32, _ *models.StripBoardState) (bool, error) {
+	store := &radisFieldStore{stripUpdateStoreFake: &stripUpdateStoreFake{getByCallsignFn: func(context.Context, int32, string) (*models.Strip, error) { copy := current; return &copy, nil }, appendControllerModifiedFieldFn: func(context.Context, int32, string, string) error { return nil }}, reserve: func(_ context.Context, _ int32, id, version int32, state *models.StripBoardState) (bool, error) {
 		if current.ID != id || current.Version != version {
 			return false, nil
 		}
 		current.Version++
+		current.BoardState = state
 		return true, nil
 	}}
 	service := NewFrontendStripUpdateService(store, nil, &recordingStripUpdateEuroscopeSender{}, nil, nil, nil, nil, nil, nil)
@@ -86,9 +87,11 @@ func TestRADISConflictingFieldRequestsConsumeRevisionBeforePluginEcho(t *testing
 	revision := &pkg.StripRevision{StripID: 12, Version: 3, Definition: "synthetic"}
 	squawk := "2401"
 	require.NoError(t, service.UpdateStrip(oneCtx, FrontendStripUpdateRequest{Session: 7, Cid: "ONE", Event: fe.UpdateStripDataEvent{Callsign: "RAD123", Revision: revision, Squawk: &squawk}}))
-	// No plugin result has arrived; the first request must still consume version 3.
+	// No plugin result has arrived; the first request must still consume version 3,
+	// and the strip must show the request while its value is unchanged.
+	require.Equal(t, map[string]int32{"assigned_squawk": 4}, current.BoardState.EditVersions)
 	squawk = "2402"
-	require.ErrorContains(t, service.UpdateStrip(twoCtx, FrontendStripUpdateRequest{Session: 7, Cid: "TWO", Event: fe.UpdateStripDataEvent{Callsign: "RAD123", Revision: revision, Squawk: &squawk}}), "stale")
+	require.ErrorContains(t, service.UpdateStrip(twoCtx, FrontendStripUpdateRequest{Session: 7, Cid: "TWO", Event: fe.UpdateStripDataEvent{Callsign: "RAD123", Revision: revision, Squawk: &squawk}}), shared.StripChangedReason)
 	require.Len(t, one.Sent(), 1)
 	require.Empty(t, two.Sent())
 	require.EqualValues(t, 4, current.Version)

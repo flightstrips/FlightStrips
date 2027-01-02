@@ -3,6 +3,7 @@ package postgres
 import (
 	"FlightStrips/internal/database"
 	"FlightStrips/internal/models"
+	"FlightStrips/internal/shared"
 	"context"
 	"encoding/json"
 	"errors"
@@ -149,7 +150,7 @@ func (r *stripRepository) ReorderStripBoard(ctx context.Context, session, id, ve
 		return err
 	}
 	if actual != version || currentBay != bay {
-		return fmt.Errorf("stale RADIS ordering revision")
+		return shared.RejectAction(shared.StripChangedReason)
 	}
 	rows, err := tx.Query(ctx, "SELECT id,callsign FROM strips WHERE session=$1 AND bay=$2 ORDER BY sequence,id", session, bay)
 	if err != nil {
@@ -187,6 +188,13 @@ func (r *stripRepository) ReorderStripBoard(ctx context.Context, session, id, ve
 	list = append(list, entry{})
 	copy(list[index+1:], list[index:])
 	list[index] = entry{id: id}
+	// Renumbering also changes the order values of strips nobody moved. Record the
+	// moved strip, even when its own value stays the same.
+	if _, err = tx.Exec(ctx, `UPDATE strips SET sequence=$1,version=version+1,
+		board_state=jsonb_set(board_state,'{edit_versions}',COALESCE(board_state->'edit_versions','{}'::jsonb) || jsonb_build_object('position',version+1))
+		WHERE session=$2 AND id=$3`, int32(index+1)*1000, session, id); err != nil {
+		return err
+	}
 	for i, e := range list {
 		if _, err = tx.Exec(ctx, "UPDATE strips SET sequence=$1,version=version+1 WHERE session=$2 AND id=$3 AND sequence IS DISTINCT FROM $1", int32(i+1)*1000, session, e.id); err != nil {
 			return err

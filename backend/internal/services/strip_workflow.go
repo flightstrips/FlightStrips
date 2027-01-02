@@ -94,7 +94,7 @@ func validateWorkflowRevision(ctx context.Context, bound *airportworkflow.Bound,
 	}
 	if revision, ok := ctx.Value(workflowRevisionKey{}).(WorkflowRevision); ok {
 		if revision.StripID != strip.ID || revision.Version != strip.Version || revision.Definition != bound.Definition().Revision() {
-			return fmt.Errorf("stale workflow revision")
+			return shared.RejectAction(shared.StripChangedReason)
 		}
 	}
 	return nil

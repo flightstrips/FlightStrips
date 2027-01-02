@@ -3,7 +3,7 @@ import {useDndContext} from "@dnd-kit/core";
 import {useSortable} from "@dnd-kit/sortable";
 import {CSS} from "@dnd-kit/utilities";
 import type {FrontendStrip} from "@/api/models";
-import type {StripFieldEdit, StripRevision} from "@/api/strip-board";
+import type {StripDraft, StripFieldEdit} from "@/api/strip-board";
 import {paperClock} from "@/api/strip-board";
 import {useWebSocketStore} from "@/store/store-hooks";
 import {StripCell, SplitStripCell} from "@/components/strip/StripCell";
@@ -17,7 +17,7 @@ import viewIcon from "./assets/view.svg";
 
 import {ctotPhase, offBlockDue, stripTaxiMinutes} from "./ctot";
 import {clearedSidOrPoint} from "./clearance";
-export type RADISEdit = {revision?:StripRevision;callsign: string; field: keyof StripFieldEdit | "route_heading" | "point" | "approach" | "notes" | "atd" | "endurance_pob"; title: string; value: string};
+export type RADISEdit = {draft?:StripDraft;callsign: string; field: keyof StripFieldEdit | "route_heading" | "point" | "approach" | "notes" | "atd" | "endurance_pob"; title: string; value: string};
 const border = "#404040";
 
 // RADIS paper notation preserves exact feet when the value is not a whole

@@ -26,7 +26,7 @@ func (s *StripService) AuthorizeOffBlock(ctx context.Context, session int32, cal
 		return err
 	}
 	if !updated {
-		return shared.RejectAction("stale off-block revision")
+		return shared.RejectAction(shared.StripChangedReason)
 	}
 	return nil
 }

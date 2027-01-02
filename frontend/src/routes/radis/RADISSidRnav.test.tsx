@@ -23,8 +23,8 @@ it("lists only the SIDs for the strip's runway", () => {
 
 it("sends the SID and NON RNAV as one revisioned edit on OK", () => {
   const close = vi.fn();
-  const revision = {strip_id: 1, version: 3, definition_revision: "r"};
-  render(<RADISSidRnavDialog strip={strip} revision={revision} close={close}/>);
+  const draft = {revision: {strip_id: 1, version: 3, definition_revision: "r"}, strip};
+  render(<RADISSidRnavDialog strip={strip} draft={draft} close={close}/>);
   fireEvent.click(screen.getByRole("button", {name: "VEDAR1A"}));
   fireEvent.click(screen.getByRole("button", {name: "NON RNAV"}));
   fireEvent.click(screen.getByRole("button", {name: "OK"}));
@@ -33,7 +33,7 @@ it("sends the SID and NON RNAV as one revisioned edit on OK", () => {
   expect(callsign).toBe("TEST1");
   expect(fields).toMatchObject({sid: "VEDAR1A", heading: 0});
   expect(fields.remarks).not.toContain("PBN/");
-  expect(sent).toBe(revision);
+  expect(sent).toBe(draft);
   expect(close).toHaveBeenCalledOnce();
 });
 

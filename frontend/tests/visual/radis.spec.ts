@@ -194,6 +194,23 @@ test("a dialog keeps its observed strip revision when another participant edits"
  await page.getByRole("textbox",{name:"RADIS notes",exact:true}).fill("MY DRAFT");await page.getByRole("button",{name:"OK",exact:true}).click();expect(server.actions[0]).toMatchObject({type:"strip.annotate",strip_id:11,version:1,value:"MY DRAFT"});
 });
 
+test("an altitude entered while unrelated strip data changes is accepted, and a peer's altitude is not overwritten",async({context},info)=>{
+ const server=await setup(context);Object.assign(server.boards.get(1)!.board_state.annotations,{atd:"1205"});const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");await page.getByRole("button",{name:/EKBI/}).click();
+ const current=server.boards.get(1)!;
+ await page.getByRole("button",{name:"ALT FT SAME123"}).click();
+ current.squawk="7000";current.version=8;server.emit(1);
+ await expect(page.getByTestId("radis-strip-SAME123")).toHaveAttribute("data-strip-version","8");
+ await page.screenshot({path:info.outputPath("radis-altitude-open.png")});
+ await page.getByRole("button",{name:"2000",exact:true}).click();
+ await expect.poll(()=>server.actions.length).toBe(1);expect(server.actions[0]).toMatchObject({type:"update_strip_data",altitude:2000,revision:{strip_id:11,version:8}});
+ await expect(page.getByTestId("radis-strip-SAME123")).toHaveAttribute("data-strip-version","9");
+ await page.getByRole("button",{name:"ALT FT SAME123"}).click();
+ current.cleared_altitude=5000;current.version=10;server.emit(1);
+ await expect(page.getByTestId("radis-strip-SAME123")).toHaveAttribute("data-strip-version","10");
+ await page.getByRole("button",{name:"3000",exact:true}).click();
+ await expect.poll(()=>server.actions.length).toBe(2);expect(server.actions[1]).toMatchObject({altitude:3000,revision:{version:9}});
+});
+
 test("adjacent downward and upward drags use the intended insertion position",async({context})=>{
  const server=await setup(context);const page=await context.newPage();await page.goto("/visual-tests/airport-session-preview.html");await page.getByRole("button",{name:/EKBI/}).click();
  const next={...strip("EKBI"),id:12,callsign:"NEXT123",sequence:2000};

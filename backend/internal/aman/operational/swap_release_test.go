@@ -39,6 +39,118 @@ func swapReleaseFixture(t *testing.T) (*Service, aman.AirportState, time.Time) {
 	return service, state, now
 }
 
+func TestSwapEstablishedHoldersUsesTheTwoPublishedPositions(t *testing.T) {
+	s, state, now := swapReleaseFixture(t)
+	state.RunwayGroups[0].ActiveRatePerHour = 30
+	for i := range state.Flights {
+		f := &state.Flights[i]
+		f.LatestObservation.WakeCategory = stringPointer("M")
+		f.Slot.Time = now.Add(time.Duration(23+2*i) * time.Minute)
+		f.ApproachRelease, f.Prediction.HoldingPlan = nil, nil
+		f.Prediction.OperationalTETA = now.Add(time.Duration(26+2*i) * time.Minute)
+		f.Prediction.RawTETA = now.Add(time.Duration(14+4*i) * time.Minute)
+		fix := f.Prediction.RawTETA.Add(-12 * time.Minute)
+		f.Prediction.HoldingFixETA = &fix
+	}
+	s.refreshHoldingPlans(&state)
+	require.NotNil(t, state.Flights[0].ApproachRelease)
+	require.Equal(t, now.Add(time.Minute), state.Flights[0].ApproachRelease.ReleaseAt)
+	after := gapCommandFlight("LOCKED", state.RunwayGroups[0].ID, now.Add(27*time.Minute), 3, aman.StateStable, aman.FreezeManual)
+	after.LatestObservation = &aman.FlightObservation{WakeCategory: stringPointer("M"), Surveillance: state.Flights[0].LatestObservation.Surveillance}
+	after.SelectedSTARFamily = after.SelectedFeeder
+	after.FrozenAt, after.UpdatedAt = &now, now
+	state.Flights = append(state.Flights, after)
+	prepareApproachEventFixture(&state, now)
+	repository := &memoryRepository{has: true, state: state}
+	publisher := &recordingPublisher{}
+	actions := recomputeActions(t, s, repository, publisher, now)
+	_, err := actions.SwapFlights(context.Background(), closureAuth(now), aman.SwapFlightsCommand{
+		Metadata: aman.CommandMetadata{CommandID: "same-hold", ExpectedRevision: state.Revision},
+		Callsign: state.Flights[0].Callsign, OtherCallsign: state.Flights[1].Callsign,
+	})
+	require.NoError(t, err)
+	require.Len(t, publisher.states, 1)
+	check := func(st aman.AirportState) {
+		t.Helper()
+		for i, j := range []int{1, 0, 2} {
+			require.Equal(t, state.Flights[j].Slot.Time, st.Flights[i].Slot.Time)
+			require.Equal(t, state.Flights[j].Slot.Sequence, st.Flights[i].Slot.Sequence)
+		}
+		leader, follower := st.Flights[1], st.Flights[0]
+		require.True(t, heldStackReleaseAt(leader).Before(heldStackReleaseAt(follower)), "%s before %s", heldStackReleaseAt(leader), heldStackReleaseAt(follower))
+		require.NotNil(t, aman.HoldingEAT(leader))
+		require.NotNil(t, aman.HoldingEAT(follower))
+		require.True(t, aman.HoldingEAT(leader).Before(*aman.HoldingEAT(follower)))
+	}
+	check(publisher.states[0])
+	restarted := cloneGapState(t, repository.state)
+	check(restarted)
+	s.resequenceWithOptions(&restarted, now.Add(time.Second), "", true)
+	check(restarted)
+}
+
+func TestSwapEstablishedHolderWithoutReleaseBasisKeepsEAT(t *testing.T) {
+	s, state, now := swapReleaseFixture(t)
+	for i := range state.Flights {
+		f := &state.Flights[i]
+		f.LatestObservation.WakeCategory = stringPointer("M")
+		f.Slot.Time = now.Add(time.Duration(23+2*i) * time.Minute)
+		f.ApproachRelease, f.Prediction.HoldingPlan = nil, nil
+	}
+	// A restored legacy holder still derives its EAT from the raw fix ETA.
+	leader := &state.Flights[1]
+	leader.Prediction.HoldingToFeederTransit = leader.HoldingReleaseBasis.FeederTransit
+	leader.HoldingReleaseBasis = nil
+	leader.Prediction.RawTETA = now.Add(24 * time.Minute)
+	leader.Prediction.HoldingFixETA = timePointer(now.Add(12 * time.Minute))
+	s.refreshHoldingPlans(&state)
+	require.NotNil(t, aman.HoldingEAT(*leader))
+	mutate, err := s.SwapFlights(closureAuth(now), aman.SwapFlightsCommand{
+		Metadata: aman.CommandMetadata{CommandID: "legacy-swap", ExpectedRevision: state.Revision},
+		Callsign: state.Flights[0].Callsign, OtherCallsign: leader.Callsign,
+	})
+	require.NoError(t, err)
+	change, err := mutate(state)
+	require.NoError(t, err)
+	restored := cloneGapState(t, change.State)
+	s.refreshHoldingPlans(&restored)
+	for _, st := range []aman.AirportState{change.State, restored} {
+		require.Equal(t, 1, st.Flights[1].Slot.Sequence)
+		require.True(t, st.Flights[1].Slot.Time.After(leader.Prediction.RawTETA))
+		require.NotNil(t, aman.HoldingEAT(st.Flights[0]))
+		require.NotNil(t, aman.HoldingEAT(st.Flights[1]))
+	}
+}
+
+func TestHoldingSwapRequiresTwoEstablishedAircraftAtTheSameFix(t *testing.T) {
+	s, original, now := swapReleaseFixture(t)
+	cmd := aman.SwapFlightsCommand{Callsign: original.Flights[0].Callsign, OtherCallsign: original.Flights[1].Callsign}
+	at := now.Add(-time.Minute)
+	require.NotNil(t, s.holdingSwapPair(original, cmd, at))
+	for _, scenario := range []string{"approaching", "different hold", "different fix", "stale", "observed", "due"} {
+		t.Run(scenario, func(t *testing.T) {
+			state := cloneGapState(t, original)
+			f := &state.Flights[0]
+			switch scenario {
+			case "approaching":
+				f.HoldingStack = nil
+			case "different hold":
+				f.SelectedHolding = stringPointer("OTHER")
+				f.HoldingStack.HoldingID = "OTHER"
+			case "different fix":
+				f.HoldingClearance.Hold = "OTHER"
+			case "stale":
+				f.DataStatus = aman.DataStale
+			case "observed":
+				f.ApproachRelease.ReleasedAt = &at
+			case "due":
+				f.ApproachRelease.ReleaseAt = at
+			}
+			require.Nil(t, s.holdingSwapPair(state, cmd, at))
+		})
+	}
+}
+
 func TestSwapRejectsPassingDueHoldingRelease(t *testing.T) {
 	for _, scenario := range []string{"due", "observed", "legacy", "queued", "late observed leader", "backdated leader"} {
 		t.Run(scenario, func(t *testing.T) {

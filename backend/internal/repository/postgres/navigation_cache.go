@@ -19,10 +19,31 @@ import (
 // navigationCache persists canonical navigation data only. It deliberately
 // has no acquisition source or adapter dependency: runtime reads are cache
 // reads and cannot turn into network/import requests.
-type navigationCache struct{ pool *pgxpool.Pool }
+type navigationCache struct {
+	pool      *pgxpool.Pool
+	localPair []byte
+	restored  bool
+	canJoin   func(navdata.DatasetVersion, []navdata.Fix) bool
+}
 
 func NewNavigationCache(pool *pgxpool.Pool) *navigationCache { return &navigationCache{pool: pool} }
 func (*navigationCache) Name() string                        { return "postgres AMAN navigation cache" }
+
+// WithLocalPair binds the local resolver data to successful manifest
+// activations only. Normal geometry reads never fetch this startup payload.
+func (r *navigationCache) WithLocalPair(data []byte, restored bool, canJoin func(navdata.DatasetVersion, []navdata.Fix) bool) *navigationCache {
+	return &navigationCache{pool: r.pool, localPair: data, restored: restored, canJoin: canJoin}
+}
+
+func (r *navigationCache) ActiveLocalPair(ctx context.Context, airport navdata.AirportID, revision int64) ([]byte, error) {
+	var data []byte
+	err := r.pool.QueryRow(ctx, `SELECT local_pair FROM aman_nav_active_manifests
+		WHERE airport=$1 AND revision=$2 AND local_pair_revision=revision AND local_pair IS NOT NULL`, airport, revision).Scan(&data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, cacheNotFound("no saved local navigation pair for the active revision")
+	}
+	return data, err
+}
 
 func (r *navigationCache) PutAirportFragment(ctx context.Context, value navdata.CandidateAirportFragment) (string, error) {
 	if err := value.Validate(); err != nil {
@@ -137,8 +158,13 @@ func (r *navigationCache) ActivateManifest(ctx context.Context, candidate navdat
 	if current != candidate.ExpectedRevision {
 		return 0, revisionConflict()
 	}
-	if err := r.validateManifest(ctx, tx, candidate); err != nil {
+	fixes, err := r.validateManifest(ctx, tx, candidate)
+	if err != nil {
 		return 0, err
+	}
+	usable := r.canJoin != nil && r.canJoin(candidate.Version, fixes)
+	if r.restored && !usable {
+		return 0, cacheCorrupt("restored local pair cannot join the replacement terminal")
 	}
 	digests, err := json.Marshal(candidate.ProcedureDigests)
 	if err != nil {
@@ -153,10 +179,31 @@ func (r *navigationCache) ActivateManifest(ctx context.Context, candidate navdat
 		}
 		return 0, err
 	}
-	if current == 0 {
-		_, err = tx.Exec(ctx, `INSERT INTO aman_nav_active_manifests (airport,manifest_id,revision) VALUES ($1,$2,$3)`, candidate.Airport, manifestID, next)
+	if r.restored {
+		// A process using the saved pair must never overwrite a replacement,
+		// even if it just read the newer revision before its periodic refresh.
+		var tag pgconn.CommandTag
+		tag, err = tx.Exec(ctx, `UPDATE aman_nav_active_manifests SET manifest_id=$2, revision=$3, local_pair_revision=$3
+			WHERE airport=$1 AND local_pair_revision=revision AND local_pair=$4`, candidate.Airport, manifestID, next, r.localPair)
+		if err == nil && tag.RowsAffected() != 1 {
+			return 0, revisionConflict()
+		}
+	} else if !usable && current != 0 {
+		// Online references may refresh independently of the sector file.
+		// Preserve a working checkpoint only for the same terminal cycle.
+		_, err = tx.Exec(ctx, `UPDATE aman_nav_active_manifests a SET manifest_id=$2,revision=$3,
+			local_pair_revision=CASE WHEN a.local_pair_revision=a.revision AND m.cycle=$4
+				AND m.effective_from=$5 AND m.effective_until=$6 THEN $3::bigint END
+			FROM aman_nav_manifests m WHERE a.airport=$1 AND a.manifest_id=m.manifest_id`,
+			candidate.Airport, manifestID, next, candidate.Version.Cycle, candidate.Version.EffectiveFrom, candidate.Version.EffectiveUntil)
+	} else if current == 0 {
+		var data []byte
+		if usable {
+			data = r.localPair
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO aman_nav_active_manifests (airport,manifest_id,revision,local_pair,local_pair_revision) VALUES ($1,$2,$3,$4,$3)`, candidate.Airport, manifestID, next, data)
 	} else {
-		_, err = tx.Exec(ctx, `UPDATE aman_nav_active_manifests SET manifest_id=$2, revision=$3 WHERE airport=$1 AND revision=$4`, candidate.Airport, manifestID, next, current)
+		_, err = tx.Exec(ctx, `UPDATE aman_nav_active_manifests SET manifest_id=$2, revision=$3, local_pair=$4, local_pair_revision=$3 WHERE airport=$1 AND revision=$5`, candidate.Airport, manifestID, next, r.localPair, current)
 	}
 	if err != nil {
 		return 0, err
@@ -218,7 +265,7 @@ func (r *navigationCache) ActiveManifest(ctx context.Context, airport navdata.Ai
 		}
 		result.Procedures = append(result.Procedures, navdata.ActiveProcedureFragment{Kind: fragment.Kind, Digest: digest, Procedures: fragment.Procedures})
 	}
-	if err := r.validateManifest(ctx, r.pool, result.Candidate); err != nil {
+	if _, err := r.validateManifest(ctx, r.pool, result.Candidate); err != nil {
 		return result, err
 	}
 	return result, nil
@@ -392,20 +439,20 @@ func (r *navigationCache) PruneNavigationCache(ctx context.Context, airport navd
 	return tx.Commit(ctx)
 }
 
-func (r *navigationCache) validateManifest(ctx context.Context, db rowQuerier, m navdata.ManifestCandidate) error {
+func (r *navigationCache) validateManifest(ctx context.Context, db rowQuerier, m navdata.ManifestCandidate) ([]navdata.Fix, error) {
 	airport, err := loadAirportFragment(ctx, db, m.AirportDigest)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	fixes, err := loadFixFragment(ctx, db, m.FixDigest)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	procedures := make([]navdata.CandidateProcedureFragment, 0, len(m.ProcedureDigests))
 	for _, digest := range m.ProcedureDigests {
 		fragment, err := loadProcedureFragment(ctx, db, digest)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		procedures = append(procedures, fragment)
 	}
@@ -413,11 +460,11 @@ func (r *navigationCache) validateManifest(ctx context.Context, db rowQuerier, m
 	if m.TerminalDigest != "" {
 		fragment, err := loadTerminalFragment(ctx, db, m.TerminalDigest)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		terminal = &fragment
 	}
-	return validateManifestFragments(m, airport, fixes, procedures, terminal)
+	return fixes.Fixes, validateManifestFragments(m, airport, fixes, procedures, terminal)
 }
 
 func validateManifestFragments(m navdata.ManifestCandidate, airport navdata.CandidateAirportFragment, fixes navdata.CandidateFixFragment, procedures []navdata.CandidateProcedureFragment, terminal *navdata.CandidateTerminalFragment) error {

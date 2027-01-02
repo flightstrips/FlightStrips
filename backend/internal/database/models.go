@@ -86,9 +86,11 @@ type AmanForcedFmp struct {
 }
 
 type AmanNavActiveManifest struct {
-	Airport    string
-	ManifestID int64
-	Revision   int64
+	Airport           string
+	ManifestID        int64
+	Revision          int64
+	LocalPair         []byte
+	LocalPairRevision *int64
 }
 
 type AmanNavAirportFragment struct {

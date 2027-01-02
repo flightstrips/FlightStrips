@@ -11,7 +11,9 @@ import (
 
 	"FlightStrips/internal/aman/materializer"
 	"FlightStrips/internal/aman/navdata"
+	"FlightStrips/internal/aman/navdata/airacnet"
 	"FlightStrips/internal/aman/navdata/fixture"
+	"FlightStrips/internal/aman/navdata/sector"
 	"FlightStrips/internal/aman/navdata/viff"
 	"FlightStrips/internal/aman/terminal"
 	"FlightStrips/internal/aman/trajectory"
@@ -22,6 +24,19 @@ import (
 )
 
 type testTransport func(*http.Request) (*http.Response, error)
+
+func assembleMaterializer(config Config, terminalConfig terminal.Configuration, cache materializerCache, checkpoints airacnet.CheckpointStore) (Importer, *viff.Adapter, error) {
+	config = config.Normalize()
+	var local *sector.Adapter
+	if config.SectorFilePath != "" {
+		var err error
+		local, err = sector.LoadFallback(config.SectorFilePath, terminalConfig, config.Now)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return buildImporter(config, terminalConfig, local, cache, checkpoints)
+}
 
 func (f testTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 

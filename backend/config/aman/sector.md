@@ -71,13 +71,21 @@ The file's declared AIRAC must match the terminal configuration. If the next
 cycle is unavailable, the backend can keep using the validated local sector
 and terminal pair or a matching cached terminal after expiry, including after
 a restart. It preserves the original cycle and dates. Navigation health reports
-`dataset expired` and predictions report `AIRAC_EXPIRED`. Install the matching
-new sector and terminal configuration together and restart the backend to
-activate that cycle. An older installation cannot replace a newer active cycle
-with expired data. Future or mismatched data cannot supply fallback geometry.
-A fingerprint of the
-file identifies its dataset revision. The file stays local and is not uploaded
-or included in the repository or release image.
+`dataset expired` and predictions report `AIRAC_EXPIRED`. An older installation
+cannot replace a newer active cycle with expired data.
+
+On successful activation with a sector file, PostgreSQL saves the parsed
+navigation indexes and matching terminal settings alongside the active manifest.
+The original SCT, comments and map layers stay out of the database and image.
+A fingerprint of the file identifies its revision.
+
+If only one file has moved to the new cycle, startup logs a warning and uses
+the entire saved pair, including for previously unseen flight plans. The same
+applies when both replacements are installed ahead of their effective date.
+Restart once both files match and the new cycle is effective. A first installation
+or upgrade needs one successful activation with matching files before this
+protection is available. Startup rejects a mismatch if the saved pair is
+absent, damaged, from the future or inconsistent with the active manifest.
 
 Routes must contain a continuous section of at least two resolved points ending
 at the selected terminal join. DCT and consecutive named fixes, airway segments

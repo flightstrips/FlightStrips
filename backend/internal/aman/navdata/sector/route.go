@@ -160,7 +160,7 @@ func (a *Adapter) expandAirway(ctx context.Context, name string, from, to point)
 		return len(vertices) - 1
 	}
 	for _, segment := range a.airways[name] {
-		i, j := vertex(segment.from), vertex(segment.to)
+		i, j := vertex(segment.From), vertex(segment.To)
 		if i == j {
 			continue
 		}

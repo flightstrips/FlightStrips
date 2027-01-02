@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.25.1](https://github.com/flightstrips/FlightStrips/compare/backend/v3.25.0...backend/v3.25.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **aman:** prefer older feasible holders after controller edits ([#1608](https://github.com/flightstrips/FlightStrips/issues/1608)) ([d2b0f2d](https://github.com/flightstrips/FlightStrips/commit/d2b0f2d5cf8a6c0bb700024f1eb8a4fe9eb35092))
+* **aman:** prefer older holders across feasible automatic gaps ([#1607](https://github.com/flightstrips/FlightStrips/issues/1607)) ([4d90aa1](https://github.com/flightstrips/FlightStrips/commit/4d90aa145f282829304403a2f66fed254632bd0b))
+* **aman:** preserve feasible positions when swapping established holders ([#1633](https://github.com/flightstrips/FlightStrips/issues/1633)) ([47ff21c](https://github.com/flightstrips/FlightStrips/commit/47ff21c225302cce573310e0900e6823408f3711)), refs [#1628](https://github.com/flightstrips/FlightStrips/issues/1628)
+* **aman:** recover late arrival estimates after sustained earlier predictions ([#1631](https://github.com/flightstrips/FlightStrips/issues/1631)) ([7c2341e](https://github.com/flightstrips/FlightStrips/commit/7c2341eb088d7d45cc6067c210024dc1ef750add)), refs [#1626](https://github.com/flightstrips/FlightStrips/issues/1626)
+* **aman:** retain validated navigation data between AIRAC updates ([#1634](https://github.com/flightstrips/FlightStrips/issues/1634)) ([9d9413a](https://github.com/flightstrips/FlightStrips/commit/9d9413ab04034485fbd77946f1facc7d0caf40d1)), refs [#1629](https://github.com/flightstrips/FlightStrips/issues/1629)
+* **aman:** revalidate late automatic slots against free runway capacity ([#1632](https://github.com/flightstrips/FlightStrips/issues/1632)) ([e021f5a](https://github.com/flightstrips/FlightStrips/commit/e021f5a98ae987dc67a7d40a9688c81ab1634c70)), refs [#1627](https://github.com/flightstrips/FlightStrips/issues/1627)
+* **navigation:** keep the last working AIRAC pair during partial updates ([#1636](https://github.com/flightstrips/FlightStrips/issues/1636)) ([0ea9ba8](https://github.com/flightstrips/FlightStrips/commit/0ea9ba8ab930a87a9048227d3aa582b41e9bfacf)), refs [#1635](https://github.com/flightstrips/FlightStrips/issues/1635)
+* **stand:** stop repeated updates for unchanged AMAN arrival times ([#1625](https://github.com/flightstrips/FlightStrips/issues/1625)) ([47b08c1](https://github.com/flightstrips/FlightStrips/commit/47b08c1f4442570451c810c328df16efda459d78))
+
 ## [3.25.0](https://github.com/flightstrips/FlightStrips/compare/backend/v3.24.0...backend/v3.25.0) (2027-01-01)
 
 

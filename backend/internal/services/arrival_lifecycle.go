@@ -904,7 +904,9 @@ func arrivalTimingChanged(existing *models.StandAssignment, eta *time.Time, etaS
 	if (existing.ETA == nil) != (eta == nil) || (existing.ETASource == nil) != (etaSource == nil) {
 		return true
 	}
-	if existing.ETA != nil && !existing.ETA.Equal(*eta) {
+	// Strip JSON preserves nanoseconds, but pgx truncates stand timestamptz
+	// values to microseconds. Comparing finer precision rewrites every pass.
+	if existing.ETA != nil && !existing.ETA.Truncate(time.Microsecond).Equal(eta.Truncate(time.Microsecond)) {
 		return true
 	}
 	return existing.ETASource != nil && *existing.ETASource != *etaSource

@@ -6,7 +6,8 @@ description: The unauthenticated GET endpoint that publishes a callsign's stand 
 `GET /api/gsx/stand` publishes the stand a callsign currently holds so that GSX,
 running in the pilot's simulator, can select that parking without the pilot
 doing anything. It is disabled by default; set `ENABLE_GSX_STAND_FEED=true` to
-expose it.
+expose it. The same setting exposes [`GET /api/gsx/cdm`](#cdm-times), which
+publishes a departure's TOBT, TSAT and CTOT.
 
 ## Why it is unauthenticated
 
@@ -69,6 +70,33 @@ GET /api/gsx/stand?callsign=SAS1401&icao=EKCH
 `400` for a missing or malformed `callsign` or `icao`. `503` when the lookup
 fails, which tells the script to keep its current stand and retry. Everything
 else is `200`.
+
+## CDM times
+
+`GET /api/gsx/cdm` publishes the times FlightStrips holds for a departure, for
+a profile that shows them on the stand display. It takes the same `callsign` and
+`icao` as the stand request, gives the same `400` and `503` errors, and reads
+`LIVE` sessions only.
+
+```
+GET /api/gsx/cdm?callsign=SAS1402&icao=EKCH
+```
+
+```json
+{ "tobt": "1015", "tsat": "1020", "ctot": null }
+```
+
+Times are `HHMM` in UTC. A time FlightStrips does not hold is `null`. An unknown
+callsign, an arrival and a departure without times all get three `null`s. The
+departure needs neither a stand nor a release point.
+
+A profile with another source for the times, such as vIFF, should fall back to it
+when `tobt` is `null` or the request fails. Take all three times from one source:
+a TSAT from one and a TOBT from the other can contradict each other.
+
+The response carries an `ETag`, so `fetchJson(url, etag=True)` works here too.
+The ready-made handler block does not read this endpoint; showing the times is up
+to the profile.
 
 ## revision and ETag
 

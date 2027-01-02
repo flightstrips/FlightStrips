@@ -403,6 +403,16 @@ Enable it with `ENABLE_PPROF=true` and restart the backend.
 
 ## Metric label discipline
 
+Select `PLAYBACK` in the Backend, Performance and Usage dashboards to see
+combined replay counters, active connection counts and latency distributions
+at an airport. Usage measures elapsed time with any matching connection,
+so overlapping replays count once and the frontend and EuroScope connections
+can belong to different replays. Older samples retain their individual
+`PLAYBACK_…` labels.
+The Traffic dashboard and SAT flight snapshots still use the full session
+name because each gauge describes one replay at a time. Use logs and traces
+for individual replay diagnostics.
+
 Metric attributes use a closed vocabulary. Callsigns, CIDs, route text, command
 identifiers and provider payloads are never metric dimensions — they belong in
 span attributes and log fields, where high cardinality is free. `fixedLabel` in

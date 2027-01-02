@@ -285,6 +285,63 @@ func TestMasterClientMetricTracksCurrentCallsign(t *testing.T) {
 	}
 }
 
+func TestPlaybackSessionMetricsCombineOnlyAdditiveMeasurements(t *testing.T) {
+	reader := newTestReader(t)
+	ctx := context.Background()
+	sessions := []string{" playback_a ", "PLAYBACK_B"}
+	for i, session := range sessions {
+		ConnectionOpened(ctx, session, "ekch", "frontend", "EKCH_DEL", "1")
+		MessageReceived(ctx, session, "ekch", "frontend", "sync", "1", 42)
+		PositionQueueDepth(ctx, session, "ekch", i+1)
+		RecordTrafficSnapshot(ctx, session, "ekch", int64(i+1), 0, 0, 0)
+		RecordSATRelevantFlights(ctx, session, "ekch", i+3, 0)
+	}
+	for _, session := range []string{"live", "sweatbox_a"} {
+		PositionQueueDepth(ctx, session, "ekch", 1)
+	}
+	PositionQueueDepth(ctx, "playback_a", "ekbi", 4)
+	rm := collectMetrics(t, reader)
+	playback := map[string]string{"session_name": "PLAYBACK", "airport": "EKCH"}
+	if got := findInt64MetricValue(t, rm, "websocket.messages.received", playback); got != 2 {
+		t.Fatalf("playback messages = %d, want 2", got)
+	}
+	for _, test := range []struct {
+		session, airport string
+		count            uint64
+		sum              int64
+	}{
+		{"PLAYBACK", "EKCH", 2, 3}, {"PLAYBACK", "EKBI", 1, 4},
+		{"LIVE", "EKCH", 1, 1}, {"SWEATBOX_A", "EKCH", 1, 1},
+	} {
+		attrs := map[string]string{"session_name": test.session, "airport": test.airport}
+		point := findInt64Histogram(t, rm, "websocket.position.queue.depth", attrs)
+		if point.Count != test.count || point.Sum != test.sum {
+			t.Fatalf("%v queue count/sum = %d/%d, want %d/%d", attrs, point.Count, point.Sum, test.count, test.sum)
+		}
+	}
+	for i, session := range []string{"PLAYBACK_A", "PLAYBACK_B"} {
+		attrs := map[string]string{"session_name": session, "airport": "EKCH"}
+		if got := findInt64MetricValue(t, rm, "traffic.aircraft.on_stand", attrs); got != int64(i+1) {
+			t.Fatalf("%s on stand = %d, want %d", session, got, i+1)
+		}
+		attrs["state"] = "online"
+		if got := findInt64MetricValue(t, rm, "sat.vatsim.records", attrs); got != int64(i+3) {
+			t.Fatalf("%s online = %d, want %d", session, got, i+3)
+		}
+	}
+	for remaining := len(sessions); remaining >= 0; remaining-- {
+		for _, name := range []string{"websocket.connections.active", "websocket.clients.active"} {
+			if got := findInt64MetricValue(t, rm, name, playback); got != int64(remaining) {
+				t.Fatalf("%s = %d, want %d", name, got, remaining)
+			}
+		}
+		if remaining > 0 {
+			ConnectionClosed(ctx, sessions[remaining-1], "ekch", "frontend", "EKCH_DEL", "1")
+			rm = collectMetrics(t, reader)
+		}
+	}
+}
+
 func TestPDCAndTrafficMetricsUseSessionNameAndAirport(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))

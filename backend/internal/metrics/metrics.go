@@ -487,8 +487,9 @@ func RecordSATFeedSnapshot(ctx context.Context, age time.Duration, pilots, prefi
 
 func RecordSATRelevantFlights(ctx context.Context, sessionName, airport string, pilots, prefiles int) {
 	i := get()
-	i.satFeedRecords.Record(ctx, int64(pilots), sessionAttributes(sessionName, airport, attribute.String("state", "online")))
-	i.satFeedRecords.Record(ctx, int64(prefiles), sessionAttributes(sessionName, airport, attribute.String("state", "prefile")))
+	session := normalizeSessionName(sessionName)
+	i.satFeedRecords.Record(ctx, int64(pilots), sessionLabels(session, airport, attribute.String("state", "online")))
+	i.satFeedRecords.Record(ctx, int64(prefiles), sessionLabels(session, airport, attribute.String("state", "prefile")))
 }
 
 func RecordSATAssignment(ctx context.Context, stage, source, category string, tier int) {
@@ -529,9 +530,19 @@ func RecordSATReconciliationPasses(ctx context.Context, passes int, capped bool)
 	get().satReconciliationPasses.Record(ctx, int64(passes), metric.WithAttributes(attribute.Bool("capped", capped)))
 }
 
+// Counters and histograms can combine concurrent replays. Snapshot gauges
+// must use sessionLabels with the full session name to avoid overwrites.
 func sessionAttributes(sessionName, airport string, extra ...attribute.KeyValue) metric.MeasurementOption {
+	session := normalizeSessionName(sessionName)
+	if strings.HasPrefix(session, "PLAYBACK_") {
+		session = "PLAYBACK"
+	}
+	return sessionLabels(session, airport, extra...)
+}
+
+func sessionLabels(session, airport string, extra ...attribute.KeyValue) metric.MeasurementOption {
 	attrs := []attribute.KeyValue{
-		attribute.String("session_name", normalizeSessionName(sessionName)),
+		attribute.String("session_name", session),
 		attribute.String("airport", normalizeAirport(airport)),
 	}
 	attrs = append(attrs, extra...)
@@ -978,7 +989,7 @@ func PDCStateChange(ctx context.Context, sessionName, airport, state string) {
 }
 
 func RecordTrafficSnapshot(ctx context.Context, sessionName string, airport string, onStand, taxiing, arr15m, dep15m int64) {
-	attrs := sessionAttributes(sessionName, airport)
+	attrs := sessionLabels(normalizeSessionName(sessionName), airport)
 	i := get()
 	i.trafficOnStand.Record(ctx, onStand, attrs)
 	i.trafficTaxiing.Record(ctx, taxiing, attrs)

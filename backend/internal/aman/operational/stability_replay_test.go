@@ -18,6 +18,7 @@ import (
 // and inferred discontinuities (e.g. a rate change) as boundary. Both adopt
 // the published plan. Never infer that a changed slot alone was an edit.
 type stabilityFrame struct {
+	Session  int
 	At       time.Time
 	Revision aman.SequenceRevision
 	Kind     string
@@ -30,22 +31,23 @@ type stabilityFrame struct {
 }
 
 type stabilityFlight struct {
-	Clearance  string // holding_information.holding, empty when absent from the holding list
-	Callsign   string
-	Slot       aman.Slot
-	Family     string            `json:"star_family"`
-	Wake       string            `json:"wake_category"`
-	Hold       string            `json:"holding_fix"`
-	Started    *time.Time        `json:"holding_started_at"`
-	FixETA     *time.Time        `json:"holding_fix_eta"`
-	Release    *time.Time        `json:"approach_release_time"`
-	Level      *int32            `json:"cleared_altitude"`
-	Status     aman.DataStatus   `json:"data_status"`
-	State      aman.FlightState  `json:"lifecycle_state"`
-	Freeze     aman.FreezeReason `json:"freeze_reason"`
-	Protection string            `json:"slot_protection_reason"`
-	Raw        time.Time         `json:"raw_teta"`
-	ETA        time.Time         `json:"operational_teta"`
+	TransitSeconds int64  `json:"post_holding_transit_seconds"`
+	Clearance      string // holding_information.holding, empty when absent from the holding list
+	Callsign       string
+	Slot           aman.Slot
+	Family         string            `json:"star_family"`
+	Wake           string            `json:"wake_category"`
+	Hold           string            `json:"holding_fix"`
+	Started        *time.Time        `json:"holding_started_at"`
+	FixETA         *time.Time        `json:"holding_fix_eta"`
+	Release        *time.Time        `json:"approach_release_time"`
+	Level          *int32            `json:"cleared_altitude"`
+	Status         aman.DataStatus   `json:"data_status"`
+	State          aman.FlightState  `json:"lifecycle_state"`
+	Freeze         aman.FreezeReason `json:"freeze_reason"`
+	Protection     string            `json:"slot_protection_reason"`
+	Raw            time.Time         `json:"raw_teta"`
+	ETA            time.Time         `json:"operational_teta"`
 }
 
 func (x stabilityFlight) reconstruct(frame *stabilityFrame, previous map[aman.Callsign]replayTarget) aman.AMANFlight {

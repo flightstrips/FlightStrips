@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.25.2](https://github.com/flightstrips/FlightStrips/compare/backend/v3.25.1...backend/v3.25.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **metrics:** bound playback session labels on additive metrics ([#1681](https://github.com/flightstrips/FlightStrips/issues/1681)) ([ed6370d](https://github.com/flightstrips/FlightStrips/commit/ed6370d35e86ab8faf8717d81ba295d20d707131))
+* **metrics:** bound WebSocket queue and completion latency series ([#1679](https://github.com/flightstrips/FlightStrips/issues/1679)) ([4cf146c](https://github.com/flightstrips/FlightStrips/commit/4cf146c14ce1e8e10f7ec17f95969d506169f838))
+* **metrics:** reduce redundant WebSocket payload size series ([#1680](https://github.com/flightstrips/FlightStrips/issues/1680)) ([6f30da0](https://github.com/flightstrips/FlightStrips/commit/6f30da0c2da3f06e0a46025353068d525b45303e))
+
 ## [3.25.1](https://github.com/flightstrips/FlightStrips/compare/backend/v3.25.0...backend/v3.25.1) (2027-01-02)
 
 

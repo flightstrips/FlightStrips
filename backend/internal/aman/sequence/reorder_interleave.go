@@ -70,7 +70,9 @@ func (d *Decision) finishReorder(target aman.Callsign, at time.Time, interleave 
 			if !canTimeInterleave(tail.flight) || !fixedTimes && tail.flight.ManualOrder != nil {
 				continue
 			}
-			if trial := interleavePair(policy, entries, i, at, fixedTimes, reserved, gapFillCandidateOrder(entries, i+2)); trial != nil {
+			indices := gapFillCandidateOrder(entries, i+2)
+			preferOlderHolders(policy, lead, tail, entries, indices, reserved)
+			if trial := interleavePair(policy, entries, i, at, fixedTimes, reserved, indices); trial != nil {
 				entries = trial
 				changed = true
 				for _, e := range entries[i : i+3] {

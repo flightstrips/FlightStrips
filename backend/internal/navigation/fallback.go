@@ -17,7 +17,7 @@ import (
 )
 
 func sectorMaterializer(local *sector.Adapter, config terminal.Configuration, cache materializerCache, now func() time.Time) (*materializer.Materializer, error) {
-	return materializer.New(materializer.Dependencies{Cycles: local, Airports: local, Runways: config, Procedures: local, Fixes: local, Routes: local, Cache: cache, Terminal: config, Now: now})
+	return materializer.New(materializer.Dependencies{AllowExpiredLocal: true, Cycles: local, Airports: local, Runways: config, Procedures: local, Fixes: local, Routes: local, Cache: cache, Terminal: config, Now: now})
 }
 
 type fallbackRoutes struct {
@@ -111,7 +111,7 @@ func (f *fallbackImporter) Refresh(ctx context.Context, request materializer.Req
 	if f.routes.primaryRequiresCatalog && ctx.Err() == nil {
 		f.routes.catalogUnavailable.Store(err != nil)
 	}
-	if err == nil {
+	if err == nil && f.routes.primaryRequiresCatalog {
 		f.active = f.primary
 		return nil
 	}
@@ -122,6 +122,12 @@ func (f *fallbackImporter) Refresh(ctx context.Context, request materializer.Req
 	current, currentErr := f.retained.GeometryReader().ActiveVersion(ctx, request.Airport)
 	local, localErr := f.routes.local.LatestVersion(ctx)
 	fileChanged := currentErr == nil && localErr == nil && strings.HasPrefix(current.SourceRevision, "sector-") && !current.Equal(local)
+	// A route-only provider can refresh the old cache successfully even
+	// when the installed sector has changed within the same cycle.
+	if err == nil && !fileChanged {
+		f.active = f.primary
+		return nil
+	}
 	if !fileChanged {
 		if retainedErr := f.retained.Refresh(ctx, request); retainedErr == nil {
 			f.active = f.retained
@@ -130,11 +136,13 @@ func (f *fallbackImporter) Refresh(ctx context.Context, request materializer.Req
 		}
 	}
 	// A cold database can be bootstrapped entirely from SCT + terminal config.
+	f.active = f.local
 	if fallbackErr := f.local.Refresh(ctx, request); fallbackErr != nil {
 		return errors.Join(err, fallbackErr)
 	}
-	f.active = f.local
-	slog.WarnContext(ctx, "Navigation provider unavailable; activated sector fallback", "airport", request.Airport, "error", err)
+	if err != nil {
+		slog.WarnContext(ctx, "Navigation provider unavailable; activated sector fallback", "airport", request.Airport, "error", err)
+	}
 	return nil
 }
 

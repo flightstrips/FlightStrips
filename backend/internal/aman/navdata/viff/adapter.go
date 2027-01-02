@@ -28,21 +28,25 @@ const (
 )
 
 type Config struct {
-	BaseURL    string
-	APIKey     string
-	HTTPClient *http.Client
-	References navdata.GeometrySnapshotReader
-	Now        func() time.Time
+	// A route-only installation can use an expired manifest only if it
+	// still matches the configured terminal. Feed freshness is unchanged.
+	AllowExpiredTerminal func(navdata.AirportID, navdata.DatasetVersion) bool
+	BaseURL              string
+	APIKey               string
+	HTTPClient           *http.Client
+	References           navdata.GeometrySnapshotReader
+	Now                  func() time.Time
 }
 
 type Adapter struct {
-	baseURL    string
-	apiKey     string
-	client     *http.Client
-	references navdata.GeometrySnapshotReader
-	now        func() time.Time
-	mu         sync.Mutex
-	airports   map[navdata.AirportID]*airportFeed
+	allowExpiredTerminal func(navdata.AirportID, navdata.DatasetVersion) bool
+	baseURL              string
+	apiKey               string
+	client               *http.Client
+	references           navdata.GeometrySnapshotReader
+	now                  func() time.Time
+	mu                   sync.Mutex
+	airports             map[navdata.AirportID]*airportFeed
 }
 
 type airportFeed struct {
@@ -103,7 +107,7 @@ func New(c Config) (*Adapter, error) {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	return &Adapter{baseURL: strings.TrimRight(c.BaseURL, "/"), apiKey: c.APIKey, client: c.HTTPClient, references: c.References, now: c.Now, airports: make(map[navdata.AirportID]*airportFeed)}, nil
+	return &Adapter{baseURL: strings.TrimRight(c.BaseURL, "/"), apiKey: c.APIKey, client: c.HTTPClient, references: c.References, now: c.Now, airports: make(map[navdata.AirportID]*airportFeed), allowExpiredTerminal: c.AllowExpiredTerminal}, nil
 }
 
 // arrivals shares one bounded request per airport across all flights and sessions.
@@ -217,7 +221,8 @@ func (a *Adapter) Resolve(ctx context.Context, q navdata.RouteQuery) (navdata.Ro
 		return navdata.RouteGeometry{}, err
 	}
 	now := a.now().UTC()
-	if !snapshot.Manifest.Version.Equal(q.Version) || now.Before(q.Version.EffectiveFrom) || !now.Before(q.Version.EffectiveUntil) {
+	if !snapshot.Manifest.Version.Equal(q.Version) || now.Before(q.Version.EffectiveFrom) ||
+		!now.Before(q.Version.EffectiveUntil) && (snapshot.Manifest.TerminalDigest == "" || a.allowExpiredTerminal == nil || !a.allowExpiredTerminal(q.Destination, q.Version)) {
 		return navdata.RouteGeometry{}, problem("vIFF route requires current cached terminal dataset")
 	}
 	rows, at, _, err := a.arrivals(ctx, q.Destination)

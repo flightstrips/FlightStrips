@@ -293,11 +293,18 @@ func (f FinalApproachDefinition) canonical() navdata.FinalApproach {
 	return navdata.FinalApproach{Runway: f.Runway, Threshold: f.Threshold.canonical(), CourseTrueDeg: f.CourseTrueDeg, Provenance: f.Provenance.canonical()}
 }
 
+// CoversDataset checks identity separately from time validity. Even when
+// using an older cycle, the geometry must cover exactly the same interval.
+func (c Configuration) CoversDataset(airport navdata.AirportID, version navdata.DatasetVersion) bool {
+	return airport == c.Airport && c.Dataset.Cycle != "" && version.Cycle == c.Dataset.Cycle &&
+		version.EffectiveFrom.Equal(c.Dataset.EffectiveFrom) && version.EffectiveUntil.Equal(c.Dataset.EffectiveUntil)
+}
+
 // Runways is a non-HTTP, official-terminal-configuration-backed RunwaySource.
 // It deliberately complements, rather than extends, AirportSource: airport
 // reference metadata and authoritative thresholds need not share a provider.
 func (c Configuration) Runways(_ context.Context, version navdata.DatasetVersion, airport navdata.AirportID) ([]navdata.Runway, error) {
-	if airport != c.Airport || version.Cycle != c.Dataset.Cycle || !version.EffectiveFrom.Equal(c.Dataset.EffectiveFrom) || !version.EffectiveUntil.Equal(c.Dataset.EffectiveUntil) {
+	if !c.CoversDataset(airport, version) {
 		return nil, fmt.Errorf("terminal runway source does not cover requested airport dataset")
 	}
 	seen := map[navdata.RunwayID]struct{}{}

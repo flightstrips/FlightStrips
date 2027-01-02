@@ -51,6 +51,56 @@ func sectorTestConfig() terminal.Configuration {
 	}
 }
 
+func TestLocalAIRACFallbackAcrossExpiryAndRestart(t *testing.T) {
+	config := sectorTestConfig()
+	path := filepath.Join(t.TempDir(), "synthetic.sct")
+	require.NoError(t, os.WriteFile(path, []byte(localTestSector), 0600))
+	for _, mode := range []string{SourceSector, SourceAIRACNet, SourceVIFF} {
+		t.Run(mode, func(t *testing.T) {
+			pool, _ := testdata.SetupTestDB(t)
+			cache := postgres.NewNavigationCache(pool)
+			now := config.Dataset.EffectiveUntil.Add(-time.Minute)
+			cfg := Config{Source: mode, SectorFilePath: path, Now: func() time.Time { return now }, HTTPClient: &http.Client{Transport: testTransport(func(*http.Request) (*http.Response, error) {
+				return nil, fmt.Errorf("provider offline")
+			})}}
+			start := func() Importer {
+				t.Helper()
+				m, _, err := assembleMaterializer(cfg, config, cache, airacnet.NewMemoryCheckpoints())
+				require.NoError(t, err)
+				require.NoError(t, m.Refresh(t.Context(), materializer.Request{Airport: "EKCH"}))
+				return m
+			}
+			m := start()
+			require.Empty(t, m.Health("EKCH").Reason)
+			version, err := cache.ActiveVersion(t.Context(), "EKCH")
+			require.NoError(t, err)
+			now = config.Dataset.EffectiveUntil
+			check := func(m Importer) {
+				t.Helper()
+				health := m.Health("EKCH")
+				require.True(t, health.CacheReady)
+				require.Equal(t, materializer.ReasonDatasetExpired, health.Reason)
+				require.Equal(t, version, *health.ActiveVersion)
+				entry, group := navdata.FixID("SOK"), aman.RunwayGroupID("SOUTH")
+				q := navdata.RouteQuery{Version: version, Callsign: "TEST123", Origin: "ENGM", Destination: "EKCH", FiledRoute: "ENROUTE DCT SOK", TerminalEntry: &entry, RunwayGroup: &group}
+				key, err := m.MaterializeRoute(t.Context(), q, "test-expiry")
+				require.NoError(t, err)
+				g, err := cache.Route(t.Context(), key)
+				require.NoError(t, err)
+				require.Equal(t, version, g.Version)
+				require.Equal(t, version.EffectiveUntil, g.Provenance.EffectiveUntil)
+				require.Equal(t, "sector", g.Provenance.SourceID)
+			}
+			check(m)
+			check(start())
+			// A cold cache must also be able to rebuild the installed cycle.
+			fresh, _ := testdata.SetupTestDB(t)
+			cache = postgres.NewNavigationCache(fresh)
+			check(start())
+		})
+	}
+}
+
 func TestSectorStartupRoutesAndRestartWithoutProviders(t *testing.T) {
 	config := sectorTestConfig()
 	now := fixture.EKCH().Provenance.ImportedAt.Add(time.Hour)
@@ -134,11 +184,14 @@ func TestSectorStartupRoutesAndRestartWithoutProviders(t *testing.T) {
 			updated, _, err := assembleMaterializer(cfg, config, cache, airacnet.NewMemoryCheckpoints())
 			require.NoError(t, err)
 			require.NoError(t, updated.Refresh(t.Context(), materializer.Request{Airport: "EKCH"}))
-			if mode != SourceVIFF {
-				newVersion, err := cache.ActiveVersion(t.Context(), "EKCH")
-				require.NoError(t, err)
-				require.NotEqual(t, version.SourceRevision, newVersion.SourceRevision)
-			}
+			newVersion, err := cache.ActiveVersion(t.Context(), "EKCH")
+			require.NoError(t, err)
+			require.NotEqual(t, version.SourceRevision, newVersion.SourceRevision)
+			_, err = updated.MaterializeRoute(t.Context(), q, "stale")
+			require.Error(t, err)
+			q.Version = newVersion
+			_, err = updated.MaterializeRoute(t.Context(), q, "replacement")
+			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(path, []byte(localTestSector), 0600))
 		})
 	}

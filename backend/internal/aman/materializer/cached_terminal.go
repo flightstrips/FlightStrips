@@ -7,9 +7,8 @@ import (
 	"FlightStrips/internal/aman/terminal"
 )
 
-// refreshCachedTerminal keeps a validated, current terminal manifest usable
-// while its original catalog provider is unavailable. vIFF supplies flight
-// routes only: an empty, corrupt, future or expired terminal cache fails closed.
+// refreshCachedTerminal rebuilds the terminal against the exact cached
+// references. Candidate validates the cycle and dates even during fallback.
 func (m *Materializer) refreshCachedTerminal(ctx context.Context, request Request) error {
 	m.markAttempt(request.Airport)
 	snapshot, err := m.deps.CachedReferences.ActiveGeometrySnapshot(ctx, request.Airport)
@@ -19,7 +18,7 @@ func (m *Materializer) refreshCachedTerminal(ctx context.Context, request Reques
 	}
 	version := snapshot.Manifest.Version
 	now := m.deps.Now().UTC()
-	if now.Before(version.EffectiveFrom) || !now.Before(version.EffectiveUntil) {
+	if now.Before(version.EffectiveFrom) || !m.deps.AllowExpiredLocal && !now.Before(version.EffectiveUntil) {
 		m.invalidateActive(request.Airport, ReasonDatasetExpired)
 		return m.failed(request.Airport, ReasonDatasetExpired, false, false, fmt.Errorf("cached terminal dataset %s is not currently effective", version.Cycle))
 	}

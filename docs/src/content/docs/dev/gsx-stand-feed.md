@@ -30,7 +30,8 @@ possible rather than by authenticating:
 
 Callsign and position are already published on the VATSIM datafeed, and the
 stand is passed to the pilot over the air, so the feed discloses nothing that is
-not already available. The [CDM times](#cdm-times) are public through vIFF.
+not already available. The [CDM times](#cdm-times) are the same kind of times
+vIFF already publishes.
 
 ## Request
 

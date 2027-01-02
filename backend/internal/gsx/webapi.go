@@ -11,7 +11,7 @@
 // discloses nothing that is not already available.
 //
 // A second endpoint, in cdm.go, publishes a departure's TOBT, TSAT and CTOT and
-// nothing else. Those are public through vIFF already.
+// nothing else. vIFF already publishes the same kind of times.
 //
 // It reads strips.stand, which is the authoritative operational value: both
 // SAT's automatic allocation and a controller's manual override converge there.

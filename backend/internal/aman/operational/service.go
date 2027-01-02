@@ -1637,6 +1637,7 @@ type projectedPrediction struct {
 	previousObservation                      *aman.FlightObservation
 	directChanged, groupChanged, starChanged bool
 	fallbackReason                           string
+	terminalDigest                           string
 }
 
 func (s *Service) applyProjectedPrediction(ctx context.Context, state aman.AirportState, flight aman.AMANFlight, observation aman.FlightObservation, now time.Time, route projectedPrediction) (aman.AMANFlight, error) {
@@ -1853,6 +1854,7 @@ func (s *Service) applyProjectedPrediction(ctx context.Context, state aman.Airpo
 	}
 	applyDerivedFeederETA(&flight, derivedFeeder)
 	raw.RouteFeederETA = derivedFeeder
+	raw.TerminalDigest = route.terminalDigest
 	if flight.ArrivalPathChanged {
 		queueCandidate := flight
 		queueCandidate.Prediction = &raw
@@ -2373,6 +2375,9 @@ func (s *Service) allocateCurrent(state *aman.AirportState, now time.Time, scope
 		slog.Debug("AMAN resequence rejected", "airport", state.Airport, "revision", input.Revision,
 			"at", now, "warnings", result.Warnings, "error", err, "committed_spacing_error", warningErr, "input", input, "offers", offers)
 		return sequenceChanges{ExposedTMASpacing: exposed}, false
+	}
+	if balanceHolds && scope == nil && runwayGroup == "" && !result.HasConflicts() && len(spacingRepairs) == 0 {
+		reviewLateSlots(state, input, &result, promotions, now)
 	}
 	exposed := setProtectedSpacingWarnings(state.RunwayGroups, result.Warnings, runways)
 	entries := make(map[aman.Callsign]sequence.CandidateEntry, len(result.Entries))
@@ -3852,6 +3857,7 @@ func markPredictionNonPublishable(flight *aman.AMANFlight, reason string) {
 }
 
 func clearSequencingState(flight *aman.AMANFlight) {
+	flight.LastSlotReviewAt = nil
 	flight.ManualPosition = nil
 	flight.Slot, flight.Order, flight.ManualOrder, flight.QueueOffers = nil, nil, nil, nil
 	flight.FreezeReason, flight.FrozenAt, flight.FrozenOperationalTETA, flight.FrozenSlot = aman.FreezeNone, nil, nil, nil

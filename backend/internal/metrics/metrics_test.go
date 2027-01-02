@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -182,6 +183,31 @@ func TestPayloadMetricsRecordSerializedBytesWithBoundedDimensions(t *testing.T) 
 		if point.Attributes.Len() != 3 {
 			t.Fatalf("payload metrics have %d dimensions, want only direction, source, and type", point.Attributes.Len())
 		}
+	}
+}
+
+func TestPayloadHistogramRetainsOversizedMessages(t *testing.T) {
+	reader := newTestReader(t)
+	const upper = 512 * 1024
+	for _, size := range []int{upper, upper + 1, 2 * upper} {
+		RecordOutboundPayload(context.Background(), "euroscope", "backend_sync", size)
+	}
+	rm := collectMetrics(t, reader)
+	attrs := map[string]string{"direction": "outbound", "source": "euroscope", "type": "backend_sync"}
+	point := findInt64Histogram(t, rm, "websocket.message.size.bytes", attrs)
+	wantBounds := []float64{64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, upper}
+	if !slices.Equal(point.Bounds, wantBounds) {
+		t.Fatalf("payload bounds = %v, want %v", point.Bounds, wantBounds)
+	}
+	if got := point.BucketCounts[len(wantBounds)-1:]; !slices.Equal(got, []uint64{1, 2}) {
+		t.Fatalf("last finite and overflow buckets = %v, want [1 2]", got)
+	}
+	const total = 4*upper + 1
+	if point.Count != 3 || point.Sum != total {
+		t.Fatalf("payload count/sum = %d/%d, want 3/%d", point.Count, point.Sum, total)
+	}
+	if got := findInt64MetricValue(t, rm, "websocket.message.bytes.sent", attrs); got != total {
+		t.Fatalf("bytes sent = %d, want %d", got, total)
 	}
 }
 

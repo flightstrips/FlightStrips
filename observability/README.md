@@ -241,7 +241,11 @@ serialised behind one loop.
   corresponding payload-size distribution. All three use only the bounded
   `direction`, `source`, and `type` labels. These measurements include the JSON
   or protobuf payload itself, but exclude WebSocket frame headers, TLS overhead,
-  and any reduction from WebSocket compression.
+  and any reduction from WebSocket compression. The highest finite size bucket
+  is 512 KiB. Larger payloads still contribute their full size to byte totals
+  and histogram sums, but percentile estimates top out at 512 KiB. During a
+  rollout, exclude the old 1 MiB bucket (`le!="1048576"`) when combining sizes
+  across versions, or use a rate window entirely after the rollout.
 
 ### 4. Is it the database?
 

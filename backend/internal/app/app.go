@@ -782,6 +782,7 @@ func Build(ctx context.Context, cfg Config, deps Dependencies) (*App, error) {
 			enableEFBAPI:               cfg.EnableEFB,
 			enableGSXStandFeed:         cfg.EnableGSXStandFeed,
 			gsxSceneries:               gsxSceneries,
+			isCdmMaster:                configStore.IsCdmMaster,
 			enablePDCAPI:               pdcService != nil,
 			enableTestTools:            cfg.EnableTestTools,
 			ecfmpService:               ecfmpService,
@@ -1289,6 +1290,7 @@ type buildHandlerConfig struct {
 	enableEFBAPI               bool
 	enableGSXStandFeed         bool
 	gsxSceneries               gsx.Sceneries
+	isCdmMaster                func(airport string) bool
 	enablePDCAPI               bool
 	enableTestTools            bool
 	ecfmpService               *ecfmp.Service
@@ -1339,8 +1341,9 @@ func buildHandler(cfg buildHandlerConfig) http.Handler {
 	}
 	if cfg.enableGSXStandFeed {
 		// Unauthenticated by necessity: the GSX script can only issue a plain GET.
-		// Restricted to LIVE sessions and to { stand, revision }.
-		gsx.NewWebAPI(cfg.sessionRepo, cfg.stripRepo, cfg.gsxSceneries, true).RegisterRoutes(apiMux)
+		// Restricted to LIVE sessions, and to the stand or pushback target and a
+		// departure's TOBT, TSAT and CTOT.
+		gsx.NewWebAPI(cfg.sessionRepo, cfg.stripRepo, cfg.gsxSceneries, true, cfg.isCdmMaster).RegisterRoutes(apiMux)
 	}
 	if cfg.enablePDCAPI {
 		pdc.NewWebAPI(cfg.authService, cfg.pdcService, cfg.vatsimSource, cfg.requireLiveCIDVerification).RegisterRoutes(apiMux)

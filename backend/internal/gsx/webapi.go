@@ -10,6 +10,9 @@
 // datafeed and the stand is passed to the pilot over the air, so the endpoint
 // discloses nothing that is not already available.
 //
+// A second endpoint, in cdm.go, publishes a departure's TOBT, TSAT and CTOT and
+// nothing else. vIFF already publishes the same kind of times.
+//
 // It reads strips.stand, which is the authoritative operational value: both
 // SAT's automatic allocation and a controller's manual override converge there.
 package gsx
@@ -52,17 +55,21 @@ type WebAPI struct {
 	// environment; development environments may search every session so the
 	// feed can be exercised against a sweatbox.
 	liveOnly bool
+	// cdmMaster reports whether FlightStrips decides TOBT and TSAT at an
+	// airport. Only those airports' times are published; nil means none are.
+	cdmMaster func(airport string) bool
 }
 
-func NewWebAPI(sessions SessionLookup, strips StripLookup, sceneries Sceneries, liveOnly bool) *WebAPI {
+func NewWebAPI(sessions SessionLookup, strips StripLookup, sceneries Sceneries, liveOnly bool, cdmMaster func(airport string) bool) *WebAPI {
 	if sceneries == nil {
 		sceneries = Sceneries{}
 	}
-	return &WebAPI{sessions: sessions, strips: strips, sceneries: sceneries, liveOnly: liveOnly}
+	return &WebAPI{sessions: sessions, strips: strips, sceneries: sceneries, liveOnly: liveOnly, cdmMaster: cdmMaster}
 }
 
 func (a *WebAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/gsx/stand", a.handleStand)
+	mux.HandleFunc("/gsx/cdm", a.handleCdm)
 }
 
 // standResponse is the whole contract. revision is the value the handler script
@@ -176,9 +183,36 @@ type assignment struct {
 // not on a strip or holds no stand. Both are ordinary answers: most aircraft at
 // the airport are not being tracked by this feed.
 func (a *WebAPI) lookupStand(ctx context.Context, callsign, airport string) (*assignment, error) {
+	var found *assignment
+	err := a.eachStrip(ctx, callsign, airport, func(session *models.Session, strip *models.Strip) bool {
+		if strip.Stand == nil {
+			return false
+		}
+		stand := strings.TrimSpace(*strip.Stand)
+		if stand == "" {
+			return false
+		}
+		found = &assignment{airport: session.Airport, stand: stand, departure: isDeparture(session, strip)}
+		if strip.ReleasePoint != nil {
+			found.releasePoint = strings.TrimSpace(*strip.ReleasePoint)
+		}
+		return true
+	})
+	return found, err
+}
+
+// isDeparture is the rule the PDC lookup uses: a strip whose origin is this
+// airport is leaving it.
+func isDeparture(session *models.Session, strip *models.Strip) bool {
+	return strings.EqualFold(strip.Origin, session.Airport)
+}
+
+// eachStrip visits callsign's strip in every session a public consumer may
+// read, until visit returns true. No strip is not an error.
+func (a *WebAPI) eachStrip(ctx context.Context, callsign, airport string, visit func(*models.Session, *models.Strip) bool) error {
 	sessions, err := a.candidateSessions(ctx, airport)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	for _, session := range sessions {
@@ -199,28 +233,14 @@ func (a *WebAPI) lookupStand(ctx context.Context, callsign, airport string) (*as
 			if errors.Is(lookupErr, sql.ErrNoRows) || errors.Is(lookupErr, pgx.ErrNoRows) {
 				continue
 			}
-			return nil, lookupErr
+			return lookupErr
 		}
-		if strip == nil || strip.Stand == nil {
-			continue
+		if strip != nil && visit(session, strip) {
+			return nil
 		}
-		stand := strings.TrimSpace(*strip.Stand)
-		if stand == "" {
-			continue
-		}
-		// Same rule the PDC lookup uses: a strip whose origin is this airport
-		// is leaving it.
-		found := assignment{
-			airport: session.Airport, stand: stand,
-			departure: strings.EqualFold(strip.Origin, session.Airport),
-		}
-		if strip.ReleasePoint != nil {
-			found.releasePoint = strings.TrimSpace(*strip.ReleasePoint)
-		}
-		return &found, nil
 	}
 
-	return nil, nil
+	return nil
 }
 
 func (a *WebAPI) candidateSessions(ctx context.Context, airport string) ([]*models.Session, error) {

@@ -137,6 +137,17 @@ func (s *CdmConfigStore) DefaultConfigForAirport(airport string) *CdmAirportConf
 	return config
 }
 
+// IsCdmMaster reports whether FlightStrips decides TOBT and TSAT at the airport.
+// Elsewhere (no CDM, or viff: ctot_only) a strip can still hold both, filled
+// from the flight plan or local sequencing, but nobody is controlling to them.
+func (s *CdmConfigStore) IsCdmMaster(airport string) bool {
+	if s == nil || normalizeToken(airport) == "" {
+		return false
+	}
+	config := s.DefaultConfigForAirport(airport)
+	return config != nil && !config.ViffCtotOnly
+}
+
 func (s *CdmConfigStore) SetLvo(airport string, active bool) {
 	s.mu.Lock()
 

@@ -78,7 +78,7 @@ func TestTargetForAnUnknownPointIsNil(t *testing.T) {
 }
 
 func TestDepartureCarriesItsTarget(t *testing.T) {
-	api := NewWebAPI(liveEKCH(), departing("D2", "S1"), targetFixture(), true)
+	api := NewWebAPI(liveEKCH(), departing("D2", "S1"), targetFixture(), true, nil)
 	for _, path := range []string{"/gsx/stand?callsign=SAS1401", "/gsx/stand?callsign=SAS1401&icao=EKCH"} {
 		response := decode(t, get(t, api, path, nil))
 		if response.Target == nil || response.Target.Lat == nil || *response.Target.Lat != 55.62603 {
@@ -103,7 +103,7 @@ func TestTargetChangesInvalidateDepartureETag(t *testing.T) {
 	const path = "/gsx/stand?callsign=SAS1401"
 	for _, change := range changes {
 		t.Run(change.name, func(t *testing.T) {
-			api := NewWebAPI(liveEKCH(), departing("A15", change.point), targetFixture(), true)
+			api := NewWebAPI(liveEKCH(), departing("A15", change.point), targetFixture(), true, nil)
 			original := get(t, api, path, nil)
 			etag := original.Header().Get("ETag")
 			previous := decode(t, original)

@@ -57,6 +57,7 @@ func TestCtotOnlyAirportSendsOnlyMilestonesAndTakesCtot(t *testing.T) {
 	ctx := context.Background()
 	require.True(t, service.airportEnabled("EKBI"))
 	require.True(t, service.viffCtotOnly("EKBI"))
+	require.False(t, store.IsCdmMaster("EKBI"))
 
 	// No master registration, and no TOBT/TSAT/TTOT or TOBT export.
 	service.masterViffSync.registerMasterAsync(ctx, 5, "EKBI")
@@ -112,4 +113,17 @@ func TestCtotOnlyBroadcastRetainsTaxiCalculation(t *testing.T) {
 	require.Len(t, hub.CdmUpdates, 1)
 	require.Equal(t, 8, hub.CdmUpdates[0].Event.TaxiMinutes)
 	require.Equal(t, "09", hub.CdmUpdates[0].Event.TaxiRunway)
+}
+
+func TestIsCdmMaster(t *testing.T) {
+	store := NewAirportConfigStore([]AirportConfigInput{
+		{Config: &CdmAirportConfig{Airport: "EKCH"}},
+		{Config: &CdmAirportConfig{Airport: "EKBI", ViffCtotOnly: true}},
+	}, time.Minute, nil)
+
+	require.True(t, store.IsCdmMaster("ekch"))
+	require.False(t, store.IsCdmMaster("EKBI"), "ctot_only")
+	require.False(t, store.IsCdmMaster("EKYT"), "no CDM configured")
+	require.False(t, store.IsCdmMaster(""))
+	require.False(t, (*CdmConfigStore)(nil).IsCdmMaster("EKCH"), "CDM disabled")
 }

@@ -86,6 +86,56 @@ func findInt64HistogramSum(t *testing.T, rm metricdata.ResourceMetrics, metricNa
 	return 0
 }
 
+func TestMessageCompletionGroupsOnlyNonPositionLatency(t *testing.T) {
+	reader := newTestReader(t)
+	ctx := context.Background()
+	for _, kind := range []string{"aircraft_position_update", "strip_update", "sync"} {
+		MessageReceived(ctx, "live", "ekch", "euroscope", kind, "1", 32)
+		MessageHandled(ctx, "live", "ekch", "euroscope", kind, "1", time.Second, nil)
+		MessageCompletion(ctx, "live", "ekch", "euroscope", kind, time.Second, 2*time.Second)
+	}
+	rm := collectMetrics(t, reader)
+	for _, kind := range []string{"strip_update", "sync"} {
+		attrs := map[string]string{"type": kind}
+		if got := findInt64MetricValue(t, rm, "websocket.messages.received", attrs); got != 1 {
+			t.Fatalf("%s received = %d, want 1", kind, got)
+		}
+		if got := findFloat64HistogramSum(t, rm, "websocket.message.duration", attrs); got != 1 {
+			t.Fatalf("%s handler seconds = %v, want 1", kind, got)
+		}
+	}
+	latency := map[string]float64{
+		"websocket.message.queue.duration":      1,
+		"websocket.message.completion.duration": 2,
+	}
+	for _, scope := range rm.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			seconds, ok := latency[m.Name]
+			if !ok {
+				continue
+			}
+			points := m.Data.(metricdata.Histogram[float64]).DataPoints
+			if len(points) != 2 {
+				t.Fatalf("%s emitted %d points, want 2", m.Name, len(points))
+			}
+			want := map[string]uint64{"aircraft_position_update": 1, "other": 2}
+			for _, point := range points {
+				kind, _ := point.Attributes.Value("type")
+				count := want[kind.AsString()]
+				attrs := map[string]string{"airport": "EKCH", "session_name": "LIVE", "source": "euroscope"}
+				if count == 0 || !attributesMatch(point.Attributes, attrs) || point.Count != count || point.Sum != float64(count)*seconds {
+					t.Fatalf("unexpected %s point: %+v", m.Name, point)
+				}
+				delete(want, kind.AsString())
+			}
+			delete(latency, m.Name)
+		}
+	}
+	if len(latency) != 0 {
+		t.Fatalf("missing histograms: %v", latency)
+	}
+}
+
 func TestSyncPhaseDurationIsLabelledByPhase(t *testing.T) {
 	reader := newTestReader(t)
 
